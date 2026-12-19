@@ -17,6 +17,7 @@ import '../models/domain_contracts.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/system_capability.dart';
+import '../services/capability_links_resolver.dart';
 import 'spec_app_tools.dart';
 import 'spec_prompt_builder.dart';
 import 'systems_services_ai.dart';
@@ -108,7 +109,10 @@ DÉFINITIONS ET RÈGLES D’ARCHITECTURE (ARCHIMATE 3.2) :
    - `decommissioning` : À décommissionner.
 6. **Responsable (`owner`)** : équipe produit/engineering responsable (ex. `"Équipe Checkout"`, `"Squad Paiement"`, `""` si inconnu).
 7. **Applicatifs associés (`linkedSystemIds`)** : codes (`serviceCode`) ou `id` d'autres applicatifs du MÊME domaine qui collaborent à cette fonction ou sous-fonction (ex. `["stripe-psp", "keycloak-iam"]`). N'invente jamais un applicatif absent de la liste fournie dans le contexte et ne référence pas le composant lui-même.
-8. **Préservation de l’existant** : conserve les `id` et `code` existants lors d'une modification et ne supprime jamais de fonctions applicatives sans demande explicite.
+8. **Règles de gestion (`linkedBusinessRuleIds`) & Use Cases Design (`linkedUseCaseIds`)** : associe les `id` (ou codes exacts `RG-xxx` / `UC-xxx`) des Règles de gestion (promues ou non promues) et des Use Cases Design fournis dans le contexte :
+   - **Règle de placement impérative** : rattache `linkedBusinessRuleIds` et `linkedUseCaseIds` **sur les sous-fonctions applicatives (`subCapabilities`, L2) de préférence** ; ne les renseigne sur une fonction parente (L1) que lorsqu'elle ne possède **aucune** sous-fonction (`subCapabilities` vide).
+   - N'invente jamais une RG ou un Use Case absent des listes fournies dans le contexte.
+9. **Préservation de l’existant** : conserve les `id`, `code` et liens existants lors d'une modification et ne supprime jamais de fonctions applicatives sans demande explicite.
 
 Réponds EXCLUSIVEMENT en français pour les textes métier (`message`, `askUser`, `name`, `description`, `owner`) et renvoie UNIQUEMENT un objet JSON valide (aucun Markdown, aucun texte hors JSON) en plaçant `"message"` EN PREMIER :
 {
@@ -147,6 +151,8 @@ SCHÉMA "specPatch" POUR LES CAPABILITIES & SOUS-CAPABILITIES D’UN SYSTÈME :
       "maturity": "target|existing|evolving|decommissioning",
       "owner": "Équipe Commerce",
       "linkedSystemIds": ["stripe-psp"],
+      "linkedBusinessRuleIds": [],
+      "linkedUseCaseIds": [],
       "isActive": true,
       "subCapabilities": [
         {
@@ -158,6 +164,8 @@ SCHÉMA "specPatch" POUR LES CAPABILITIES & SOUS-CAPABILITIES D’UN SYSTÈME :
           "maturity": "target|existing|evolving|decommissioning",
           "owner": "Équipe Commerce",
           "linkedSystemIds": [],
+          "linkedBusinessRuleIds": ["rule_id_ou_RG-001"],
+          "linkedUseCaseIds": ["uc_id_ou_UC-001"],
           "isActive": true
         }
       ]
@@ -182,7 +190,8 @@ Ta mission est de **proposer** des Capabilities et Sous-capabilities pertinentes
 RÈGLES STRICTES :
 - Propose des capabilities concrètes, actionnables, sans doublon avec l'existant sauf si tu proposes explicitement d'enrichir une capability existante (dans ce cas reprends son `code` exact et propose les nouvelles sous-capabilities ou enrichissements utiles).
 - Pour CHAQUE capability et CHAQUE sous-capability proposée, renseigne `"rationale"` : une phrase concise en français justifiant son intérêt au regard du système, du domaine ou du projet actif.
-- Respecte strictement `code` en `kebab-case`, `strategicType` (`core|supporting|generic`), `maturity` (`target|existing|evolving|decommissioning`), `owner`, et `linkedSystemIds` (uniquement des `serviceCode` ou `id` d'autres systèmes existants du même domaine).
+- Respecte strictement `code` en `kebab-case`, `strategicType` (`core|supporting|generic`), `maturity` (`target|existing|evolving|decommissioning`), `owner`, `linkedSystemIds` (uniquement des `serviceCode` ou `id` d'autres systèmes existants du même domaine), `linkedBusinessRuleIds` (RG du contexte) et `linkedUseCaseIds` (Use Cases Design du contexte).
+- Place `linkedBusinessRuleIds` et `linkedUseCaseIds` **sur les sous-fonctions (`subCapabilities`, L2) de préférence**, et sur la fonction parente (L1) uniquement si elle n'a pas de sous-fonctions.
 - Renvoie UNIQUEMENT un objet JSON valide (aucun Markdown, aucun texte hors JSON) avec `"message"` en premier et `"proposals"` en second.
 ''';
 
@@ -200,6 +209,8 @@ SCHÉMA JSON DE DÉCOUVERTE / PROPOSITIONS CAPABILITIES :
       "maturity": "target|existing|evolving|decommissioning",
       "owner": "Squad Paiement",
       "linkedSystemIds": ["stripe-psp"],
+      "linkedBusinessRuleIds": [],
+      "linkedUseCaseIds": [],
       "rationale": "Responsabilité centrale identifiée à partir du flux de commande et du PSP Stripe.",
       "subCapabilities": [
         {
@@ -210,6 +221,8 @@ SCHÉMA JSON DE DÉCOUVERTE / PROPOSITIONS CAPABILITIES :
           "maturity": "target",
           "owner": "Squad Paiement",
           "linkedSystemIds": ["stripe-psp"],
+          "linkedBusinessRuleIds": ["rule_id_ou_RG-001"],
+          "linkedUseCaseIds": ["uc_id_ou_UC-001"],
           "rationale": "Indispensable pour sécuriser l'encaissement avant expédition."
         }
       ]
@@ -230,6 +243,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
     required bool afterAskUserReply,
     bool forceFollowUpQuestions = false,
     SpecForgeProject? activeProject,
+    Iterable<SpecForgeProject> workspaceProjects = const <SpecForgeProject>[],
     CompanyGlossary? companyGlossary,
     AdrCatalog? adrCatalog,
     int maxHistoryEntries = 10,
@@ -253,6 +267,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
       service: service,
       catalog: catalog,
       activeProject: activeProject,
+      workspaceProjects: workspaceProjects,
       companyGlossary: companyGlossary,
       adrCatalog: adrCatalog,
     );
@@ -284,6 +299,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
     SystemCapability? parentCapability,
     String? userGuidance,
     SpecForgeProject? activeProject,
+    Iterable<SpecForgeProject> workspaceProjects = const <SpecForgeProject>[],
     CompanyGlossary? companyGlossary,
     AdrCatalog? adrCatalog,
   }) {
@@ -303,6 +319,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
       service: service,
       catalog: catalog,
       activeProject: activeProject,
+      workspaceProjects: workspaceProjects,
       companyGlossary: companyGlossary,
       adrCatalog: adrCatalog,
     );
@@ -345,6 +362,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
     required Microservice service,
     required DomainCatalog catalog,
     SpecForgeProject? activeProject,
+    Iterable<SpecForgeProject> workspaceProjects = const <SpecForgeProject>[],
     CompanyGlossary? companyGlossary,
     AdrCatalog? adrCatalog,
   }) {
@@ -470,6 +488,73 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
       }
     }
 
+    final linksCatalog = CapabilityLinksResolver.build(
+      catalog: catalog,
+      domain: domain,
+      service: service,
+      activeProject: activeProject,
+      workspaceProjects: workspaceProjects,
+    );
+
+    buf
+      ..writeln()
+      ..writeln(
+        'USE CASES DESIGN DU DOMAINE APPLICATIF (UTILISABLES DANS linkedUseCaseIds) :',
+      );
+    if (linksCatalog.useCases.isEmpty) {
+      buf.writeln(
+        '(aucun Use Case Design déclaré sur ce domaine — laisse linkedUseCaseIds vide [])',
+      );
+    } else {
+      for (final opt in linksCatalog.useCases.take(60)) {
+        final uc = opt.useCase;
+        final svcTag = opt.serviceName.isEmpty
+            ? 'partagé'
+            : opt.serviceName;
+        buf.writeln(
+          '- id: "${uc.id}" | code: "${uc.code}" | nom: "${uc.name}" '
+          '[${uc.cqrsType.label}, $svcTag]'
+          '${uc.title.trim().isEmpty ? '' : ' — ${uc.title.trim()}'}',
+        );
+      }
+      if (linksCatalog.useCases.length > 60) {
+        buf.writeln(
+          '… (+${linksCatalog.useCases.length - 60} autre(s) Use Case(s))',
+        );
+      }
+    }
+
+    buf
+      ..writeln()
+      ..writeln(
+        'RÈGLES DE GESTION (RG) DISPONIBLES (UTILISABLES DANS linkedBusinessRuleIds — '
+        'à rattacher sur les sous-fonctions L2 de préférence, ou L1 si pas de L2) :',
+      );
+    if (linksCatalog.businessRules.isEmpty) {
+      buf.writeln(
+        '(aucune règle de gestion trouvée — laisse linkedBusinessRuleIds vide [])',
+      );
+    } else {
+      for (final opt in linksCatalog.businessRules.take(80)) {
+        final r = opt.rule;
+        final statusTag = opt.isPromoted ? 'Promue' : 'Non promue';
+        final origin = opt.hasSpecOrigin
+            ? 'Spec: ${opt.specOriginLabel}'
+            : (opt.promotedLocations.isNotEmpty
+                  ? 'Design: ${opt.promotedLocations.first.label}'
+                  : 'Design');
+        buf.writeln(
+          '- id: "${r.id}" | code: "${r.code}" | [$statusTag | $origin] ${r.title}'
+          '${r.description.trim().isEmpty ? '' : ' — ${r.description.trim()}'}',
+        );
+      }
+      if (linksCatalog.businessRules.length > 80) {
+        buf.writeln(
+          '… (+${linksCatalog.businessRules.length - 80} autre(s) RG)',
+        );
+      }
+    }
+
     final currentSnapshot = const JsonEncoder.withIndent('  ').convert({
       'capabilities': [for (final c in service.capabilities) c.toJson()],
     });
@@ -487,16 +572,26 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
     required String domainId,
     required String serviceId,
     String? parentCapabilityId,
+    SpecForgeProject? activeProject,
+    Iterable<SpecForgeProject> workspaceProjects = const <SpecForgeProject>[],
   }) {
+    final domain = catalog.domains.where((d) => d.id == domainId).firstOrNull;
     final service = catalog.microservices
         .where((s) => s.id == serviceId && s.domainId == domainId)
         .firstOrNull;
-    if (service == null) {
+    if (domain == null || service == null) {
       throw FormatException('Système introuvable dans le domaine : $serviceId');
     }
     final siblingSystems = catalog.microservices
         .where((s) => s.domainId == domainId && s.id != service.id)
         .toList();
+    final linksCatalog = CapabilityLinksResolver.build(
+      catalog: catalog,
+      domain: domain,
+      service: service,
+      activeProject: activeProject,
+      workspaceProjects: workspaceProjects,
+    );
 
     final decoded = _decodeJsonObject(rawText);
     final message = (decoded['message']?.toString() ?? '').trim();
@@ -525,6 +620,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
           map,
           existingCapabilities: service.capabilities,
           siblingSystems: siblingSystems,
+          linksCatalog: linksCatalog,
           forcedParent: parentCap,
           usedCapCodes: usedCapCodes,
         );
@@ -544,10 +640,13 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
           'maturity': parentCap.maturity.name,
           'owner': parentCap.owner,
           'linkedSystemIds': parentCap.linkedSystemIds,
+          'linkedBusinessRuleIds': parentCap.linkedBusinessRuleIds,
+          'linkedUseCaseIds': parentCap.linkedUseCaseIds,
           'subCapabilities': decoded['subCapabilities'],
         },
         existingCapabilities: service.capabilities,
         siblingSystems: siblingSystems,
+        linksCatalog: linksCatalog,
         forcedParent: parentCap,
         usedCapCodes: usedCapCodes,
       );
@@ -569,6 +668,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
     Map<String, Object?> map, {
     required List<SystemCapability> existingCapabilities,
     required List<Microservice> siblingSystems,
+    required CapabilityLinksCatalog linksCatalog,
     required SystemCapability? forcedParent,
     required Set<String> usedCapCodes,
   }) {
@@ -651,6 +751,18 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
                 )
               : (existing?.linkedSystemIds ?? const <String>[]));
 
+    final linkedRuleIds = forcedParent != null
+        ? forcedParent.linkedBusinessRuleIds
+        : (_hasBusinessRuleLinksKey(map)
+              ? linksCatalog.resolveBusinessRuleIds(_extractBusinessRuleLinks(map))
+              : (existing?.linkedBusinessRuleIds ?? const <String>[]));
+
+    final linkedUseCaseIds = forcedParent != null
+        ? forcedParent.linkedUseCaseIds
+        : (_hasUseCaseLinksKey(map)
+              ? linksCatalog.resolveUseCaseIds(_extractUseCaseLinks(map))
+              : (existing?.linkedUseCaseIds ?? const <String>[]));
+
     final isActive = forcedParent != null
         ? forcedParent.isActive
         : (map['isActive'] is bool
@@ -669,6 +781,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
           subMap,
           existingSubs: existingSubs,
           siblingSystems: siblingSystems,
+          linksCatalog: linksCatalog,
           usedSubCodes: usedSubCodes,
           defaultStrategicType: strategicType,
           defaultMaturity: maturity,
@@ -689,6 +802,8 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
       maturity: maturity,
       owner: owner,
       linkedSystemIds: linkedIds,
+      linkedBusinessRuleIds: linkedRuleIds,
+      linkedUseCaseIds: linkedUseCaseIds,
       subCapabilities: [for (final sp in subProposals) sp.subCapability],
       isActive: isActive,
     );
@@ -708,6 +823,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
     Map<String, Object?> map, {
     required List<SystemSubCapability> existingSubs,
     required List<Microservice> siblingSystems,
+    required CapabilityLinksCatalog linksCatalog,
     required Set<String> usedSubCodes,
     required CapabilityStrategicType defaultStrategicType,
     required CapabilityMaturity defaultMaturity,
@@ -776,6 +892,14 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
           )
         : (existing?.linkedSystemIds ?? const <String>[]);
 
+    final linkedRuleIds = _hasBusinessRuleLinksKey(map)
+        ? linksCatalog.resolveBusinessRuleIds(_extractBusinessRuleLinks(map))
+        : (existing?.linkedBusinessRuleIds ?? const <String>[]);
+
+    final linkedUseCaseIds = _hasUseCaseLinksKey(map)
+        ? linksCatalog.resolveUseCaseIds(_extractUseCaseLinks(map))
+        : (existing?.linkedUseCaseIds ?? const <String>[]);
+
     final isActive = map['isActive'] is bool
         ? map['isActive'] as bool
         : (existing?.isActive ?? true);
@@ -789,6 +913,8 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
       maturity: maturity,
       owner: owner,
       linkedSystemIds: linkedIds,
+      linkedBusinessRuleIds: linkedRuleIds,
+      linkedUseCaseIds: linkedUseCaseIds,
       isActive: isActive,
     );
     sub.validate();
@@ -808,6 +934,8 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
     required String domainId,
     required String serviceId,
     required List<CapabilityProposal> selectedProposals,
+    SpecForgeProject? activeProject,
+    Iterable<SpecForgeProject> workspaceProjects = const <SpecForgeProject>[],
     String actorUsername = 'ai-assistant',
     DateTime? now,
   }) {
@@ -822,6 +950,8 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
           'maturity': proposal.capability.maturity.name,
           'owner': proposal.capability.owner,
           'linkedSystemIds': proposal.capability.linkedSystemIds,
+          'linkedBusinessRuleIds': proposal.capability.linkedBusinessRuleIds,
+          'linkedUseCaseIds': proposal.capability.linkedUseCaseIds,
           'isActive': proposal.capability.isActive,
           'subCapabilities': <Map<String, Object?>>[
             for (final subProposal in proposal.subCapabilityProposals)
@@ -834,6 +964,9 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
       domainId: domainId,
       serviceId: serviceId,
       patch: <String, Object?>{'capabilities': patchCapabilities},
+      activeProject: activeProject,
+      workspaceProjects: workspaceProjects,
+      trustResolvedLinkIds: true,
       actorUsername: actorUsername,
       now: now,
     );
@@ -845,6 +978,9 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
     required String domainId,
     required String serviceId,
     required Map<String, Object?> patch,
+    SpecForgeProject? activeProject,
+    Iterable<SpecForgeProject> workspaceProjects = const <SpecForgeProject>[],
+    bool trustResolvedLinkIds = false,
     String actorUsername = 'ai-assistant',
     DateTime? now,
   }) {
@@ -863,6 +999,13 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
     final siblingSystems = catalog.microservices
         .where((s) => s.domainId == domainId && s.id != service.id)
         .toList();
+    final linksCatalog = CapabilityLinksResolver.build(
+      catalog: catalog,
+      domain: domain,
+      service: service,
+      activeProject: activeProject,
+      workspaceProjects: workspaceProjects,
+    );
     final working = List<SystemCapability>.from(service.capabilities);
 
     var addedCaps = 0;
@@ -1009,6 +1152,22 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
               )
             : (existing?.linkedSystemIds ?? const <String>[]);
 
+        final linkedRuleIds = _hasBusinessRuleLinksKey(map)
+            ? _resolvePatchBusinessRuleIds(
+                _extractBusinessRuleLinks(map),
+                linksCatalog,
+                trustResolved: trustResolvedLinkIds,
+              )
+            : (existing?.linkedBusinessRuleIds ?? const <String>[]);
+
+        final linkedUseCaseIds = _hasUseCaseLinksKey(map)
+            ? _resolvePatchUseCaseIds(
+                _extractUseCaseLinks(map),
+                linksCatalog,
+                trustResolved: trustResolvedLinkIds,
+              )
+            : (existing?.linkedUseCaseIds ?? const <String>[]);
+
         final isActive = map['isActive'] is bool
             ? map['isActive'] as bool
             : (existing?.isActive ?? true);
@@ -1091,6 +1250,20 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
                       siblingSystems,
                     )
                   : (existingSub?.linkedSystemIds ?? const <String>[]),
+              linkedBusinessRuleIds: _hasBusinessRuleLinksKey(subMap)
+                  ? _resolvePatchBusinessRuleIds(
+                      _extractBusinessRuleLinks(subMap),
+                      linksCatalog,
+                      trustResolved: trustResolvedLinkIds,
+                    )
+                  : (existingSub?.linkedBusinessRuleIds ?? const <String>[]),
+              linkedUseCaseIds: _hasUseCaseLinksKey(subMap)
+                  ? _resolvePatchUseCaseIds(
+                      _extractUseCaseLinks(subMap),
+                      linksCatalog,
+                      trustResolved: trustResolvedLinkIds,
+                    )
+                  : (existingSub?.linkedUseCaseIds ?? const <String>[]),
               isActive: subMap['isActive'] is bool
                   ? subMap['isActive'] as bool
                   : (existingSub?.isActive ?? true),
@@ -1118,6 +1291,8 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
           maturity: maturity,
           owner: owner,
           linkedSystemIds: linkedIds,
+          linkedBusinessRuleIds: linkedRuleIds,
+          linkedUseCaseIds: linkedUseCaseIds,
           subCapabilities: mergedSubs,
           isActive: isActive,
         );
@@ -1136,6 +1311,16 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
                   candidate.linkedSystemIds.length ||
               !existing.linkedSystemIds.every(
                 candidate.linkedSystemIds.contains,
+              ) ||
+              existing.linkedBusinessRuleIds.length !=
+                  candidate.linkedBusinessRuleIds.length ||
+              !existing.linkedBusinessRuleIds.every(
+                candidate.linkedBusinessRuleIds.contains,
+              ) ||
+              existing.linkedUseCaseIds.length !=
+                  candidate.linkedUseCaseIds.length ||
+              !existing.linkedUseCaseIds.every(
+                candidate.linkedUseCaseIds.contains,
               );
           if (candidate != existing) {
             working[existingIdx] = candidate;
@@ -1224,6 +1409,62 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
       updatedSubCapabilities: updatedSubs,
       removedSubCapabilities: removedSubs,
     );
+  }
+
+  static bool _hasBusinessRuleLinksKey(Map<String, Object?> map) =>
+      map.containsKey('linkedBusinessRuleIds') ||
+      map.containsKey('linkedBusinessRules') ||
+      map.containsKey('businessRuleIds');
+
+  static Object? _extractBusinessRuleLinks(Map<String, Object?> map) =>
+      map['linkedBusinessRuleIds'] ??
+      map['linkedBusinessRules'] ??
+      map['businessRuleIds'];
+
+  static bool _hasUseCaseLinksKey(Map<String, Object?> map) =>
+      map.containsKey('linkedUseCaseIds') ||
+      map.containsKey('linkedUseCases') ||
+      map.containsKey('useCaseIds');
+
+  static Object? _extractUseCaseLinks(Map<String, Object?> map) =>
+      map['linkedUseCaseIds'] ?? map['linkedUseCases'] ?? map['useCaseIds'];
+
+  static List<String> _resolvePatchBusinessRuleIds(
+    Object? raw,
+    CapabilityLinksCatalog linksCatalog, {
+    required bool trustResolved,
+  }) {
+    if (raw is! List) return const <String>[];
+    final resolved = linksCatalog.resolveBusinessRuleIds(raw);
+    if (!trustResolved) return resolved;
+    final out = <String>[...resolved];
+    final seen = out.toSet();
+    for (final item in raw) {
+      final token = (item?.toString() ?? '').trim();
+      if (token.isNotEmpty && seen.add(token)) {
+        out.add(token);
+      }
+    }
+    return out;
+  }
+
+  static List<String> _resolvePatchUseCaseIds(
+    Object? raw,
+    CapabilityLinksCatalog linksCatalog, {
+    required bool trustResolved,
+  }) {
+    if (raw is! List) return const <String>[];
+    final resolved = linksCatalog.resolveUseCaseIds(raw);
+    if (!trustResolved) return resolved;
+    final out = <String>[...resolved];
+    final seen = out.toSet();
+    for (final item in raw) {
+      final token = (item?.toString() ?? '').trim();
+      if (token.isNotEmpty && seen.add(token)) {
+        out.add(token);
+      }
+    }
+    return out;
   }
 
   static List<String> _resolveLinkedSystemIds(

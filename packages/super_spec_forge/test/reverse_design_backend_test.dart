@@ -724,6 +724,84 @@ void main() {
     );
 
     test(
+      'charge et importe des opérations GraphQL entrantes et sortantes dans ReverseDesignBackend',
+      () {
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'index.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.index',
+              'schemaVersion': '1.0',
+              'audit': <String, Object?>{
+                'repository': 'company-gql-api',
+                'suggestedDomainName': 'Entreprises GraphQL',
+                'suggestedDomainCode': 'companies-gql',
+              },
+            }),
+            'outbound-mapping.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.outbound_mapping',
+              'schemaVersion': '1.0',
+              'calls': <Object?>[
+                <String, Object?>{
+                  'group': 'sirene',
+                  'method': 'QUERY',
+                  'path': 'lookupCompanyBySiren',
+                  'graphqlEndpoint': '/v3/graphql',
+                  'title': 'Interroger SIRENE en GraphQL',
+                  'outboundPortName': 'SireneDirectoryPort',
+                  'outboundPortMethod': 'findBySiren',
+                  'requestSource':
+                      'headers:\narguments:\n  siren: string!\n',
+                  'responsesSource': 'data:\n  legalName: string!\nerrors:\n',
+                },
+              ],
+            }),
+            'inbound-endpoints.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.inbound_endpoints',
+              'schemaVersion': '1.0',
+              'endpoints': <Object?>[
+                <String, Object?>{
+                  'group': 'graphql',
+                  'method': 'QUERY',
+                  'path': 'companyById',
+                  'graphqlEndpoint': '/graphql',
+                  'title': 'Consulter une entreprise',
+                  'requestSource': 'headers:\narguments:\n  id: uuid!\n',
+                  'responsesSource': 'data:\n  id: uuid!\n  name: string!\nerrors:\n',
+                },
+              ],
+            }),
+          },
+        );
+
+        expect(bundle.inboundGraphQlCount, 1);
+        expect(bundle.inboundRestCount, 0);
+        expect(bundle.outboundGraphQlCount, 1);
+
+        final result = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(),
+        );
+        expect(result.warnings, isEmpty);
+        final domain = result.catalog.domains.single;
+        final inEp = domain.inboundEndpoints!.endpoints.single;
+        expect(DomainInboundEndpoints.isGraphQlEndpoint(inEp), isTrue);
+        expect(
+          domain.inboundEndpoints!.detailsFor(inEp.id).effectiveGraphQlEndpoint,
+          '/graphql',
+        );
+        final outCall = domain.outboundMappings!.calls.single;
+        expect(DomainOutboundMappings.isGraphQlCall(outCall), isTrue);
+        expect(
+          domain.outboundMappings!.detailsFor(outCall.id).graphqlEndpoint,
+          '/v3/graphql',
+        );
+      },
+    );
+
+    test(
       'importe les endpoints entrants avec requestPropertyMeta.example numérique/booléen/JSON et enum path param (ex. companies_v2)',
       () {
         final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
@@ -997,6 +1075,1103 @@ void main() {
         expect(importedDomain.outboundMappings!.calls.length, 2);
         expect(importedDomain.useCaseOrchestration!.useCases.length, 1);
         expect(importedDomain.inboundEndpoints!.endpoints.length, 2);
+        expect(find.byKey(const ValueKey('reverse-design-backend-merge-preview')), findsOneWidget);
+        expect(find.byKey(const ValueKey('reverse-design-backend-conflict-strategy')), findsOneWidget);
+      },
+    );
+
+    test(
+      'prompt Reverse Design injecte service cible, BC, contrats, contexte Spec, dossier reverse-spec et assessment',
+      () {
+        final prompt = buildReverseDesignBackendPrompt(
+          targetDomainName: 'Gestion Commandes',
+          targetDomainCode: 'order-management',
+          targetServiceName: 'Orders API',
+          targetServiceCode: 'orders-api',
+          reverseSpecDirectory: './reverse-spec/',
+          existingBoundedContexts: const <String>['ordering (Commandes)'],
+          existingContracts: const <String>['Order (model)'],
+          specBusinessObjects: const <String>['Order (Commande) : id, status'],
+          specBusinessRules: const <String>['RG-001 : Commande non vide'],
+          specLexiconTerms: const <String>['Commande — Engagement client'],
+        );
+        expect(prompt, contains('"targetServiceCode": "orders-api"'));
+        expect(prompt, contains('"reverseSpecDirectory": "reverse-spec"'));
+        expect(prompt, contains('existingBoundedContexts'));
+        expect(prompt, contains('existingContracts'));
+        expect(prompt, contains('specBusinessObjects'));
+        expect(prompt, contains('specBusinessRules'));
+        expect(prompt, contains('specLexiconTerms'));
+        expect(prompt, contains('"assessment": "observed|inferred|documentedOnly"'));
+        expect(prompt, contains('grille de vocabulaire métier'));
+        // 5 règles de complétude & fidélité Domaine
+        expect(prompt, contains('Polymorphisme, héritage & unions discriminées'));
+        expect(prompt, contains('"discriminator"'));
+        expect(prompt, contains('Interdiction du type fourre-tout `json`'));
+        expect(prompt, contains('Source de vérité Domaine > Persistence > DTO'));
+        expect(prompt, contains('Triggers CRON / Batchs / CLI'));
+        expect(prompt, contains('Bus d\'événements interne in-process'));
+        expect(prompt, contains('Exclusions explicites'));
+        expect(prompt, contains('Complétude 1:1 des DTOs, Messages et `enum`'));
+      },
+    );
+
+    test(
+      'previewMerge, smartMerge, services[], Context Map sortante, SpecOriginBaseline et modération complète sur les 5 assistants',
+      () {
+        final files = _sampleMultiFiles();
+        // Injecter assessment + evidenceIds résolus sur les 5 fichiers
+        final indexObj =
+            jsonDecode(files['index.json']!) as Map<String, Object?>;
+        indexObj['evidence'] = <Object?>[
+          <String, Object?>{
+            'id': 'ev_order',
+            'path': 'src/orders/order.entity.ts',
+            'symbol': 'Order',
+          },
+        ];
+        files['index.json'] = jsonEncode(indexObj);
+
+        final voObj =
+            jsonDecode(files['value-objects.json']!) as Map<String, Object?>;
+        final voList = voObj['valueObjects']! as List<Object?>;
+        (voList.first! as Map<String, Object?>)['assessment'] = 'inferred';
+        (voList.first! as Map<String, Object?>)['evidenceIds'] = <String>[
+          'ev_order',
+        ];
+        files['value-objects.json'] = jsonEncode(voObj);
+
+        final contractsObj =
+            jsonDecode(files['models-contracts.json']!) as Map<String, Object?>;
+        final contractList = contractsObj['contracts']! as List<Object?>;
+        final orderContractJson = contractList
+            .cast<Map<String, Object?>>()
+            .firstWhere((c) => c['technicalName'] == 'Order');
+        orderContractJson['assessment'] = 'documentedOnly';
+        orderContractJson['evidenceIds'] = <String>['ev_order'];
+        orderContractJson['extends'] = 'BaseOrder';
+        orderContractJson['discriminatorValue'] = 'STANDARD';
+        orderContractJson['discriminator'] = <String, Object?>{
+          'propertyName': 'kind',
+          'mapping': <String, String>{'STANDARD': 'Order'},
+        };
+        files['models-contracts.json'] = jsonEncode(contractsObj);
+
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          files,
+        );
+        expect(bundle.valueObjects.first.assessment, ReverseSpecAssessment.inferred);
+        expect(
+          bundle.valueObjects.first.evidenceRefs,
+          contains('src/orders/order.entity.ts (Order)'),
+        );
+        final loadedOrderContract = bundle.contracts.firstWhere(
+          (c) => c.technicalName == 'Order',
+        );
+        expect(loadedOrderContract.assessment, ReverseSpecAssessment.documentedOnly);
+        expect(
+          loadedOrderContract.object.description,
+          allOf(
+            contains('Hérite de : BaseOrder'),
+            contains('Valeur discriminateur : STANDARD'),
+            contains('Discriminateur (kind) : STANDARD -> Order'),
+          ),
+        );
+
+        final now = DateTime.utc(2026, 1, 1);
+        final specProject = SpecForgeProject(
+          id: 'proj_orders',
+          name: 'Projet Commandes',
+          initialIdea: 'Gestion des commandes clients',
+          createdAt: now,
+          updatedAt: now,
+          businessObjects: <BusinessObjectSpec>[
+            BusinessObjectSpec(
+              id: 'spec_obj_order',
+              name: 'Commande',
+              technicalName: 'Order',
+              attributes: <BusinessAttribute>[
+                BusinessAttribute(
+                  id: 'sa_1',
+                  name: 'id',
+                  type: BusinessAttributeType.uuid,
+                  required: true,
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final existingCatalog = DomainCatalog(
+          domains: <FunctionalDomain>[
+            FunctionalDomain(
+              id: 'dom_orders',
+              domainCode: 'order-management',
+              name: 'Gestion des commandes',
+            ),
+          ],
+          boundedContexts: <BoundedContext>[
+            BoundedContext(
+              id: 'bc_orders',
+              domainId: 'dom_orders',
+              code: 'ordering',
+              name: 'Commandes',
+            ),
+          ],
+        );
+
+        final preview = ReverseDesignBackendImporter.previewMerge(
+          existing: existingCatalog,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(
+            targetDomainId: 'dom_orders',
+            importDetectedServices: true,
+            linkSpecOriginBaselines: true,
+          ),
+          referenceSpecProject: specProject,
+        );
+        expect(preview.totalToAdd, greaterThan(0));
+        expect(preview.totalConflicts, 0);
+        expect(preview.servicesToAdd, 1);
+        expect(preview.specBaselinesMatchable, 1);
+
+        final firstImport = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: existingCatalog,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(
+            targetDomainId: 'dom_orders',
+            conflictStrategy: ReverseDesignConflictStrategy.smartMerge,
+            importDetectedServices: true,
+            syncOutboundDependencies: true,
+            linkSpecOriginBaselines: true,
+          ),
+          referenceSpecProject: specProject,
+        );
+
+        // Services[] importé + auto-rattachement
+        expect(firstImport.resolvedServiceId, isNotNull);
+        expect(
+          firstImport.catalog.microservices.any(
+            (m) => m.serviceCode == 'orders-api',
+          ),
+          isTrue,
+        );
+        // Dépendances Context Map sortantes créées
+        expect(firstImport.stats.outboundDependenciesAdded, greaterThan(0));
+        expect(firstImport.catalog.contextDependencies, isNotEmpty);
+
+        // SpecOriginBaseline rattaché sur Order
+        final importedDomain = firstImport.catalog.domains.single;
+        final orderNode = importedDomain.contracts!.groups
+            .expand((g) => g.children)
+            .firstWhere((n) => DomainContracts.technicalNameOf(n) == 'Order');
+        expect(
+          importedDomain.contracts!.details[orderNode.id]?.specOrigin?.specObjectId,
+          'spec_obj_order',
+        );
+        expect(firstImport.stats.specBaselinesLinked, 1);
+
+        // Modération complète sur les 5 assistants + services + dépendances
+        final mod = firstImport.catalog.reverseSpecModeration;
+        expect(
+          mod.entriesForKinds(const {ReverseSpecArtifactKind.valueObject}),
+          isNotEmpty,
+        );
+        expect(
+          mod
+              .entriesForKinds(const {ReverseSpecArtifactKind.domainContract})
+              .firstWhere((e) => e.artifactId == orderNode.id)
+              .assessment,
+          ReverseSpecAssessment.documentedOnly,
+        );
+        expect(
+          mod.entriesForKinds(const {ReverseSpecArtifactKind.outboundCall}),
+          isNotEmpty,
+        );
+        expect(
+          mod.entriesForKinds(
+            const {ReverseSpecArtifactKind.useCaseOrchestration},
+          ),
+          isNotEmpty,
+        );
+        expect(
+          mod.entriesForKinds(
+            const {ReverseSpecArtifactKind.orchestrationSaga},
+          ),
+          isNotEmpty,
+        );
+        expect(
+          mod.entriesForKinds(const {ReverseSpecArtifactKind.inboundEndpoint}),
+          isNotEmpty,
+        );
+        expect(
+          mod.entriesForKinds(
+            const {ReverseSpecArtifactKind.contextDependency},
+          ),
+          isNotEmpty,
+        );
+
+        // Vérifier previewMerge détecte les conflits sur ré-import et smartMerge enrichit sans écraser
+        final customOrderObj = importedDomain.contracts!
+            .objectFor(orderNode)
+            .copyWith(
+              attributes: <BusinessAttribute>[
+                ...importedDomain.contracts!.objectFor(orderNode).attributes,
+                BusinessAttribute(
+                  id: 'custom_attr',
+                  name: 'customDesignTag',
+                  type: BusinessAttributeType.string,
+                ),
+              ],
+            );
+        final customizedCatalog = firstImport.catalog.copyWith(
+          domains: <FunctionalDomain>[
+            importedDomain.copyWith(
+              contracts: importedDomain.contracts!.withModel(
+                orderNode.id,
+                object: customOrderObj,
+              ),
+            ),
+          ],
+        );
+
+        final secondPreview = ReverseDesignBackendImporter.previewMerge(
+          existing: customizedCatalog,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(
+            targetDomainId: 'dom_orders',
+          ),
+        );
+        expect(secondPreview.totalConflicts, greaterThan(0));
+
+        // Enrichir le bundle avec un nouvel attribut sur Order
+        final updatedContractsJson =
+            jsonDecode(files['models-contracts.json']!) as Map<String, Object?>;
+        final orderContractToUpdate =
+            (updatedContractsJson['contracts']! as List<Object?>)
+                .cast<Map<String, Object?>>()
+                .firstWhere((c) => c['technicalName'] == 'Order');
+        (orderContractToUpdate['attributes']! as List<Object?>).add(<String, Object?>{
+          'name': 'currency',
+          'type': 'string',
+          'required': true,
+        });
+        files['models-contracts.json'] = jsonEncode(updatedContractsJson);
+        final updatedBundle =
+            ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(files);
+
+        final smartMerged = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: customizedCatalog,
+          bundle: updatedBundle,
+          options: const ReverseDesignBackendImportOptions(
+            targetDomainId: 'dom_orders',
+            conflictStrategy: ReverseDesignConflictStrategy.smartMerge,
+          ),
+        );
+        final mergedOrder = smartMerged.catalog.domains.single.contracts!
+            .objectFor(orderNode);
+        final mergedAttrNames = mergedOrder.attributes.map((a) => a.name).toSet();
+        expect(mergedAttrNames, contains('customDesignTag'));
+        expect(mergedAttrNames, contains('currency'));
+      },
+    );
+
+    testWidgets(
+      'ValueObjectsCatalogView affiche le bandeau et badge de modération Reverse Design et permet de valider en lot',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(),
+        );
+        addTearDown(controller.dispose);
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          _sampleMultiFiles(),
+        );
+        final imported = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(),
+        );
+        await controller.updateDomainCatalog(imported.catalog);
+        controller.setActiveDesignDomainId(imported.domainId);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ValueObjectsCatalogView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byType(ReverseSpecModerationBanner),
+          findsOneWidget,
+        );
+        expect(
+          find.byType(ReverseSpecModerationBadge),
+          findsWidgets,
+        );
+        final approveAllBtn = find.text('Tout valider');
+        expect(approveAllBtn, findsOneWidget);
+        await tester.tap(approveAllBtn);
+        await tester.pumpAndSettle();
+
+        final remainingPending = controller
+            .domainCatalog
+            .reverseSpecModeration
+            .entriesForKinds(const {ReverseSpecArtifactKind.valueObject})
+            .where((e) => e.status == ReverseSpecModerationStatus.pendingReview);
+        expect(remainingPending, isEmpty);
+
+        // Purger les validés retire le bandeau vert et les pastilles
+        final clearBtn = find.byKey(
+          const ValueKey('reverse-mod-clear-approved'),
+        );
+        expect(clearBtn, findsOneWidget);
+        await tester.tap(clearBtn);
+        await tester.pumpAndSettle();
+        expect(find.byType(ReverseSpecModerationBanner), findsNothing);
+        expect(find.byType(ReverseSpecModerationBadge), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'ModelsContractsView rafraîchit immédiatement les lignes du SuperTreeView lors de la validation rapide, du retrait individuel et du nettoyage des validés',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(),
+        );
+        addTearDown(controller.dispose);
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          _sampleMultiFiles(),
+        );
+        final imported = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(),
+        );
+        await controller.updateDomainCatalog(imported.catalog);
+        controller.setActiveDesignDomainId(imported.domainId);
+
+        final domain = controller.domainCatalog.domains.single;
+        final orderNode = domain.contracts!.groups
+            .expand((g) => g.children)
+            .firstWhere((n) => DomainContracts.technicalNameOf(n) == 'Order');
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ModelsContractsView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Validation rapide en 1 clic sur Order dans le SuperTreeView
+        final quickApproveKey = ValueKey(
+          'reverse-mod-quick-approve-domainContract:${orderNode.id}',
+        );
+        expect(find.byKey(quickApproveKey), findsOneWidget);
+        await tester.tap(find.byKey(quickApproveKey));
+        await tester.pumpAndSettle();
+
+        // La ligne du TreeView doit immédiatement refléter le statut Validé
+        // (plus de bouton quick-approve, apparition du bouton quick-dismiss)
+        expect(find.byKey(quickApproveKey), findsNothing);
+        final quickDismissKey = ValueKey(
+          'reverse-mod-quick-dismiss-domainContract:${orderNode.id}',
+        );
+        expect(find.byKey(quickDismissKey), findsOneWidget);
+        expect(
+          controller.domainCatalog.reverseSpecModeration
+              .entryFor(ReverseSpecArtifactKind.domainContract, orderNode.id)
+              ?.status,
+          ReverseSpecModerationStatus.approved,
+        );
+
+        // Retrait individuel du badge validé sur Order
+        await tester.tap(find.byKey(quickDismissKey));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(
+            ValueKey('contract-moderation-badge-${orderNode.id}'),
+          ),
+          findsNothing,
+        );
+
+        // Tout valider puis nettoyer les validés retire le bandeau et tous les badges
+        await tester.tap(
+          find.byKey(const ValueKey('reverse-mod-approve-all')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('reverse-mod-clear-approved')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(ReverseSpecModerationBanner), findsNothing);
+        expect(find.byType(ReverseSpecModerationBadge), findsNothing);
+      },
+    );
+
+    test(
+      'HexagonalDomainLayerSpec.fromJson expose une trace détaillée (section, index, type reçu et aperçu)',
+      () {
+        expect(
+          () => HexagonalDomainLayerSpec.fromJson(<String, Object?>{
+            'invariants': <Object?>['Montant strictement positif'],
+          }),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('domainLayer.invariants[0]'),
+                contains('DomainInvariantSpec invalide'),
+                contains('objet JSON attendu'),
+                contains('reçu String'),
+                contains('Montant strictement positif'),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'normalise les variantes IA (domainLayer/businessRules en chaînes, alias outbound/VO/UC/endpoints) et trace précisément les entrées invalides',
+      () {
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'index.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.index',
+              'schemaVersion': '1.0',
+              'audit': <String, Object?>{
+                'repository': 'app-oms',
+                'suggestedDomainName': 'OMS Ventes',
+                'suggestedDomainCode': 'oms-sales',
+              },
+            }),
+            'value-objects.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.value_objects',
+              'schemaVersion': '1.0',
+              'valueObjects': <Object?>[
+                <String, Object?>{
+                  'technicalName': 'EmailAddress',
+                  'displayName': 'Adresse email',
+                  'kind': 'scalar',
+                  'primitiveType': 'email',
+                  'validationRules': <String>[
+                    'Format email valide',
+                    'Mise en minuscules',
+                  ],
+                },
+              ],
+            }),
+            'models-contracts.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.models_contracts',
+              'schemaVersion': '1.0',
+              'contracts': <Object?>[
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'model',
+                  'technicalName': 'Sale',
+                  'displayName': 'Vente / Commande',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'email',
+                      'type': 'vo',
+                      'voRef': 'EmailAddress',
+                      'required': true,
+                    },
+                    <String, Object?>{
+                      'name': 'items',
+                      'type': 'ref',
+                      'refTarget': 'SaleItem',
+                      'required': true,
+                    },
+                  ],
+                  'businessRules': <Object?>[
+                    'RG-001',
+                    'RG-002 : Montant total positif',
+                  ],
+                  'domainLayer': <String, Object?>{
+                    'invariants': <Object?>[
+                      'Clé unique composite (orderId, institutionId)',
+                      42,
+                    ],
+                    'stateChanges': <Object?>['updateSaleStatus()'],
+                    'queries': <Object?>['isChargeRequest()'],
+                    'policyServices': <Object?>[
+                      'CreateSaleData.verifyCompatibility()',
+                    ],
+                    'factories': <Object?>['CreateSaleData.cleanData()'],
+                    'domainEvents': <Object?>['SaleCreatedEvent'],
+                    'persistencePolicy': <String, Object?>{
+                      'repositoryPortName': 'SaleDalInterface',
+                      'portMethods': <Object?>['create', 'findById'],
+                    },
+                  },
+                },
+              ],
+            }),
+            'outbound-mapping.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.outbound_mapping',
+              'schemaVersion': '1.0',
+              'calls': <Object?>[
+                <String, Object?>{
+                  'group': 'sage',
+                  'method': 'POST',
+                  'path': '/v1/invoices',
+                  'title': 'Créer facture Sage',
+                  'requestMappings': <Object?>[
+                    <String, Object?>{
+                      'sourceField': 'sale.id',
+                      'targetField': 'body.reference',
+                      'transformation': 'formatId(sale.id)',
+                    },
+                    <String, Object?>{'badKeyOnly': 'x'},
+                  ],
+                  'responseMappings': <Object?>[
+                    <String, Object?>{
+                      'sourceField': '200.invoiceId',
+                      'targetField': 'sale.invoiceId',
+                      'transformation': 'direct',
+                    },
+                  ],
+                  'errorMappings': <Object?>[
+                    <String, Object?>{
+                      'externalError': 'HTTP 409',
+                      'domainErrorName': 'InvoiceAlreadyExists',
+                      'fallbackStrategy': 'Fail fast',
+                    },
+                    <String, Object?>{'unexpected': 'y'},
+                  ],
+                },
+              ],
+            }),
+            'usecases-orchestration.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.usecases_orchestration',
+              'schemaVersion': '1.0',
+              'cartography': <Object?>[
+                <String, Object?>{
+                  'boundedContext': 'commandes',
+                  'useCaseIds': <String>['UC-001'],
+                },
+              ],
+              'useCases': <Object?>[
+                <String, Object?>{
+                  'id': 'UC-001',
+                  'name': 'CreateSale',
+                  'boundedContext': 'commandes',
+                  'cqrsType': 'command',
+                  'triggerInputs': <String, Object?>{
+                    'orderId': 'string',
+                    'institutionId': 'InstitutionIdEnum',
+                  },
+                  'outputs': <String, Object?>{'saleId': 'uuid'},
+                },
+              ],
+              'sagas': <Object?>[
+                <String, Object?>{
+                  'id': 'SAGA-001',
+                  'name': 'OrderLifecycleSaga',
+                  'boundedContext': 'commandes',
+                },
+              ],
+            }),
+            'inbound-endpoints.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.inbound_endpoints',
+              'schemaVersion': '1.0',
+              'endpoints': <Object?>[
+                <String, Object?>{
+                  'name': 'Create Sale',
+                  'summary': 'Crée une vente',
+                  'method': 'POST',
+                  'path': '/v1/sales',
+                  'security': <String, Object?>{
+                    'type': 'none_in_app',
+                    'note': 'Gateway perimeter',
+                  },
+                  'requestSource': 'body:\n  orderId: string!\n',
+                  'responsesSource': '201:\n  id: string!\n',
+                },
+              ],
+            }),
+          },
+        );
+
+        // Les 3 entrées réellement invalides génèrent des traces détaillées (index + type/clés reçues)
+        expect(bundle.warnings, hasLength(3));
+        expect(
+          bundle.warnings[0],
+          allOf(
+            contains('Couche Domain de « Sale » — invariants[2] ignoré'),
+            contains('reçu int (42)'),
+          ),
+        );
+        expect(
+          bundle.warnings[1],
+          allOf(
+            contains('requestMappings[2] ignorée'),
+            contains('clés reçues : badKeyOnly'),
+          ),
+        );
+        expect(
+          bundle.warnings[2],
+          allOf(
+            contains('errorMappings[2] ignorée'),
+            contains('clés reçues : unexpected'),
+          ),
+        );
+
+        // Toutes les données valides sont préservées et normalisées
+        expect(bundle.valueObjects.single.spec.name, 'Adresse email');
+        expect(
+          bundle.valueObjects.single.spec.constraints,
+          contains('Format email valide'),
+        );
+        final sale = bundle.contracts.single;
+        expect(sale.title, 'Vente / Commande');
+        expect(sale.object.attributes[0].valueObjectId, 'EmailAddress');
+        expect(sale.object.attributes[1].referenceObjectId, 'SaleItem');
+        expect(sale.businessRules, hasLength(2));
+        expect(sale.businessRules[0].code, 'RG-001');
+        expect(sale.businessRules[1].code, 'RG-002');
+        expect(sale.businessRules[1].title, 'Montant total positif');
+        expect(sale.domainLayer, isNotNull);
+        expect(sale.domainLayer!.invariants, hasLength(1));
+        expect(sale.domainLayer!.stateChanges, hasLength(1));
+        expect(sale.domainLayer!.queries, hasLength(1));
+        expect(sale.domainLayer!.policyServices, hasLength(1));
+        expect(sale.domainLayer!.factories, hasLength(1));
+        expect(sale.domainLayer!.domainEvents, hasLength(1));
+        expect(sale.domainLayer!.persistencePolicy.portMethods, hasLength(2));
+
+        expect(bundle.outboundCalls.single.mappingsCount, 3);
+        expect(bundle.orchestration.cartography.single.useCaseCodes, [
+          'UC-001',
+        ]);
+        expect(bundle.orchestration.useCases.single.code, 'UC-001');
+        expect(bundle.orchestration.useCases.single.triggerInputs, hasLength(2));
+        expect(bundle.orchestration.useCases.single.outputs, hasLength(1));
+        expect(bundle.orchestration.sagas.single.code, 'SAGA-001');
+        expect(bundle.orchestration.sagas.single.boundedContexts, ['commandes']);
+        expect(bundle.inboundEndpoints.single.title, 'Create Sale');
+        expect(bundle.inboundEndpoints.single.security, 'public');
+
+        // Import complet sans erreur dans le catalogue Design
+        final merged = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(),
+        );
+        final domain = merged.catalog.domains.single;
+        expect(domain.outboundMappings!.calls, hasLength(1));
+        final outDetails = domain.outboundMappings!.detailsFor(
+          domain.outboundMappings!.calls.single.id,
+        );
+        expect(outDetails.requestMappings.single.sourcePath, 'sale.id');
+        expect(outDetails.requestMappings.single.targetPath, 'body.reference');
+        expect(
+          outDetails.requestMappings.single.transformExpression,
+          'formatId(sale.id)',
+        );
+        expect(outDetails.responseMappings.single.sourcePath, '200.invoiceId');
+        expect(
+          outDetails.errorMappings.single.externalStatusOrCode,
+          'HTTP 409',
+        );
+        expect(domain.inboundEndpoints!.endpoints, hasLength(1));
+      },
+    );
+
+    test(
+      'prompt Reverse Design inclut les règles strictes de conformité JSON et impose les technicalName anglais du code',
+      () {
+        final prompt = buildReverseDesignBackendPrompt(
+          specBusinessObjects: const <String>[
+            'VenteCommandeSale (Vente / Commande (Sale))',
+          ],
+        );
+        expect(prompt, contains('JAMAIS'));
+        expect(prompt, contains('"sourcePath"'));
+        expect(prompt, contains('"externalStatusOrCode"'));
+        expect(prompt, contains('domainLayer'));
+        expect(prompt, contains('businessRules'));
+        expect(prompt, contains('`"security"` DOIT être une **CHAÎNE simple**'));
+        expect(prompt, contains('en anglais uniquement'));
+        expect(prompt, contains('NE recopie JAMAIS un `technicalName` français'));
+      },
+    );
+
+    test(
+      'réconcilie SpecOriginBaseline sur un contrat anglais (Sale) face à un objet Spec bilingue (Vente / Commande (Sale))',
+      () {
+        final now = DateTime.utc(2026, 1, 1);
+        final specProject = SpecForgeProject(
+          id: 'proj_oms',
+          name: 'OMS',
+          initialIdea: 'Gestion des ventes',
+          createdAt: now,
+          updatedAt: now,
+          businessObjects: <BusinessObjectSpec>[
+            BusinessObjectSpec(
+              id: 'obj_so_sale',
+              name: 'Vente / Commande (Sale)',
+              technicalName: 'VenteCommandeSale',
+            ),
+          ],
+        );
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'index.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.index',
+              'schemaVersion': '1.0',
+              'audit': <String, Object?>{
+                'repository': 'app-oms',
+                'suggestedDomainName': 'OMS',
+                'suggestedDomainCode': 'oms',
+              },
+            }),
+            'models-contracts.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.models_contracts',
+              'schemaVersion': '1.0',
+              'contracts': <Object?>[
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'model',
+                  'technicalName': 'Sale',
+                  'title': 'Vente / Commande',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'orderId',
+                      'type': 'string',
+                      'required': true,
+                    },
+                  ],
+                },
+              ],
+            }),
+          },
+        );
+        final merged = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(
+            linkSpecOriginBaselines: true,
+          ),
+          referenceSpecProject: specProject,
+        );
+        expect(merged.stats.specBaselinesLinked, 1);
+        final saleNode = merged.catalog.domains.single.contracts!.groups
+            .expand((g) => g.children)
+            .single;
+        expect(
+          merged
+              .catalog
+              .domains
+              .single
+              .contracts!
+              .details[saleNode.id]
+              ?.specOrigin
+              ?.specObjectId,
+          'obj_so_sale',
+        );
+      },
+    );
+
+    testWidgets(
+      'ReverseDesignBackendView permet de déplier tous les avertissements au-delà des 8 premiers et propose la copie',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 950));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(),
+        );
+        addTearDown(controller.dispose);
+
+        final warnings = List<String>.generate(
+          12,
+          (i) => 'Avertissement détaillé numéro ${i + 1}',
+        );
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          _sampleMultiFiles(),
+          extraWarnings: warnings,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ReverseDesignBackendView(
+                controller: controller,
+                initialBundle: bundle,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Étape 1 -> Étape 2
+        final nextToImport = find.byKey(
+          const ValueKey('reverse-design-backend-next-to-import'),
+        );
+        await tester.ensureVisible(nextToImport);
+        await tester.pumpAndSettle();
+        await tester.tap(nextToImport);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Avertissements de chargement (12)'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('rev-be-copy-warnings')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('rev-be-toggle-warnings')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Avertissement détaillé numéro 12'), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('rev-be-toggle-warnings')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Avertissement détaillé numéro 12'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    test(
+      'normalise constraints Map, array->isArray et exemples composites sur VO et Contrats',
+      () {
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'value-objects.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.value_objects',
+              'schemaVersion': '1.0',
+              'valueObjects': <Object?>[
+                <String, Object?>{
+                  'scope': 'shared',
+                  'technicalName': 'MonetaryAmount',
+                  'name': 'Montant monétaire',
+                  'kind': 'composite',
+                  'fields': <Object?>[
+                    <String, Object?>{
+                      'name': 'amount',
+                      'type': 'number',
+                      'required': true,
+                      'constraints': <String, Object?>{'min': 0},
+                    },
+                    <String, Object?>{
+                      'name': 'currency',
+                      'type': 'string',
+                      'required': true,
+                      'constraints': <String, Object?>{
+                        'maxLength': 3,
+                        'default': 'EUR',
+                      },
+                    },
+                  ],
+                  'examples': <Object?>[
+                    <String, Object?>{'amount': 150.5, 'currency': 'EUR'},
+                  ],
+                },
+              ],
+            }),
+            'models-contracts.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.models_contracts',
+              'schemaVersion': '1.0',
+              'contracts': <Object?>[
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'model',
+                  'technicalName': 'Sale',
+                  'title': 'Vente',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'items',
+                      'type': 'string',
+                      'array': true,
+                      'required': true,
+                      'constraints': <String, Object?>{'minLength': 2},
+                    },
+                  ],
+                },
+              ],
+            }),
+          },
+        );
+
+        expect(bundle.warnings, isEmpty);
+        final vo = bundle.valueObjects.single.spec;
+        expect(vo.fields[0].schemaConstraints.minimum, 0);
+        expect(vo.fields[1].schemaConstraints.maxLength, 3);
+        expect(vo.fields[1].defaultValue, 'EUR');
+        expect(vo.examples.single.value, contains('150.5'));
+
+        final saleAttr = bundle.contracts.single.object.attributes.single;
+        expect(saleAttr.isArray, isTrue);
+        expect(saleAttr.schemaConstraints.minLength, 2);
+      },
+    );
+
+    test(
+      'validation réelle sur app-oms-main/reverse-design-backend si présent sur disque',
+      () async {
+        const realPath = r'C:\dev\src-illi\app-oms-main\reverse-design-backend';
+        if (!await Directory(realPath).exists()) return;
+
+        final bundle = await ReverseDesignBackendBundleLoader.loadFromPath(
+          realPath,
+        );
+        expect(
+          bundle.warnings.where((w) => w.contains('is not a subtype of type')),
+          isEmpty,
+        );
+        expect(
+          bundle.valueObjects.any((v) => v.spec.technicalName == 'AddressLocation'),
+          isTrue,
+        );
+        expect(
+          bundle.valueObjects.any((v) => v.spec.technicalName == 'MonetaryAmount'),
+          isTrue,
+        );
+        expect(
+          bundle.contracts.any((c) => c.technicalName == 'Sale'),
+          isTrue,
+        );
+        expect(
+          bundle.contracts.any((c) => c.technicalName == 'CreateSaleDto'),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'déduplique les systèmes externes via alias normalisés (ex. GcpPubSub -> Google Pub/Sub) et inclut le guidage dans le prompt',
+      () {
+        final prompt = buildReverseDesignBackendPrompt(
+          existingSystems: const <String>[
+            'google-pubsub | Google Pub/Sub | externalApp | vendor:Google Cloud',
+          ],
+        );
+        expect(
+          prompt,
+          contains('Réutilisation stricte des `serviceCode` & nommage canonique'),
+        );
+        expect(prompt, contains('GcpPubSub'));
+
+        final existing = DomainCatalog(
+          domains: const <FunctionalDomain>[
+            FunctionalDomain(
+              id: 'dom_oms',
+              domainCode: 'oms',
+              name: 'OMS',
+            ),
+            FunctionalDomain(
+              id: 'dom_infra',
+              domainCode: 'infra',
+              name: 'Infra Transverse',
+            ),
+          ],
+          microservices: const <Microservice>[
+            Microservice(
+              id: 'sys-pubsub',
+              domainId: 'dom_infra',
+              serviceCode: 'google-pubsub',
+              name: 'Google Pub/Sub',
+              kind: DomainSystemKind.externalApp,
+              vendor: 'Google Cloud',
+            ),
+          ],
+          boundedContexts: <BoundedContext>[
+            BoundedContext(
+              id: 'bc_oms',
+              domainId: 'dom_oms',
+              code: 'oms',
+              name: 'OMS',
+            ),
+          ],
+        );
+
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'outbound-mapping.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.outbound_mapping',
+              'schemaVersion': '1.0',
+              'calls': <Object?>[
+                <String, Object?>{
+                  'group': 'pubsub',
+                  'method': 'PUBLISH',
+                  'path': 'sales.events',
+                  'title': 'Publier un événement vente',
+                  'targetService': 'GcpPubSub',
+                  'outboundPortName': 'GcpPubSubPublisher',
+                  'outboundPortMethod': 'publishSaleEvent',
+                },
+              ],
+            }),
+          },
+        );
+
+        final imported = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: existing,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(
+            targetDomainId: 'dom_oms',
+            importValueObjects: false,
+            importModelsContracts: false,
+            importUseCaseOrchestration: false,
+            importInboundEndpoints: false,
+            importOutboundMappings: true,
+            syncOutboundDependencies: true,
+          ),
+        );
+
+        expect(imported.stats.servicesCreated, 0);
+        expect(imported.catalog.microservices, hasLength(1));
+        expect(imported.catalog.microservices.single.id, 'sys-pubsub');
+
+        final omsDomain = imported.catalog.domains.firstWhere(
+          (d) => d.id == 'dom_oms',
+        );
+        final call = omsDomain.outboundMappings!.calls.single;
+        expect(
+          omsDomain.outboundMappings!.detailsFor(call.id).targetServiceId,
+          'sys-pubsub',
+        );
+        expect(
+          imported.catalog.contextDependencies.single.targetSystemId,
+          'sys-pubsub',
+        );
       },
     );
   });

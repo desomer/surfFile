@@ -856,5 +856,128 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'ExampleMappingEditorView : les cartes exemples vertes affichent Étant donné / Quand / Alors sous forme de tuiles structurées',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+
+        final base = _buildSampleProject();
+        final project = base.copyWith(
+          exampleMappings: [
+            ExampleMapStory(
+              id: 'story_clauses',
+              code: 'EM-001',
+              title: 'Enrichissement commande',
+              targetObjectId: 'obj_cmd',
+              rules: [
+                ExampleMapRule(
+                  id: 'rule_clauses',
+                  title: 'Interdiction de modification',
+                  examples: [
+                    ExampleMapExample(
+                      id: 'ex_full',
+                      title: 'Refus si enrichissement terminé',
+                      kind: ExampleMapExampleKind.error,
+                      given: 'la commande C-0002001 est déjà validée',
+                      when: 'l’acheteur met à jour la commande',
+                      then: 'le système rejette avec ENHANCEMENT_ALREADY_DONE',
+                    ),
+                    ExampleMapExample(
+                      id: 'ex_boundary',
+                      title: 'Seuil exactement atteint',
+                      kind: ExampleMapExampleKind.boundary,
+                      when: 'l’acheteur soumet la valeur limite',
+                      then: 'le seuil est accepté',
+                    ),
+                    ExampleMapExample(
+                      id: 'ex_partial',
+                      title: 'Cas nominal',
+                      when: 'l’acheteur valide la commande',
+                      then: 'la commande passe à validée',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final store = _MemProjectStore()..seed(project);
+        final controller = SpecForgeController(
+          store: store,
+          glossaryStore: _MemGlossaryStore(),
+          modelDictionaryStore: _MemDictStore(),
+          domainCatalogStore: _MemDomainStore(),
+          enterpriseRateCardStore: _MemRateCardStore(),
+          workspaceStore: SpecWorkspaceStore(),
+          aiService: _FakeExampleMapperAi(),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(useMaterial3: true),
+            home: Scaffold(
+              body: ExampleMappingEditorView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('spec-em-clause-ex_full-given')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-em-clause-ex_full-when')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-em-clause-ex_full-then')),
+          findsOneWidget,
+        );
+        expect(find.text('Étant donné'), findsOneWidget);
+        expect(find.text('Quand'), findsNWidgets(3));
+        expect(find.text('Alors'), findsNWidgets(3));
+        expect(
+          find.text('la commande C-0002001 est déjà validée'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('le système rejette avec ENHANCEMENT_ALREADY_DONE'),
+          findsOneWidget,
+        );
+
+        // Couleurs des badges de catégorie : rouge (Erreur), orange (Borne / Limite), vert (Nominal).
+        Color badgeBgColor(String exId) {
+          final container = tester.widget<Container>(
+            find.byKey(ValueKey('spec-em-example-kind-badge-$exId')),
+          );
+          return (container.decoration! as BoxDecoration).color!;
+        }
+
+        expect(badgeBgColor('ex_full'), Colors.red.shade700);
+        expect(badgeBgColor('ex_boundary'), Colors.orange.shade800);
+        expect(badgeBgColor('ex_partial'), Colors.green.shade700);
+
+        // La clause vide `given` de ex_partial n'est pas rendue.
+        expect(
+          find.byKey(const ValueKey('spec-em-clause-ex_partial-given')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-em-clause-ex_partial-when')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-em-clause-ex_partial-then')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

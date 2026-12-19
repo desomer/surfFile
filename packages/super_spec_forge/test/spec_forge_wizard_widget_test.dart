@@ -1578,7 +1578,7 @@ Facture:
         ),
       );
 
-      // Vérifie les sections globales (urbaniste & architecte, conventions & gouvernance glossaire), le séparateur, puis les 3 sections avec le projet actif (backend -> frontend -> BFF).
+      // Vérifie les sections globales (urbaniste & architecte, conventions & gouvernance glossaire), le séparateur, puis les 3 sections concepteurs (backend -> frontend -> BFF).
       expect(find.text('Pour l’urbaniste & architecte'), findsOneWidget);
       expect(
         find.text('Pour l’urbaniste & architecte — DevisApp'),
@@ -1594,15 +1594,9 @@ Facture:
         ),
         findsOneWidget,
       );
-      expect(
-        find.text('Pour le concepteur backend — DevisApp'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('Pour le concepteur frontend — DevisApp'),
-        findsOneWidget,
-      );
-      expect(find.text('Pour le concepteur BFF — DevisApp'), findsOneWidget);
+      expect(find.text('Pour le concepteur backend'), findsOneWidget);
+      expect(find.text('Pour le concepteur frontend'), findsOneWidget);
+      expect(find.text('Pour le concepteur BFF'), findsOneWidget);
       expect(find.text('Glossaire d’entreprise'), findsNothing);
       final urbanHeaderDy = tester
           .getTopLeft(

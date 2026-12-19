@@ -512,5 +512,213 @@ void main() {
         expect(cleanedC4.components, isEmpty);
       },
     );
+
+    test(
+      'filtre par Bounded Context, Équipe, Type d’applicatif, Type C4, Pattern DDD, Mode d’échange, Type d’élément et Non rattachés',
+      () {
+        final base = _buildSampleCatalog();
+        final catalog = base.copyWith(
+          enterpriseCapabilities: [
+            ...base.enterpriseCapabilities,
+            EnterpriseCapability(
+              id: 'cap_orphan',
+              code: 'orphan-cap',
+              name: 'Capability Orpheline',
+              strategicType: CapabilityStrategicType.generic,
+              maturity: CapabilityMaturity.decommissioning,
+              ownerTeam: 'Squad Innovation',
+            ),
+          ],
+          contextMapRelations: [
+            ...base.contextMapRelations,
+            ContextMapRelation(
+              id: 'rel_sync_high',
+              upstreamContextId: 'bc_billing',
+              downstreamContextId: 'bc_orders',
+              relationType: DddRelationType.antiCorruptionLayer,
+              dependencyMode: ContextDependencyMode.syncApi,
+              criticality: ContextDependencyCriticality.high,
+            ),
+          ],
+        );
+
+        bool hasNodeTitle(PlanNode root, String title) {
+          if (root.title == title) return true;
+          return root.children.any((c) => hasNodeTitle(c, title));
+        }
+
+        // 1. Filtre Bounded Context (conserve les enfants de Commandes et exclut Facturation)
+        final byBc = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byDomain,
+          filter: const ArchitecturePlanFilter(
+            boundedContextIds: <String>{'bc_orders'},
+          ),
+        );
+        expect(hasNodeTitle(byBc.root, 'Commandes'), isTrue);
+        expect(hasNodeTitle(byBc.root, 'Orders API'), isTrue);
+        expect(hasNodeTitle(byBc.root, 'Facturation'), isFalse);
+
+        // 2. Filtre Équipe (héritage vers les applicatifs du BC)
+        final byTeam = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byDomain,
+          filter: const ArchitecturePlanFilter(
+            ownerTeams: <String>{'Squad Finance'},
+          ),
+        );
+        expect(hasNodeTitle(byTeam.root, 'Facturation'), isTrue);
+        expect(hasNodeTitle(byTeam.root, 'Billing API'), isTrue);
+        expect(hasNodeTitle(byTeam.root, 'Commandes'), isFalse);
+
+        // 3. Filtre Maturité
+        final byMaturity = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byCapability,
+          filter: const ArchitecturePlanFilter(
+            maturities: <CapabilityMaturity>{
+              CapabilityMaturity.decommissioning,
+            },
+          ),
+        );
+        expect(hasNodeTitle(byMaturity.root, 'Capability Orpheline'), isTrue);
+        expect(hasNodeTitle(byMaturity.root, 'Commerce Omnicanal'), isFalse);
+
+        // 4. Filtre Type d'applicatif + Classification DDD combinés
+        final byKind = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byDomain,
+          filter: const ArchitecturePlanFilter(
+            strategicTypes: <CapabilityStrategicType>{
+              CapabilityStrategicType.core,
+            },
+            systemKinds: <DomainSystemKind>{DomainSystemKind.webFront},
+          ),
+        );
+        expect(hasNodeTitle(byKind.root, 'Boutique Web'), isTrue);
+        expect(hasNodeTitle(byKind.root, 'Orders API'), isFalse);
+        expect(hasNodeTitle(byKind.root, 'Billing API'), isFalse);
+
+        // 5. Filtre Type C4
+        final byC4 = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byDomain,
+          filter: const ArchitecturePlanFilter(
+            c4ContainerKinds: <C4ContainerKind>{C4ContainerKind.apiService},
+          ),
+        );
+        expect(hasNodeTitle(byC4.root, 'Orders API'), isTrue);
+        expect(hasNodeTitle(byC4.root, 'Boutique Web'), isFalse);
+
+        // 6. Filtre Pattern DDD + Criticité sur les arêtes
+        final byEdge = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byDomain,
+          filter: const ArchitecturePlanFilter(
+            relationTypes: <DddRelationType>{
+              DddRelationType.antiCorruptionLayer,
+            },
+            criticalities: <ContextDependencyCriticality>{
+              ContextDependencyCriticality.high,
+            },
+          ),
+        );
+        expect(byEdge.edges, hasLength(1));
+        expect(byEdge.edges.single.id, 'edge_ddd_rel_sync_high');
+        expect(hasNodeTitle(byEdge.root, 'Commandes'), isTrue);
+        expect(hasNodeTitle(byEdge.root, 'Facturation'), isTrue);
+
+        // 7. Filtre Type d'élément (Agrégat uniquement)
+        final byNodeKind = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byDomain,
+          filter: const ArchitecturePlanFilter(
+            nodeKinds: <PlanNodeKind>{PlanNodeKind.aggregate},
+          ),
+        );
+        expect(hasNodeTitle(byNodeKind.root, 'Commande'), isTrue);
+        expect(hasNodeTitle(byNodeKind.root, 'Ligne de commande'), isFalse);
+        expect(hasNodeTitle(byNodeKind.root, 'Facturation'), isFalse);
+
+        // 8. Filtre Non rattachés
+        final byUnlinked = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byCapability,
+          filter: const ArchitecturePlanFilter(unlinkedOnly: true),
+        );
+        expect(hasNodeTitle(byUnlinked.root, 'Capability Orpheline'), isTrue);
+        expect(hasNodeTitle(byUnlinked.root, 'Commandes'), isFalse);
+
+        // 9. Choix multiples (OU intra-filtre, ET inter-filtres)
+        final multiStrategic = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byCapability,
+          filter: const ArchitecturePlanFilter(
+            strategicTypes: <CapabilityStrategicType>{
+              CapabilityStrategicType.core,
+              CapabilityStrategicType.supporting,
+            },
+          ),
+        );
+        expect(hasNodeTitle(multiStrategic.root, 'Commerce Omnicanal'), isTrue);
+        expect(hasNodeTitle(multiStrategic.root, 'Facturation'), isTrue);
+        expect(
+          hasNodeTitle(multiStrategic.root, 'Capability Orpheline'),
+          isFalse,
+        );
+
+        final multiDomainsAndTeams = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byDomain,
+          filter: const ArchitecturePlanFilter(
+            domainIds: <String>{'dom_sales', 'dom_billing'},
+            ownerTeams: <String>{'Squad Checkout', 'Squad Finance'},
+            systemKinds: <DomainSystemKind>{
+              DomainSystemKind.webFront,
+              DomainSystemKind.microservice,
+            },
+          ),
+        );
+        expect(hasNodeTitle(multiDomainsAndTeams.root, 'Boutique Web'), isTrue);
+        expect(hasNodeTitle(multiDomainsAndTeams.root, 'Orders API'), isTrue);
+        expect(hasNodeTitle(multiDomainsAndTeams.root, 'Billing API'), isTrue);
+
+        final multiRelations = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byDomain,
+          filter: const ArchitecturePlanFilter(
+            relationTypes: <DddRelationType>{
+              DddRelationType.customerSupplier,
+              DddRelationType.antiCorruptionLayer,
+            },
+          ),
+        );
+        expect(multiRelations.edges, hasLength(2));
+
+        final multiNodeKinds = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: PlanGroupingMode.byDomain,
+          filter: const ArchitecturePlanFilter(
+            nodeKinds: <PlanNodeKind>{
+              PlanNodeKind.aggregate,
+              PlanNodeKind.entity,
+            },
+          ),
+        );
+        expect(hasNodeTitle(multiNodeKinds.root, 'Commande'), isTrue);
+        expect(hasNodeTitle(multiNodeKinds.root, 'Ligne de commande'), isTrue);
+        expect(hasNodeTitle(multiNodeKinds.root, 'Facturation'), isFalse);
+
+        // 10. Sanitization multi-choix : conserve les BC compatibles et retire les incompatibles
+        final sanitized = const ArchitecturePlanFilter(
+          domainIds: <String>{'dom_sales', 'dom_unknown'},
+          boundedContextIds: <String>{'bc_orders', 'bc_billing'},
+          ownerTeams: <String>{'squad finance', 'inconnue'},
+        ).sanitizedFor(catalog);
+        expect(sanitized.domainIds, <String>{'dom_sales'});
+        expect(sanitized.boundedContextIds, <String>{'bc_orders'});
+        expect(sanitized.ownerTeams, <String>{'Squad Finance'});
+      },
+    );
   });
 }

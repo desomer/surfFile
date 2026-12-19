@@ -262,12 +262,14 @@ abstract final class ContextMapSyncService {
           );
           addedEvents++;
         } else {
+          final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(ep);
+          final protoLabel = isGraphQl ? 'GraphQL' : 'REST';
           final key = '$method $path';
           final exists = targetBc.exposedApis.any(
             (a) =>
                 a.linkedInboundEndpointName == ep.id ||
                 '${a.protocol} ${a.endpoint}'.toLowerCase() ==
-                    'rest $path'.toLowerCase() ||
+                    '${protoLabel.toLowerCase()} $path'.toLowerCase() ||
                 a.name.toLowerCase() == key.toLowerCase(),
           );
           if (exists) continue;
@@ -281,8 +283,10 @@ abstract final class ContextMapSyncService {
                 ExposedApiSpec(
                   id: 'api_${shortid.generate()}',
                   name: apiName,
-                  protocol: 'REST',
-                  endpoint: '$method $path',
+                  protocol: protoLabel,
+                  endpoint: isGraphQl
+                      ? '${details.effectiveGraphQlEndpoint} ($method $path)'
+                      : '$method $path',
                   description: details.description,
                   ownerServiceId: details.serviceId,
                   linkedInboundEndpointName: ep.id,
@@ -307,6 +311,7 @@ abstract final class ContextMapSyncService {
         );
         if (sourceBc == null) continue;
         final isAsync = DomainOutboundMappings.isAsyncCall(call);
+        final isGraphQl = DomainOutboundMappings.isGraphQlCall(call);
         final path = DomainOutboundMappings.pathOf(call);
         final method = DomainOutboundMappings.methodOf(call);
 
@@ -376,7 +381,7 @@ abstract final class ContextMapSyncService {
                     ? (details.asyncProtocol.isNotEmpty
                           ? details.asyncProtocol
                           : 'AsyncAPI')
-                    : 'REST / HTTP',
+                    : (isGraphQl ? 'GraphQL' : 'REST / HTTP'),
                 contractOrEvent: details.title.trim().isNotEmpty
                     ? details.title.trim()
                     : '$method $path',

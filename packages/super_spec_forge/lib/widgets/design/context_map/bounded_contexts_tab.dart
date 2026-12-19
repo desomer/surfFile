@@ -1449,6 +1449,9 @@ class BoundedContextsTab extends StatelessWidget {
     if (proto == 'rest' || proto == 'http' || proto == 'https') {
       return 'rest';
     }
+    if (proto.contains('graphql') || proto == 'gql') {
+      return 'graphql';
+    }
     if (proto.contains('async') ||
         proto.contains('kafka') ||
         proto.contains('pubsub') ||
@@ -1602,8 +1605,10 @@ class BoundedContextsTab extends StatelessWidget {
         final detail = doc.detailsFor(ep.id);
         if (!detail.matchesService(serviceId)) continue;
         final isAsync = DomainInboundEndpoints.isAsyncEndpoint(ep);
-        if (protocolFilter == 'rest' && isAsync) continue;
+        final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(ep);
+        if (protocolFilter == 'rest' && (isAsync || isGraphQl)) continue;
         if (protocolFilter == 'asyncapi' && !isAsync) continue;
+        if (protocolFilter == 'graphql' && !isGraphQl) continue;
         if (DomainInboundEndpoints.pathOf(ep).toLowerCase().contains(q) ||
             DomainInboundEndpoints.openApiPathOf(ep)
                 .toLowerCase()
@@ -1639,8 +1644,10 @@ class BoundedContextsTab extends StatelessWidget {
         final detail = doc.detailsFor(call.id);
         if (!detail.matchesService(serviceId)) continue;
         final isAsync = DomainOutboundMappings.isAsyncCall(call);
-        if (protocolFilter == 'rest' && isAsync) continue;
+        final isGraphQl = DomainOutboundMappings.isGraphQlCall(call);
+        if (protocolFilter == 'rest' && (isAsync || isGraphQl)) continue;
         if (protocolFilter == 'asyncapi' && !isAsync) continue;
+        if (protocolFilter == 'graphql' && !isGraphQl) continue;
         final targetSvc = catalog.serviceById(detail.targetServiceId);
         if (DomainOutboundMappings.pathOf(call).toLowerCase().contains(q) ||
             (groupName ?? '').toLowerCase().contains(q) ||

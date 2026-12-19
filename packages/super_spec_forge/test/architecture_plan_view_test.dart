@@ -218,7 +218,19 @@ void main() {
           groupingToggle.selected,
           <PlanGroupingMode>{PlanGroupingMode.byCapability},
         );
+        final depthDropdown = tester.widget<DropdownButton<PlanZoomDepth>>(
+          find.byKey(const ValueKey('plan-depth-dropdown')),
+        );
+        expect(depthDropdown.value, PlanZoomDepth.l1DomainsCapabilities);
         expect(find.text('Pilotage FinOps'), findsWidgets);
+        expect(find.text('Allocation'), findsNothing);
+
+        // Passer au niveau L3 pour afficher et explorer les Bounded Contexts
+        await tester.tap(find.byKey(const ValueKey('plan-depth-dropdown')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(PlanZoomDepth.l3Applications.label).last);
+        await tester.pumpAndSettle();
+
         expect(find.text('Allocation'), findsWidgets);
 
         // Drill-down sur le Bounded Context Allocation
@@ -276,6 +288,12 @@ void main() {
         expect(find.text('100%'), findsOneWidget);
         expect(find.text('POST /allocations'), findsNothing);
 
+        // Passer au palier L3 pour afficher la boîte applicative
+        await tester.tap(find.byKey(const ValueKey('plan-depth-dropdown')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(PlanZoomDepth.l3Applications.label).last);
+        await tester.pumpAndSettle();
+
         // 1. Molette SANS Ctrl : zoom visuel +10 % centré sur la boîte survolée
         final appFinder = find.byKey(
           const ValueKey(
@@ -327,6 +345,28 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('100%'), findsOneWidget);
         expect(find.text('POST /allocations'), findsNothing);
+
+        // Dézoom sous 100 % par bouton (-10 %) puis par molette vers le bas (-10 %)
+        await tester.tap(find.byKey(const ValueKey('plan-zoom-out-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('90%'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('plan-zoom-out-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('80%'), findsOneWidget);
+
+        final zoomOutHoverPos =
+            tester.getTopLeft(appFinder) + const Offset(12, 12);
+        await tester.sendEventToBinding(pointer.hover(zoomOutHoverPos));
+        await tester.pump();
+        await tester.sendEventToBinding(pointer.scroll(const Offset(0, 120)));
+        await tester.pumpAndSettle();
+        expect(find.text('70%'), findsOneWidget);
+
+        // Retour à 100 % avant le test de zoom sémantique
+        await tester.tap(find.byKey(const ValueKey('plan-zoom-reset-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('100%'), findsOneWidget);
 
         // 2. Molette AVEC Ctrl : zoom sémantique L3 → L4 sans changer le zoom visuel (100 %)
         final appCenterBeforeSemantic = tester.getCenter(appFinder);
@@ -400,6 +440,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Pilotage FinOps'), findsWidgets);
+
+        // Passer au niveau L3 pour afficher les Bounded Contexts
+        await tester.tap(find.byKey(const ValueKey('plan-depth-dropdown')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(PlanZoomDepth.l3Applications.label).last);
+        await tester.pumpAndSettle();
 
         // Sélectionner le Bounded Context
         await tester.tap(
@@ -610,6 +656,533 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Nouveau flux C4'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanFilterBar s’affiche au-dessus du fil d’Ariane et gère filtres principaux, Plus de filtres, chips actifs et réinitialisation',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitecturePlanView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final filterBarFinder = find.byKey(const ValueKey('plan-filter-bar'));
+        final breadcrumbFinder = find.byKey(
+          const ValueKey('plan-breadcrumb-bar'),
+        );
+        expect(filterBarFinder, findsOneWidget);
+        expect(breadcrumbFinder, findsOneWidget);
+
+        // La barre de filtres est placée strictement AU-DESSUS du fil d'Ariane
+        final filterBarBottom = tester.getBottomLeft(filterBarFinder).dy;
+        final breadcrumbTop = tester.getTopLeft(breadcrumbFinder).dy;
+        expect(filterBarBottom, lessThanOrEqualTo(breadcrumbTop));
+
+        // Filtres principaux visibles (recherche, Domaine, Bounded Context, Classification DDD, Équipe, Plus de filtres)
+        expect(find.byKey(const ValueKey('plan-search-field')), findsOneWidget);
+        expect(find.text('Domaine'), findsOneWidget);
+        expect(find.text('Bounded Context'), findsOneWidget);
+        expect(find.text('Classification DDD'), findsOneWidget);
+        expect(find.text('Équipe'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('plan-more-filters-btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('plan-advanced-filters-row')),
+          findsNothing,
+        );
+
+        // Déplier « Plus de filtres »
+        await tester.tap(find.byKey(const ValueKey('plan-more-filters-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-advanced-filters-row')),
+          findsOneWidget,
+        );
+        expect(find.text('Maturité'), findsOneWidget);
+        expect(find.text('Pattern DDD'), findsOneWidget);
+        expect(find.text('Mode d’échange'), findsOneWidget);
+        expect(find.text('Criticité'), findsOneWidget);
+        expect(find.text('Type d’applicatif'), findsOneWidget);
+        expect(find.text('Type C4'), findsOneWidget);
+        expect(find.text('Type d’élément'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('plan-unlinked-filter')),
+          findsOneWidget,
+        );
+
+        // Activer le filtre « Non rattachés », replier la 2e ligne et vérifier le chip actif
+        await tester.tap(find.byKey(const ValueKey('plan-unlinked-filter')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-reset-filters-btn')),
+          findsOneWidget,
+        );
+        expect(find.text('Plus de filtres (1)'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('plan-more-filters-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-active-advanced-chips')),
+          findsOneWidget,
+        );
+
+        // Réinitialiser tous les filtres
+        await tester.tap(find.byKey(const ValueKey('plan-reset-filters-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-reset-filters-btn')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('plan-active-advanced-chips')),
+          findsNothing,
+        );
+        expect(find.text('Pilotage FinOps'), findsWidgets);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanFilterBar coche tout quand "Tous" est actif, expose Tout cocher / Tout décocher et gère les choix multiples',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitecturePlanView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        bool? checkboxValueFor(String key) {
+          final item = find.byKey(ValueKey(key));
+          final checkbox = tester.widget<Checkbox>(
+            find.descendant(of: item, matching: find.byType(Checkbox)),
+          );
+          return checkbox.value;
+        }
+
+        // 1. Ouvrir Classification DDD (« Toutes ») : toutes les cases doivent être cochées
+        await tester.tap(find.byKey(const ValueKey('plan-strategic-filter')));
+        await tester.pumpAndSettle();
+
+        expect(checkboxValueFor('plan-strategic-filter-all'), isTrue);
+        expect(checkboxValueFor('plan-strategic-option-core'), isTrue);
+        expect(checkboxValueFor('plan-strategic-option-supporting'), isTrue);
+        expect(checkboxValueFor('plan-strategic-option-generic'), isTrue);
+
+        // 2. Raccourci « Tout décocher » : toutes les cases passent à false et le menu reste ouvert
+        await tester.tap(
+          find.byKey(const ValueKey('plan-strategic-uncheck-all')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(checkboxValueFor('plan-strategic-filter-all'), isFalse);
+        expect(checkboxValueFor('plan-strategic-option-core'), isFalse);
+        expect(checkboxValueFor('plan-strategic-option-supporting'), isFalse);
+        expect(checkboxValueFor('plan-strategic-option-generic'), isFalse);
+
+        // Cocher 2 options sans rouvrir le menu
+        await tester.tap(
+          find.byKey(const ValueKey('plan-strategic-option-core')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plan-strategic-option-supporting')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(checkboxValueFor('plan-strategic-filter-all'), isNull);
+        expect(checkboxValueFor('plan-strategic-option-core'), isTrue);
+        expect(checkboxValueFor('plan-strategic-option-supporting'), isTrue);
+        expect(checkboxValueFor('plan-strategic-option-generic'), isFalse);
+        expect(
+          find.byKey(const ValueKey('plan-strategic-count-badge')),
+          findsOneWidget,
+        );
+        expect(find.text('Core, Supporting'), findsOneWidget);
+        expect(find.text('Réinitialiser (2)'), findsOneWidget);
+
+        // 3. Raccourci « Tout cocher » : recoche tout, réinitialise le filtre et garde le menu ouvert
+        await tester.tap(
+          find.byKey(const ValueKey('plan-strategic-check-all')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(checkboxValueFor('plan-strategic-filter-all'), isTrue);
+        expect(checkboxValueFor('plan-strategic-option-generic'), isTrue);
+        expect(
+          find.byKey(const ValueKey('plan-reset-filters-btn')),
+          findsNothing,
+        );
+
+        // Décocher une option directement depuis « Toutes » ne garde que les autres
+        await tester.tap(
+          find.byKey(const ValueKey('plan-strategic-option-generic')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Core, Supporting'), findsOneWidget);
+        expect(find.text('Réinitialiser (2)'), findsOneWidget);
+
+        // Fermer et réinitialiser via l'en-tête « Toutes »
+        await tester.tap(
+          find.byKey(const ValueKey('plan-strategic-filter-all')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-reset-filters-btn')),
+          findsNothing,
+        );
+
+        // 4. Déplier Plus de filtres : vérifier Type d'élément (« Tous les éléments » => tout coché)
+        await tester.tap(find.byKey(const ValueKey('plan-more-filters-btn')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('plan-node-kind-filter')));
+        await tester.pumpAndSettle();
+        expect(checkboxValueFor('plan-node-kind-filter-all'), isTrue);
+        expect(checkboxValueFor('plan-node-kind-option-domain'), isTrue);
+        expect(checkboxValueFor('plan-node-kind-option-capability'), isTrue);
+        expect(
+          find.byKey(const ValueKey('plan-node-kind-check-all')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('plan-node-kind-uncheck-all')),
+          findsOneWidget,
+        );
+        // Fermer Type d'élément via l'en-tête
+        await tester.tap(
+          find.byKey(const ValueKey('plan-node-kind-filter-all')),
+        );
+        await tester.pumpAndSettle();
+
+        // 5. Maturité : Tout décocher, cocher 2 maturités, replier et supprimer un seul chip
+        await tester.tap(find.byKey(const ValueKey('plan-maturity-filter')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plan-maturity-uncheck-all')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plan-maturity-option-target')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plan-maturity-option-existing')),
+        );
+        await tester.pumpAndSettle();
+
+        // Fermer le menu en recliquant le bouton trigger
+        await tester.tap(find.byKey(const ValueKey('plan-maturity-filter')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Plus de filtres (2)'), findsOneWidget);
+
+        // Replier la ligne avancée : 2 chips distincts s'affichent
+        await tester.tap(find.byKey(const ValueKey('plan-more-filters-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Maturité : ${CapabilityMaturity.target.label}'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Maturité : ${CapabilityMaturity.existing.label}'),
+          findsOneWidget,
+        );
+
+        // Supprimer uniquement le chip Cible -> il reste Existante (1)
+        final targetChip = find.widgetWithText(
+          InputChip,
+          'Maturité : ${CapabilityMaturity.target.label}',
+        );
+        await tester.tap(
+          find.descendant(of: targetChip, matching: find.byIcon(Icons.clear)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Plus de filtres (1)'), findsOneWidget);
+        expect(
+          find.text('Maturité : ${CapabilityMaturity.target.label}'),
+          findsNothing,
+        );
+        expect(
+          find.text('Maturité : ${CapabilityMaturity.existing.label}'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      'PlanViewProfile sérialise ses filtres et persiste via DomainCatalogStore',
+      () async {
+        final tmpDir = await Directory.systemTemp.createTemp(
+          'spec_forge_plan_profiles_',
+        );
+        addTearDown(() async {
+          if (await tmpDir.exists()) {
+            await tmpDir.delete(recursive: true);
+          }
+        });
+
+        final profile = PlanViewProfile(
+          id: 'prof_core_l2',
+          name: 'Vue Core L2',
+          description: 'Suivi trimestriel des domaines Core',
+          groupingMode: PlanGroupingMode.byDomain,
+          zoomDepth: PlanZoomDepth.l2BoundedContexts,
+          filters: const ArchitecturePlanFilter(
+            searchQuery: 'budget',
+            domainIds: {'dom_it'},
+            boundedContextIds: {'bc_alloc'},
+            strategicTypes: {CapabilityStrategicType.core},
+            ownerTeams: {'Squad FinOps'},
+            maturities: {CapabilityMaturity.existing},
+            nodeKinds: {PlanNodeKind.boundedContext},
+            unlinkedOnly: true,
+          ),
+          activeFlowId: 'flow_alloc',
+          focusNodeId: 'plan_dom_dom_it',
+          showEdges: false,
+          hideEmptyContainers: true,
+          inspectorVisible: false,
+          zoomScale: 1.25,
+          isDefault: true,
+          updatedAt: DateTime.utc(2026, 12, 17, 18, 0),
+        );
+
+        final roundTripped = PlanViewProfile.fromJson(profile.toJson());
+        expect(roundTripped, profile);
+
+        final store = DomainCatalogStore(tmpDir);
+        final catalog = _samplePlanCatalog().copyWith(
+          planViewProfiles: [profile],
+        );
+        await store.save(catalog);
+
+        final loaded = await store.load();
+        expect(loaded.planViewProfiles, [profile]);
+        final profilesFile = File(
+          '${tmpDir.path}${Platform.pathSeparator}domains'
+          '${Platform.pathSeparator}architecture'
+          '${Platform.pathSeparator}plan_view_profiles.json',
+        );
+        expect(profilesFile.existsSync(), isTrue);
+      },
+    );
+
+    testWidgets(
+      'PlanViewProfilesControl sauvegarde, recharge, met à jour, charge par défaut et supprime les profils de vue',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1600, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitecturePlanView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Le bouton Profils est positionné entre Masquer vides et le zoom (-)
+        final hideEmptyRect = tester.getRect(
+          find.byKey(const ValueKey('plan-hide-empty-toggle')),
+        );
+        final profilesBtnFinder = find.byKey(
+          const ValueKey('plan-view-profiles-btn'),
+        );
+        final zoomOutRect = tester.getRect(
+          find.byKey(const ValueKey('plan-zoom-out-btn')),
+        );
+        expect(profilesBtnFinder, findsOneWidget);
+        final profilesRect = tester.getRect(profilesBtnFinder);
+        expect(profilesRect.left, greaterThanOrEqualTo(hideEmptyRect.right));
+        expect(profilesRect.right, lessThanOrEqualTo(zoomOutRect.left));
+
+        // Configurer une vue personnalisée : Par Domaine, L3, Masquer vides, sans Flux, zoom 110%
+        await tester.tap(find.text('Par Domaine'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('plan-depth-dropdown')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(PlanZoomDepth.l3Applications.label).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('plan-edges-toggle')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('plan-hide-empty-toggle')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('plan-zoom-in-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('110%'), findsOneWidget);
+
+        // Ouvrir le popover Profils et enregistrer la vue (profil par défaut coché par défaut car liste vide)
+        await tester.tap(profilesBtnFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plan-profile-save-new-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey('plan-profile-name-field')),
+          'Vue Domaine L3',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('plan-profile-description-field')),
+          'Revue architecture domaine',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('plan-profile-dialog-save-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.domainCatalog.planViewProfiles, hasLength(1));
+        final saved = controller.domainCatalog.planViewProfiles.first;
+        expect(saved.name, 'Vue Domaine L3');
+        expect(saved.groupingMode, PlanGroupingMode.byDomain);
+        expect(saved.zoomDepth, PlanZoomDepth.l3Applications);
+        expect(saved.showEdges, isFalse);
+        expect(saved.hideEmptyContainers, isTrue);
+        expect(saved.zoomScale, closeTo(1.10, 0.01));
+        expect(saved.isDefault, isTrue);
+        expect(find.text('Vue Domaine L3'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('plan-profile-dirty-dot')),
+          findsNothing,
+        );
+
+        // Modifier un réglage -> l'indicateur modifié apparaît et on peut mettre à jour
+        await tester.tap(find.byKey(const ValueKey('plan-zoom-in-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('120%'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('plan-profile-dirty-dot')),
+          findsOneWidget,
+        );
+
+        await tester.tap(profilesBtnFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plan-profile-update-active-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          controller.domainCatalog.planViewProfiles.first.zoomScale,
+          closeTo(1.20, 0.01),
+        );
+        expect(
+          find.byKey(const ValueKey('plan-profile-dirty-dot')),
+          findsNothing,
+        );
+
+        // Réinitialiser la vue -> retour L1, Par Capability Map, 100%, Flux actif
+        await tester.tap(profilesBtnFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plan-profile-reset-view-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('100%'), findsOneWidget);
+        expect(
+          tester
+              .widget<DropdownButton<PlanZoomDepth>>(
+                find.byKey(const ValueKey('plan-depth-dropdown')),
+              )
+              .value,
+          PlanZoomDepth.l1DomainsCapabilities,
+        );
+
+        // Recharger le profil depuis le popover -> tous les réglages sont restaurés
+        await tester.tap(profilesBtnFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(ValueKey('plan-profile-item-${saved.id}')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('120%'), findsOneWidget);
+        expect(
+          tester
+              .widget<DropdownButton<PlanZoomDepth>>(
+                find.byKey(const ValueKey('plan-depth-dropdown')),
+              )
+              .value,
+          PlanZoomDepth.l3Applications,
+        );
+
+        // Rouvrir une nouvelle instance d'ArchitecturePlanView -> charge le profil par défaut automatiquement
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitecturePlanView(
+                key: const ValueKey('reopened-plan-view'),
+                controller: controller,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Vue Domaine L3'), findsOneWidget);
+        expect(find.text('120%'), findsOneWidget);
+        expect(
+          tester
+              .widget<DropdownButton<PlanZoomDepth>>(
+                find.byKey(const ValueKey('plan-depth-dropdown')),
+              )
+              .value,
+          PlanZoomDepth.l3Applications,
+        );
+
+        // Supprimer le profil via confirmation
+        await tester.tap(profilesBtnFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(ValueKey('plan-profile-delete-${saved.id}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plan-profile-confirm-delete-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.domainCatalog.planViewProfiles, isEmpty);
+        expect(find.text('Profils'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

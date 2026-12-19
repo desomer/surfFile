@@ -523,6 +523,32 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test(
+    'injects existing SI catalog and company glossary context for multi-repo audits',
+    () {
+      final prompt = buildReverseEngineeringPrompt(
+        existingDomains: const <String>['order-management (Gestion Commandes)'],
+        existingCapabilities: const <String>['cap-orders (Gestion des commandes, core)'],
+        existingBoundedContexts: const <String>['ordering (Commandes)'],
+        existingSystems: const <String>['orders-api (Orders API, microservice)'],
+        companyGlossaryTerms: const <String>['Commande — Engagement ferme d’un client'],
+      );
+      expect(prompt, contains('existingDomains'));
+      expect(prompt, contains('order-management (Gestion Commandes)'));
+      expect(prompt, contains('existingCapabilities'));
+      expect(prompt, contains('existingBoundedContexts'));
+      expect(prompt, contains('existingSystems'));
+      expect(prompt, contains('companyGlossaryTerms'));
+      expect(prompt, contains('Réutilisation prioritaire'));
+      expect(prompt, contains('vrais noms techniques anglais'));
+      expect(prompt, contains('Vente / Commande (Sale)'));
+      expect(prompt, contains('6 à 20 mots'));
+      expect(prompt, contains('rg-fab-08'));
+      expect(prompt, contains('nom produit canonique'));
+      expect(prompt, contains('Google Pub/Sub'));
+    },
+  );
 }
 
 Future<void> _openDialog(WidgetTester tester) async {

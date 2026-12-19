@@ -13,11 +13,13 @@ import 'package:super_container_layout/super_container_layout.dart'
 
 import '../../models/business_object_spec.dart';
 import '../../models/domain_catalog.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/value_object_primitive_detector.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
 import '../workspace/attribute_constraints_editor.dart';
 import 'contract_entry_view.dart' show ContractPhaseStatusStrip;
@@ -667,10 +669,39 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
 
     final domainCount = selectedDomain?.valueObjects.length ?? 0;
     final sharedCount = catalog.sharedValueObjects.length;
+    final moderation = catalog.reverseSpecModeration;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (moderation
+            .entriesForKinds(const <ReverseSpecArtifactKind>{
+              ReverseSpecArtifactKind.valueObject,
+            })
+            .isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: ReverseSpecModerationBanner(
+              registry: moderation,
+              kinds: const <ReverseSpecArtifactKind>{
+                ReverseSpecArtifactKind.valueObject,
+              },
+              onApproveAll: () => unawaited(
+                widget.controller.approveAllDesignReverseSpecArtifacts(
+                  const <ReverseSpecArtifactKind>{
+                    ReverseSpecArtifactKind.valueObject,
+                  },
+                ),
+              ),
+              onClearApproved: () => unawaited(
+                widget.controller.clearApprovedDesignReverseSpecArtifacts(
+                  const <ReverseSpecArtifactKind>{
+                    ReverseSpecArtifactKind.valueObject,
+                  },
+                ),
+              ),
+            ),
+          ),
         Container(
           color: colors.surfaceContainerLowest,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -896,19 +927,26 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
                   ownerDomainId: selectedDomain?.id,
                 ).length;
                 final voReport = domainEvolution?.valueObjects[vo.id];
+                final modEntry = catalog.reverseSpecModeration.entryFor(
+                  ReverseSpecArtifactKind.valueObject,
+                  vo.id,
+                );
+                final modStyle = moderationCardDecoration(modEntry, colors);
                 return Card(
                   key: ValueKey('vo-list-item-${vo.technicalName}'),
                   elevation: 0,
                   margin: const EdgeInsets.only(bottom: 6),
                   color: isSelected
                       ? colors.primaryContainer.withValues(alpha: 0.55)
-                      : colors.surfaceContainerLow,
+                      : (modStyle.cardBg ?? colors.surfaceContainerLow),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                     side: BorderSide(
                       color: isSelected
                           ? colors.primary
-                          : colors.outlineVariant.withValues(alpha: 0.6),
+                          : (modStyle.cardBorder ??
+                                colors.outlineVariant.withValues(alpha: 0.6)),
+                      width: isSelected ? 1.2 : modStyle.borderWidth,
                     ),
                   ),
                   child: Column(
@@ -945,6 +983,29 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
                           runSpacing: 6,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
+                            if (modEntry != null)
+                              ReverseSpecModerationBadge(
+                                key: ValueKey('vo-moderation-badge-${vo.id}'),
+                                entry: modEntry,
+                                showQuickApprove: true,
+                                onModerate: (status, {reviewerNote}) =>
+                                    widget.controller
+                                        .moderateDesignReverseSpecArtifact(
+                                          kind: ReverseSpecArtifactKind
+                                              .valueObject,
+                                          artifactId: vo.id,
+                                          status: status,
+                                          reviewerNote: reviewerNote,
+                                        ),
+                                onDismiss: () => unawaited(
+                                  widget.controller
+                                      .dismissDesignReverseSpecArtifact(
+                                        kind:
+                                            ReverseSpecArtifactKind.valueObject,
+                                        artifactId: vo.id,
+                                      ),
+                                ),
+                              ),
                             ContractPhaseStatusStrip(
                               keyPrefix: 'vo-stage-${vo.id}',
                               states: vo.states,

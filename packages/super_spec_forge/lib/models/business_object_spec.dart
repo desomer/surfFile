@@ -327,9 +327,9 @@ class BusinessAttribute {
         'BusinessAttribute doit être un objet JSON.',
       );
     }
-    final rawName = (raw['name'] as String?)?.trim() ?? '';
+    final rawName = raw['name'] is String ? (raw['name'] as String).trim() : '';
     final effectiveName = rawName.isEmpty ? 'attribut' : rawName;
-    final rawId = (raw['id'] as String?)?.trim() ?? '';
+    final rawId = raw['id'] is String ? (raw['id'] as String).trim() : '';
     final rawMaxRows = raw['estimatedMaxRows'];
     final int? parsedMaxRows = switch (rawMaxRows) {
       int v => v,
@@ -347,10 +347,51 @@ class BusinessAttribute {
             ? BusinessAttributeType.object
             : resolvedType;
 
+    final mergedSchemaMap = <String, Object?>{};
+    final rawConstraints = raw['constraints'];
+    String constraintsText = '';
+    String? fallbackDefault;
+    if (rawConstraints is Map) {
+      for (final entry in rawConstraints.entries) {
+        final key = entry.key?.toString().trim() ?? '';
+        if (key.isEmpty) continue;
+        if (key == 'min') {
+          mergedSchemaMap.putIfAbsent('minimum', () => entry.value);
+        } else if (key == 'max') {
+          mergedSchemaMap.putIfAbsent('maximum', () => entry.value);
+        } else if (key == 'default') {
+          fallbackDefault ??= entry.value?.toString();
+        } else {
+          mergedSchemaMap[key] = entry.value;
+        }
+      }
+      constraintsText = [
+        for (final entry in rawConstraints.entries)
+          if (entry.key != null) '${entry.key}: ${entry.value}',
+      ].join(', ');
+    } else if (rawConstraints is String) {
+      constraintsText = rawConstraints.trim();
+    } else if (rawConstraints != null) {
+      constraintsText = rawConstraints.toString().trim();
+    }
+
     final rawSchemaConstraints = raw['schemaConstraints'];
-    final parsedSchemaConstraints = rawSchemaConstraints != null
-        ? JsonSchemaConstraints.fromJson(rawSchemaConstraints)
-        : JsonSchemaConstraints.fromJson(raw);
+    if (rawSchemaConstraints is Map) {
+      for (final entry in rawSchemaConstraints.entries) {
+        if (entry.key is String) {
+          mergedSchemaMap[entry.key as String] = entry.value;
+        }
+      }
+    } else if (rawSchemaConstraints == null && mergedSchemaMap.isEmpty) {
+      for (final entry in raw.entries) {
+        if (entry.key is String) {
+          mergedSchemaMap[entry.key as String] = entry.value;
+        }
+      }
+    }
+    final parsedSchemaConstraints = mergedSchemaMap.isNotEmpty
+        ? JsonSchemaConstraints.fromJson(mergedSchemaMap)
+        : JsonSchemaConstraints.empty;
 
     final attr = BusinessAttribute(
       id: rawId.isEmpty ? 'attr_${effectiveName.hashCode.abs()}' : rawId,
@@ -359,14 +400,21 @@ class BusinessAttribute {
       required: raw['required'] == true,
       nullable: raw['nullable'] == true,
       unique: raw['unique'] == true,
-      isArray: raw['isArray'] == true,
+      isArray: raw['isArray'] == true || raw['array'] == true,
       estimatedMaxRows: parsedMaxRows,
-      defaultValue: raw['defaultValue']?.toString(),
+      defaultValue:
+          (raw['defaultValue'] ?? raw['default'])?.toString() ?? fallbackDefault,
       enumValues: _stringList(raw['enumValues']),
-      referenceObjectId: (raw['referenceObjectId'] as String?)?.trim() ?? '',
-      valueObjectId: (raw['valueObjectId'] as String?)?.trim() ?? '',
-      description: (raw['description'] as String?)?.trim() ?? '',
-      constraints: (raw['constraints'] as String?)?.trim() ?? '',
+      referenceObjectId: raw['referenceObjectId'] is String
+          ? (raw['referenceObjectId'] as String).trim()
+          : (raw['referenceObjectId']?.toString().trim() ?? ''),
+      valueObjectId: raw['valueObjectId'] is String
+          ? (raw['valueObjectId'] as String).trim()
+          : (raw['valueObjectId']?.toString().trim() ?? ''),
+      description: raw['description'] is String
+          ? (raw['description'] as String).trim()
+          : (raw['description']?.toString().trim() ?? ''),
+      constraints: constraintsText,
       schemaConstraints: parsedSchemaConstraints,
       children: parsedChildren,
     );

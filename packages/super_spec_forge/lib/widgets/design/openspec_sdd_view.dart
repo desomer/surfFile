@@ -1520,6 +1520,9 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
     final restContractEntries = bundle.files
         .where((f) => f.folderGroup == 'contracts/rest')
         .toList(growable: false);
+    final graphqlContractEntries = bundle.files
+        .where((f) => f.folderGroup == 'contracts/graphql')
+        .toList(growable: false);
     final eventContractEntries = bundle.files
         .where((f) => f.folderGroup == 'contracts/events')
         .toList(growable: false);
@@ -1591,6 +1594,16 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
               selected: selectedEntry.id == entry.id,
               onTap: () => setState(() => _selectedFileId = entry.id),
             ),
+          if (graphqlContractEntries.isNotEmpty) ...[
+            const _FolderRow(label: 'graphql/', depth: 2),
+            for (final entry in graphqlContractEntries)
+              _FileTile(
+                entry: entry,
+                depth: 3,
+                selected: selectedEntry.id == entry.id,
+                onTap: () => setState(() => _selectedFileId = entry.id),
+              ),
+          ],
           const _FolderRow(label: 'events/', depth: 2),
           for (final entry in eventContractEntries)
             _FileTile(
@@ -1723,6 +1736,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
 
   static bool _isApiContractEntry(OpenSpecFileEntry entry) =>
       entry.kind == OpenSpecFileKind.contractRest ||
+      entry.kind == OpenSpecFileKind.contractGraphQl ||
       entry.kind == OpenSpecFileKind.contractAsyncApi ||
       entry.kind == OpenSpecFileKind.contractEvent;
 

@@ -17,7 +17,7 @@ void _validateCapabilityCode(String code, String field) {
   }
 }
 
-List<String> _normalizeLinkedSystemIds(Iterable<String> ids) {
+List<String> _normalizeIdList(Iterable<String> ids) {
   final seen = <String>{};
   final result = <String>[];
   for (final raw in ids) {
@@ -27,6 +27,14 @@ List<String> _normalizeLinkedSystemIds(Iterable<String> ids) {
     }
   }
   return List<String>.unmodifiable(result);
+}
+
+List<String> _parseStringListField(Object? raw) {
+  if (raw is! List) return const <String>[];
+  return <String>[
+    for (final entry in raw)
+      if (entry is String && entry.trim().isNotEmpty) entry.trim(),
+  ];
 }
 
 /// Classification stratégique DDD / Capability Mapping d'une capability.
@@ -170,8 +178,12 @@ class SystemSubCapability {
     this.maturity = CapabilityMaturity.target,
     this.owner = '',
     List<String> linkedSystemIds = const <String>[],
+    List<String> linkedBusinessRuleIds = const <String>[],
+    List<String> linkedUseCaseIds = const <String>[],
     this.isActive = true,
-  }) : linkedSystemIds = _normalizeLinkedSystemIds(linkedSystemIds);
+  }) : linkedSystemIds = _normalizeIdList(linkedSystemIds),
+       linkedBusinessRuleIds = _normalizeIdList(linkedBusinessRuleIds),
+       linkedUseCaseIds = _normalizeIdList(linkedUseCaseIds);
 
   /// Identifiant technique unique au sein de la capability parente.
   final String id;
@@ -196,6 +208,12 @@ class SystemSubCapability {
 
   /// Identifiants des systèmes/services du domaine collaborant à cette sous-capability.
   final List<String> linkedSystemIds;
+
+  /// Identifiants des règles de gestion ([BusinessRuleSpec.id]) liées à cette sous-capability.
+  final List<String> linkedBusinessRuleIds;
+
+  /// Identifiants des Use Cases Design ([ApplicationUseCaseSpec.id]) liés à cette sous-capability.
+  final List<String> linkedUseCaseIds;
 
   /// Indique si cette sous-capability est active.
   final bool isActive;
@@ -233,6 +251,8 @@ class SystemSubCapability {
     CapabilityMaturity? maturity,
     String? owner,
     List<String>? linkedSystemIds,
+    List<String>? linkedBusinessRuleIds,
+    List<String>? linkedUseCaseIds,
     bool? isActive,
   }) => SystemSubCapability(
     id: id ?? this.id,
@@ -243,6 +263,9 @@ class SystemSubCapability {
     maturity: maturity ?? this.maturity,
     owner: owner ?? this.owner,
     linkedSystemIds: linkedSystemIds ?? this.linkedSystemIds,
+    linkedBusinessRuleIds:
+        linkedBusinessRuleIds ?? this.linkedBusinessRuleIds,
+    linkedUseCaseIds: linkedUseCaseIds ?? this.linkedUseCaseIds,
     isActive: isActive ?? this.isActive,
   );
 
@@ -256,6 +279,9 @@ class SystemSubCapability {
     'maturity': maturity.name,
     if (owner.trim().isNotEmpty) 'owner': owner.trim(),
     if (linkedSystemIds.isNotEmpty) 'linkedSystemIds': linkedSystemIds,
+    if (linkedBusinessRuleIds.isNotEmpty)
+      'linkedBusinessRuleIds': linkedBusinessRuleIds,
+    if (linkedUseCaseIds.isNotEmpty) 'linkedUseCaseIds': linkedUseCaseIds,
     'isActive': isActive,
   };
 
@@ -264,7 +290,6 @@ class SystemSubCapability {
     if (raw is! Map) {
       throw const FormatException('Sous-capability invalide.');
     }
-    final rawLinked = raw['linkedSystemIds'];
     final item = SystemSubCapability(
       id: (raw['id'] as String? ?? '').trim(),
       code: (raw['code'] as String? ?? '').trim(),
@@ -276,12 +301,11 @@ class SystemSubCapability {
       ),
       maturity: CapabilityMaturity.fromJson(raw['maturity']),
       owner: (raw['owner'] as String? ?? '').trim(),
-      linkedSystemIds: rawLinked is List
-          ? <String>[
-              for (final entry in rawLinked)
-                if (entry is String && entry.trim().isNotEmpty) entry.trim(),
-            ]
-          : const <String>[],
+      linkedSystemIds: _parseStringListField(raw['linkedSystemIds']),
+      linkedBusinessRuleIds: _parseStringListField(
+        raw['linkedBusinessRuleIds'],
+      ),
+      linkedUseCaseIds: _parseStringListField(raw['linkedUseCaseIds']),
       isActive: raw['isActive'] as bool? ?? true,
     );
     item.validate();
@@ -300,6 +324,8 @@ class SystemSubCapability {
           other.maturity == maturity &&
           other.owner == owner &&
           listEquals(other.linkedSystemIds, linkedSystemIds) &&
+          listEquals(other.linkedBusinessRuleIds, linkedBusinessRuleIds) &&
+          listEquals(other.linkedUseCaseIds, linkedUseCaseIds) &&
           other.isActive == isActive;
 
   @override
@@ -312,6 +338,8 @@ class SystemSubCapability {
     maturity,
     owner,
     Object.hashAll(linkedSystemIds),
+    Object.hashAll(linkedBusinessRuleIds),
+    Object.hashAll(linkedUseCaseIds),
     isActive,
   );
 }
@@ -329,9 +357,13 @@ class SystemCapability {
     this.maturity = CapabilityMaturity.target,
     this.owner = '',
     List<String> linkedSystemIds = const <String>[],
+    List<String> linkedBusinessRuleIds = const <String>[],
+    List<String> linkedUseCaseIds = const <String>[],
     List<SystemSubCapability> subCapabilities = const <SystemSubCapability>[],
     this.isActive = true,
-  }) : linkedSystemIds = _normalizeLinkedSystemIds(linkedSystemIds),
+  }) : linkedSystemIds = _normalizeIdList(linkedSystemIds),
+       linkedBusinessRuleIds = _normalizeIdList(linkedBusinessRuleIds),
+       linkedUseCaseIds = _normalizeIdList(linkedUseCaseIds),
        subCapabilities = List<SystemSubCapability>.unmodifiable(
          subCapabilities,
        );
@@ -360,11 +392,34 @@ class SystemCapability {
   /// Identifiants des systèmes/services du domaine collaborant à cette capability.
   final List<String> linkedSystemIds;
 
+  /// Identifiants des règles de gestion ([BusinessRuleSpec.id]) liées directement
+  /// à cette capability (utilisé principalement lorsqu'elle n'a pas de sous-fonctions L2).
+  final List<String> linkedBusinessRuleIds;
+
+  /// Identifiants des Use Cases Design ([ApplicationUseCaseSpec.id]) liés directement
+  /// à cette capability (utilisé principalement lorsqu'elle n'a pas de sous-fonctions L2).
+  final List<String> linkedUseCaseIds;
+
   /// Sous-capabilities rattachées à cette capability.
   final List<SystemSubCapability> subCapabilities;
 
   /// Indique si cette capability est active.
   final bool isActive;
+
+  /// Vrai si cette capability possède au moins une sous-fonction (L2).
+  bool get hasSubCapabilities => subCapabilities.isNotEmpty;
+
+  /// Identifiants de règles de gestion agrégés (liens directs + liens des sous-fonctions L2).
+  List<String> get aggregatedBusinessRuleIds => _normalizeIdList(<String>[
+    ...linkedBusinessRuleIds,
+    for (final sub in subCapabilities) ...sub.linkedBusinessRuleIds,
+  ]);
+
+  /// Identifiants de Use Cases agrégés (liens directs + liens des sous-fonctions L2).
+  List<String> get aggregatedUseCaseIds => _normalizeIdList(<String>[
+    ...linkedUseCaseIds,
+    for (final sub in subCapabilities) ...sub.linkedUseCaseIds,
+  ]);
 
   /// Vérifie les invariants de la capability et de ses sous-capabilities.
   void validate() {
@@ -414,6 +469,8 @@ class SystemCapability {
     CapabilityMaturity? maturity,
     String? owner,
     List<String>? linkedSystemIds,
+    List<String>? linkedBusinessRuleIds,
+    List<String>? linkedUseCaseIds,
     List<SystemSubCapability>? subCapabilities,
     bool? isActive,
   }) => SystemCapability(
@@ -425,6 +482,9 @@ class SystemCapability {
     maturity: maturity ?? this.maturity,
     owner: owner ?? this.owner,
     linkedSystemIds: linkedSystemIds ?? this.linkedSystemIds,
+    linkedBusinessRuleIds:
+        linkedBusinessRuleIds ?? this.linkedBusinessRuleIds,
+    linkedUseCaseIds: linkedUseCaseIds ?? this.linkedUseCaseIds,
     subCapabilities: subCapabilities ?? this.subCapabilities,
     isActive: isActive ?? this.isActive,
   );
@@ -439,6 +499,9 @@ class SystemCapability {
     'maturity': maturity.name,
     if (owner.trim().isNotEmpty) 'owner': owner.trim(),
     if (linkedSystemIds.isNotEmpty) 'linkedSystemIds': linkedSystemIds,
+    if (linkedBusinessRuleIds.isNotEmpty)
+      'linkedBusinessRuleIds': linkedBusinessRuleIds,
+    if (linkedUseCaseIds.isNotEmpty) 'linkedUseCaseIds': linkedUseCaseIds,
     if (subCapabilities.isNotEmpty)
       'subCapabilities': [for (final sub in subCapabilities) sub.toJson()],
     'isActive': isActive,
@@ -449,7 +512,6 @@ class SystemCapability {
     if (raw is! Map) {
       throw const FormatException('Capability invalide.');
     }
-    final rawLinked = raw['linkedSystemIds'];
     final rawSubs = raw['subCapabilities'];
     if (rawSubs != null && rawSubs is! List) {
       throw const FormatException('Liste de sous-capabilities invalide.');
@@ -465,12 +527,11 @@ class SystemCapability {
       ),
       maturity: CapabilityMaturity.fromJson(raw['maturity']),
       owner: (raw['owner'] as String? ?? '').trim(),
-      linkedSystemIds: rawLinked is List
-          ? <String>[
-              for (final entry in rawLinked)
-                if (entry is String && entry.trim().isNotEmpty) entry.trim(),
-            ]
-          : const <String>[],
+      linkedSystemIds: _parseStringListField(raw['linkedSystemIds']),
+      linkedBusinessRuleIds: _parseStringListField(
+        raw['linkedBusinessRuleIds'],
+      ),
+      linkedUseCaseIds: _parseStringListField(raw['linkedUseCaseIds']),
       subCapabilities: rawSubs is List
           ? <SystemSubCapability>[
               for (final sub in rawSubs) SystemSubCapability.fromJson(sub),
@@ -494,6 +555,8 @@ class SystemCapability {
           other.maturity == maturity &&
           other.owner == owner &&
           listEquals(other.linkedSystemIds, linkedSystemIds) &&
+          listEquals(other.linkedBusinessRuleIds, linkedBusinessRuleIds) &&
+          listEquals(other.linkedUseCaseIds, linkedUseCaseIds) &&
           listEquals(other.subCapabilities, subCapabilities) &&
           other.isActive == isActive;
 
@@ -507,6 +570,8 @@ class SystemCapability {
     maturity,
     owner,
     Object.hashAll(linkedSystemIds),
+    Object.hashAll(linkedBusinessRuleIds),
+    Object.hashAll(linkedUseCaseIds),
     Object.hashAll(subCapabilities),
     isActive,
   );

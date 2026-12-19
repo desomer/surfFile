@@ -20,7 +20,9 @@ import 'package:super_container_layout/super_container_layout.dart'
 
 import '../../ai/reverse_design_backend_prompt.dart';
 import '../../models/domain_catalog.dart';
+import '../../models/domain_contracts.dart';
 import '../../models/reverse_design_backend_bundle.dart';
+import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/reverse_design_backend_bundle_loader.dart';
 import '../../services/reverse_design_backend_importer.dart';
@@ -91,6 +93,10 @@ class ReverseDesignBackendView extends StatefulWidget {
     this.onImported,
     this.onOpenWizard,
     this.initialBundle,
+    this.initialDomainId,
+    this.initialServiceId,
+    this.initialIncludedPaths,
+    this.initialReverseSpecDirectory,
     super.key,
   });
 
@@ -112,6 +118,18 @@ class ReverseDesignBackendView extends StatefulWidget {
   /// Bundle pré-chargé optionnel (utile en test ou ré-import).
   final ReverseDesignBackendBundle? initialBundle;
 
+  /// Domaine applicatif pré-sélectionné (ex. depuis la passerelle Reverse Spec).
+  final String? initialDomainId;
+
+  /// Service backend pré-sélectionné.
+  final String? initialServiceId;
+
+  /// Chemins backend inclus pré-remplis (ex. extraits des preuves Reverse Spec).
+  final String? initialIncludedPaths;
+
+  /// Dossier `reverse-spec/` de référence pré-rempli.
+  final String? initialReverseSpecDirectory;
+
   @override
   State<ReverseDesignBackendView> createState() =>
       _ReverseDesignBackendViewState();
@@ -131,7 +149,10 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
     text: '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool\ntarget\nbin\nobj',
   );
   final _instructions = TextEditingController();
+  final _reverseSpecDirectory = TextEditingController();
   String? _promptContextDomainId;
+  String? _promptContextServiceId;
+  bool _includeSpecContext = true;
   bool _copying = false;
   bool _promptCopied = false;
 
@@ -140,6 +161,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
   bool _loadingBundle = false;
   String? _loadError;
   ReverseDesignBackendBundle? _bundle;
+  bool _showAllWarnings = false;
   bool _importModelsContracts = true;
   bool _importValueObjects = true;
   bool _importOutboundMappings = true;
@@ -152,7 +174,11 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
   final _newDomainNameController = TextEditingController();
   final _newDomainCodeController = TextEditingController();
   String? _targetServiceId;
-  bool _overwriteExisting = false;
+  ReverseDesignConflictStrategy _conflictStrategy =
+      ReverseDesignConflictStrategy.smartMerge;
+  bool _importDetectedServices = true;
+  bool _syncOutboundDependencies = false;
+  bool _linkSpecOriginBaselines = true;
   String? _openWizardAfterImport = 'models_contracts';
   bool _importing = false;
   ReverseDesignBackendImportResult? _lastImportResult;
@@ -165,15 +191,34 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
   void initState() {
     super.initState();
     final catalog = widget.controller?.domainCatalog;
+    final requestedDomainId = widget.initialDomainId?.trim();
     final activeDomainId =
-        widget.controller?.activeDesignDomainId ??
-        catalog?.domains.firstOrNull?.id;
+        (requestedDomainId != null &&
+            requestedDomainId.isNotEmpty &&
+            (catalog?.domains.any((d) => d.id == requestedDomainId) ?? false))
+        ? requestedDomainId
+        : (widget.controller?.activeDesignDomainId ??
+              catalog?.domains.firstOrNull?.id);
     _promptContextDomainId = activeDomainId;
     if (activeDomainId != null) {
       _targetDomainId = activeDomainId;
       _createNewDomain = false;
     } else {
       _createNewDomain = true;
+    }
+
+    if (widget.initialServiceId != null &&
+        widget.initialServiceId!.trim().isNotEmpty) {
+      _promptContextServiceId = widget.initialServiceId!.trim();
+      _targetServiceId = widget.initialServiceId!.trim();
+    }
+    if (widget.initialIncludedPaths != null &&
+        widget.initialIncludedPaths!.trim().isNotEmpty) {
+      _includedPaths.text = widget.initialIncludedPaths!.trim();
+    }
+    if (widget.initialReverseSpecDirectory != null &&
+        widget.initialReverseSpecDirectory!.trim().isNotEmpty) {
+      _reverseSpecDirectory.text = widget.initialReverseSpecDirectory!.trim();
     }
 
     final preloaded = widget.initialBundle;
@@ -188,6 +233,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
     _includedPaths.dispose();
     _excludedPaths.dispose();
     _instructions.dispose();
+    _reverseSpecDirectory.dispose();
     _importPathController.dispose();
     _newDomainNameController.dispose();
     _newDomainCodeController.dispose();
@@ -197,10 +243,26 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
   DomainCatalog get _catalog =>
       widget.controller?.domainCatalog ?? DomainCatalog.empty;
 
+  SpecForgeProject? get _activeSpecProject => widget.controller?.project;
+
   FunctionalDomain? get _promptContextDomain {
     final id = _promptContextDomainId;
     if (id == null) return null;
     return _catalog.domains.where((d) => d.id == id).firstOrNull;
+  }
+
+  List<Microservice> get _promptDomainBackendServices {
+    final ctxDomain = _promptContextDomain;
+    if (ctxDomain == null) return const <Microservice>[];
+    return _catalog.microservices
+        .where((s) => s.domainId == ctxDomain.id && s.kind.isBackend)
+        .toList(growable: false);
+  }
+
+  Microservice? get _promptContextService {
+    final id = _promptContextServiceId;
+    if (id == null) return null;
+    return _promptDomainBackendServices.where((s) => s.id == id).firstOrNull;
   }
 
   String get _normalizedOutputDirectory =>
@@ -222,6 +284,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
 
   String get _prompt {
     final ctxDomain = _promptContextDomain;
+    final ctxService = _promptContextService;
     final existingVos = <String>[
       for (final vo in _catalog.sharedValueObjects) vo.technicalName,
       if (ctxDomain != null)
@@ -229,9 +292,63 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
     ];
     final existingSystems = <String>[
       for (final svc in _catalog.microservices)
-        if (ctxDomain == null || svc.domainId == ctxDomain.id)
-          '${svc.serviceCode} (${svc.name})',
+        if (ctxDomain == null ||
+            svc.domainId == ctxDomain.id ||
+            svc.kind.isOffTheShelf)
+          '${svc.serviceCode} | ${svc.name} | ${svc.kind.name}'
+              '${svc.vendor.trim().isNotEmpty ? ' | vendor:${svc.vendor.trim()}' : ''}',
     ];
+    final existingBcs = <String>[
+      for (final bc in _catalog.boundedContexts)
+        if (ctxDomain == null || bc.domainId == ctxDomain.id)
+          '${bc.code} (${bc.name})'
+              '${bc.exposedApis.isNotEmpty ? ' [APIs: ${bc.exposedApis.take(4).map((a) => a.endpoint.isNotEmpty ? a.endpoint : a.name).join(', ')}]' : ''}'
+              '${bc.publishedEvents.isNotEmpty ? ' [Events: ${bc.publishedEvents.take(4).map((e) => e.name).join(', ')}]' : ''}',
+    ].take(30).toList(growable: false);
+
+    final existingContracts = <String>[
+      if (ctxDomain?.contracts != null)
+        for (final group in ctxDomain!.contracts!.groups)
+          for (final node in group.children)
+            '${DomainContracts.technicalNameOf(node)} (${node.type})',
+    ].take(60).toList(growable: false);
+
+    final specObjects = <String>[];
+    final specRules = <String>[];
+    final specLexicon = <String>[];
+    final specProject = _includeSpecContext ? _activeSpecProject : null;
+    if (specProject != null) {
+      final seenObj = <String>{};
+      final seenRules = <String>{};
+      for (final feat in specProject.allFeatures) {
+        for (final obj in feat.businessObjects) {
+          final key = obj.technicalName.trim().toLowerCase();
+          if (key.isNotEmpty && seenObj.add(key)) {
+            final attrs = obj.attributes
+                .take(5)
+                .map((a) => a.name)
+                .join(', ');
+            specObjects.add(
+              '${obj.technicalName} (${obj.name})${attrs.isNotEmpty ? ' : $attrs' : ''}',
+            );
+          }
+        }
+        for (final rule in feat.businessRules) {
+          final key = rule.code.trim().toLowerCase();
+          if (key.isNotEmpty && seenRules.add(key)) {
+            specRules.add('${rule.code} : ${rule.title}');
+          }
+        }
+      }
+      for (final term in specProject.lexicon.terms.take(40)) {
+        specLexicon.add(
+          term.definition.trim().isNotEmpty
+              ? '${term.term} — ${term.definition.trim()}'
+              : term.term,
+        );
+      }
+    }
+
     return buildReverseDesignBackendPrompt(
       outputDirectory: _outputDirectory.text,
       includedPaths: _includedPaths.text,
@@ -239,8 +356,16 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
       instructions: _instructions.text,
       targetDomainName: ctxDomain?.name ?? '',
       targetDomainCode: ctxDomain?.domainCode ?? '',
+      targetServiceName: ctxService?.name ?? '',
+      targetServiceCode: ctxService?.serviceCode ?? '',
+      reverseSpecDirectory: _reverseSpecDirectory.text,
       existingValueObjects: existingVos,
       existingSystems: existingSystems,
+      existingBoundedContexts: existingBcs,
+      existingContracts: existingContracts,
+      specBusinessObjects: specObjects.take(50).toList(growable: false),
+      specBusinessRules: specRules.take(50).toList(growable: false),
+      specLexiconTerms: specLexicon,
     );
   }
 
@@ -270,6 +395,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
 
   void _applyLoadedBundle(ReverseDesignBackendBundle loaded) {
     _bundle = loaded;
+    _showAllWarnings = false;
     _importPathController.text = loaded.sourceLocation;
     _importModelsContracts = loaded.contracts.isNotEmpty;
     _importValueObjects = loaded.valueObjects.isNotEmpty;
@@ -321,6 +447,29 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
       _feedback = null;
       _feedbackIsError = false;
     });
+  }
+
+  Future<void> _copyWarnings(List<String> warnings) async {
+    if (warnings.isEmpty) return;
+    final payload = [
+      'Avertissements de chargement (${warnings.length}) :',
+      for (var i = 0; i < warnings.length; i++) '${i + 1}. ${warnings[i]}',
+    ].join('\n');
+    try {
+      await Clipboard.setData(ClipboardData(text: payload));
+      if (!mounted) return;
+      setState(() {
+        _feedbackIsError = false;
+        _feedback =
+            '${warnings.length} avertissement(s) copié(s) dans le presse-papiers.';
+      });
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _feedbackIsError = true;
+        _feedback = 'Copie impossible : ${error.message ?? error.code}';
+      });
+    }
   }
 
   Future<void> _copyPrompt() async {
@@ -464,21 +613,31 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
         importOutboundMappings: _importOutboundMappings,
         importUseCaseOrchestration: _importUseCaseOrchestration,
         importInboundEndpoints: _importInboundEndpoints,
-        overwriteExisting: _overwriteExisting,
+        conflictStrategy: _conflictStrategy,
+        importDetectedServices:
+            _importDetectedServices && bundle.services.isNotEmpty,
+        syncOutboundDependencies:
+            _syncOutboundDependencies && bundle.outboundCalls.isNotEmpty,
+        linkSpecOriginBaselines: _linkSpecOriginBaselines,
       );
 
       final result = ReverseDesignBackendImporter.mergeIntoCatalog(
         existing: controller.domainCatalog,
         bundle: bundle,
         options: options,
+        referenceSpecProject: _linkSpecOriginBaselines
+            ? controller.project
+            : null,
       );
 
       await controller.updateDomainCatalog(result.catalog);
       controller.setActiveDesignDomainId(result.domainId);
-      if (options.targetServiceId != null) {
+      final effectiveServiceId =
+          result.resolvedServiceId ?? options.targetServiceId;
+      if (effectiveServiceId != null) {
         controller.setActiveDesignBackendServiceId(
           result.domainId,
-          options.targetServiceId,
+          effectiveServiceId,
         );
       }
 
@@ -699,7 +858,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
               decoration: const InputDecoration(
                 labelText: 'Domaine applicatif de contexte (optionnel)',
                 helperText:
-                    'Injecte le nom du domaine, les Value Objects et les applicatifs existants dans le prompt.',
+                    'Injecte le nom du domaine, les Bounded Contexts, les contrats, les Value Objects et les applicatifs existants dans le prompt.',
               ),
               items: <DropdownMenuItem<String?>>[
                 const DropdownMenuItem<String?>(
@@ -714,12 +873,67 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
               ],
               onChanged: (value) => setState(() {
                 _promptContextDomainId = value;
+                _promptContextServiceId = null;
                 if (value != null) {
                   _targetDomainId = value;
+                  _targetServiceId = null;
                   _createNewDomain = false;
                 }
               }),
             ),
+          if (_promptDomainBackendServices.isNotEmpty)
+            DropdownButtonFormField<String?>(
+              key: const ValueKey('reverse-design-backend-context-service'),
+              initialValue: _promptDomainBackendServices.any(
+                (s) => s.id == _promptContextServiceId,
+              )
+                  ? _promptContextServiceId
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Service backend ciblé (optionnel)',
+                helperText:
+                    'Concentre l’audit sur ce service et pré-sélectionne sa portée à l’étape 3.',
+              ),
+              items: <DropdownMenuItem<String?>>[
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Tout le domaine (aucun service spécifique)'),
+                ),
+                for (final svc in _promptDomainBackendServices)
+                  DropdownMenuItem<String?>(
+                    value: svc.id,
+                    child: Text('${svc.name} (${svc.serviceCode})'),
+                  ),
+              ],
+              onChanged: (value) => setState(() {
+                _promptContextServiceId = value;
+                _targetServiceId = value;
+              }),
+            ),
+          if (_activeSpecProject != null)
+            SwitchListTile(
+              key: const ValueKey('reverse-design-backend-include-spec-context'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Injecter le contexte Spec actif (« ${_activeSpecProject!.name} »)',
+              ),
+              subtitle: const Text(
+                'Fournit les objets métier, codes RG-xxx et termes du lexique Spec afin que l’IA réutilise les mêmes identifiants.',
+              ),
+              value: _includeSpecContext,
+              onChanged: (v) => setState(() => _includeSpecContext = v),
+            ),
+          TextFormField(
+            key: const ValueKey('reverse-design-backend-reverse-spec-dir'),
+            controller: _reverseSpecDirectory,
+            validator: _validateOutputDirectory,
+            decoration: const InputDecoration(
+              labelText: 'Dossier Reverse Spec existant (optionnel)',
+              hintText: 'reverse-spec',
+              helperText:
+                  'Si renseigné, indique à l’IA qu’elle peut consulter reverse-spec/ comme grille de vocabulaire tout en gardant le code comme vérité.',
+            ),
+          ),
           TextFormField(
             key: const ValueKey('reverse-design-backend-output-directory'),
             controller: _outputDirectory,
@@ -926,16 +1140,87 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 4,
+                spacing: 6,
                 children: [
-                  Text(
-                    'Avertissements de chargement (${bundle.warnings.length})',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Avertissements de chargement (${bundle.warnings.length})',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        key: const ValueKey('rev-be-copy-warnings'),
+                        onPressed: () => _copyWarnings(bundle.warnings),
+                        icon: const Icon(Icons.copy_all_rounded, size: 15),
+                        label: const Text('Copier'),
+                      ),
+                      if (bundle.warnings.length > 8)
+                        TextButton.icon(
+                          key: const ValueKey('rev-be-toggle-warnings'),
+                          onPressed: () => setState(
+                            () => _showAllWarnings = !_showAllWarnings,
+                          ),
+                          icon: Icon(
+                            _showAllWarnings
+                                ? Icons.unfold_less_rounded
+                                : Icons.unfold_more_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _showAllWarnings
+                                ? 'Réduire'
+                                : 'Tout afficher (${bundle.warnings.length})',
+                          ),
+                        ),
+                    ],
                   ),
-                  for (final warning in bundle.warnings.take(8))
-                    Text('• $warning', style: theme.textTheme.bodySmall),
+                  if (_showAllWarnings)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 320),
+                      child: SingleChildScrollView(
+                        child: SelectionArea(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 4,
+                            children: [
+                              for (var i = 0; i < bundle.warnings.length; i++)
+                                Text(
+                                  '${i + 1}. ${bundle.warnings[i]}',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  else ...[
+                    SelectionArea(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 4,
+                        children: [
+                          for (final warning in bundle.warnings.take(8))
+                            Text(
+                              '• $warning',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (bundle.warnings.length > 8)
+                      Text(
+                        '… +${bundle.warnings.length - 8} autre(s) avertissement(s) masqué(s). '
+                        'Cliquez sur « Tout afficher » ou « Copier » pour la trace complète.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                  ],
                 ],
               ),
             ),
@@ -1099,6 +1384,32 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
         domainBackendServices.any((s) => s.id == _targetServiceId)
         ? _targetServiceId
         : null;
+    final preview = _bundle == null
+        ? null
+        : ReverseDesignBackendImporter.previewMerge(
+            existing: _catalog,
+            bundle: _bundle!,
+            options: ReverseDesignBackendImportOptions(
+              targetDomainId: _createNewDomain ? null : _targetDomainId,
+              newDomainName: _newDomainNameController.text.trim(),
+              newDomainCode: _newDomainCodeController.text.trim(),
+              targetServiceId: _createNewDomain ? null : validServiceId,
+              importValueObjects: _importValueObjects,
+              importModelsContracts: _importModelsContracts,
+              importOutboundMappings: _importOutboundMappings,
+              importUseCaseOrchestration: _importUseCaseOrchestration,
+              importInboundEndpoints: _importInboundEndpoints,
+              conflictStrategy: _conflictStrategy,
+              importDetectedServices:
+                  _importDetectedServices && _bundle!.services.isNotEmpty,
+              syncOutboundDependencies:
+                  _syncOutboundDependencies && _bundle!.outboundCalls.isNotEmpty,
+              linkSpecOriginBaselines: _linkSpecOriginBaselines,
+            ),
+            referenceSpecProject: _linkSpecOriginBaselines
+                ? _activeSpecProject
+                : null,
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1211,18 +1522,176 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
             ],
           ),
         ],
-        SwitchListTile(
-          key: const ValueKey('reverse-design-backend-overwrite-switch'),
-          contentPadding: EdgeInsets.zero,
-          title: const Text(
-            'Mettre à jour / écraser les éléments existants homonymes',
+        if (preview != null)
+          Material(
+            key: const ValueKey('reverse-design-backend-merge-preview'),
+            color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: preview.totalConflicts > 0
+                    ? colors.tertiary.withValues(alpha: 0.55)
+                    : colors.outlineVariant,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Icon(
+                        preview.totalConflicts > 0
+                            ? Icons.compare_arrows_rounded
+                            : Icons.check_circle_outline_rounded,
+                        size: 18,
+                        color: preview.totalConflicts > 0
+                            ? colors.tertiary
+                            : colors.primary,
+                      ),
+                      Text(
+                        'Aperçu avant import : '
+                        '+${preview.totalToAdd} nouvel(aux) artefact(s) · '
+                        '${preview.totalConflicts} conflit(s) homonyme(s)'
+                        '${preview.servicesToAdd > 0 ? ' · +${preview.servicesToAdd} service(s)' : ''}'
+                        '${preview.specBaselinesMatchable > 0 ? ' · ${preview.specBaselinesMatchable} lien(s) Spec détecté(s)' : ''}',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (preview.conflicts.isNotEmpty)
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: const EdgeInsets.only(bottom: 4),
+                      title: Text(
+                        'Voir les ${preview.conflicts.length} artefact(s) déjà présent(s)',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      children: [
+                        for (final conflict in preview.conflicts.take(15))
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Text(
+                                '• [${conflict.wizardLabel}] ${conflict.artifactName}'
+                                '${conflict.detail.isNotEmpty ? ' (${conflict.detail})' : ''}',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ),
+                          ),
+                        if (preview.conflicts.length > 15)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '… et ${preview.conflicts.length - 15} autre(s).',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
           ),
-          subtitle: const Text(
-            'Désactivé par défaut : conserve vos définitions existantes et ajoute uniquement les nouveaux artefacts.',
-          ),
-          value: _overwriteExisting,
-          onChanged: (v) => setState(() => _overwriteExisting = v),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            Text(
+              'Stratégie de fusion en cas d’artefacts existants homonymes',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            SegmentedButton<ReverseDesignConflictStrategy>(
+              key: const ValueKey('reverse-design-backend-conflict-strategy'),
+              segments: const <ButtonSegment<ReverseDesignConflictStrategy>>[
+                ButtonSegment<ReverseDesignConflictStrategy>(
+                  value: ReverseDesignConflictStrategy.skipExisting,
+                  icon: Icon(Icons.shield_outlined, size: 18),
+                  label: Text('Ignorer existants'),
+                ),
+                ButtonSegment<ReverseDesignConflictStrategy>(
+                  value: ReverseDesignConflictStrategy.smartMerge,
+                  icon: Icon(Icons.merge_rounded, size: 18),
+                  label: Text('Fusion intelligente'),
+                ),
+                ButtonSegment<ReverseDesignConflictStrategy>(
+                  value: ReverseDesignConflictStrategy.overwriteExisting,
+                  icon: Icon(Icons.sync_alt_rounded, size: 18),
+                  label: Text('Remplacer existants'),
+                ),
+              ],
+              selected: <ReverseDesignConflictStrategy>{_conflictStrategy},
+              onSelectionChanged: (selection) =>
+                  setState(() => _conflictStrategy = selection.first),
+            ),
+            Text(
+              _conflictStrategy.description,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
+        if (_bundle != null && _bundle!.services.isNotEmpty)
+          SwitchListTile(
+            key: const ValueKey('reverse-design-backend-import-services-switch'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Importer les ${_bundle!.services.length} service(s) détecté(s) dans le catalogue',
+            ),
+            subtitle: const Text(
+              'Crée les applicatifs absents dans le domaine cible et rattache automatiquement les artefacts si un unique service est détecté.',
+            ),
+            value: _importDetectedServices,
+            onChanged: (v) => setState(() => _importDetectedServices = v),
+          ),
+        if (_bundle != null &&
+            _bundle!.outboundCalls.isNotEmpty &&
+            _importOutboundMappings)
+          SwitchListTile(
+            key: const ValueKey(
+              'reverse-design-backend-sync-outbound-deps-switch',
+            ),
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Synchroniser les dépendances sortantes vers la Context Map',
+            ),
+            subtitle: const Text(
+              'Recense les systèmes externes appelés et crée les dépendances techniques (ContextDependency) manquantes.',
+            ),
+            value: _syncOutboundDependencies,
+            onChanged: (v) => setState(() => _syncOutboundDependencies = v),
+          ),
+        if (_activeSpecProject != null && _importModelsContracts)
+          SwitchListTile(
+            key: const ValueKey(
+              'reverse-design-backend-link-spec-baselines-switch',
+            ),
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Rattacher automatiquement aux objets Spec (« ${_activeSpecProject!.name} »)',
+            ),
+            subtitle: const Text(
+              'Initialise SpecOriginBaseline sur les modèles correspondants par technicalName pour activer l’analyse de dérive et la fusion 3-voies.',
+            ),
+            value: _linkSpecOriginBaselines,
+            onChanged: (v) => setState(() => _linkSpecOriginBaselines = v),
+          ),
         DropdownButtonFormField<String?>(
           key: const ValueKey('reverse-design-backend-open-after'),
           initialValue: _openWizardAfterImport,

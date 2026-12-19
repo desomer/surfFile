@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import 'architecture_plan_graph.dart';
 import 'build_tech_stack_profile.dart';
 import 'business_rule_spec.dart';
 import 'c4_architecture_spec.dart';
@@ -22,12 +23,6 @@ import 'value_object_spec.dart';
 
 /// Catégorie d'urbanisme d'un système ou service rattaché à un domaine.
 enum DomainSystemKind {
-  /// Application ou API externe / tierce (Stripe, SendGrid, SAP, etc.).
-  externalApp('Application externe', 'App externe', 'Applications externes'),
-
-  /// Outil open-source auto-hébergé ou déployé (Keycloak, Kafka, MinIO, Meilisearch…).
-  openSourceTool('Tools openSource', 'Tools openSource', 'Tools openSource'),
-
   /// Application Front Web (SPA, portail client, back-office web).
   webFront('Front Web', 'Front Web', 'Fronts Web'),
 
@@ -41,7 +36,13 @@ enum DomainSystemKind {
   microservice('(Micro)Service', 'Service', '(Micro)Services'),
 
   /// Application monolithique ou cœur applicatif unifié.
-  monolith('Application monolithique', 'Monolithe', 'Applications monolithiques');
+  monolith('Application monolithique', 'Monolithe', 'Applications monolithiques'),
+
+  /// Application ou API externe / tierce (Stripe, SendGrid, SAP, etc.).
+  externalApp('Application externe', 'App externe', 'Applications externes'),
+
+  /// Outil open-source auto-hébergé ou déployé (Keycloak, Kafka, MinIO, Meilisearch…).
+  openSourceTool('Tools openSource', 'Tools openSource', 'Tools openSource');
 
   /// Construit une catégorie d'urbanisme.
   const DomainSystemKind(this.label, this.shortLabel, this.pluralLabel);
@@ -1297,6 +1298,7 @@ class DomainCatalog {
     List<BusinessProcessSpec> businessProcesses =
         const <BusinessProcessSpec>[],
     C4ArchitectureSpec? c4Architecture,
+    List<PlanViewProfile> planViewProfiles = const <PlanViewProfile>[],
     List<SpecChatMessage> architectureChat = const <SpecChatMessage>[],
     List<SpecChatMessage> domainsChat = const <SpecChatMessage>[],
     ReverseSpecModerationRegistry? reverseSpecModeration,
@@ -1336,6 +1338,7 @@ class DomainCatalog {
          businessProcesses,
        ),
        c4Architecture = c4Architecture ?? C4ArchitectureSpec.empty,
+       planViewProfiles = List<PlanViewProfile>.unmodifiable(planViewProfiles),
        architectureChat = List<SpecChatMessage>.unmodifiable(architectureChat),
        domainsChat = List<SpecChatMessage>.unmodifiable(domainsChat),
        reverseSpecModeration =
@@ -1398,6 +1401,9 @@ class DomainCatalog {
 
   /// Modèle C4 du workspace (acteurs, conteneurs, composants L3 et flux C4).
   final C4ArchitectureSpec c4Architecture;
+
+  /// Profils de vue sauvegardés pour le visualiseur « Design > Plan ».
+  final List<PlanViewProfile> planViewProfiles;
 
   /// Historique de conversation IA de l'atelier d'urbanisme (Capability Map / Context Map / C4).
   final List<SpecChatMessage> architectureChat;
@@ -2133,6 +2139,14 @@ class DomainCatalog {
     }
 
     c4Architecture.validate(validBoundedContextIds: bcById.keys.toSet());
+
+    _validateUniqueIds(
+      planViewProfiles.map((p) => p.id),
+      'profil de vue Plan',
+    );
+    for (final profile in planViewProfiles) {
+      profile.validate();
+    }
   }
 
   static void _validateUniqueIds(Iterable<String> ids, String entity) {
@@ -2174,6 +2188,7 @@ class DomainCatalog {
     List<ValueStreamSpec>? valueStreams,
     List<BusinessProcessSpec>? businessProcesses,
     C4ArchitectureSpec? c4Architecture,
+    List<PlanViewProfile>? planViewProfiles,
     List<SpecChatMessage>? architectureChat,
     List<SpecChatMessage>? domainsChat,
     ReverseSpecModerationRegistry? reverseSpecModeration,
@@ -2198,6 +2213,7 @@ class DomainCatalog {
     valueStreams: valueStreams ?? this.valueStreams,
     businessProcesses: businessProcesses ?? this.businessProcesses,
     c4Architecture: c4Architecture ?? this.c4Architecture,
+    planViewProfiles: planViewProfiles ?? this.planViewProfiles,
     architectureChat: architectureChat ?? this.architectureChat,
     domainsChat: domainsChat ?? this.domainsChat,
     reverseSpecModeration:
@@ -2250,6 +2266,8 @@ class DomainCatalog {
         for (final item in businessProcesses) item.toJson(),
       ],
     if (!c4Architecture.isEmpty) 'c4Architecture': c4Architecture.toJson(),
+    if (planViewProfiles.isNotEmpty)
+      'planViewProfiles': [for (final item in planViewProfiles) item.toJson()],
     if (architectureChat.isNotEmpty)
       'architectureChat': [for (final msg in architectureChat) msg.toJson()],
     if (domainsChat.isNotEmpty)
@@ -2282,6 +2300,7 @@ class DomainCatalog {
     final rawValueStreams = raw['valueStreams'];
     final rawBusinessProcesses = raw['businessProcesses'];
     final rawC4 = raw['c4Architecture'];
+    final rawPlanProfiles = raw['planViewProfiles'];
     final rawArchChat = raw['architectureChat'];
     final rawDomainsChat = raw['domainsChat'];
     final catalog = DomainCatalog(
@@ -2372,6 +2391,12 @@ class DomainCatalog {
       c4Architecture: rawC4 == null
           ? C4ArchitectureSpec.empty
           : C4ArchitectureSpec.fromJson(rawC4),
+      planViewProfiles: rawPlanProfiles is List
+          ? <PlanViewProfile>[
+              for (final item in rawPlanProfiles)
+                PlanViewProfile.fromJson(item),
+            ]
+          : const <PlanViewProfile>[],
       architectureChat: rawArchChat is List
           ? <SpecChatMessage>[
               for (final msg in rawArchChat)

@@ -30,6 +30,7 @@ import '../../models/ux/ux_screen_spec.dart';
 import '../../models/ux/ux_shell_spec.dart';
 import '../../models/value_object_spec.dart';
 import '../business_object_examples_builder.dart';
+import '../json_schema_seed_fixer.dart';
 import 'ux_design_md_exporter.dart';
 import 'ux_markdown_exporter.dart';
 import 'ux_super_designer_prompt_exporter.dart';
@@ -248,7 +249,7 @@ abstract final class SpecSuperDesignerExporter {
       if (isAutoAliasTruncated(obj)) 'x-alias-truncated': true,
     };
 
-    final seed = <String, Object?>{
+    var seed = <String, Object?>{
       collectionKey: [
         _buildSampleRecord(
           project,
@@ -259,6 +260,16 @@ abstract final class SpecSuperDesignerExporter {
         ),
       ],
     };
+
+    if (!JsonSchemaValidator.validate(seed, schema).isValid) {
+      final fixed = JsonSchemaSeedFixer.fix(jsonEncode(seed), schema);
+      if (fixed.syntaxError == null) {
+        final decoded = jsonDecode(fixed.fixedJson);
+        if (decoded is Map) {
+          seed = Map<String, Object?>.from(decoded);
+        }
+      }
+    }
 
     return (alias: repoAlias, schema: schema, seed: seed);
   }
@@ -1291,7 +1302,13 @@ abstract final class SpecSuperDesignerExporter {
     if (index == 0 &&
         attr.defaultValue != null &&
         attr.defaultValue!.trim().isNotEmpty) {
-      return attr.defaultValue!.trim();
+      final parsedDefault = _parseTypedDefaultValue(
+        attr,
+        attr.defaultValue!.trim(),
+      );
+      if (parsedDefault != null) {
+        return parsedDefault;
+      }
     }
     final emailParts = localeProfile.sampleEmail.split('@');
     final sampleEmail = index == 0
@@ -1330,6 +1347,43 @@ abstract final class SpecSuperDesignerExporter {
         if (index > 0) 'index': index,
       },
     };
+  }
+
+  static Object? _parseTypedDefaultValue(BusinessAttribute attr, String raw) {
+    switch (attr.type) {
+      case BusinessAttributeType.integer:
+        final asInt = int.tryParse(raw);
+        if (asInt != null) return asInt;
+        final asDouble = double.tryParse(raw.replaceAll(',', '.'));
+        return asDouble != null && asDouble.isFinite ? asDouble.round() : null;
+      case BusinessAttributeType.number:
+        final asDouble = double.tryParse(raw.replaceAll(',', '.'));
+        return asDouble != null && asDouble.isFinite ? asDouble : null;
+      case BusinessAttributeType.boolean:
+        final low = raw.toLowerCase();
+        if (low == 'true') return true;
+        if (low == 'false') return false;
+        return null;
+      case BusinessAttributeType.object:
+      case BusinessAttributeType.json:
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map || decoded is List) return decoded;
+        } on FormatException {
+          return null;
+        }
+        return null;
+      case BusinessAttributeType.string:
+      case BusinessAttributeType.date:
+      case BusinessAttributeType.datetime:
+      case BusinessAttributeType.uuid:
+      case BusinessAttributeType.email:
+      case BusinessAttributeType.url:
+      case BusinessAttributeType.enumeration:
+      case BusinessAttributeType.reference:
+      case BusinessAttributeType.valueObject:
+        return raw;
+    }
   }
 
   static String _sampleString(BusinessAttribute attr, {int index = 0}) {

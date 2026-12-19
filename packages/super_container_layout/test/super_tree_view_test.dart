@@ -442,6 +442,12 @@ void main() {
           .elementList(find.byType(SuperValue))
           .toList();
       expect(initialElements.length, 8);
+      final persistentParentAndSiblingElements = [
+        initialElements[0],
+        initialElements[1],
+        initialElements[6],
+        initialElements[7],
+      ];
 
       // Tap collapse arrow on Parent 1
       await tester.tap(find.byIcon(Icons.arrow_drop_down).first);
@@ -463,23 +469,26 @@ void main() {
       expect(find.text('Parent 2'), findsOneWidget);
       expect(find.text('Data P2'), findsOneWidget);
 
-      // End of collapse (after 200ms Future.delayed)
+      // End of collapse: collapsed children are unmounted while parent and
+      // sibling rows keep their exact existing Elements without flickering.
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
       expect(find.text('Parent 1'), findsOneWidget);
       expect(find.text('Data P1'), findsOneWidget);
       expect(find.text('Parent 2'), findsOneWidget);
       expect(find.text('Data P2'), findsOneWidget);
+      expect(find.text('Child 1.1'), findsNothing);
+      expect(find.text('Child 1.2'), findsNothing);
 
       final collapsedElements = tester
           .elementList(find.byType(SuperValue))
           .toList();
-      expect(collapsedElements, equals(initialElements));
+      expect(collapsedElements, equals(persistentParentAndSiblingElements));
 
       // Now expand Parent 1 again
       await tester.tap(find.byIcon(Icons.arrow_right_sharp).first);
       // Frame 1 of re-expansion: even Child 1.1 and Child 1.2 are immediately
-      // present without flickering!
+      // present without flickering (hydrated synchronously from store cache)!
       await tester.pump();
       expect(find.text('Parent 1'), findsOneWidget);
       expect(find.text('Data P1'), findsOneWidget);
@@ -500,7 +509,106 @@ void main() {
       final reexpandedElements = tester
           .elementList(find.byType(SuperValue))
           .toList();
-      expect(reexpandedElements, equals(initialElements));
+      expect(reexpandedElements.length, 8);
+      expect(
+        [
+          reexpandedElements[0],
+          reexpandedElements[1],
+          reexpandedElements[6],
+          reexpandedElements[7],
+        ],
+        equals(persistentParentAndSiblingElements),
+      );
+    },
+  );
+
+  testWidgets(
+    'SuperTreeView virtualizes offscreen rows, omits collapsed subtrees, and preserves child expansion on toggle',
+    (tester) async {
+      await tester.runAsync(() async {
+        await store.save(
+          'Catalog',
+          jsonEncode({
+            'nodes': [
+              for (var i = 0; i < 80; i++)
+                {
+                  'key': 'Group $i',
+                  'data': 'Summary $i',
+                  'children': [
+                    for (var j = 0; j < 10; j++)
+                      {
+                        'key': 'Item $i.$j',
+                        'data': 'Val $i.$j',
+                        'children': [
+                          {'key': 'Leaf $i.$j.0', 'data': 'L $i.$j.0'},
+                        ],
+                      },
+                  ],
+                },
+            ],
+          }),
+          expectedText: await store.read('Catalog'),
+        );
+      });
+
+      final treeController = SuperTreeViewController(singleExpand: true);
+      await mount(
+        tester,
+        SuperTreeView(
+          id: 'large-tree',
+          treeController: treeController,
+          config: SuperTreeViewConfig(
+            binding: JsonTextBinding(repositoryId: repository, path: 'nodes'),
+            rowHeight: 30,
+            initiallyExpanded: false,
+            placements: const {
+              SuperTreeViewConfig.headerZone: ['header'],
+              SuperTreeViewConfig.dataZone: ['data'],
+            },
+          ),
+          header: const SuperValue(
+            id: 'large-header',
+            config: SuperValueConfig(
+              mode: SuperValueMode.display,
+              binding: JsonTextBinding(path: 'key'),
+            ),
+          ),
+          data: const SuperValue(
+            id: 'large-data',
+            config: SuperValueConfig(
+              mode: SuperValueMode.display,
+              binding: JsonTextBinding(path: 'data'),
+            ),
+          ),
+        ),
+      );
+
+      // Bounded viewport uses lazy virtualization (shrinkWrap: false) so only
+      // visible rows + cacheExtent are mounted, never all 80 groups x 21 nodes.
+      final listView = tester.widget<ListView>(
+        find.descendant(
+          of: find.byType(SuperTreeView),
+          matching: find.byType(ListView),
+        ),
+      );
+      expect(listView.shrinkWrap, isFalse);
+      final mountedRows = tester.widgetList(find.byType(IterableContent)).length;
+      expect(mountedRows, lessThan(45));
+      expect(find.text('Group 0'), findsOneWidget);
+      expect(find.text('Item 0.0'), findsNothing);
+      expect(find.text('Group 79'), findsNothing);
+
+      // Expanding Group 0 reveals its direct items without forcibly expanding
+      // their collapsed grandchildren (Leaf 0.0.0 stays collapsed).
+      await tester.tap(find.byIcon(Icons.arrow_right_sharp).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Item 0.0'), findsOneWidget);
+      expect(find.text('Leaf 0.0.0'), findsNothing);
+
+      // Scrolling to the bottom mounts the last group smoothly.
+      await tester.drag(find.byType(ListView), const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      expect(find.text('Group 79'), findsOneWidget);
     },
   );
 

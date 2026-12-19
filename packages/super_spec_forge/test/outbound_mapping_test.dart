@@ -296,6 +296,167 @@ body:
         expect(testPrompt, contains('402→PaymentDeclinedError'));
       },
     );
+
+    test(
+      'supporte GraphQL en Mapping sortant (QUERY/MUTATION/SUBSCRIPTION), ACL, SDL et opération cliente',
+      () {
+        final doc = DomainOutboundMappings.parse('''
+github:
+  QUERY repositoryByName:
+  MUTATION createIssue:
+  SUBSCRIPTION issueUpdated:
+''');
+        expect(doc.calls, hasLength(3));
+        final queryCall = doc.calls[0];
+        expect(DomainOutboundMappings.isGraphQlCall(queryCall), isTrue);
+        expect(DomainOutboundMappings.isRestCall(queryCall), isFalse);
+        expect(DomainOutboundMappings.isAsyncCall(queryCall), isFalse);
+
+        final defaultDetail = doc.detailsFor(queryCall.id);
+        expect(defaultDetail.effectiveGraphQlEndpoint, '/graphql');
+        expect(defaultDetail.requestSource, contains('arguments:'));
+        expect(defaultDetail.responsesSource, contains('data:'));
+
+        final patched = OutboundMappingsAiAgent.applyPatch(doc, <String, Object?>{
+          'calls': <Object?>[
+            <String, Object?>{
+              'group': 'github',
+              'method': 'MUTATION',
+              'path': 'createIssue',
+              'graphqlEndpoint': '/graphql',
+              'title': 'Créer une issue GitHub',
+              'outboundPortName': 'IssueTrackerPort',
+              'outboundPortMethod': 'openIssue',
+              'requestSource':
+                  'headers:\n  Authorization: string!\narguments:\n  repositoryId: uuid!\n  title: string!\n',
+              'responsesSource':
+                  'data:\n  issueId: uuid!\n  url: url!\nerrors:\n  code: string!\n',
+              'requestMappings': <Object?>[
+                <String, Object?>{
+                  'sourcePath': 'subject',
+                  'targetPath': 'arguments.title',
+                  'transformKind': 'rename',
+                },
+              ],
+              'responseMappings': <Object?>[
+                <String, Object?>{
+                  'sourcePath': 'data.issueId',
+                  'targetPath': 'externalRef',
+                },
+              ],
+              'errorMappings': <Object?>[
+                <String, Object?>{
+                  'externalStatusOrCode': 'FORBIDDEN',
+                  'domainErrorName': 'IssueTrackerAccessDenied',
+                },
+              ],
+            },
+          ],
+        });
+
+        final mutCall = patched.document.calls.firstWhere(
+          (c) => DomainOutboundMappings.operationNameOf(c) == 'createIssue',
+        );
+        final mutDetail = patched.document.detailsFor(mutCall.id);
+        expect(mutDetail.requestMappings, hasLength(1));
+        expect(mutDetail.responseMappings, hasLength(1));
+        expect(mutDetail.errorMappings, hasLength(1));
+
+        final md = OutboundAclExporter.toAclMarkdown(
+          call: mutCall,
+          details: mutDetail,
+        );
+        expect(md, contains('GraphQL (`/graphql`)'));
+        expect(md, contains('arguments.title'));
+        expect(md, contains('data.issueId'));
+        expect(md, contains('FORBIDDEN'));
+
+        final parser = Yaml2JsonSchemasParser();
+        final reqSections = parser.parse(mutDetail.requestSource);
+        final resSections = parser.parse(mutDetail.responsesSource);
+        final sdl = OutboundAclExporter.buildGraphQlSdl(
+          call: mutCall,
+          details: mutDetail,
+          requestSections: reqSections,
+          responseSections: resSections,
+        );
+        expect(sdl, contains('type Mutation {'));
+        expect(sdl, contains('createIssue(repositoryId: UUID!, title: String!): CreateIssuePayload!'));
+
+        final clientOp = OutboundAclExporter.buildGraphQlClientOperation(
+          call: mutCall,
+          details: mutDetail,
+          requestSections: reqSections,
+          responseSections: resSections,
+        );
+        expect(clientOp, contains('mutation CreateIssue(\$repositoryId: UUID!, \$title: String!)'));
+        expect(clientOp, contains('createIssue(repositoryId: \$repositoryId, title: \$title)'));
+        expect(clientOp, contains('issueId'));
+
+        final restored = DomainOutboundMappings.fromJson(
+          jsonDecode(jsonEncode(patched.document.toJson())),
+        );
+        expect(restored.calls, hasLength(3));
+        expect(
+          restored.detailsFor(mutCall.id).effectiveGraphQlEndpoint,
+          '/graphql',
+        );
+      },
+    );
+
+    test(
+      'synchronise les signatures GraphQL inline et types partagés en Mapping sortant (SDL + opération cliente union)',
+      () {
+        final doc = DomainOutboundMappings.parse('''
+interface Node:
+  id: id!
+
+type Issue implements Node:
+  id: id!
+  title: string!
+
+type RateLimitError:
+  retryAfter: int!
+
+github:
+  QUERY issueById(id:id!): Issue | RateLimitError
+''');
+        expect(doc.calls, hasLength(1));
+        expect(doc.schemaTypes, hasLength(3));
+        final call = doc.calls.single;
+        final detail = doc.detailsFor(call.id);
+        expect(detail.requestSource, contains('id: id!'));
+        expect(detail.responsesSource, contains('data: Issue | RateLimitError'));
+
+        final parser = Yaml2JsonSchemasParser(externalTypes: doc.schemaTypeNames);
+        final reqSections = parser.parse(detail.requestSource);
+        final resSections = parser.parse(detail.responsesSource);
+
+        final sdl = OutboundAclExporter.buildGraphQlSdl(
+          call: call,
+          details: detail,
+          requestSections: reqSections,
+          responseSections: resSections,
+          sharedTypes: doc.schemaTypes,
+        );
+        expect(sdl, contains('interface Node {\n  id: ID!\n}'));
+        expect(sdl, contains('type Issue implements Node {\n  id: ID!\n  title: String!\n}'));
+        expect(sdl, contains('union IssueByIdResult = Issue | RateLimitError'));
+        expect(sdl, contains('issueById(id: ID!): IssueByIdResult'));
+
+        final clientOp = OutboundAclExporter.buildGraphQlClientOperation(
+          call: call,
+          details: detail,
+          requestSections: reqSections,
+          responseSections: resSections,
+          sharedTypes: doc.schemaTypes,
+        );
+        expect(clientOp, contains('query IssueById(\$id: ID!)'));
+        expect(clientOp, contains('__typename'));
+        expect(clientOp, contains('... on Issue {'));
+        expect(clientOp, contains('... on RateLimitError {'));
+      },
+    );
   });
 
   group('OutboundMappingView — Chat IA, Double Arbre Modèle ↔ API & Systèmes', () {

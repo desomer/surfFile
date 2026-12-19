@@ -26,10 +26,21 @@ String buildReverseEngineeringPrompt({
   String includedPaths = '',
   String excludedPaths = '',
   String instructions = '',
+  List<String> existingDomains = const <String>[],
+  List<String> existingCapabilities = const <String>[],
+  List<String> existingBoundedContexts = const <String>[],
+  List<String> existingSystems = const <String>[],
+  List<String> companyGlossaryTerms = const <String>[],
 }) {
   final normalizedOutputDir = normalizeReverseEngineeringOutputDirectory(
     outputDirectory,
   );
+  final hasExistingSiContext =
+      existingDomains.isNotEmpty ||
+      existingCapabilities.isNotEmpty ||
+      existingBoundedContexts.isNotEmpty ||
+      existingSystems.isNotEmpty ||
+      companyGlossaryTerms.isNotEmpty;
   final request = const JsonEncoder.withIndent('  ').convert({
     'repository': repository.trim(),
     'revision': revision.trim(),
@@ -37,7 +48,23 @@ String buildReverseEngineeringPrompt({
     'includedPaths': includedPaths.trim(),
     'excludedPaths': excludedPaths.trim(),
     'instructions': instructions.trim(),
+    if (existingDomains.isNotEmpty) 'existingDomains': existingDomains,
+    if (existingCapabilities.isNotEmpty)
+      'existingCapabilities': existingCapabilities,
+    if (existingBoundedContexts.isNotEmpty)
+      'existingBoundedContexts': existingBoundedContexts,
+    if (existingSystems.isNotEmpty) 'existingSystems': existingSystems,
+    if (companyGlossaryTerms.isNotEmpty)
+      'companyGlossaryTerms': companyGlossaryTerms,
   });
+  final existingContextGuidance = hasExistingSiContext
+      ? '''
+Référentiel SI & Glossaire déjà présents dans SuperSpecForge :
+- Des `existingDomains`, `existingCapabilities`, `existingBoundedContexts`, `existingSystems` et/ou `companyGlossaryTerms` sont fournis ci-dessus.
+- **Réutilisation prioritaire (audit multi-dépôts / incrémental)** : lorsqu'un domaine, une Business Capability, un Bounded Context, un applicatif ou un terme métier observé dans le dépôt correspond à un élément déjà recensé, réutilise **exactement** son code/nom (et son vocabulaire canonique) afin d'éviter tout doublon lors de l'import non destructif.
+- **Vérité du code avant tout** : ne force jamais un rattachement artificiel ; crée de nouveaux éléments si le dépôt porte réellement un périmètre distinct, et signale dans `openQuestions` toute divergence entre le référentiel existant et l'implémentation observée.
+'''
+      : '';
   return '''# Reverse engineering métier & BDD pour SuperSpecForge
 
 ## Mission et périmètre
@@ -69,6 +96,7 @@ sont séparées par des lignes ; les exclusions priment. Exclus toujours le doss
 de sortie `$normalizedOutputDir/` du périmètre audité afin de ne jamais ré-auditer
 d'anciens artefacts générés. Si le dépôt ou une partie est inaccessible,
 signale-le explicitement : ne prétends jamais l'avoir inspecté.
+$existingContextGuidance
 
 ## Garde-fous
 - **Lecture seule sur le code source** : ne modifie aucun fichier du dépôt audité,
@@ -322,8 +350,8 @@ environnement le permet.
 - **Règles de typage strictes & clés interdites (impératives pour TOUS les sous-agents)** :
   - `eventStormings[].flows[].steps[]` : **INTERDICTION absolue** du format « 1 post-it par étape » (`kind`, `type`, `label`, `order`, `refId`, `roleId`, `aggregateId`, `eventIds`, `ruleIds`, `domainEventId`). Chaque step est TOUJOURS un objet complet `{step (entier >= 1), command: {name, inputFields}, actor: {type, id} | null, aggregateObjectId, externalSystemId, triggeredByEventIds, emittedEventIds, businessRuleIds, noEventReason, openQuestionIds, assessment, evidenceIds}`. Ne mets jamais `command` ni `actor` sous forme de chaîne simple.
   - `domainEvents[].data` : **TOUJOURS un tableau `string[]`** de noms d'attributs métier (JAMAIS une phrase `string` ; place le texte explicatif dans `description`).
-  - `businessObjects[]` : utilise UNIQUEMENT `kind` (`"aggregateRoot"`, `"entity"` ou `"valueObject"`), `attributes` (`string[]`), `lifecycleStates` (`string[]`), `relations` (`[{targetObjectId, type, description}]`) et `invariants` (`string[]`). **Clés interdites** : `dddType`, `objectType`, `keyAttributes`, `states`, `relationships`.
-  - `businessRules[]` : `targetObjectIds` doit être non vide (sinon consigne la règle candidate dans `openQuestions`) et `targetAttributes` (`Objet.attribut`) doit être renseigné dès qu'un champ précis est vérifié dans le code.
+  - `businessObjects[]` : utilise UNIQUEMENT `kind` (`"aggregateRoot"`, `"entity"` ou `"valueObject"`), `attributes` (`string[]`), `lifecycleStates` (`string[]`), `relations` (`[{targetObjectId, type, description}]`) et `invariants` (`string[]`). **Clés interdites** : `dddType`, `objectType`, `keyAttributes`, `states`, `relationships`. **Nommage obligatoire** : renseigne TOUJOURS `technicalNames` (`string[]`) avec les **vrais noms techniques anglais** des classes, entités, schémas ou tables observés dans le code en `PascalCase` (ex. `["Sale"]`, `["EnhancementOrder"]`, `["AfterSalesOfOrder"]`, **JAMAIS** traduits en français) ; mets uniquement le libellé métier français propre dans `name` (**JAMAIS** de libellé hybride avec le nom anglais entre parenthèses comme `"Vente / Commande (Sale)"`).
+  - `businessRules[]` et `macroBusinessRules[]` : `"title"` est **OBLIGATOIRE** sur chaque règle et doit être un titre métier lisible en français de **6 à 20 mots** résumant clairement la règle (**JAMAIS** vide, **JAMAIS** égal à `id` ou `code`, ni un slug technique comme `rg-fab-08`). `targetObjectIds` doit être non vide (sinon consigne la règle candidate dans `openQuestions`) et `targetAttributes` (`Objet.attribut`) doit être renseigné dès qu'un champ précis est vérifié dans le code.
   - `openQuestions[]` : renseigne `question`, `impact`, `context`, `relatedIds` et `evidenceIds`.
 - Un sous-agent ne modifie jamais le code source du dépôt, n'invente aucune
   preuve et n'écrit que les fichiers JSON de son périmètre sous
@@ -383,6 +411,10 @@ français ; conserve les noms techniques exacts du code.
   `audit.executionMode` vaut `"multiAgent"` ou `"sequential"`.
 - `systems.kind` vaut `"externalApp"`, `"openSourceTool"`, `"webFront"`,
   `"mobileApp"`, `"bff"`, `"microservice"`, `"monolith"` ou `null`.
+  Pour les systèmes externes (`externalApp`) et outils open-source (`openSourceTool`),
+  utilise toujours un **nom produit canonique** (ex. `Google Pub/Sub`, `Google Cloud Storage`,
+  `MongoDB`, `Stripe`, `Salesforce`) et un `id`/`code` stable plutôt qu’un nom de classe
+  adapter interne (`GcpPubSub`, `GcpBucket`), et réutilise `existingSystems` lorsqu’ils existent.
   Une révision inconnue et `hasLocalChanges` inconnu valent `null`.
   Aucun champ de priorité, coût ou roadmap ne doit être inventé à partir du code.
 
@@ -437,7 +469,7 @@ Format : `super_spec_forge.reverse_engineering.context`, `schemaVersion: 2`.
   `index.json`, `subFunctions` optionnelles `[{id, code, name, description, assessment, evidenceIds}]`,
   `assessment`, `evidenceIds` — **ne duplique PAS les Business Capabilities
   `capabilities[]` dans ce fichier**, elles vivent uniquement dans `index.json`),
-  `businessObjects` (`id`, `name`, `technicalNames`, `kind` parmi
+  `businessObjects` (`id`, `name` [libellé métier français propre, sans suffixe technique entre parenthèses], `technicalNames` [obligatoire : vrais noms techniques anglais des classes/entités/schémas du code en `PascalCase`, ex. `["Order"]`], `kind` parmi
   `"aggregateRoot"`, `"entity"`, `"valueObject"`, `description`, `domainIds`,
   `attributes` (`string[]`), `lifecycleStates` (`string[]`), `relations`
   (`[{targetObjectId, type ("belongsTo"|"hasMany"|"oneToOne"|"manyToMany"), description}]`),

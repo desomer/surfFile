@@ -398,6 +398,10 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                 widget.controller.approveAllReverseSpecArtifacts(const {
                   ReverseSpecArtifactKind.lexiconTerm,
                 }),
+            onClearApproved: () =>
+                widget.controller.clearApprovedReverseSpecArtifacts(const {
+                  ReverseSpecArtifactKind.lexiconTerm,
+                }),
             onOpenAuditReport: project.reverseSpecAuditReport == null
                 ? null
                 : () => showReverseSpecAuditReportDialog(

@@ -19,6 +19,7 @@ import '../../../services/spec_forge_controller.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../attribute_constraints_editor.dart';
 import '../business_object_diff_dialog.dart';
+import '../replace_similar_business_object_dialog.dart';
 
 /// Panneau inspecteur détaillé d'un [BusinessObjectSpec].
 class BusinessObjectInspectorPane extends StatelessWidget {
@@ -35,6 +36,7 @@ class BusinessObjectInspectorPane extends StatelessWidget {
     this.readOnly = false,
     this.diffBundle,
     this.onOpenDiffDialog,
+    this.onReplaceFromSimilar,
     super.key,
   });
 
@@ -70,6 +72,9 @@ class BusinessObjectInspectorPane extends StatelessWidget {
 
   /// Action optionnelle ouvrant la modale de comparatif multi-sources.
   final VoidCallback? onOpenDiffDialog;
+
+  /// Action optionnelle ouvrant la modale « Importer / Remplacer depuis un objet similaire ».
+  final VoidCallback? onReplaceFromSimilar;
 
   @override
   Widget build(BuildContext context) {
@@ -208,6 +213,34 @@ class BusinessObjectInspectorPane extends StatelessWidget {
               '$totalAttrs/${BusinessObjectSpec.maxAttributesPerObject} attributs',
               '${object.relations.length} relation(s)',
             ],
+            trailing: canEdit
+                ? Tooltip(
+                    message:
+                        'Rechercher un objet similaire (Design, autre Feature ou autre projet) pour remplacer ou fusionner cet objet sans casser son ID Spec',
+                    child: FilledButton.tonalIcon(
+                      key: ValueKey(
+                        'spec-object-import-replace-btn-${object.id}',
+                      ),
+                      onPressed:
+                          onReplaceFromSimilar ??
+                          () async {
+                            final result =
+                                await ReplaceSimilarBusinessObjectDialog.show(
+                                  cardCtx,
+                                  controller: controller,
+                                  targetObject: object,
+                                );
+                            if (result != null && cardCtx.mounted) {
+                              ScaffoldMessenger.maybeOf(cardCtx)?.showSnackBar(
+                                SnackBar(content: Text(result.formatSummary())),
+                              );
+                            }
+                          },
+                      icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
+                      label: const Text('Recherche similaire…'),
+                    ),
+                  )
+                : null,
           ),
         ],
         if (primaryReport != null && activeBundle != null) ...[

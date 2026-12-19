@@ -794,4 +794,309 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Compteurs cliquables RG/UC sur L2 (et L1 sans L2), filtre promues/non promues et saut vers RG / UseCase',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final promotedRule = BusinessRuleSpec(
+        id: 'rg_promoted',
+        code: 'RG-001',
+        title: 'Validation montant commande',
+      );
+      final unpromotedRule = BusinessRuleSpec(
+        id: 'rg_unpromoted',
+        code: 'RG-002',
+        title: 'Notification retard livraison',
+      );
+      var contracts = DomainContracts.empty.patch(
+        'models:\n  Commande: model\n',
+      );
+      contracts = contracts.withBusinessRules(
+        contracts.groups.first.children.first.id,
+        [promotedRule],
+      );
+
+      final specProject = SpecForgeProject.fromIdea(
+        id: 'proj_orders',
+        name: 'Projet Commandes',
+        idea: 'Commandes',
+      ).copyWith(businessRules: [promotedRule, unpromotedRule]);
+
+      final projectStore = _MemoryProjectStoreWithProjects([specProject]);
+      final domainStore = _MemoryDomainStore(
+        DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_orders',
+              domainCode: 'orders',
+              name: 'Commandes',
+              contracts: contracts,
+              useCaseOrchestration: UseCaseOrchestrationSpec(
+                useCases: [
+                  ApplicationUseCaseSpec(
+                    id: 'uc_1',
+                    code: 'UC-001',
+                    name: 'CreateOrder',
+                    title: 'Créer une commande',
+                    serviceId: 'svc_orders',
+                  ),
+                ],
+              ),
+            ),
+          ],
+          microservices: [
+            Microservice(
+              id: 'svc_orders',
+              domainId: 'dom_orders',
+              serviceCode: 'order-service',
+              name: 'Service Commandes',
+              capabilities: [
+                SystemCapability(
+                  id: 'cap_with_l2',
+                  code: 'cycle-commande',
+                  name: 'Cycle commande',
+                  subCapabilities: [
+                    SystemSubCapability(
+                      id: 'sub_create',
+                      code: 'creer-commande',
+                      name: 'Créer commande',
+                    ),
+                  ],
+                ),
+                SystemCapability(
+                  id: 'cap_leaf_l1',
+                  code: 'audit-commande',
+                  name: 'Audit commande',
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      final controller = SpecForgeController(
+        store: projectStore,
+        domainCatalogStore: domainStore,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictionaryStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        adrCatalogStore: _MemoryAdrStore(),
+        aiService: _FakeCapabilitiesAiService(),
+      );
+      await controller.initialize();
+      await controller.openProject('proj_orders');
+      addTearDown(controller.dispose);
+
+      CapabilityBusinessRuleJumpTarget? jumpedRule;
+      CapabilityUseCaseJumpTarget? jumpedUseCase;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SystemCapabilitiesView(
+              controller: controller,
+              domain: controller.domainCatalog.domains.single,
+              service: controller.domainCatalog.microservices.single,
+              onJumpToBusinessRule: (t) => jumpedRule = t,
+              onJumpToUseCase: (t) => jumpedUseCase = t,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // L1 avec L2 affiche les compteurs agrégés (∑ 0 RG / ∑ 0 UC)
+      expect(
+        find.byKey(const ValueKey('system-capability-links-cap_with_l2-rg')),
+        findsOneWidget,
+      );
+      expect(find.text('∑ 0 RG'), findsOneWidget);
+
+      // L2 affiche ses compteurs directs cliquables
+      final subRgCounter = find.byKey(
+        const ValueKey('system-subcapability-links-sub_create-rg'),
+      );
+      expect(subRgCounter, findsOneWidget);
+
+      // L1 sans L2 affiche aussi ses compteurs directs cliquables
+      final leafL1RgCounter = find.byKey(
+        const ValueKey('system-capability-links-cap_leaf_l1-rg'),
+      );
+      expect(leafL1RgCounter, findsOneWidget);
+
+      // 1. Ouvre le dialogue sur la L2 : « Liées » est actif par défaut
+      await tester.tap(subRgCounter);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('capability-links-dialog')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const ValueKey('capability-links-rg-filter-linked-only')),
+            )
+            .selected,
+        isTrue,
+      );
+      // Désactive « Liées » pour parcourir et associer des RG
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-rg-filter-linked-only')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('capability-links-rg-row-rg_promoted')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('capability-links-rg-row-rg_unpromoted')),
+        findsOneWidget,
+      );
+
+      // Filtre « Promues »
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-rg-filter-promoted')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('capability-links-rg-row-rg_promoted')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('capability-links-rg-row-rg_unpromoted')),
+        findsNothing,
+      );
+
+      // Filtre « Non promues »
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-rg-filter-unpromoted')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('capability-links-rg-row-rg_promoted')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('capability-links-rg-row-rg_unpromoted')),
+        findsOneWidget,
+      );
+
+      // Retour sur « Toutes » et coche RG-001
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-rg-filter-all')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-rg-check-rg_promoted')),
+      );
+      await tester.pumpAndSettle();
+
+      // Onglet Use Cases : « Liés » est actif par défaut ; on le décoche puis on coche UC-001
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-tab-uc')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const ValueKey('capability-links-uc-filter-linked-only')),
+            )
+            .selected,
+        isTrue,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-uc-filter-linked-only')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-uc-check-uc_1')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-save-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      // Vérifie la persistance sur la L2 et la mise à jour du compteur agrégé sur la L1
+      final updatedSvc = controller.domainCatalog.microservices.single;
+      final updatedSub = updatedSvc.capabilities
+          .firstWhere((c) => c.id == 'cap_with_l2')
+          .subCapabilities
+          .single;
+      expect(updatedSub.linkedBusinessRuleIds, ['rg_promoted']);
+      expect(updatedSub.linkedUseCaseIds, ['uc_1']);
+      expect(find.text('∑ 1 RG'), findsOneWidget);
+      expect(find.text('∑ 1 UC'), findsOneWidget);
+
+      // 2. Ouvre le dialogue sur la L1 sans L2, affiche toutes les RG et saute vers RG-002
+      await tester.tap(leafL1RgCounter);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-rg-show-all-btn')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-rg-jump-rg_unpromoted')),
+      );
+      await tester.pumpAndSettle();
+      expect(jumpedRule?.ruleId, 'rg_unpromoted');
+      expect(jumpedRule?.projectId, 'proj_orders');
+
+      // 3. Ouvre le dialogue sur la L2 directement sur l'onglet UC (UC-001 déjà visible car lié !) et saute vers UC-001
+      await tester.tap(
+        find.byKey(const ValueKey('system-subcapability-links-sub_create-uc')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-uc-jump-uc_1')),
+      );
+      await tester.pumpAndSettle();
+      expect(jumpedUseCase?.domainId, 'dom_orders');
+      expect(jumpedUseCase?.useCaseId, 'uc_1');
+    },
+  );
+}
+
+class _MemoryProjectStoreWithProjects extends SpecProjectStore {
+  _MemoryProjectStoreWithProjects(this._projects)
+    : super(Directory('memory_cap_store'));
+
+  final List<SpecForgeProject> _projects;
+
+  @override
+  Future<void> saveProject(SpecForgeProject project) async {}
+
+  @override
+  Future<SpecForgeProject?> loadProject(String projectId) async =>
+      _projects.where((p) => p.id == projectId).firstOrNull;
+
+  @override
+  Future<void> deleteProject(String projectId) async {}
+
+  @override
+  Future<List<SpecProjectSummary>> listProjects() async => [
+    for (final p in _projects)
+      SpecProjectSummary(
+        id: p.id,
+        name: p.name,
+        initialIdea: p.initialIdea,
+        currentStage: p.currentStage,
+        updatedAt: p.updatedAt,
+        objectCount: p.businessObjects.length,
+        ruleCount: p.businessRules.length,
+      ),
+  ];
+
+  @override
+  Future<String?> getLastActiveProjectId() async =>
+      _projects.isEmpty ? null : _projects.first.id;
+
+  @override
+  Future<void> setLastActiveProjectId(String? projectId) async {}
 }

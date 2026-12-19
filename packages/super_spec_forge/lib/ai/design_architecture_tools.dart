@@ -1723,6 +1723,7 @@ abstract final class DesignArchitectureToolExecutor {
         final path = DomainInboundEndpoints.pathOf(node);
         final details = inbound.detailsFor(node.id);
         final isAsync = DomainInboundEndpoints.isAsyncEndpoint(node);
+        final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(node);
 
         if (methodFilter != null &&
             methodFilter.isNotEmpty &&
@@ -1750,9 +1751,10 @@ abstract final class DesignArchitectureToolExecutor {
           'domainName': domain.name,
           'id': node.id,
           'group': groupName,
-          'kind': isAsync ? 'asyncapi' : 'rest',
+          'kind': isAsync ? 'asyncapi' : (isGraphQl ? 'graphql' : 'rest'),
           'method': method,
           'path': path,
+          if (isGraphQl) 'graphqlEndpoint': details.effectiveGraphQlEndpoint,
           'title': details.title,
           'operationId': details.operationId,
           'version': details.version,
@@ -1832,6 +1834,7 @@ abstract final class DesignArchitectureToolExecutor {
         final path = DomainOutboundMappings.pathOf(node);
         final details = outbound.detailsFor(node.id);
         final isAsync = DomainOutboundMappings.isAsyncCall(node);
+        final isGraphQl = DomainOutboundMappings.isGraphQlCall(node);
 
         if (methodFilter != null &&
             methodFilter.isNotEmpty &&
@@ -1860,9 +1863,10 @@ abstract final class DesignArchitectureToolExecutor {
           'domainName': domain.name,
           'id': node.id,
           'group': groupName,
-          'kind': isAsync ? 'asyncapi' : 'rest',
+          'kind': isAsync ? 'asyncapi' : (isGraphQl ? 'graphql' : 'rest'),
           'method': method,
           'path': path,
+          if (isGraphQl) 'graphqlEndpoint': details.effectiveGraphQlEndpoint,
           'title': details.title,
           'operationId': details.operationId,
           'outboundPortName': details.outboundPortName,

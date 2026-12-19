@@ -14,6 +14,7 @@ import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_forge_spec.dart';
 import '../services/glossary_governance_analyzer.dart';
+import 'design/design_domain_breadcrumb.dart';
 import 'quote_illustrations.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_tooltip.dart';
@@ -84,6 +85,27 @@ class DesignLinkItem {
   }
 }
 
+/// Configuration du sélecteur de domaine applicatif affiché dans l'en-tête
+/// d'une [DesignLinkSection] (Backend, Frontend, BFF).
+@immutable
+class DesignLinkSectionDomainSelector {
+  /// Crée un sélecteur de domaine applicatif pour un en-tête de section.
+  const DesignLinkSectionDomainSelector({
+    required this.domains,
+    required this.selectedDomain,
+    this.onDomainSelected,
+  });
+
+  /// Domaines applicatifs disponibles dans le catalogue.
+  final List<FunctionalDomain> domains;
+
+  /// Domaine applicatif actuellement actif.
+  final FunctionalDomain selectedDomain;
+
+  /// Callback invoqué lors du choix d'un autre domaine dans le menu.
+  final ValueChanged<FunctionalDomain>? onDomainSelected;
+}
+
 /// Section repliable regroupant plusieurs [DesignLinkItem].
 @immutable
 class DesignLinkSection {
@@ -92,6 +114,7 @@ class DesignLinkSection {
     required this.id,
     required this.title,
     this.titleAccent,
+    this.domainSelector,
     required this.items,
     this.showSeparatorAfter = false,
     this.roles = const <SpecForgeRole>{},
@@ -110,6 +133,9 @@ class DesignLinkSection {
   /// mise en valeur avec la couleur principale (`colorScheme.primary`, dérivée
   /// de la couleur seed active).
   final String? titleAccent;
+
+  /// Sélecteur optionnel du domaine applicatif actif affiché à côté de [title].
+  final DesignLinkSectionDomainSelector? domainSelector;
 
   /// Cartes de liens appartenant à cette section.
   final List<DesignLinkItem> items;
@@ -530,19 +556,36 @@ class DesignLinksView extends StatefulWidget {
     return impacted;
   }
 
+  /// Résout le domaine applicatif actif dans [catalog] à partir de
+  /// [activeDesignDomainId], avec repli sur le premier domaine du catalogue
+  /// (même résolution que `DesignDomainBreadcrumbBar` et `SpecForgeController`).
+  static FunctionalDomain? resolveActiveDesignDomain(
+    DomainCatalog? catalog,
+    String? activeDesignDomainId,
+  ) {
+    if (catalog == null || catalog.domains.isEmpty) return null;
+    final normalizedId = activeDesignDomainId?.trim();
+    if (normalizedId != null && normalizedId.isNotEmpty) {
+      final match = catalog.domains
+          .where((d) => d.id == normalizedId)
+          .firstOrNull;
+      if (match != null) return match;
+    }
+    return catalog.domains.first;
+  }
+
   /// Construit les sections Design enrichies avec les compteurs courants du
-  /// workspace ([domainCatalog], [adrCatalog]), du projet actif
-  /// ([activeProject], [activeDesignDomainId]), de la spécification UX
-  /// ([uxSpec]) et du nom du projet actif ([activeProjectName]).
+  /// workspace ([domainCatalog], [adrCatalog]), du domaine applicatif actif
+  /// ([activeDesignDomainId]), du projet actif ([activeProject]) et de la
+  /// spécification UX ([uxSpec]).
   ///
   /// - Les sections globales « Pour l’urbaniste & architecte » et
   ///   « Conventions & Gouvernance Glossaire » reflètent toujours l'ensemble du
   ///   workspace.
-  /// - Lorsque [activeProject] est fourni, les 3 sections concepteurs
-  ///   (Backend, Frontend, BFF) filtrent les métriques du [domainCatalog] sur
-  ///   les domaines impactés par [activeProject], avec repli sur
-  ///   [activeDesignDomainId] si aucun domaine n'est encore lié au projet, et
-  ///   affichent explicitement les compteurs à `0`.
+  /// - Les 3 sections concepteurs (Backend, Frontend, BFF) filtrent leurs
+  ///   métriques du [domainCatalog] sur le domaine applicatif actif, piloté
+  ///   par un sélecteur déroulant unique dans l'en-tête « Pour le concepteur
+  ///   backend » (lorsque le catalogue contient au moins un domaine).
   static List<DesignLinkSection> buildDefaultSections({
     DomainCatalog? domainCatalog,
     AdrCatalog? adrCatalog,
@@ -554,19 +597,23 @@ class DesignLinksView extends StatefulWidget {
     String? activeDesignDomainId,
     UxForgeSpec? uxSpec,
     String? activeProjectName,
+    ValueChanged<FunctionalDomain>? onDomainSelected,
   }) {
-    final trimmedProjectName = (activeProjectName ?? activeProject?.name ?? '')
-        .trim();
-    final hasActiveProject = activeProject != null;
-    final effectiveUxSpec = uxSpec ?? activeProject?.uxSpec;
-    final projectAccent = trimmedProjectName.isEmpty
-        ? null
-        : trimmedProjectName;
-    String withProject(String baseTitle) => trimmedProjectName.isEmpty
-        ? baseTitle
-        : '$baseTitle — $trimmedProjectName';
-
     final catalog = domainCatalog;
+    final activeDomain = resolveActiveDesignDomain(
+      catalog,
+      activeDesignDomainId,
+    );
+    final hasActiveScope = activeDomain != null || activeProject != null;
+    final effectiveUxSpec = uxSpec ?? activeProject?.uxSpec;
+    final domainSelector = catalog != null && activeDomain != null
+        ? DesignLinkSectionDomainSelector(
+            domains: catalog.domains,
+            selectedDomain: activeDomain,
+            onDomainSelected: onDomainSelected,
+          )
+        : null;
+
     final domainsCount = catalog?.domains.length ?? 0;
     final envsCount = catalog?.environments.length ?? 0;
     final appsCount = catalog?.microservices.length ?? 0;
@@ -575,38 +622,15 @@ class DesignLinksView extends StatefulWidget {
 
     final List<FunctionalDomain> scopedDomains;
     final List<Microservice> scopedMicroservices;
-    if (catalog == null) {
+    if (catalog == null || activeDomain == null) {
       scopedDomains = const <FunctionalDomain>[];
       scopedMicroservices = const <Microservice>[];
-    } else if (activeProject != null) {
-      final impactedIds = resolveProjectImpactedDomainIds(
-        activeProject,
-        catalog,
-      );
-      final Set<String> scopedIds;
-      if (impactedIds.isNotEmpty) {
-        scopedIds = impactedIds;
-      } else {
-        final normalizedActiveDomainId = activeDesignDomainId?.trim();
-        if (normalizedActiveDomainId != null &&
-            normalizedActiveDomainId.isNotEmpty &&
-            catalog.domains.any((d) => d.id == normalizedActiveDomainId)) {
-          scopedIds = <String>{normalizedActiveDomainId};
-        } else {
-          scopedIds = const <String>{};
-        }
-      }
-      scopedDomains = <FunctionalDomain>[
-        for (final domain in catalog.domains)
-          if (scopedIds.contains(domain.id)) domain,
-      ];
+    } else {
+      scopedDomains = <FunctionalDomain>[activeDomain];
       scopedMicroservices = <Microservice>[
         for (final service in catalog.microservices)
-          if (scopedIds.contains(service.domainId)) service,
+          if (service.domainId == activeDomain.id) service,
       ];
-    } else {
-      scopedDomains = catalog.domains;
-      scopedMicroservices = catalog.microservices;
     }
 
     final bffCount = scopedMicroservices
@@ -650,6 +674,7 @@ class DesignLinksView extends StatefulWidget {
     var domainsWithContracts = 0;
     var inboundEndpointsCount = 0;
     var inboundAsyncCount = 0;
+    var inboundGraphQlCount = 0;
     var domainsWithInboundEndpoints = 0;
     var outboundCallsCount = 0;
     var outboundMappingsRulesCount = 0;
@@ -679,6 +704,9 @@ class DesignLinksView extends StatefulWidget {
         inboundEndpointsCount += eps.length;
         inboundAsyncCount += eps
             .where(DomainInboundEndpoints.isAsyncEndpoint)
+            .length;
+        inboundGraphQlCount += eps
+            .where(DomainInboundEndpoints.isGraphQlEndpoint)
             .length;
         domainsWithInboundEndpoints++;
       }
@@ -791,7 +819,7 @@ class DesignLinksView extends StatefulWidget {
         ? (domainsWithContracts > 1
               ? '$contractsCount contrat(s) · $domainsWithContracts domaines applicatifs'
               : '$contractsCount modèle(s) & contrat(s)')
-        : (hasActiveProject
+        : (hasActiveScope
               ? '0 modèle(s) & contrat(s)'
               : 'Modèles métier, DTO, messages & DSL');
 
@@ -799,11 +827,11 @@ class DesignLinksView extends StatefulWidget {
         ? (domainVosCount > 0 && sharedVosCount > 0
               ? '$domainVosCount domaine applicatif · $sharedVosCount partagé(s)'
               : (sharedVosCount > 0
-                    ? (hasActiveProject
+                    ? (hasActiveScope
                           ? '0 domaine applicatif · $sharedVosCount partagé(s)'
                           : '$sharedVosCount partagé(s) (Shared Kernel)')
                     : '$domainVosCount Value Object(s)'))
-        : (hasActiveProject
+        : (hasActiveScope
               ? '0 Value Object(s)'
               : 'Shared Kernel & Value Objects métier');
 
@@ -811,7 +839,7 @@ class DesignLinksView extends StatefulWidget {
         ? (outboundMappingsRulesCount > 0
               ? '$outboundCallsCount appel(s) · $outboundMappingsRulesCount mapping(s) ACL'
               : '$outboundCallsCount appel(s) sortant(s)')
-        : (hasActiveProject
+        : (hasActiveScope
               ? '0 appel(s) sortant(s)'
               : 'Traduction vers les ports sortants');
 
@@ -819,20 +847,28 @@ class DesignLinksView extends StatefulWidget {
         ? (sagasCount > 0
               ? '$useCasesCount cas d’usage · $sagasCount saga(s)'
               : '$useCasesCount cas d’usage défini(s)')
-        : (hasActiveProject
+        : (hasActiveScope
               ? '0 cas d’usage · 0 saga(s)'
               : 'Use cases, commandes, queries & sagas');
 
-    final inboundRestCount = inboundEndpointsCount - inboundAsyncCount;
+    final inboundRestCount =
+        inboundEndpointsCount - inboundAsyncCount - inboundGraphQlCount;
+    final inboundParts = <String>[
+      if (inboundRestCount > 0) '$inboundRestCount REST',
+      if (inboundGraphQlCount > 0) '$inboundGraphQlCount GraphQL',
+      if (inboundAsyncCount > 0) '$inboundAsyncCount AsyncAPI',
+    ];
     final inboundSubtitle = inboundEndpointsCount > 0
-        ? (inboundAsyncCount > 0 && inboundRestCount > 0
-              ? '$inboundRestCount REST · $inboundAsyncCount AsyncAPI'
-              : (inboundAsyncCount > 0
-                    ? '$inboundAsyncCount canal(aux) AsyncAPI'
-                    : (domainsWithInboundEndpoints > 1
-                          ? '$inboundEndpointsCount endpoint(s) · $domainsWithInboundEndpoints domaines applicatifs'
-                          : '$inboundEndpointsCount endpoint(s) défini(s)')))
-        : (hasActiveProject
+        ? (inboundParts.length > 1
+              ? inboundParts.join(' · ')
+              : (inboundGraphQlCount > 0
+                    ? '$inboundGraphQlCount opération(s) GraphQL'
+                    : (inboundAsyncCount > 0
+                          ? '$inboundAsyncCount canal(aux) AsyncAPI'
+                          : (domainsWithInboundEndpoints > 1
+                                ? '$inboundEndpointsCount endpoint(s) · $domainsWithInboundEndpoints domaines applicatifs'
+                                : '$inboundEndpointsCount endpoint(s) défini(s)'))))
+        : (hasActiveScope
               ? '0 endpoint(s) défini(s)'
               : 'API REST, AsyncAPI & contrôleurs');
 
@@ -844,7 +880,7 @@ class DesignLinksView extends StatefulWidget {
         outboundCallsCount;
     final openSpecSubtitle = (openSpecArtifactsCount > 0 || snapshotsCount > 0)
         ? '$openSpecArtifactsCount artefact(s) · Dossier & specs/'
-        : (hasActiveProject
+        : (hasActiveScope
               ? '0 artefact(s) · Dossier & specs/'
               : 'Dossier Design complet, specs/ & Codebase');
 
@@ -852,19 +888,19 @@ class DesignLinksView extends StatefulWidget {
         ? (uxScreensCount > 0
               ? '$bffCount BFF · $uxScreensCount écran(s) cibles'
               : '$bffCount BFF · ViewModels & RFC 7807')
-        : (hasActiveProject
+        : (hasActiveScope
               ? '0 BFF · $uxScreensCount écran(s) cibles'
               : 'Endpoints UI, ViewModels & RFC 7807');
 
     final bffOrchestrationSubtitle = bffCount > 0
         ? '$bffCount BFF · Fan-out/fan-in & fallbacks'
-        : (hasActiveProject
+        : (hasActiveScope
               ? '0 BFF · Fan-out/fan-in & fallbacks'
               : 'Fan-out/fan-in, fallbacks & assemblage');
 
     final bffDownstreamSubtitle = (bffCount > 0 && downstreamCount > 0)
         ? '$downstreamCount cible(s) · ACL & résilience'
-        : (hasActiveProject
+        : (hasActiveScope
               ? '$downstreamCount cible(s) · ACL & résilience'
               : 'Ports downstream, ACL & résilience');
 
@@ -872,7 +908,7 @@ class DesignLinksView extends StatefulWidget {
         ? (bffStacksCount > 0
               ? '$bffCount BFF · Sessions, Redis & quotas'
               : '$bffCount BFF · CSRF, RBAC & Redis')
-        : (hasActiveProject
+        : (hasActiveScope
               ? '0 BFF · Sessions, CSRF & Redis'
               : 'Sessions, CSRF, RBAC, Redis & quotas');
 
@@ -882,7 +918,7 @@ class DesignLinksView extends StatefulWidget {
               ? 'Tokens configurés · WCAG'
               : (hasUxNavigation && effectiveUxSpec != null
                     ? 'Thème ${effectiveUxSpec.navigation.visualTheme.accentHex} · ${effectiveUxSpec.navigation.visualTheme.density.label}'
-                    : (hasActiveProject
+                    : (hasActiveScope
                           ? '0 composant(s) UI · Tokens'
                           : 'Tokens thème, atomes/molécules & WCAG')));
 
@@ -892,7 +928,7 @@ class DesignLinksView extends StatefulWidget {
               ? '$uxScreensCount écran(s) UX · Formulaires & 4 états'
               : (frontAppsCount > 0
                     ? '$frontAppsCount front(s) · Pages & 4 états'
-                    : (hasActiveProject
+                    : (hasActiveScope
                           ? '0 écran(s) conçu(s) · 0 UX'
                           : 'Pages, formulaires & 4 états visuels')));
 
@@ -903,13 +939,13 @@ class DesignLinksView extends StatefulWidget {
         ? '$designedRoutesCount route(s) · $designedGuardsCount guard(s) · $designedShellsCount shell(s)'
         : (uxRoutesCount > 0 && effectiveUxSpec != null
               ? '$uxRoutesCount route(s) · ${effectiveUxSpec.navigation.shellPattern.label}'
-              : (hasActiveProject
+              : (hasActiveScope
                     ? '0 route(s) · 0 guard(s)'
                     : 'Routes typées, guards & deep links'));
 
     final frontStateSubtitle = frontAppsCount > 0
         ? '$frontAppsCount front(s) · États & invalidation'
-        : (hasActiveProject
+        : (hasActiveScope
               ? '0 front(s) · États & invalidation'
               : 'Providers/Store, états & invalidation');
 
@@ -917,7 +953,7 @@ class DesignLinksView extends StatefulWidget {
         ? '$bffCount BFF cible(s) · DTOs & mappers'
         : (frontAppsCount > 0
               ? '$frontAppsCount front(s) · DataSources & DTOs'
-              : (hasActiveProject
+              : (hasActiveScope
                     ? '0 BFF · 0 front(s) · DTOs'
                     : 'DataSources, mappers DTO & cache TTL'));
 
@@ -927,7 +963,7 @@ class DesignLinksView extends StatefulWidget {
               ? '$mobileAppCount mobile · Coffre & offline-first'
               : (webFrontCount > 0
                     ? '$webFrontCount front(s) web · Stockage & PWA'
-                    : (hasActiveProject
+                    : (hasActiveScope
                           ? '0 mobile · 0 web · Offline'
                           : 'Coffre tokens, offline-first & OS')));
 
@@ -1036,8 +1072,8 @@ class DesignLinksView extends StatefulWidget {
       ),
       DesignLinkSection(
         id: 'backend_designer',
-        title: withProject('Pour le concepteur backend'),
-        titleAccent: projectAccent,
+        title: 'Pour le concepteur backend',
+        domainSelector: domainSelector,
         roles: const <SpecForgeRole>{
           SpecForgeRole.architect,
           SpecForgeRole.dev,
@@ -1094,8 +1130,7 @@ class DesignLinksView extends StatefulWidget {
       ),
       DesignLinkSection(
         id: 'frontend_designer',
-        title: withProject('Pour le concepteur frontend'),
-        titleAccent: projectAccent,
+        title: 'Pour le concepteur frontend',
         roles: const <SpecForgeRole>{
           SpecForgeRole.architect,
           SpecForgeRole.dev,
@@ -1170,8 +1205,7 @@ class DesignLinksView extends StatefulWidget {
       ),
       DesignLinkSection(
         id: 'bff_designer',
-        title: withProject('Pour le concepteur BFF'),
-        titleAccent: projectAccent,
+        title: 'Pour le concepteur BFF',
         showSeparatorAfter: true,
         roles: const <SpecForgeRole>{
           SpecForgeRole.architect,
@@ -1379,6 +1413,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
             id: section.id,
             title: section.title,
             titleAccent: section.titleAccent,
+            domainSelector: section.domainSelector,
             items: primaryItems,
             showSeparatorAfter: section.showSeparatorAfter,
             roles: section.roles,
@@ -1395,6 +1430,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
             id: section.id,
             title: section.title,
             titleAccent: section.titleAccent,
+            domainSelector: section.domainSelector,
             items: secondaryItems,
             roles: section.roles,
             minRoleLevel: section.minRoleLevel,
@@ -1539,13 +1575,39 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                     children: [
                       for (var i = 0; i < otherSections.length; i++) ...[
                         if (i > 0) const SizedBox(height: 18),
-                        _buildSectionTitle(
-                          otherSections[i],
-                          theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: colors.onSurfaceVariant,
-                          ),
-                          colors,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: _buildSectionTitle(
+                                otherSections[i],
+                                theme.textTheme.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                                colors,
+                              ),
+                            ),
+                            if (otherSections[i].domainSelector != null) ...[
+                              const SizedBox(width: 8),
+                              DesignDomainSelectorPill(
+                                triggerKey: ValueKey(
+                                  '${widget.keyPrefix}-other-section-domain-selector-${otherSections[i].id}',
+                                ),
+                                optionKeyPrefix:
+                                    '${widget.keyPrefix}-other-section-domain-option-${otherSections[i].id}',
+                                domains:
+                                    otherSections[i].domainSelector!.domains,
+                                selectedDomain: otherSections[i]
+                                    .domainSelector!
+                                    .selectedDomain,
+                                onDomainSelected: otherSections[i]
+                                    .domainSelector!
+                                    .onDomainSelected,
+                                height: 26,
+                              ),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 10),
                         Wrap(
@@ -1624,66 +1686,116 @@ class _DesignLinksViewState extends State<DesignLinksView> {
     SpecForgePrism prism,
   ) {
     final isCollapsed = _collapsedSectionIds.contains(section.id);
+    final titleStyle = theme.textTheme.titleMedium?.copyWith(
+      fontWeight: FontWeight.w500,
+      fontSize: 18,
+      color: colors.onSurface,
+    );
+    final selector = section.domainSelector;
+
+    Widget buildExpertBadge() => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        '${section.items.length} · ${section.id}',
+        style: theme.textTheme.labelSmall?.copyWith(
+          fontFamily: 'monospace',
+          fontSize: 10.5,
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+    );
+
+    Widget buildCollapseIcon() => AnimatedRotation(
+      turns: isCollapsed ? -0.25 : 0.0,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      child: Icon(
+        Icons.arrow_circle_down_outlined,
+        size: 22,
+        color: colors.onSurface,
+      ),
+    );
+
+    final Widget header = selector == null
+        ? InkWell(
+            key: ValueKey('${widget.keyPrefix}-section-header-${section.id}'),
+            onTap: () => _toggleSection(section.id),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: _buildSectionTitle(section, titleStyle, colors),
+                  ),
+                  if (prism.infoLevel.isExpert) ...[
+                    const SizedBox(width: 8),
+                    buildExpertBadge(),
+                  ],
+                  const SizedBox(width: 10),
+                  buildCollapseIcon(),
+                ],
+              ),
+            ),
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: InkWell(
+                  key: ValueKey(
+                    '${widget.keyPrefix}-section-header-${section.id}',
+                  ),
+                  onTap: () => _toggleSection(section.id),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 6,
+                    ),
+                    child: _buildSectionTitle(section, titleStyle, colors),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              DesignDomainSelectorPill(
+                triggerKey: ValueKey(
+                  '${widget.keyPrefix}-section-domain-selector-${section.id}',
+                ),
+                optionKeyPrefix:
+                    '${widget.keyPrefix}-section-domain-option-${section.id}',
+                domains: selector.domains,
+                selectedDomain: selector.selectedDomain,
+                onDomainSelected: selector.onDomainSelected,
+              ),
+              if (prism.infoLevel.isExpert) ...[
+                const SizedBox(width: 8),
+                buildExpertBadge(),
+              ],
+              const SizedBox(width: 6),
+              InkWell(
+                key: ValueKey(
+                  '${widget.keyPrefix}-section-collapse-${section.id}',
+                ),
+                onTap: () => _toggleSection(section.id),
+                borderRadius: BorderRadius.circular(16),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: buildCollapseIcon(),
+                ),
+              ),
+            ],
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          key: ValueKey('${widget.keyPrefix}-section-header-${section.id}'),
-          onTap: () => _toggleSection(section.id),
-          borderRadius: BorderRadius.circular(10),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: _buildSectionTitle(
-                    section,
-                    theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w500,
-                      fontSize: 18,
-                      color: colors.onSurface,
-                    ),
-                    colors,
-                  ),
-                ),
-                if (prism.infoLevel.isExpert) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '${section.items.length} · ${section.id}',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontFamily: 'monospace',
-                        fontSize: 10.5,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(width: 10),
-                AnimatedRotation(
-                  turns: isCollapsed ? -0.25 : 0.0,
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOut,
-                  child: Icon(
-                    Icons.arrow_circle_down_outlined,
-                    size: 22,
-                    color: colors.onSurface,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        header,
         AnimatedSize(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeInOut,

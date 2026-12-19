@@ -402,4 +402,323 @@ void main() {
       },
     );
   });
+
+  group('Liens RG & Use Cases sur Fonctions applicatives (modèle, résolveur & IA)', () {
+    DomainCatalog buildCatalogWithDesignArtifacts({
+      required BusinessRuleSpec promotedRule,
+      required BusinessRuleSpec designOnlyRule,
+    }) {
+      var contracts = DomainContracts.empty.patch(
+        'models:\n  Commande: model\n',
+      );
+      final entry = contracts.groups.first.children.first;
+      contracts = contracts.withBusinessRules(entry.id, [
+        promotedRule,
+        designOnlyRule,
+      ]);
+
+      return DomainCatalog(
+        domains: [
+          FunctionalDomain(
+            id: 'dom_orders',
+            domainCode: 'orders',
+            name: 'Commandes',
+            contracts: contracts,
+            useCaseOrchestration: UseCaseOrchestrationSpec(
+              useCases: [
+                ApplicationUseCaseSpec(
+                  id: 'uc_create_order',
+                  code: 'UC-001',
+                  name: 'CreateOrder',
+                  title: 'Créer une commande',
+                  serviceId: 'svc_orders',
+                ),
+                ApplicationUseCaseSpec(
+                  id: 'uc_cancel_order',
+                  code: 'UC-002',
+                  name: 'CancelOrder',
+                  title: 'Annuler une commande',
+                ),
+              ],
+            ),
+          ),
+        ],
+        microservices: [
+          Microservice(
+            id: 'svc_orders',
+            domainId: 'dom_orders',
+            serviceCode: 'order-service',
+            name: 'Service Commandes',
+            capabilities: [
+              SystemCapability(
+                id: 'cap_lifecycle',
+                code: 'cycle-vie-commande',
+                name: 'Cycle de vie commande',
+                subCapabilities: [
+                  SystemSubCapability(
+                    id: 'sub_create',
+                    code: 'creation-commande',
+                    name: 'Création de commande',
+                    linkedBusinessRuleIds: const ['rg_1'],
+                    linkedUseCaseIds: const ['uc_create_order'],
+                  ),
+                  SystemSubCapability(
+                    id: 'sub_cancel',
+                    code: 'annulation-commande',
+                    name: 'Annulation de commande',
+                    linkedBusinessRuleIds: const ['rg_2'],
+                    linkedUseCaseIds: const ['uc_cancel_order'],
+                  ),
+                ],
+              ),
+              SystemCapability(
+                id: 'cap_audit',
+                code: 'audit-commandes',
+                name: 'Audit des commandes',
+                linkedBusinessRuleIds: const ['rg_design_only'],
+                linkedUseCaseIds: const ['uc_cancel_order'],
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    test('round-trip JSON et agrégation L1/L2 des linkedBusinessRuleIds et linkedUseCaseIds', () {
+      final promotedRule = BusinessRuleSpec(
+        id: 'rg_1',
+        code: 'RG-001',
+        title: 'Montant positif',
+      );
+      final designOnlyRule = BusinessRuleSpec(
+        id: 'rg_design_only',
+        code: 'RG-099',
+        title: 'Audit horodaté',
+      );
+      final catalog = buildCatalogWithDesignArtifacts(
+        promotedRule: promotedRule,
+        designOnlyRule: designOnlyRule,
+      );
+
+      final roundTripped = DomainCatalog.fromJson(catalog.toJson());
+      final svc = roundTripped.microservices.single;
+      final lifecycle = svc.capabilities.firstWhere(
+        (c) => c.id == 'cap_lifecycle',
+      );
+      expect(lifecycle.hasSubCapabilities, isTrue);
+      expect(lifecycle.linkedBusinessRuleIds, isEmpty);
+      expect(lifecycle.aggregatedBusinessRuleIds, ['rg_1', 'rg_2']);
+      expect(lifecycle.aggregatedUseCaseIds, [
+        'uc_create_order',
+        'uc_cancel_order',
+      ]);
+
+      final auditCap = svc.capabilities.firstWhere((c) => c.id == 'cap_audit');
+      expect(auditCap.hasSubCapabilities, isFalse);
+      expect(auditCap.linkedBusinessRuleIds, ['rg_design_only']);
+      expect(auditCap.linkedUseCaseIds, ['uc_cancel_order']);
+    });
+
+    test('CapabilityLinksResolver rassemble toutes les RG (promues, non promues, Design-only) et Use Cases', () {
+      final promotedRule = BusinessRuleSpec(
+        id: 'rg_1',
+        code: 'RG-001',
+        title: 'Montant positif',
+      );
+      final unpromotedRule = BusinessRuleSpec(
+        id: 'rg_2',
+        code: 'RG-002',
+        title: 'Délai annulation 24h',
+      );
+      final otherProjectRule = BusinessRuleSpec(
+        id: 'rg_3',
+        code: 'RG-003',
+        title: 'Plafond fidélité',
+      );
+      final designOnlyRule = BusinessRuleSpec(
+        id: 'rg_design_only',
+        code: 'RG-099',
+        title: 'Audit horodaté',
+      );
+
+      final catalog = buildCatalogWithDesignArtifacts(
+        promotedRule: promotedRule,
+        designOnlyRule: designOnlyRule,
+      );
+      final projectA = SpecForgeProject.fromIdea(
+        id: 'proj_a',
+        name: 'Projet Commandes',
+        idea: 'Commandes',
+      ).copyWith(businessRules: [promotedRule, unpromotedRule]);
+      final projectB = SpecForgeProject.fromIdea(
+        id: 'proj_b',
+        name: 'Projet Fidélité',
+        idea: 'Fidélité',
+      ).copyWith(businessRules: [otherProjectRule]);
+
+      final resolved = CapabilityLinksResolver.build(
+        catalog: catalog,
+        domain: catalog.domains.single,
+        service: catalog.microservices.single,
+        activeProject: projectA,
+        workspaceProjects: [projectA, projectB],
+      );
+
+      expect(resolved.businessRules.length, 4);
+      expect(resolved.promotedRulesCount, 2);
+      expect(resolved.unpromotedRulesCount, 2);
+
+      final r1 = resolved.ruleById('rg_1')!;
+      expect(r1.isPromoted, isTrue);
+      expect(r1.specProjectId, 'proj_a');
+      expect(r1.promotedLocations.single.entryName, 'Commande');
+
+      final r2 = resolved.ruleById('rg_2')!;
+      expect(r2.isPromoted, isFalse);
+      expect(r2.specProjectId, 'proj_a');
+
+      final r3 = resolved.ruleById('rg_3')!;
+      expect(r3.isPromoted, isFalse);
+      expect(r3.specProjectId, 'proj_b');
+
+      final rDesign = resolved.ruleById('rg_design_only')!;
+      expect(rDesign.isPromoted, isTrue);
+      expect(rDesign.hasSpecOrigin, isFalse);
+
+      expect(resolved.useCases.length, 2);
+      expect(resolved.useCases.first.useCase.id, 'uc_create_order');
+    });
+
+    test('SystemCapabilitiesAiAgent injecte RG/UC dans le prompt et résout les liens sur L2 et L1 sans L2', () {
+      final promotedRule = BusinessRuleSpec(
+        id: 'rg_1',
+        code: 'RG-001',
+        title: 'Montant positif',
+      );
+      final unpromotedRule = BusinessRuleSpec(
+        id: 'rg_2',
+        code: 'RG-002',
+        title: 'Délai annulation 24h',
+      );
+      final designOnlyRule = BusinessRuleSpec(
+        id: 'rg_design_only',
+        code: 'RG-099',
+        title: 'Audit horodaté',
+      );
+      final catalog = buildCatalogWithDesignArtifacts(
+        promotedRule: promotedRule,
+        designOnlyRule: designOnlyRule,
+      );
+      final project = SpecForgeProject.fromIdea(
+        id: 'proj_a',
+        name: 'Projet Commandes',
+        idea: 'Commandes',
+      ).copyWith(businessRules: [promotedRule, unpromotedRule]);
+
+      final prompt = SystemCapabilitiesAiAgent.buildTurnPrompt(
+        domain: catalog.domains.single,
+        service: catalog.microservices.single,
+        catalog: catalog,
+        history: const [],
+        userInput: 'Relie les RG et Use Cases pertinents.',
+        questioningLevel: VibeQuestioningLevel.none,
+        afterAskUserReply: false,
+        activeProject: project,
+        workspaceProjects: [project],
+      );
+      expect(prompt, contains('UC-001'));
+      expect(prompt, contains('RG-001'));
+      expect(prompt, contains('[Promue'));
+      expect(prompt, contains('[Non promue'));
+
+      // applyPatch résout par code et par id, et ignore les références inventées
+      final patched = SystemCapabilitiesAiAgent.applyPatch(
+        catalog,
+        domainId: 'dom_orders',
+        serviceId: 'svc_orders',
+        activeProject: project,
+        workspaceProjects: [project],
+        now: fixedNow,
+        patch: <String, Object?>{
+          'capabilities': [
+            <String, Object?>{
+              'code': 'cycle-vie-commande',
+              'subCapabilities': [
+                <String, Object?>{
+                  'code': 'creation-commande',
+                  'linkedBusinessRuleIds': ['RG-001', 'rg_2', 'RG-INVENTEE'],
+                  'linkedUseCaseIds': ['UC-001', 'UC-INVENTE'],
+                },
+              ],
+            },
+            <String, Object?>{
+              'code': 'audit-commandes',
+              'linkedBusinessRuleIds': ['RG-099'],
+              'linkedUseCaseIds': ['CancelOrder'],
+            },
+          ],
+        },
+      );
+
+      final svc = patched.catalog.microservices.single;
+      final subCreate = svc.capabilities
+          .firstWhere((c) => c.code == 'cycle-vie-commande')
+          .subCapabilities
+          .firstWhere((s) => s.code == 'creation-commande');
+      expect(subCreate.linkedBusinessRuleIds, ['rg_1', 'rg_2']);
+      expect(subCreate.linkedUseCaseIds, ['uc_create_order']);
+
+      final auditCap = svc.capabilities.firstWhere(
+        (c) => c.code == 'audit-commandes',
+      );
+      expect(auditCap.linkedBusinessRuleIds, ['rg_design_only']);
+      expect(auditCap.linkedUseCaseIds, ['uc_cancel_order']);
+
+      // parseDiscoveryResponse + applyProposals conservent aussi les liens
+      final discovery = SystemCapabilitiesAiAgent.parseDiscoveryResponse(
+        jsonEncode(<String, Object?>{
+          'message': 'Proposition avec liens RG & UC.',
+          'proposals': [
+            <String, Object?>{
+              'code': 'facturation-auto',
+              'name': 'Facturation automatique',
+              'strategicType': 'supporting',
+              'maturity': 'target',
+              'linkedBusinessRuleIds': ['RG-002'],
+              'linkedUseCaseIds': ['UC-002'],
+              'rationale': 'Couvre la règle RG-002.',
+              'subCapabilities': [],
+            },
+          ],
+        }),
+        catalog: catalog,
+        domainId: 'dom_orders',
+        serviceId: 'svc_orders',
+        activeProject: project,
+        workspaceProjects: [project],
+      );
+      expect(
+        discovery.proposals.single.capability.linkedBusinessRuleIds,
+        ['rg_2'],
+      );
+      expect(
+        discovery.proposals.single.capability.linkedUseCaseIds,
+        ['uc_cancel_order'],
+      );
+
+      final applied = SystemCapabilitiesAiAgent.applyProposals(
+        catalog,
+        domainId: 'dom_orders',
+        serviceId: 'svc_orders',
+        selectedProposals: discovery.proposals,
+        activeProject: project,
+        workspaceProjects: [project],
+        now: fixedNow,
+      );
+      final factCap = applied.catalog.microservices.single.capabilities
+          .firstWhere((c) => c.code == 'facturation-auto');
+      expect(factCap.linkedBusinessRuleIds, ['rg_2']);
+      expect(factCap.linkedUseCaseIds, ['uc_cancel_order']);
+    });
+  });
 }

@@ -114,6 +114,56 @@ mixin _SpecForgeProjectMixin
     );
   }
 
+  /// Retire du registre de modération les entrées déjà validées (`approved`)
+  /// appartenant à [kinds] dans le projet/feature actif.
+  Future<void> clearApprovedReverseSpecArtifacts(
+    Set<ReverseSpecArtifactKind> kinds,
+  ) async {
+    final current = _project;
+    if (current == null || kinds.isEmpty) return;
+    final nextProjReg = current.reverseSpecModeration.clearApprovedForKinds(
+      kinds,
+    );
+    final nextFeatReg = current.activeFeature.reverseSpecModeration
+        .clearApprovedForKinds(kinds);
+    if (nextProjReg == current.reverseSpecModeration &&
+        nextFeatReg == current.activeFeature.reverseSpecModeration) {
+      return;
+    }
+    await updateProject(
+      current.copyWith(
+        reverseSpecModeration: nextProjReg,
+        activeFeatureReverseSpecModeration: nextFeatReg,
+      ),
+    );
+  }
+
+  /// Retire une entrée individuelle du registre de modération du projet/feature actif.
+  Future<void> dismissReverseSpecArtifact({
+    required ReverseSpecArtifactKind kind,
+    required String artifactId,
+  }) async {
+    final current = _project;
+    if (current == null) return;
+    if (kind == ReverseSpecArtifactKind.lexiconTerm) {
+      final nextReg = current.reverseSpecModeration.withoutEntry(
+        kind,
+        artifactId,
+      );
+      if (nextReg == current.reverseSpecModeration) return;
+      await updateProject(current.copyWith(reverseSpecModeration: nextReg));
+      return;
+    }
+    final nextFeatReg = current.activeFeature.reverseSpecModeration.withoutEntry(
+      kind,
+      artifactId,
+    );
+    if (nextFeatReg == current.activeFeature.reverseSpecModeration) return;
+    await updateProject(
+      current.copyWith(activeFeatureReverseSpecModeration: nextFeatReg),
+    );
+  }
+
   /// Persiste un [DomainCatalog] enrichi par l'import Reverse Spec et notifie les vues.
   Future<DomainCatalog> importReverseSpecDesignCatalog(
     DomainCatalog nextCatalog,
@@ -152,6 +202,35 @@ mixin _SpecForgeProjectMixin
   ) async {
     final nextReg = _domainCatalog.reverseSpecModeration.approveAllForKinds(
       kinds,
+    );
+    if (nextReg == _domainCatalog.reverseSpecModeration) return;
+    await importReverseSpecDesignCatalog(
+      _domainCatalog.copyWith(reverseSpecModeration: nextReg),
+    );
+  }
+
+  /// Retire du registre de modération Design les entrées déjà validées (`approved`)
+  /// appartenant à [kinds].
+  Future<void> clearApprovedDesignReverseSpecArtifacts(
+    Set<ReverseSpecArtifactKind> kinds,
+  ) async {
+    final nextReg = _domainCatalog.reverseSpecModeration.clearApprovedForKinds(
+      kinds,
+    );
+    if (nextReg == _domainCatalog.reverseSpecModeration) return;
+    await importReverseSpecDesignCatalog(
+      _domainCatalog.copyWith(reverseSpecModeration: nextReg),
+    );
+  }
+
+  /// Retire une entrée individuelle du registre de modération du [DomainCatalog].
+  Future<void> dismissDesignReverseSpecArtifact({
+    required ReverseSpecArtifactKind kind,
+    required String artifactId,
+  }) async {
+    final nextReg = _domainCatalog.reverseSpecModeration.withoutEntry(
+      kind,
+      artifactId,
     );
     if (nextReg == _domainCatalog.reverseSpecModeration) return;
     await importReverseSpecDesignCatalog(

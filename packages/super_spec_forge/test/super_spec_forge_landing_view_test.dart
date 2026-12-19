@@ -187,6 +187,29 @@ void main() {
           findsWidgets,
         );
         expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('landing-security-section')),
+            matching: find.text(
+              'Base vectorielle locale (SQLite FTS5 + Vecteurs)',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('landing-security-section')),
+            matching: find.textContaining('garde de souveraineté locale'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('landing-security-section')),
+            matching: find.textContaining('Chiffrement fort des secrets'),
+          ),
+          findsNothing,
+        );
+        expect(
           find.byKey(const ValueKey('landing-us-cloud-sovereignty-box')),
           findsOneWidget,
         );

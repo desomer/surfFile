@@ -13,7 +13,9 @@ import 'package:super_schema_dsl/super_schema_dsl.dart' show JsonNode;
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_inbound_endpoints.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../services/spec_forge_controller.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
 import 'design_domain_breadcrumb.dart';
 import 'domain_inbound_endpoints_editor.dart';
@@ -335,25 +337,76 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
     required String? focusedEndpointId,
   }) {
     final colors = Theme.of(context).colorScheme;
+    final moderation = widget.controller.domainCatalog.reverseSpecModeration;
     final pageView = PageView(
       controller: _pages,
       physics: const NeverScrollableScrollPhysics(),
       children: [
         _KeepAlive(
-          child: DomainInboundEndpointsEditor(
-            key: ValueKey(selected.id),
-            document: document,
-            externalTypes: _externalTypesFor(selected),
-            backendServices: backendServices,
-            selectedServiceId: selectedServiceId,
-            initialSearchQuery: widget.initialSearchQuery,
-            initialProtocolFilter: widget.initialProtocolFilter,
-            onOpen: (id) => _goTo(1, domainId: selected.id, endpointId: id),
-            onSave: (next) =>
-                widget.controller.updateDomainInboundEndpoints(selected.id, next),
-            codeFraction: _codeFraction,
-            onCodeFractionChanged: (value) =>
-                setState(() => _codeFraction = value),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (moderation
+                  .entriesForKinds(const <ReverseSpecArtifactKind>{
+                    ReverseSpecArtifactKind.inboundEndpoint,
+                  })
+                  .isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: ReverseSpecModerationBanner(
+                    registry: moderation,
+                    kinds: const <ReverseSpecArtifactKind>{
+                      ReverseSpecArtifactKind.inboundEndpoint,
+                    },
+                    onApproveAll: () => unawaited(
+                      widget.controller.approveAllDesignReverseSpecArtifacts(
+                        const <ReverseSpecArtifactKind>{
+                          ReverseSpecArtifactKind.inboundEndpoint,
+                        },
+                      ),
+                    ),
+                    onClearApproved: () => unawaited(
+                      widget.controller.clearApprovedDesignReverseSpecArtifacts(
+                        const <ReverseSpecArtifactKind>{
+                          ReverseSpecArtifactKind.inboundEndpoint,
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: DomainInboundEndpointsEditor(
+                  key: ValueKey(selected.id),
+                  document: document,
+                  externalTypes: _externalTypesFor(selected),
+                  backendServices: backendServices,
+                  selectedServiceId: selectedServiceId,
+                  initialSearchQuery: widget.initialSearchQuery,
+                  initialProtocolFilter: widget.initialProtocolFilter,
+                  moderationRegistry: moderation,
+                  onModerateArtifact: (artifactId, status, {reviewerNote}) =>
+                      widget.controller.moderateDesignReverseSpecArtifact(
+                        kind: ReverseSpecArtifactKind.inboundEndpoint,
+                        artifactId: artifactId,
+                        status: status,
+                        reviewerNote: reviewerNote,
+                      ),
+                    onDismissArtifact: (artifactId) => unawaited(
+                      widget.controller.dismissDesignReverseSpecArtifact(
+                        kind: ReverseSpecArtifactKind.inboundEndpoint,
+                        artifactId: artifactId,
+                      ),
+                    ),
+                  onOpen: (id) =>
+                      _goTo(1, domainId: selected.id, endpointId: id),
+                  onSave: (next) => widget.controller
+                      .updateDomainInboundEndpoints(selected.id, next),
+                  codeFraction: _codeFraction,
+                  onCodeFractionChanged: (value) =>
+                      setState(() => _codeFraction = value),
+                ),
+              ),
+            ],
           ),
         ),
         if (opened == null)

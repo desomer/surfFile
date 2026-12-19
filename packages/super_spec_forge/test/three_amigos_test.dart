@@ -75,6 +75,40 @@ class _MemoryRunCatalogStore extends RunCatalogStore {
       _reqChat = List.unmodifiable(messages);
 }
 
+class _MemoryLocalWorkshopCollabStore extends LocalWorkshopCollabStore {
+  _MemoryLocalWorkshopCollabStore()
+    : super(Directory('memory_three_amigos_store'));
+  WorkshopCollabCustomPresets _presets = WorkshopCollabCustomPresets.empty;
+  final Map<String, WorkshopCollabSession> _sessions =
+      <String, WorkshopCollabSession>{};
+
+  @override
+  Future<List<WorkshopCollabSessionIndexEntry>> loadIndex() async =>
+      List<WorkshopCollabSessionIndexEntry>.unmodifiable(
+        _sessions.values.map((s) => s.toIndexEntry()),
+      );
+
+  @override
+  Future<WorkshopCollabSession?> loadSession(String sessionId) async =>
+      _sessions[sessionId];
+
+  @override
+  Future<List<WorkshopCollabSessionIndexEntry>> saveSession(
+    WorkshopCollabSession session,
+  ) async {
+    _sessions[session.id] = session;
+    return loadIndex();
+  }
+
+  @override
+  Future<WorkshopCollabCustomPresets> loadCustomPresets() async => _presets;
+
+  @override
+  Future<void> saveCustomPresets(WorkshopCollabCustomPresets presets) async {
+    _presets = presets;
+  }
+}
+
 class _CallbackThreeAmigosAiService implements SpecAiService {
   _CallbackThreeAmigosAiService(this._handler);
 
@@ -671,6 +705,7 @@ void main() {
           domainCatalogStore: _MemoryDomainCatalogStore(),
           runCatalogStore: _MemoryRunCatalogStore(),
           buildBacklogStore: _MemoryRunCatalogStore(),
+          localWorkshopCollabStore: _MemoryLocalWorkshopCollabStore(),
           aiService: fakeAi,
         );
         addTearDown(controller.dispose);

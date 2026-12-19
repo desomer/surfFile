@@ -650,9 +650,29 @@ void main() {
       );
       expect(find.text('Famille : Frontend'), findsOneWidget);
 
-      // Application externe : fournisseur + badge EXT-* Event Storming
+      // Application externe : affichée à la fin (fournisseur + badge EXT-* Event Storming)
+      await tester.scrollUntilVisible(
+        find.text('Fournisseur : Stripe'),
+        200,
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('domain-applicatifs-list')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Fournisseur : Stripe'), findsOneWidget);
       expect(find.text('EXT-STRIPE_PAIEMENT'), findsOneWidget);
+
+      // Remonte en haut de la liste pour interagir avec les cartes précédentes
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('domain-applicatifs-filter-all')),
+        -200,
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('domain-applicatifs-list')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pumpAndSettle();
 
       // 4. Vérifie le dialogue d'impacts ADR depuis la carte
       await tester.tap(
@@ -1042,6 +1062,172 @@ void main() {
       expect(controller.project?.id, 'proj_crm');
       expect(
         find.text('Spécifications — Orion CRM › FEAT-01 · Feature initiale'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'SystemsServicesView : place App externe et Tools openSource à la fin des filtres et de l’ordre d’affichage',
+    (tester) async {
+      tester.view.physicalSize = const Size(1680, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final domainStore = _MemoryDomainCatalogStore(
+        DomainCatalog(
+          domains: const [
+            FunctionalDomain(
+              id: 'dom_rcu',
+              domainCode: 'rcu',
+              name: 'Référentiel Clients',
+            ),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_crm',
+              domainId: 'dom_rcu',
+              serviceCode: 'crm-b2b',
+              name: 'CRM B2B',
+              kind: DomainSystemKind.externalApp,
+              vendor: 'Salesforce',
+            ),
+            Microservice(
+              id: 'svc_mongo',
+              domainId: 'dom_rcu',
+              serviceCode: 'mongodb',
+              name: 'MongoDB',
+              kind: DomainSystemKind.openSourceTool,
+              vendor: 'MongoDB',
+            ),
+            Microservice(
+              id: 'svc_web',
+              domainId: 'dom_rcu',
+              serviceCode: 'portal-web',
+              name: 'Portail Web',
+              kind: DomainSystemKind.webFront,
+            ),
+            Microservice(
+              id: 'svc_api',
+              domainId: 'dom_rcu',
+              serviceCode: 'api-rest-rcu',
+              name: 'API REST RCU',
+              kind: DomainSystemKind.microservice,
+            ),
+          ],
+        ),
+      );
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        domainCatalogStore: domainStore,
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        aiService: _FakeSystemsServicesAiService(),
+        initialQuestioningLevel: VibeQuestioningLevel.none,
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SystemsServicesView(
+              controller: controller,
+              initialDomainId: 'dom_rcu',
+              onBack: () {},
+              onManageDomains: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        DomainSystemKind.values,
+        const [
+          DomainSystemKind.webFront,
+          DomainSystemKind.mobileApp,
+          DomainSystemKind.bff,
+          DomainSystemKind.microservice,
+          DomainSystemKind.monolith,
+          DomainSystemKind.externalApp,
+          DomainSystemKind.openSourceTool,
+        ],
+      );
+
+      // 1. Vérifie l'ordre des puces de filtrage de gauche à droite
+      final expectedChipKeys = <ValueKey<String>>[
+        const ValueKey('systems-services-filter-all'),
+        for (final kind in const [
+          DomainSystemKind.webFront,
+          DomainSystemKind.mobileApp,
+          DomainSystemKind.bff,
+          DomainSystemKind.microservice,
+          DomainSystemKind.monolith,
+          DomainSystemKind.externalApp,
+          DomainSystemKind.openSourceTool,
+        ])
+          ValueKey('systems-services-filter-${kind.name}'),
+      ];
+      for (var i = 0; i < expectedChipKeys.length - 1; i++) {
+        final curr = tester.getTopLeft(find.byKey(expectedChipKeys[i]));
+        final next = tester.getTopLeft(find.byKey(expectedChipKeys[i + 1]));
+        expect(
+          next.dy > curr.dy || (next.dy == curr.dy && next.dx > curr.dx),
+          isTrue,
+          reason:
+              '${expectedChipKeys[i].value} doit précéder ${expectedChipKeys[i + 1].value}',
+        );
+      }
+
+      // 2. Vérifie l'ordre vertical d'affichage des sections
+      final systemsList = find.byKey(const ValueKey('systems-services-list'));
+      final webSectionY = tester
+          .getTopLeft(
+            find.descendant(
+              of: systemsList,
+              matching: find.text('Fronts Web (1)'),
+            ),
+          )
+          .dy;
+      final svcSectionY = tester
+          .getTopLeft(
+            find.descendant(
+              of: systemsList,
+              matching: find.text('(Micro)Services (1)'),
+            ),
+          )
+          .dy;
+      final extSectionY = tester
+          .getTopLeft(
+            find.descendant(
+              of: systemsList,
+              matching: find.text('Applications externes (1)'),
+            ),
+          )
+          .dy;
+      final ossSectionY = tester
+          .getTopLeft(
+            find.descendant(
+              of: systemsList,
+              matching: find.text('Tools openSource (1)'),
+            ),
+          )
+          .dy;
+      expect(webSectionY, lessThan(svcSectionY));
+      expect(svcSectionY, lessThan(extSectionY));
+      expect(extSectionY, lessThan(ossSectionY));
+
+      // 3. Vérifie le sous-titre récapitulatif cohérent avec le nouvel ordre
+      expect(
+        find.text(
+          '1 front(s) Web/Mobile · 1 BFF / service(s) / monolithe(s) · '
+          '1 app(s) externe(s) (EXT-*) · 1 tool(s) openSource',
+        ),
         findsOneWidget,
       );
     },

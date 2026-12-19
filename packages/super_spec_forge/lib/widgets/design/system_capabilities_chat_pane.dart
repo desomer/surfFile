@@ -72,9 +72,10 @@ class _SystemCapabilitiesChatPaneState
   List<String> _quickPrompts() {
     final serviceName = widget.service.name;
     return <String>[
-      'Cartographie les capabilities principales et leurs sous-capabilities pour « $serviceName » (${widget.service.kind.label}).',
-      'Classe chaque capability de « $serviceName » en Core, Supporting ou Generic avec son niveau de maturité et les applicatifs liés du domaine applicatif.',
-      'Identifie les trous fonctionnels ou sous-capabilities manquantes de « $serviceName » au regard du domaine applicatif « ${widget.domain.name} ».',
+      'Cartographie les fonctions applicatives principales et leurs sous-fonctions pour « $serviceName » (${widget.service.kind.label}).',
+      'Classe chaque fonction applicative de « $serviceName » en Core, Supporting ou Generic avec son niveau de maturité et les applicatifs liés du domaine applicatif.',
+      'Identifie les trous fonctionnels ou sous-fonctions manquantes de « $serviceName » au regard du domaine applicatif « ${widget.domain.name} ».',
+      'Associe les règles de gestion (RG) et Use Cases Design pertinents aux sous-fonctions applicatives (L2) de « $serviceName » (ou L1 si pas de L2).',
     ];
   }
 
@@ -321,7 +322,7 @@ class _SystemCapabilitiesChatPaneState
             scopeKey:
                 'system_capabilities:${widget.domain.id}:${widget.service.id}',
             workshopKind: SpecWorkshopKind.systemCapabilities,
-            title: 'Capacités · ${widget.service.name}',
+            title: 'Fonctions applicatives · ${widget.service.name}',
             subtitle: widget.domain.name,
             contextInspectionBuilder: () =>
                 _controller.inspectSystemCapabilitiesAiContext(
@@ -333,7 +334,7 @@ class _SystemCapabilitiesChatPaneState
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText:
-              'Affiner les capabilities de ${widget.service.name}…',
+              'Affiner les fonctions applicatives de ${widget.service.name}…',
           onSend: (text, attachments) => _send(text, attachments: attachments),
           onStop: _controller.stopAiGeneration,
           pickAttachments: widget.pickAttachments,

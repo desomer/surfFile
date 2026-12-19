@@ -957,14 +957,29 @@ abstract final class ReverseSpecProjectImporter {
           relIdx++;
         }
 
-        final techName = obj.technicalNames.isNotEmpty
-            ? _toPascalIdentifier(obj.technicalNames.first)
+        final candidateTechNames = obj.technicalNames.isNotEmpty
+            ? obj.technicalNames
+            : extractTechnicalNamesFromDisplayName(obj.name);
+        final usedTechLower = <String>{
+          for (final existing in businessObjects)
+            existing.technicalName.trim().toLowerCase(),
+        };
+        String? techName;
+        for (final candidate in candidateTechNames) {
+          final pascal = _toPascalIdentifier(candidate);
+          if (pascal.isNotEmpty && !usedTechLower.contains(pascal.toLowerCase())) {
+            techName = pascal;
+            break;
+          }
+        }
+        techName ??= candidateTechNames.isNotEmpty
+            ? _toPascalIdentifier(candidateTechNames.first)
             : null;
         final descParts = <String>[
           if (obj.description.isNotEmpty)
             _annotateWithAssessment(obj.description, obj.assessment),
-          if (obj.technicalNames.isNotEmpty)
-            'Alias code : ${obj.technicalNames.join(', ')}',
+          if (candidateTechNames.isNotEmpty)
+            'Alias code : ${candidateTechNames.join(', ')}',
           if (obj.invariants.isNotEmpty)
             'Invariants :\n${obj.invariants.map((inv) => '- $inv').join('\n')}',
           if (obj.relationNotes.isNotEmpty)
@@ -2604,17 +2619,20 @@ abstract final class ReverseSpecProjectImporter {
           final normKey = obj.name.trim().toLowerCase();
           if (!seenNames.add(normKey)) continue;
           final termId = _safeId('term', obj.id);
+          final resolvedTechNames = obj.technicalNames.isNotEmpty
+              ? obj.technicalNames
+              : extractTechnicalNamesFromDisplayName(obj.name);
           terms.add(
             LexiconTerm(
               id: termId,
               term: obj.name,
               kind: LexiconTermKind.concept,
-              codeTerm: obj.technicalNames.isNotEmpty
-                  ? obj.technicalNames.first
+              codeTerm: resolvedTechNames.isNotEmpty
+                  ? resolvedTechNames.first
                   : '',
               definition: obj.description,
-              synonyms: obj.technicalNames.length > 1
-                  ? obj.technicalNames.sublist(1)
+              synonyms: resolvedTechNames.length > 1
+                  ? resolvedTechNames.sublist(1)
                   : const <String>[],
               domain: bcName,
             ),
@@ -2854,6 +2872,45 @@ abstract final class ReverseSpecProjectImporter {
       return 'f_$ascii';
     }
     return ascii;
+  }
+
+  /// Extrait d'éventuels identifiants techniques placés entre parenthèses à la
+  /// fin d'un libellé métier bilingue (ex. `"Vente / Commande (Sale)"` → `["Sale"]`,
+  /// `"Commande à fabriquer (Sale / ManufacturingOrder)"` → `["Sale", "ManufacturingOrder"]`),
+  /// en ignorant les précisions textuelles ou sigles génériques (`(TTC)`, `(personne physique)`).
+  static List<String> extractTechnicalNamesFromDisplayName(String displayName) {
+    final trimmed = displayName.trim();
+    final match = RegExp(r'\(([^()]+)\)\s*$').firstMatch(trimmed);
+    if (match == null) return const <String>[];
+    final inside = match.group(1)!.trim();
+    if (inside.isEmpty) return const <String>[];
+    final parts = inside
+        .split(RegExp(r'\s*(?:/|,|&|\||;)\s*'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return const <String>[];
+    final valid = <String>[];
+    for (final part in parts) {
+      if (!_isLikelyCodeIdentifier(part)) {
+        return const <String>[];
+      }
+      valid.add(part);
+    }
+    return valid;
+  }
+
+  static bool _isLikelyCodeIdentifier(String token) {
+    if (RegExp(r'^[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*$').hasMatch(token)) {
+      return true;
+    }
+    if (RegExp(r'^[a-z]+[A-Z][A-Za-z0-9]*$').hasMatch(token)) {
+      return true;
+    }
+    if (RegExp(r'^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$').hasMatch(token)) {
+      return true;
+    }
+    return false;
   }
 
   static String _toPascalIdentifier(String raw) {

@@ -1672,10 +1672,15 @@ abstract final class BusinessObjectDiffAnalyzer {
 
       if (refAttr.type == BusinessAttributeType.reference &&
           curAttr.type == BusinessAttributeType.reference) {
-        if (!_sameTargetCanonicalKey(
-          refTarget.canonicalKey,
-          curTarget.canonicalKey,
-        )) {
+        final sameRawId =
+            refAttr.referenceObjectId.trim().isNotEmpty &&
+            refAttr.referenceObjectId.trim().toLowerCase() ==
+                curAttr.referenceObjectId.trim().toLowerCase();
+        if (!sameRawId &&
+            !_sameTargetCanonicalKey(
+              refTarget.canonicalKey,
+              curTarget.canonicalKey,
+            )) {
           diffs.add(
             FieldPropertyDiff(
               propertyLabel: 'Cible de référence',
@@ -1995,10 +2000,15 @@ abstract final class BusinessObjectDiffAnalyzer {
       selfObject: currentObject,
       fallbackProject: referenceProject,
     );
-    if (!_sameTargetCanonicalKey(
-      refTarget.canonicalKey,
-      curTarget.canonicalKey,
-    )) {
+    final sameRawRelId =
+        refRel.targetObjectId.trim().isNotEmpty &&
+        refRel.targetObjectId.trim().toLowerCase() ==
+            curRel.targetObjectId.trim().toLowerCase();
+    if (!sameRawRelId &&
+        !_sameTargetCanonicalKey(
+          refTarget.canonicalKey,
+          curTarget.canonicalKey,
+        )) {
       changes.add(
         'Cible (${refTarget.displayLabel} → ${curTarget.displayLabel})',
       );

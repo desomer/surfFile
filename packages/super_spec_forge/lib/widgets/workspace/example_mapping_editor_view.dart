@@ -960,7 +960,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                   ConstrainedBox(
                     constraints: const BoxConstraints(
                       minWidth: 260,
-                      maxWidth: 420,
+                      maxWidth: 440,
                     ),
                     child: _buildGreenExampleCard(
                       context,
@@ -989,6 +989,12 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final (kindBadgeBg, kindBadgeFg) = palette.exampleKindBadgeColors(ex.kind);
+    final clauses = <(_ExampleClauseKind, String)>[
+      if (ex.given.isNotEmpty) (_ExampleClauseKind.given, ex.given),
+      if (ex.when.isNotEmpty) (_ExampleClauseKind.when, ex.when),
+      if (ex.then.isNotEmpty) (_ExampleClauseKind.then, ex.then),
+    ];
     return Container(
       key: ValueKey('spec-em-green-card-${ex.id}'),
       padding: const EdgeInsets.all(12),
@@ -1004,9 +1010,10 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
           Row(
             children: [
               Container(
+                key: ValueKey('spec-em-example-kind-badge-${ex.id}'),
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: palette.greenBadgeBg,
+                  color: kindBadgeBg,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -1014,7 +1021,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: palette.greenBadgeFg,
+                    color: kindBadgeFg,
                   ),
                 ),
               ),
@@ -1065,14 +1072,17 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
               ),
             ],
           ),
-          if (ex.given.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text('Étant donné : ${ex.given}', style: theme.textTheme.bodySmall),
+          if (clauses.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (var i = 0; i < clauses.length; i++) ...[
+              if (i > 0) const SizedBox(height: 6),
+              _ExampleClauseTile(
+                key: ValueKey('spec-em-clause-${ex.id}-${clauses[i].$1.name}'),
+                kind: clauses[i].$1,
+                value: clauses[i].$2,
+              ),
+            ],
           ],
-          if (ex.when.isNotEmpty)
-            Text('Quand : ${ex.when}', style: theme.textTheme.bodySmall),
-          if (ex.then.isNotEmpty)
-            Text('Alors : ${ex.then}', style: theme.textTheme.bodySmall),
           if (ex.inputValues.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(
@@ -2008,6 +2018,125 @@ class _ExampleMapPalette {
       redBg: Colors.red.shade50,
       redBorder: Colors.red.shade300,
       redBadgeFg: Colors.red.shade700,
+    );
+  }
+
+  /// Couleurs (fond, texte) du badge de catégorie d'un exemple concret.
+  (Color bg, Color fg) exampleKindBadgeColors(ExampleMapExampleKind kind) =>
+      switch (kind) {
+        ExampleMapExampleKind.boundary => (
+          Colors.orange.shade800,
+          Colors.white,
+        ),
+        ExampleMapExampleKind.error => (Colors.red.shade700, Colors.white),
+        ExampleMapExampleKind.nominal ||
+        ExampleMapExampleKind.stateTransition ||
+        ExampleMapExampleKind.permission => (greenBadgeBg, greenBadgeFg),
+      };
+}
+
+enum _ExampleClauseKind {
+  given('Étant donné'),
+  when('Quand'),
+  then('Alors');
+
+  const _ExampleClauseKind(this.label);
+
+  final String label;
+
+  (Color bg, Color fg) colors(ColorScheme scheme) {
+    final isDark = scheme.brightness == Brightness.dark;
+    return switch (this) {
+      _ExampleClauseKind.given => (
+        isDark ? const Color(0xFF1E3A5F) : const Color(0xFFE3F2FD),
+        isDark ? const Color(0xFF90CAF9) : const Color(0xFF0D47A1),
+      ),
+      _ExampleClauseKind.when => (
+        isDark ? const Color(0xFF4E342E) : const Color(0xFFFFF3E0),
+        isDark ? const Color(0xFFFFCC80) : const Color(0xFFE65100),
+      ),
+      _ExampleClauseKind.then => (
+        isDark ? const Color(0xFF1B4332) : const Color(0xFFE8F5E9),
+        isDark ? const Color(0xFFA5D6A7) : const Color(0xFF1B5E20),
+      ),
+    };
+  }
+}
+
+class _ExampleClauseTile extends StatelessWidget {
+  const _ExampleClauseTile({
+    required this.kind,
+    required this.value,
+    super.key,
+  });
+
+  final _ExampleClauseKind kind;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final (badgeBg, badgeFg) = kind.colors(colors);
+
+    final badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: badgeBg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        kind.label,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: badgeFg,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+
+    final valueText = Text(
+      value,
+      style: theme.textTheme.bodyMedium?.copyWith(
+        fontSize: 13,
+        height: 1.35,
+      ),
+    );
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 260) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                badge,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: valueText,
+                  ),
+                ),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              badge,
+              const SizedBox(height: 4),
+              valueText,
+            ],
+          );
+        },
+      ),
     );
   }
 }

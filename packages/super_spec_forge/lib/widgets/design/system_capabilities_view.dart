@@ -2,6 +2,8 @@
 /// ouverte depuis sa carte dans « Systèmes & Services » ([SystemCapabilitiesView]).
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart'
@@ -9,10 +11,13 @@ import 'package:super_container_layout/super_container_layout.dart'
 
 import '../../ai/systems_services_ai.dart';
 import '../../models/domain_catalog.dart';
+import '../../models/spec_forge_project.dart';
 import '../../models/system_capability.dart';
+import '../../services/capability_links_resolver.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_split_handle.dart';
 import 'capability_ai_proposal_dialog.dart';
+import 'capability_links_dialog.dart';
 import 'system_capabilities_chat_pane.dart';
 
 final RegExp _capCodePattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
@@ -26,6 +31,8 @@ class SystemCapabilitiesView extends StatefulWidget {
     required this.controller,
     required this.domain,
     required this.service,
+    this.onJumpToBusinessRule,
+    this.onJumpToUseCase,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -41,6 +48,12 @@ class SystemCapabilitiesView extends StatefulWidget {
 
   /// Système ou service cible.
   final Microservice service;
+
+  /// Callback de saut direct vers une Règle de gestion (Spec ou contrat Design).
+  final ValueChanged<CapabilityBusinessRuleJumpTarget>? onJumpToBusinessRule;
+
+  /// Callback de saut direct vers un Use Case Design.
+  final ValueChanged<CapabilityUseCaseJumpTarget>? onJumpToUseCase;
 
   /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -64,6 +77,24 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
   String _searchQuery = '';
   CapabilityStrategicType? _strategicFilter;
   CapabilityMaturity? _maturityFilter;
+  List<SpecForgeProject> _workspaceProjects = const <SpecForgeProject>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _workspaceProjects = widget.controller.cachedWorkspaceProjects;
+    unawaited(_refreshWorkspaceProjects());
+  }
+
+  Future<void> _refreshWorkspaceProjects() async {
+    try {
+      final loaded = await widget.controller.loadAllWorkspaceProjects();
+      if (!mounted) return;
+      setState(() => _workspaceProjects = loaded);
+    } on Object {
+      // Dégradé silencieux : on conserve le projet actif + cache existant.
+    }
+  }
 
   @override
   void dispose() {
@@ -206,6 +237,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       maturity: formResult.maturity,
       owner: formResult.owner,
       linkedSystemIds: formResult.linkedSystemIds,
+      linkedBusinessRuleIds: existing?.linkedBusinessRuleIds ?? const <String>[],
+      linkedUseCaseIds: existing?.linkedUseCaseIds ?? const <String>[],
       subCapabilities: existing?.subCapabilities ?? const <SystemSubCapability>[],
       isActive: formResult.isActive,
     );
@@ -222,8 +255,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
           ? DomainAuditAction.create
           : DomainAuditAction.update,
       auditDetails: existing == null
-          ? 'Capability « ${nextCap.name} » (${nextCap.code}) créée sur ${service.serviceCode}.'
-          : 'Capability « ${nextCap.name} » (${nextCap.code}) modifiée sur ${service.serviceCode}.',
+          ? 'Fonction applicative « ${nextCap.name} » (${nextCap.code}) créée sur ${service.serviceCode}.'
+          : 'Fonction applicative « ${nextCap.name} » (${nextCap.code}) modifiée sur ${service.serviceCode}.',
     );
   }
 
@@ -239,8 +272,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
         title: const Text('Confirmation'),
         content: Text(
           subCount > 0
-              ? 'Supprimer la capability « ${capability.name} » ainsi que ses $subCount sous-capability(ies) ?'
-              : 'Supprimer la capability « ${capability.name} » de « ${service.name} » ?',
+              ? 'Supprimer la fonction applicative « ${capability.name} » ainsi que ses $subCount sous-fonction(s) ?'
+              : 'Supprimer la fonction applicative « ${capability.name} » de « ${service.name} » ?',
         ),
         actions: [
           TextButton(
@@ -262,7 +295,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       service.capabilities.where((c) => c.id != capability.id).toList(),
       action: DomainAuditAction.delete,
       auditDetails:
-          'Capability « ${capability.name} » (${capability.code}) supprimée de ${service.serviceCode}.',
+          'Fonction applicative « ${capability.name} » (${capability.code}) supprimée de ${service.serviceCode}.',
     );
   }
 
@@ -281,7 +314,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     ],
     action: DomainAuditAction.update,
     auditDetails:
-        'Capability « ${capability.name} » ${nextActive ? 'activée' : 'désactivée'} sur ${service.serviceCode}.',
+        'Fonction applicative « ${capability.name} » ${nextActive ? 'activée' : 'désactivée'} sur ${service.serviceCode}.',
   );
 
   Future<void> _editSubCapability(
@@ -330,6 +363,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       maturity: formResult.maturity,
       owner: formResult.owner,
       linkedSystemIds: formResult.linkedSystemIds,
+      linkedBusinessRuleIds: existing?.linkedBusinessRuleIds ?? const <String>[],
+      linkedUseCaseIds: existing?.linkedUseCaseIds ?? const <String>[],
       isActive: formResult.isActive,
     );
 
@@ -352,8 +387,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
           ? DomainAuditAction.create
           : DomainAuditAction.update,
       auditDetails: existing == null
-          ? 'Sous-capability « ${nextSub.name} » (${nextSub.code}) ajoutée dans ${parent.code} (${service.serviceCode}).'
-          : 'Sous-capability « ${nextSub.name} » (${nextSub.code}) modifiée dans ${parent.code} (${service.serviceCode}).',
+          ? 'Sous-fonction « ${nextSub.name} » (${nextSub.code}) ajoutée dans ${parent.code} (${service.serviceCode}).'
+          : 'Sous-fonction « ${nextSub.name} » (${nextSub.code}) modifiée dans ${parent.code} (${service.serviceCode}).',
     );
   }
 
@@ -368,7 +403,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       builder: (ctx) => AlertDialog(
         title: const Text('Confirmation'),
         content: Text(
-          'Supprimer la sous-capability « ${sub.name} » de « ${parent.name} » ?',
+          'Supprimer la sous-fonction « ${sub.name} » de « ${parent.name} » ?',
         ),
         actions: [
           TextButton(
@@ -398,7 +433,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       ],
       action: DomainAuditAction.delete,
       auditDetails:
-          'Sous-capability « ${sub.name} » (${sub.code}) supprimée de ${parent.code} (${service.serviceCode}).',
+          'Sous-fonction « ${sub.name} » (${sub.code}) supprimée de ${parent.code} (${service.serviceCode}).',
     );
   }
 
@@ -422,13 +457,112 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       ],
       action: DomainAuditAction.update,
       auditDetails:
-          'Sous-capability « ${sub.name} » ${nextActive ? 'activée' : 'désactivée'} sur ${service.serviceCode}.',
+          'Sous-fonction « ${sub.name} » ${nextActive ? 'activée' : 'désactivée'} sur ${service.serviceCode}.',
     );
+  }
+
+  Future<void> _openLinksDialog(
+    BuildContext context,
+    Microservice service,
+    SystemCapability capability, {
+    SystemSubCapability? subCapability,
+    CapabilityLinksTab initialTab = CapabilityLinksTab.businessRules,
+  }) async {
+    final liveDomain =
+        widget.controller.domainCatalog.domains
+            .where((d) => d.id == widget.domain.id)
+            .firstOrNull ??
+        widget.domain;
+    final result = await showCapabilityLinksDialog(
+      context,
+      controller: widget.controller,
+      domain: liveDomain,
+      service: service,
+      capability: capability,
+      subCapability: subCapability,
+      initialTab: initialTab,
+      initialWorkspaceProjects: _workspaceProjects,
+      onJumpToBusinessRule: widget.onJumpToBusinessRule,
+      onJumpToUseCase: widget.onJumpToUseCase,
+      onOpenSubCapabilityLinks: (targetSub, tab) {
+        if (!mounted) return;
+        final freshService =
+            widget.controller.domainCatalog.microservices
+                .where(
+                  (s) => s.id == service.id && s.domainId == widget.domain.id,
+                )
+                .firstOrNull ??
+            service;
+        final freshCap =
+            freshService.capabilities
+                .where((c) => c.id == capability.id)
+                .firstOrNull ??
+            capability;
+        final freshSub =
+            freshCap.subCapabilities
+                .where((s) => s.id == targetSub.id)
+                .firstOrNull ??
+            targetSub;
+        unawaited(
+          _openLinksDialog(
+            context,
+            freshService,
+            freshCap,
+            subCapability: freshSub,
+            initialTab: tab,
+          ),
+        );
+      },
+    );
+    if (result == null || !mounted) return;
+
+    if (subCapability != null) {
+      final updatedParent = capability.copyWith(
+        subCapabilities: [
+          for (final item in capability.subCapabilities)
+            if (item.id == subCapability.id)
+              item.copyWith(
+                linkedBusinessRuleIds: result.linkedBusinessRuleIds,
+                linkedUseCaseIds: result.linkedUseCaseIds,
+              )
+            else
+              item,
+        ],
+      );
+      await _saveServiceCapabilities(
+        service,
+        [
+          for (final cap in service.capabilities)
+            if (cap.id == capability.id) updatedParent else cap,
+        ],
+        action: DomainAuditAction.update,
+        auditDetails:
+            'Liens RG (${result.linkedBusinessRuleIds.length}) / Use Cases (${result.linkedUseCaseIds.length}) '
+            'mis à jour sur la sous-fonction « ${subCapability.name} » (${subCapability.code}).',
+      );
+    } else {
+      final updatedCap = capability.copyWith(
+        linkedBusinessRuleIds: result.linkedBusinessRuleIds,
+        linkedUseCaseIds: result.linkedUseCaseIds,
+      );
+      await _saveServiceCapabilities(
+        service,
+        [
+          for (final cap in service.capabilities)
+            if (cap.id == capability.id) updatedCap else cap,
+        ],
+        action: DomainAuditAction.update,
+        auditDetails:
+            'Liens RG (${result.linkedBusinessRuleIds.length}) / Use Cases (${result.linkedUseCaseIds.length}) '
+            'mis à jour sur la fonction « ${capability.name} » (${capability.code}).',
+      );
+    }
   }
 
   bool _matchesCapability(
     SystemCapability cap,
     Map<String, Microservice> systemById,
+    CapabilityLinksCatalog linksCatalog,
     String query,
   ) {
     final capMatchesFilters =
@@ -448,6 +582,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       String desc,
       String owner,
       List<String> linkedIds,
+      List<String> linkedRuleIds,
+      List<String> linkedUcIds,
     ) {
       if (name.toLowerCase().contains(query) ||
           code.toLowerCase().contains(query) ||
@@ -463,6 +599,25 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
           return true;
         }
       }
+      for (final ruleId in linkedRuleIds) {
+        if (ruleId.toLowerCase().contains(query)) return true;
+        final opt = linksCatalog.ruleById(ruleId);
+        if (opt != null &&
+            (opt.rule.code.toLowerCase().contains(query) ||
+                opt.rule.title.toLowerCase().contains(query))) {
+          return true;
+        }
+      }
+      for (final ucId in linkedUcIds) {
+        if (ucId.toLowerCase().contains(query)) return true;
+        final opt = linksCatalog.useCaseById(ucId);
+        if (opt != null &&
+            (opt.useCase.code.toLowerCase().contains(query) ||
+                opt.useCase.name.toLowerCase().contains(query) ||
+                opt.useCase.title.toLowerCase().contains(query))) {
+          return true;
+        }
+      }
       return false;
     }
 
@@ -472,6 +627,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       cap.description,
       cap.owner,
       cap.linkedSystemIds,
+      cap.linkedBusinessRuleIds,
+      cap.linkedUseCaseIds,
     )) {
       return true;
     }
@@ -482,12 +639,21 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
         sub.description,
         sub.owner,
         sub.linkedSystemIds,
+        sub.linkedBusinessRuleIds,
+        sub.linkedUseCaseIds,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final catalog = widget.controller.domainCatalog;
     final liveService =
         catalog.microservices
@@ -751,10 +917,20 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       for (final s in catalog.microservices)
         if (s.domainId == widget.domain.id) s.id: s,
     };
+    final liveDomain =
+        catalog.domains.where((d) => d.id == widget.domain.id).firstOrNull ??
+        widget.domain;
+    final linksCatalog = CapabilityLinksResolver.build(
+      catalog: catalog,
+      domain: liveDomain,
+      service: service,
+      activeProject: widget.controller.project,
+      workspaceProjects: _workspaceProjects,
+    );
     final query = _searchQuery.trim().toLowerCase();
     final capabilities = service.capabilities;
     final filtered = capabilities
-        .where((c) => _matchesCapability(c, systemById, query))
+        .where((c) => _matchesCapability(c, systemById, linksCatalog, query))
         .toList();
 
     return Column(
@@ -782,7 +958,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                   isDense: true,
                   prefixIcon: const Icon(Icons.search_rounded, size: 18),
                   hintText:
-                      'Filtrer capabilities, sous-capabilities, code, owner ou système lié…',
+                      'Filtrer fonctions, sous-fonctions, code, owner, RG, Use Case ou système lié…',
                   suffixIcon: _searchQuery.isEmpty
                       ? null
                       : IconButton(
@@ -870,7 +1046,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      'Aucune capability ou sous-capability ne correspond aux filtres actifs.',
+                      'Aucune fonction ou sous-fonction ne correspond aux filtres actifs.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -888,6 +1064,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                     service,
                     filtered[index],
                     systemById,
+                    linksCatalog,
                   ),
                 ),
         ),
@@ -965,6 +1142,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     Microservice service,
     SystemCapability cap,
     Map<String, Microservice> systemById,
+    CapabilityLinksCatalog linksCatalog,
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -1093,6 +1271,35 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                _buildLinkCounters(
+                  context,
+                  keyPrefix: 'system-capability-links-${cap.id}',
+                  ruleIds: cap.hasSubCapabilities
+                      ? cap.aggregatedBusinessRuleIds
+                      : cap.linkedBusinessRuleIds,
+                  useCaseIds: cap.hasSubCapabilities
+                      ? cap.aggregatedUseCaseIds
+                      : cap.linkedUseCaseIds,
+                  linksCatalog: linksCatalog,
+                  isAggregatedFromSubCapabilities: cap.hasSubCapabilities,
+                  onTapRg: () => unawaited(
+                    _openLinksDialog(
+                      context,
+                      service,
+                      cap,
+                      initialTab: CapabilityLinksTab.businessRules,
+                    ),
+                  ),
+                  onTapUc: () => unawaited(
+                    _openLinksDialog(
+                      context,
+                      service,
+                      cap,
+                      initialTab: CapabilityLinksTab.useCases,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1185,6 +1392,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                         cap,
                         sub,
                         systemById,
+                        linksCatalog,
                       ),
                   ],
                 ),
@@ -1202,6 +1410,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     SystemCapability parent,
     SystemSubCapability sub,
     Map<String, Microservice> systemById,
+    CapabilityLinksCatalog linksCatalog,
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -1313,6 +1522,34 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
               ],
             ),
           ),
+          const SizedBox(width: 8),
+          _buildLinkCounters(
+            context,
+            keyPrefix: 'system-subcapability-links-${sub.id}',
+            ruleIds: sub.linkedBusinessRuleIds,
+            useCaseIds: sub.linkedUseCaseIds,
+            linksCatalog: linksCatalog,
+            isAggregatedFromSubCapabilities: false,
+            onTapRg: () => unawaited(
+              _openLinksDialog(
+                context,
+                service,
+                parent,
+                subCapability: sub,
+                initialTab: CapabilityLinksTab.businessRules,
+              ),
+            ),
+            onTapUc: () => unawaited(
+              _openLinksDialog(
+                context,
+                service,
+                parent,
+                subCapability: sub,
+                initialTab: CapabilityLinksTab.useCases,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1344,6 +1581,147 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                 icon: const Icon(Icons.delete_outline_rounded),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLinkCounters(
+    BuildContext context, {
+    required String keyPrefix,
+    required List<String> ruleIds,
+    required List<String> useCaseIds,
+    required CapabilityLinksCatalog linksCatalog,
+    required bool isAggregatedFromSubCapabilities,
+    required VoidCallback onTapRg,
+    required VoidCallback onTapUc,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    String buildRgTooltip() {
+      final prefix = isAggregatedFromSubCapabilities
+          ? 'RG agrégées depuis les sous-fonctions (L2) — cliquer pour consulter / ouvrir'
+          : 'Règles de gestion liées — cliquer pour associer / ouvrir';
+      if (ruleIds.isEmpty) return prefix;
+      final preview = ruleIds
+          .take(6)
+          .map((id) {
+            final opt = linksCatalog.ruleById(id);
+            return opt == null ? id : '${opt.rule.code} · ${opt.rule.title}';
+          })
+          .join('\n');
+      final more = ruleIds.length > 6 ? '\n+${ruleIds.length - 6} autre(s)' : '';
+      return '$prefix\n\n$preview$more';
+    }
+
+    String buildUcTooltip() {
+      final prefix = isAggregatedFromSubCapabilities
+          ? 'Use Cases agrégés depuis les sous-fonctions (L2) — cliquer pour consulter / ouvrir'
+          : 'Use Cases Design liés — cliquer pour associer / ouvrir';
+      if (useCaseIds.isEmpty) return prefix;
+      final preview = useCaseIds
+          .take(6)
+          .map((id) {
+            final opt = linksCatalog.useCaseById(id);
+            if (opt == null) return id;
+            final uc = opt.useCase;
+            final label = uc.title.trim().isNotEmpty ? uc.title : uc.name;
+            return uc.code.trim().isNotEmpty ? '${uc.code} · $label' : label;
+          })
+          .join('\n');
+      final more = useCaseIds.length > 6
+          ? '\n+${useCaseIds.length - 6} autre(s)'
+          : '';
+      return '$prefix\n\n$preview$more';
+    }
+
+    Widget counterPill({
+      required Key key,
+      required IconData icon,
+      required String label,
+      required String tooltip,
+      required bool hasLinks,
+      required Color accent,
+      required VoidCallback onTap,
+    }) {
+      final bg = hasLinks
+          ? accent.withValues(
+              alpha: isAggregatedFromSubCapabilities ? 0.10 : 0.16,
+            )
+          : colors.surfaceContainerHighest.withValues(alpha: 0.45);
+      final fg = hasLinks ? accent : colors.onSurfaceVariant;
+      final borderColor = hasLinks
+          ? accent.withValues(
+              alpha: isAggregatedFromSubCapabilities ? 0.35 : 0.45,
+            )
+          : colors.outlineVariant.withValues(alpha: 0.65);
+
+      return Tooltip(
+        message: tooltip,
+        child: Material(
+          color: bg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(color: borderColor),
+          ),
+          child: InkWell(
+            key: key,
+            borderRadius: BorderRadius.circular(8),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  Icon(icon, size: 13, color: fg),
+                  Text(
+                    label,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: fg,
+                      fontWeight: hasLinks ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final rgLabel = isAggregatedFromSubCapabilities
+        ? '∑ ${ruleIds.length} RG'
+        : '${ruleIds.length} RG';
+    final ucLabel = isAggregatedFromSubCapabilities
+        ? '∑ ${useCaseIds.length} UC'
+        : '${useCaseIds.length} UC';
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          counterPill(
+            key: ValueKey('$keyPrefix-rg'),
+            icon: Icons.gavel_rounded,
+            label: rgLabel,
+            tooltip: buildRgTooltip(),
+            hasLinks: ruleIds.isNotEmpty,
+            accent: colors.tertiary,
+            onTap: onTapRg,
+          ),
+          counterPill(
+            key: ValueKey('$keyPrefix-uc'),
+            icon: Icons.rule_folder_outlined,
+            label: ucLabel,
+            tooltip: buildUcTooltip(),
+            hasLinks: useCaseIds.isNotEmpty,
+            accent: colors.primary,
+            onTap: onTapUc,
           ),
         ],
       ),

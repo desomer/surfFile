@@ -36,6 +36,47 @@ List<String> _dedupStrings(Iterable<String> values) {
   return out;
 }
 
+String _describeUnexpectedJsonValue(Object? raw) {
+  if (raw == null) return 'reçu null';
+  if (raw is String) {
+    final compact = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final preview = compact.length > 80
+        ? '${compact.substring(0, 77)}…'
+        : compact;
+    return 'reçu String (« $preview »)';
+  }
+  if (raw is List) return 'reçu List (${raw.length} élément(s))';
+  if (raw is Map) {
+    final keys = raw.keys.take(6).map((k) => '$k').join(', ');
+    final extra = raw.length > 6 ? ', +${raw.length - 6}' : '';
+    return 'reçu Map (clés : $keys$extra)';
+  }
+  return 'reçu ${raw.runtimeType} ($raw)';
+}
+
+List<T> _parseDomainLayerSection<T>(
+  Object? rawSection, {
+  required String sectionName,
+  required T Function(Object? item) parser,
+}) {
+  if (rawSection == null) return <T>[];
+  if (rawSection is! List) {
+    throw FormatException(
+      'domainLayer.$sectionName invalide : tableau JSON attendu, '
+      '${_describeUnexpectedJsonValue(rawSection)}.',
+    );
+  }
+  final out = <T>[];
+  for (var i = 0; i < rawSection.length; i++) {
+    try {
+      out.add(parser(rawSection[i]));
+    } on FormatException catch (e) {
+      throw FormatException('domainLayer.$sectionName[$i] : ${e.message}');
+    }
+  }
+  return out;
+}
+
 /// Les 8 onglets structurant la couche Domain d'un objet métier en Architecture Hexagonale.
 enum DomainLayerTab {
   /// Règles de gestion (`RG-xxx`) rattachées au modèle (promues depuis la Spec ou définies en Design).
@@ -393,7 +434,10 @@ class DomainInvariantSpec {
   /// Désérialise depuis JSON.
   factory DomainInvariantSpec.fromJson(Object? raw) {
     if (raw is! Map) {
-      throw const FormatException('DomainInvariantSpec invalide.');
+      throw FormatException(
+        'DomainInvariantSpec invalide : objet JSON attendu, '
+        '${_describeUnexpectedJsonValue(raw)}.',
+      );
     }
     final rawCode = (raw['code'] as String?)?.trim() ?? '';
     final rawTitle =
@@ -648,7 +692,10 @@ class DomainStateChangeSpec {
   /// Désérialise depuis JSON.
   factory DomainStateChangeSpec.fromJson(Object? raw) {
     if (raw is! Map) {
-      throw const FormatException('DomainStateChangeSpec invalide.');
+      throw FormatException(
+        'DomainStateChangeSpec invalide : objet JSON attendu, '
+        '${_describeUnexpectedJsonValue(raw)}.',
+      );
     }
     final rawMethod =
         ((raw['methodSignature'] ?? raw['method'] ?? raw['methodDetail'])
@@ -864,7 +911,10 @@ class DomainQuerySpec {
   /// Désérialise depuis JSON.
   factory DomainQuerySpec.fromJson(Object? raw) {
     if (raw is! Map) {
-      throw const FormatException('DomainQuerySpec invalide.');
+      throw FormatException(
+        'DomainQuerySpec invalide : objet JSON attendu, '
+        '${_describeUnexpectedJsonValue(raw)}.',
+      );
     }
     final rawMethod =
         ((raw['methodSignature'] ?? raw['method'] ?? raw['methodDetail'])
@@ -1055,7 +1105,10 @@ class DomainPolicyServiceSpec {
   /// Désérialise depuis JSON.
   factory DomainPolicyServiceSpec.fromJson(Object? raw) {
     if (raw is! Map) {
-      throw const FormatException('DomainPolicyServiceSpec invalide.');
+      throw FormatException(
+        'DomainPolicyServiceSpec invalide : objet JSON attendu, '
+        '${_describeUnexpectedJsonValue(raw)}.',
+      );
     }
     final rawOperation = (raw['operation'] as String?)?.trim() ?? '';
     final rawMethod =
@@ -1262,7 +1315,10 @@ class DomainFactorySpec {
   /// Désérialise depuis JSON.
   factory DomainFactorySpec.fromJson(Object? raw) {
     if (raw is! Map) {
-      throw const FormatException('DomainFactorySpec invalide.');
+      throw FormatException(
+        'DomainFactorySpec invalide : objet JSON attendu, '
+        '${_describeUnexpectedJsonValue(raw)}.',
+      );
     }
     final rawMethod =
         ((raw['methodSignature'] ?? raw['method'] ?? raw['methodDetail'])
@@ -1467,7 +1523,10 @@ class DomainEventSpec {
   /// Désérialise depuis JSON.
   factory DomainEventSpec.fromJson(Object? raw) {
     if (raw is! Map) {
-      throw const FormatException('DomainEventSpec invalide.');
+      throw FormatException(
+        'DomainEventSpec invalide : objet JSON attendu, '
+        '${_describeUnexpectedJsonValue(raw)}.',
+      );
     }
     final rawMethod =
         ((raw['methodSignature'] ?? raw['method'] ?? raw['methodDetail'])
@@ -1688,7 +1747,10 @@ class DomainRepositoryMethodSpec {
   /// Désérialise depuis JSON.
   factory DomainRepositoryMethodSpec.fromJson(Object? raw) {
     if (raw is! Map) {
-      throw const FormatException('DomainRepositoryMethodSpec invalide.');
+      throw FormatException(
+        'DomainRepositoryMethodSpec invalide : objet JSON attendu, '
+        '${_describeUnexpectedJsonValue(raw)}.',
+      );
     }
     final rawTitle =
         ((raw['title'] ?? raw['titleFr']) as String?)?.trim() ?? '';
@@ -1869,15 +1931,20 @@ class DomainPersistencePolicySpec {
     if (raw == null) return DomainPersistencePolicySpec.empty;
     if (raw is List) {
       final item = DomainPersistencePolicySpec(
-        portMethods: [
-          for (final entry in raw) DomainRepositoryMethodSpec.fromJson(entry),
-        ],
+        portMethods: _parseDomainLayerSection(
+          raw,
+          sectionName: 'persistencePolicy.portMethods',
+          parser: DomainRepositoryMethodSpec.fromJson,
+        ),
       );
       item.validate();
       return item;
     }
     if (raw is! Map) {
-      throw const FormatException('DomainPersistencePolicySpec invalide.');
+      throw FormatException(
+        'DomainPersistencePolicySpec invalide : objet ou tableau JSON attendu, '
+        '${_describeUnexpectedJsonValue(raw)}.',
+      );
     }
     final rawMethods = raw['portMethods'] ?? raw['behaviors'] ?? raw['items'];
     final item = DomainPersistencePolicySpec(
@@ -1891,11 +1958,11 @@ class DomainPersistencePolicySpec {
       ),
       consistencyNotes: (raw['consistencyNotes'] as String?)?.trim() ?? '',
       rules: _cleanStringList(raw['rules']),
-      portMethods: [
-        if (rawMethods is List)
-          for (final entry in rawMethods)
-            DomainRepositoryMethodSpec.fromJson(entry),
-      ],
+      portMethods: _parseDomainLayerSection(
+        rawMethods,
+        sectionName: 'persistencePolicy.portMethods',
+        parser: DomainRepositoryMethodSpec.fromJson,
+      ),
     );
     item.validate();
     return item;
@@ -2097,7 +2164,10 @@ class HexagonalDomainLayerSpec {
   factory HexagonalDomainLayerSpec.fromJson(Object? raw) {
     if (raw == null) return HexagonalDomainLayerSpec.empty;
     if (raw is! Map) {
-      throw const FormatException('HexagonalDomainLayerSpec invalide.');
+      throw FormatException(
+        'HexagonalDomainLayerSpec invalide : objet JSON attendu, '
+        '${_describeUnexpectedJsonValue(raw)}.',
+      );
     }
     final rawInvariants = raw['invariant_behaviors'] ?? raw['invariants'];
     final rawStateChanges =
@@ -2110,32 +2180,36 @@ class HexagonalDomainLayerSpec {
     final rawPersistence =
         raw['persistence_policy_behaviors'] ?? raw['persistencePolicy'];
     final spec = HexagonalDomainLayerSpec(
-      invariants: [
-        if (rawInvariants is List)
-          for (final item in rawInvariants) DomainInvariantSpec.fromJson(item),
-      ],
-      stateChanges: [
-        if (rawStateChanges is List)
-          for (final item in rawStateChanges)
-            DomainStateChangeSpec.fromJson(item),
-      ],
-      queries: [
-        if (rawQueries is List)
-          for (final item in rawQueries) DomainQuerySpec.fromJson(item),
-      ],
-      policyServices: [
-        if (rawPolicies is List)
-          for (final item in rawPolicies)
-            DomainPolicyServiceSpec.fromJson(item),
-      ],
-      factories: [
-        if (rawFactories is List)
-          for (final item in rawFactories) DomainFactorySpec.fromJson(item),
-      ],
-      domainEvents: [
-        if (rawEvents is List)
-          for (final item in rawEvents) DomainEventSpec.fromJson(item),
-      ],
+      invariants: _parseDomainLayerSection(
+        rawInvariants,
+        sectionName: 'invariants',
+        parser: DomainInvariantSpec.fromJson,
+      ),
+      stateChanges: _parseDomainLayerSection(
+        rawStateChanges,
+        sectionName: 'stateChanges',
+        parser: DomainStateChangeSpec.fromJson,
+      ),
+      queries: _parseDomainLayerSection(
+        rawQueries,
+        sectionName: 'queries',
+        parser: DomainQuerySpec.fromJson,
+      ),
+      policyServices: _parseDomainLayerSection(
+        rawPolicies,
+        sectionName: 'policyServices',
+        parser: DomainPolicyServiceSpec.fromJson,
+      ),
+      factories: _parseDomainLayerSection(
+        rawFactories,
+        sectionName: 'factories',
+        parser: DomainFactorySpec.fromJson,
+      ),
+      domainEvents: _parseDomainLayerSection(
+        rawEvents,
+        sectionName: 'domainEvents',
+        parser: DomainEventSpec.fromJson,
+      ),
       persistencePolicy: rawPersistence != null
           ? DomainPersistencePolicySpec.fromJson(rawPersistence)
           : DomainPersistencePolicySpec.empty,

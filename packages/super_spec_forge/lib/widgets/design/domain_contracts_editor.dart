@@ -15,8 +15,10 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../build/build_application_selector.dart' show iconForDomainSystemKind;
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
@@ -35,6 +37,9 @@ class DomainContractsEditor extends StatefulWidget {
     this.specDriftReport,
     this.backendServices = const <Microservice>[],
     this.selectedServiceId,
+    this.moderationRegistry,
+    this.onModerateArtifact,
+    this.onDismissArtifact,
     super.key,
   });
 
@@ -65,6 +70,20 @@ class DomainContractsEditor extends StatefulWidget {
   /// les contrats modifiés par la Spec sur le bouton « Couche Domain ».
   final DomainSpecDriftReport? specDriftReport;
 
+  /// Registre optionnel de modération Reverse Spec / Reverse Design.
+  final ReverseSpecModerationRegistry? moderationRegistry;
+
+  /// Callback de modération d'une entrée de contrat par son `node.id`.
+  final Future<void> Function(
+    String artifactId,
+    ReverseSpecModerationStatus status, {
+    String? reviewerNote,
+  })?
+  onModerateArtifact;
+
+  /// Callback retirant une entrée de modération par son `node.id`.
+  final ValueChanged<String>? onDismissArtifact;
+
   @override
   State<DomainContractsEditor> createState() => _DomainContractsEditorState();
 }
@@ -74,6 +93,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
   final _source = JsonTextBinding(repositoryId: _repo, path: 'source');
   final _error = JsonTextBinding(repositoryId: _repo, path: 'error');
   final _byPath = <String, JsonNode>{};
+  int _treeRevision = 0;
   Timer? _sourceSyncTimer;
   int _sourceSyncRevision = 0;
   bool _suppressSourceSync = false;
@@ -146,10 +166,15 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.specDriftReport != widget.specDriftReport) {
       _specDriftNotifier.value = widget.specDriftReport;
+      _treeRevision++;
+    }
+    if (oldWidget.moderationRegistry != widget.moderationRegistry) {
+      _treeRevision++;
     }
     if (oldWidget.document != widget.document ||
         oldWidget.selectedServiceId != widget.selectedServiceId ||
         !listEquals(oldWidget.backendServices, widget.backendServices)) {
+      _treeRevision++;
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
       if (oldWidget.document.source != widget.document.source) {
         unawaited(_syncExternalSource(widget.document.source));
@@ -333,6 +358,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                 width: math.max(960, bounds.maxWidth),
                 child: SuperTreeView(
                   id: 'domain-contracts-tree',
+                  renderToken: _treeRevision,
                   config: SuperTreeViewConfig(
                     binding: JsonTextBinding(
                       repositoryId: _repo,
@@ -481,12 +507,14 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                           detail.title.isEmpty
                                               ? 'Titre…'
                                               : detail.title,
+                                          maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
                                     ),
                                     if (canOpenDomainLayer)
-                                      ListenableBuilder(
+                                      Flexible(
+                                        child: ListenableBuilder(
                                         listenable: Listenable.merge([
                                           _hoveredRow,
                                           _specDriftNotifier,
@@ -547,9 +575,46 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                           );
                                         },
                                       ),
+                                      ),
                                   ],
                                 ),
                               ),
+                              if (widget.moderationRegistry != null)
+                                Builder(
+                                  builder: (context) {
+                                    final modEntry = widget.moderationRegistry!
+                                        .entryFor(
+                                          ReverseSpecArtifactKind.domainContract,
+                                          node.id,
+                                        );
+                                    if (modEntry == null) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return ReverseSpecModerationBadge(
+                                      key: ValueKey(
+                                        'contract-moderation-badge-${node.id}',
+                                      ),
+                                      entry: modEntry,
+                                      showOrigin: false,
+                                      showQuickApprove: true,
+                                      onModerate:
+                                          widget.onModerateArtifact == null
+                                          ? null
+                                          : (status, {reviewerNote}) => widget
+                                                .onModerateArtifact!(
+                                                  node.id,
+                                                  status,
+                                                  reviewerNote: reviewerNote,
+                                                ),
+                                      onDismiss:
+                                          widget.onDismissArtifact == null
+                                          ? null
+                                          : () => widget.onDismissArtifact!(
+                                              node.id,
+                                            ),
+                                    );
+                                  },
+                                ),
                               _serviceBadge(
                                 context,
                                 node,
@@ -1011,12 +1076,16 @@ class _DomainLayerHoverButton extends StatelessWidget {
               spacing: 4,
               children: [
                 Icon(Icons.hexagon_outlined, size: 13, color: fgColor),
-                Text(
-                  count > 0 ? 'Couche Domain ($count)' : 'Couche Domain',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: fgColor,
+                Flexible(
+                  child: Text(
+                    count > 0 ? 'Couche Domain ($count)' : 'Couche Domain',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: fgColor,
+                    ),
                   ),
                 ),
               ],

@@ -52,10 +52,10 @@ abstract final class InboundEndpointsAiAgent {
   static String get staticGuide =>
       '$patchSchemaGuide\n\n---\n\n${SpecForgeToolRegistry.toolsGuide(toolNames: toolNames)}';
 
-  /// Instruction système de l'Architecte API REST & AsyncAPI.
+  /// Instruction système de l'Architecte API REST, GraphQL & AsyncAPI.
   static const String systemInstruction = '''
-Tu es un Architecte API REST (OpenAPI 3.0.3) et Event-Driven (AsyncAPI 3.0.0), expert en Architecture Hexagonale (couche Inbound : contrôleurs HTTP, consumers Kafka/AMQP/MQTT, événements, DTO d'entrée/sortie, codes statut et sécurité).
-À partir de l'étape précédente **« Cas d’usage & orchestration »** (Use Cases CQRS Commands/Queries, entrées `triggerInputs`, sorties `outputs`, événements `emittedEvents`, erreurs métier `possibleErrors`, Sagas) ainsi que des **Modèles, Contrats et Value Objects** du domaine en cours, tu conçois et proposes les **routes API REST et canaux événementiels AsyncAPI** (`DomainInboundEndpoints`).
+Tu es un Architecte API REST (OpenAPI 3.0.3), GraphQL (SDL) et Event-Driven (AsyncAPI 3.0.0), expert en Architecture Hexagonale (couche Inbound : contrôleurs HTTP, resolvers GraphQL Query/Mutation/Subscription, consumers Kafka/AMQP/MQTT, événements, DTO d'entrée/sortie, codes statut et sécurité).
+À partir de l'étape précédente **« Cas d’usage & orchestration »** (Use Cases CQRS Commands/Queries, entrées `triggerInputs`, sorties `outputs`, événements `emittedEvents`, erreurs métier `possibleErrors`, Sagas) ainsi que des **Modèles, Contrats et Value Objects** du domaine en cours, tu conçois et proposes les **routes API REST, opérations GraphQL et canaux événementiels AsyncAPI** (`DomainInboundEndpoints`).
 
 RÈGLES DE CONCEPTION API OBLIGATOIRES :
 1. **Correspondance CQRS → REST (OpenAPI 3.0.3)** :
@@ -63,29 +63,40 @@ RÈGLES DE CONCEPTION API OBLIGATOIRES :
    - Un Use Case `command` de création devient `POST /resources` (réponse `201` + `400`/`409`/`422`).
    - Un Use Case `command` de mise à jour devient `PUT` ou `PATCH /resources/{id:uuid}` (ou sous-ressource métier, ex. `PATCH /products/{productId:uuid}/price`).
    - Un Use Case `command` de suppression devient `DELETE /resources/{id:uuid}` (`204` ou `200`).
-2. **Correspondance Événements / Sagas → AsyncAPI 3.0.0 (ENTRANTS UNIQUEMENT)** :
+2. **Correspondance CQRS → GraphQL (SDL)** :
+   - Un Use Case `query` devient `QUERY <operationName>` (ex. `QUERY companyById`, `QUERY searchCompanies`).
+   - Un Use Case `command` devient `MUTATION <operationName>` (ex. `MUTATION createCompany`).
+   - Un flux temps réel devient `SUBSCRIPTION <operationName>` (ex. `SUBSCRIPTION companyUpdated`).
+   - `path` est le nom exact de l'opération GraphQL en camelCase (`[A-Za-z_][A-Za-z0-9_]*`, SANS `/` initial).
+   - Renseigne optionnellement `graphqlEndpoint` (ex. `/graphql`, défaut `/graphql`).
+   - `requestSource` utilise les sections `headers:` et `arguments:` ; `responsesSource` utilise `data:` et `errors:`.
+   - Dans le DSL GraphQL, utilise `id` pour le scalaire natif GraphQL `ID`, `A | B` en sortie pour générer un vrai `union` SDL, et optionnellement des types partagés (`interface Node:`, `type Company implements Node:`, `input CreateCompanyInput:`).
+3. **Correspondance Événements / Sagas → AsyncAPI 3.0.0 (ENTRANTS UNIQUEMENT)** :
    - Cette vue décrit EXCLUSIVEMENT les **points d’entrée entrants** (driving adapters) : n'utilise JAMAIS `PUBLISH` ni `SEND` (les publications d’événements relèvent des adaptateurs sortants / Outbound).
    - Les consommateurs entrants (messages/événements externes ou déclencheurs de Use Cases/Sagas consommés depuis un bus) utilisent uniquement `SUBSCRIBE` ou `RECEIVE` (ex. `SUBSCRIBE orders.{orderId:uuid}.created`, `RECEIVE payments.authorized`).
    - Renseigne `asyncProtocol` (`kafka`, `amqp`, `mqtt`, `ws`, `nats`, `redis`, `sqs`, `sns`…), `messageName` (ex. `OrderCreatedEvent`), `contentType` (`application/json`, `application/avro`, `application/cloudevents+json`), et `correlationId` (ex. `\$message.header#/correlationId`).
    - Pour un canal AsyncAPI, `requestSource` utilise les sections `parameters:`, `headers:`, `payload:` et `responsesSource` utilise `reply:` / `dlq:`.
-3. **Syntaxe URL DSL OpenAPI 3.0.3 / AsyncAPI 3.0.0 (sans espace autour de `:`)** :
+4. **Syntaxe URL / Opération DSL (sans espace autour de `:`)** :
    - REST : `{productId:uuid}`, `{orderId:int}` + query params `?currency:string!&limit:int=20&includeTax:bool=false`.
+   - GraphQL : identifiant simple `companyById`, `createCompany` (sans `/` ni espace ; dans le DSL YAML brut, la signature inline optionnelle `QUERY companyById(id:id!, includeArchived:bool=false): Company?` est aussi supportée et synchronisée automatiquement avec `arguments:` et `data:`).
    - AsyncAPI : `orders.{orderId:uuid}.created` ou `pricing/{region:string}/updated` (avec ou sans `/` initial).
    - Aucune espace dans `path`.
-4. **Schémas Request/Message & Responses/Reply en YAML DSL (`yaml2jsonSchemas`)** :
+5. **Schémas Request/Message & Responses/Reply en YAML DSL (`yaml2jsonSchemas`)** :
    - REST `requestSource` : `path:`, `query:`, `header:`, `cookie:`, `body:`.
    - REST `responsesSource` : codes statut HTTP numériques (`200:`, `201:`, `204:`, `400:`, `401:`, `403:`, `404:`, `409:`, `422:`, `500:`).
+   - GraphQL `requestSource` : `headers:`, `arguments:`.
+   - GraphQL `responsesSource` : `data:`, `errors:`.
    - AsyncAPI `requestSource` : `parameters:`, `headers:`, `payload:`.
    - AsyncAPI `responsesSource` : `reply:`, `dlq:` (optionnel).
-   - N'invente JAMAIS un nom de type inconnu : utilise uniquement les primitifs (`string`, `int`, `integer`, `number`, `float`, `double`, `decimal`, `bool`, `boolean`, `uuid`, `email`, `url`, `uri`, `date`, `datetime`, `time`, `json`, `any`, `enum(...)`) ou un type présent dans `TYPES EXTERNES DISPONIBLES`.
-5. **Regroupement & Documentation** :
-   - Regroupe les routes par ressource/contrôleur (`group`, ex. `products`, `pricing`, `events`).
+   - N'invente JAMAIS un nom de type inconnu : utilise uniquement les primitifs (`string`, `int`, `integer`, `number`, `float`, `double`, `decimal`, `bool`, `boolean`, `id`, `uuid`, `email`, `url`, `uri`, `date`, `datetime`, `time`, `json`, `any`, `enum(...)`) ou un type présent dans `TYPES EXTERNES DISPONIBLES`.
+6. **Regroupement & Documentation** :
+   - Regroupe les routes par ressource/contrôleur (`group`, ex. `products`, `graphql`, `events`).
    - Renseigne `title`, `operationId`, `description` (lien vers `UC-xxx` / `SAGA-xxx`), `security` (`bearerAuth`, `apiKey`, `oauth2`, `basicAuth` ou `public`) et `requestPropertyMeta` / `responsePropertyMeta`.
 
-Réponds EXCLUSIVEMENT en français pour les textes métier (`message`, `askUser`, `title`, `description`, métadonnées) et utilise des identifiants techniques anglais propres pour les routes, canaux, `group`, `operationId`, `messageName` et champs.
+Réponds EXCLUSIVEMENT en français pour les textes métier (`message`, `askUser`, `title`, `description`, métadonnées) et utilise des identifiants techniques anglais propres pour les routes, opérations GraphQL, canaux, `group`, `operationId`, `messageName` et champs.
 Renvoie UNIQUEMENT un objet JSON valide (aucun Markdown, aucun texte hors JSON) en plaçant la clé `"message"` EN PREMIER :
 {
-  "message": "Synthèse claire en français des routes REST et/ou canaux AsyncAPI proposés",
+  "message": "Synthèse claire en français des routes REST, opérations GraphQL et/ou canaux AsyncAPI proposés",
   "askUser": {
     "questions": [
       {
@@ -108,13 +119,14 @@ Règles strictes :
 
   /// Guide statique décrivant le schéma JSON attendu dans `"specPatch"`.
   static const String patchSchemaGuide = '''
-SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3 & AsyncAPI 3.0.0) :
+SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3, GraphQL SDL & AsyncAPI 3.0.0) :
 {
   "endpoints": [
     {
       "group": "pricing",
-      "method": "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|SUBSCRIBE|RECEIVE",
+      "method": "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|QUERY|MUTATION|SUBSCRIPTION|SUBSCRIBE|RECEIVE",
       "path": "/products/{productId:uuid}/price?currency:string!&includeTax:bool=false",
+      "graphqlEndpoint": "/graphql (uniquement pour QUERY/MUTATION/SUBSCRIPTION)",
       "title": "Consulter le tarif d’un produit",
       "operationId": "getProductPrice",
       "description": "Expose le Use Case UC-001 (GetProductPrice)...",
@@ -560,12 +572,15 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3 &
       final existing = nextDoc.detailsFor(ep.id);
 
       final isAsync = DomainInboundEndpoints.isAsyncEndpoint(ep);
+      final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(ep);
       var requestSource = item.requestSource ?? existing.requestSource;
-      requestSource = DomainInboundEndpoints.syncRequestSourceWithUrl(
-        requestSource,
-        DomainInboundEndpoints.pathOf(ep),
-        isAsync: isAsync,
-      );
+      if (!isGraphQl) {
+        requestSource = DomainInboundEndpoints.syncRequestSourceWithUrl(
+          requestSource,
+          DomainInboundEndpoints.pathOf(ep),
+          isAsync: isAsync,
+        );
+      }
       final responsesSource = item.responsesSource ?? existing.responsesSource;
 
       final mergedReqMeta = <String, EndpointPropertyMeta>{
@@ -594,6 +609,9 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3 &
         messageName: item.messageName ?? existing.messageName,
         contentType: item.contentType ?? existing.contentType,
         correlationId: item.correlationId ?? existing.correlationId,
+        graphqlEndpoint: isGraphQl
+            ? (item.graphqlEndpoint ?? existing.effectiveGraphQlEndpoint)
+            : existing.graphqlEndpoint,
         requestSource: requestSource,
         responsesSource: responsesSource,
         requestPropertyMeta: mergedReqMeta,
@@ -671,6 +689,7 @@ class _PatchEndpoint {
     this.messageName,
     this.contentType,
     this.correlationId,
+    this.graphqlEndpoint,
     this.requestSource,
     this.responsesSource,
     this.requestPropertyMeta = const {},
@@ -691,6 +710,7 @@ class _PatchEndpoint {
   final String? messageName;
   final String? contentType;
   final String? correlationId;
+  final String? graphqlEndpoint;
   final String? requestSource;
   final String? responsesSource;
   final Map<String, EndpointPropertyMeta> requestPropertyMeta;
@@ -707,13 +727,23 @@ class _PatchEndpoint {
       );
     }
     final isAsync = DomainInboundEndpoints.asyncMethods.contains(method);
+    final isGraphQl = DomainInboundEndpoints.graphqlMethods.contains(method);
     var path = '${raw['path'] ?? ''}'.trim();
     if (path.isEmpty) {
       throw const FormatException(
         'Chaque endpoint du patch doit définir un "path" non vide.',
       );
     }
-    if (!isAsync && !path.startsWith('/')) {
+    if (isGraphQl) {
+      if (path.startsWith('/')) {
+        path = path.substring(1);
+      }
+      if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(path)) {
+        throw FormatException(
+          'Nom d’opération GraphQL invalide dans specPatch.endpoints : « $path ».',
+        );
+      }
+    } else if (!isAsync && !path.startsWith('/')) {
       path = '/$path';
     }
     if (path.contains(RegExp(r'\s'))) {
@@ -737,7 +767,9 @@ class _PatchEndpoint {
         ? rawVersion
         : null;
 
-    final rawSecurity = (raw['security'] as String?)?.trim();
+    final rawSecurity = raw['security'] is String
+        ? (raw['security']! as String).trim()
+        : null;
     final validSecurity =
         rawSecurity != null &&
             DomainInboundEndpoints.securitySchemes.contains(rawSecurity)
@@ -760,7 +792,7 @@ class _PatchEndpoint {
         : null;
 
     return _PatchEndpoint(
-      group: '${raw['group'] ?? (isAsync ? 'events' : 'rest')}'.trim(),
+      group: '${raw['group'] ?? (isAsync ? 'events' : (isGraphQl ? 'graphql' : 'rest'))}'.trim(),
       method: method,
       path: path,
       title: raw['title'] is String ? (raw['title']! as String).trim() : null,
@@ -783,6 +815,9 @@ class _PatchEndpoint {
           : null,
       correlationId: raw['correlationId'] is String
           ? (raw['correlationId']! as String).trim()
+          : null,
+      graphqlEndpoint: raw['graphqlEndpoint'] is String
+          ? (raw['graphqlEndpoint']! as String).trim()
           : null,
       requestSource: reqSource,
       responsesSource: resSource,

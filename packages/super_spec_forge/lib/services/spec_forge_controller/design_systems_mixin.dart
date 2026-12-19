@@ -621,6 +621,13 @@ mixin _SpecForgeDesignSystemsMixin
         .firstOrNull;
     if (initialDomain == null || initialService == null) return;
 
+    List<SpecForgeProject> workspaceProjects;
+    try {
+      workspaceProjects = await loadAllWorkspaceProjects();
+    } on Object {
+      workspaceProjects = cachedWorkspaceProjects;
+    }
+
     String buildPrompt(
       FunctionalDomain domain,
       Microservice service, {
@@ -635,6 +642,7 @@ mixin _SpecForgeDesignSystemsMixin
       afterAskUserReply: afterReply,
       forceFollowUpQuestions: forceFollowUpQuestions,
       activeProject: _project,
+      workspaceProjects: workspaceProjects,
       companyGlossary: _companyGlossary,
       adrCatalog: _adrCatalog,
     );
@@ -759,6 +767,8 @@ mixin _SpecForgeDesignSystemsMixin
               domainId: domainId,
               serviceId: serviceId,
               patch: patch,
+              activeProject: _project,
+              workspaceProjects: workspaceProjects,
             );
             nextCatalog = ContextMapModerationTracker.recordCatalogChanges(
               before: catalogBeforePatch,
@@ -900,6 +910,13 @@ mixin _SpecForgeDesignSystemsMixin
               .where((c) => c.id == parentCapabilityId)
               .firstOrNull;
 
+    List<SpecForgeProject> workspaceProjects;
+    try {
+      workspaceProjects = await loadAllWorkspaceProjects();
+    } on Object {
+      workspaceProjects = cachedWorkspaceProjects;
+    }
+
     final prompt = SystemCapabilitiesAiAgent.buildDiscoveryPrompt(
       domain: domain,
       service: service,
@@ -907,6 +924,7 @@ mixin _SpecForgeDesignSystemsMixin
       parentCapability: parentCap,
       userGuidance: userGuidance,
       activeProject: _project,
+      workspaceProjects: workspaceProjects,
       companyGlossary: _companyGlossary,
       adrCatalog: _adrCatalog,
     );
@@ -945,6 +963,8 @@ mixin _SpecForgeDesignSystemsMixin
       domainId: domainId,
       serviceId: serviceId,
       parentCapabilityId: parentCap?.id,
+      activeProject: _project,
+      workspaceProjects: workspaceProjects,
     );
   }
 
@@ -959,6 +979,8 @@ mixin _SpecForgeDesignSystemsMixin
       domainId: domainId,
       serviceId: serviceId,
       selectedProposals: selectedProposals,
+      activeProject: _project,
+      workspaceProjects: cachedWorkspaceProjects,
     );
     if (applied.hasChanges) {
       await updateDomainCatalog(applied.catalog);

@@ -291,5 +291,115 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'BusinessRulesEditorView renders Quand/Si/Alors/Message as structured clause tiles',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final now = DateTime(2026, 1, 1);
+        final store = _MemoryStore();
+        final controller = SpecForgeController(store: store);
+        addTearDown(controller.dispose);
+        await tester.runAsync(() async {
+          await store.saveProject(
+            SpecForgeProject(
+              id: 'proj_rule_clauses',
+              name: 'Projet clauses',
+              initialIdea: 'Règles',
+              createdAt: now,
+              updatedAt: now,
+              businessRules: <BusinessRuleSpec>[
+                BusinessRuleSpec(
+                  id: 'rule_full',
+                  code: 'RG-001',
+                  title: 'Interdiction de modification',
+                  trigger: 'Lors de la mise à jour',
+                  condition: 'enhancementDone == true',
+                  effect: 'Rejeter avec erreur de conflit',
+                  errorMessage: 'Commande déjà terminée.',
+                ),
+                BusinessRuleSpec(
+                  id: 'rule_partial',
+                  code: 'RG-002',
+                  title: 'Calcul délai',
+                  condition: 'expeditionDate != null',
+                  effect: 'Calculer scheduledDate',
+                ),
+              ],
+            ),
+          );
+          await controller.openProject('proj_rule_clauses');
+        });
+
+        final prism = SpecForgePrismController(persist: false);
+        addTearDown(prism.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(useMaterial3: true),
+            home: SpecForgePrismScope(
+              controller: prism,
+              child: Scaffold(
+                body: BusinessRulesEditorView(controller: controller),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('rule-clause-rule_full-trigger')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('rule-clause-rule_full-condition')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('rule-clause-rule_full-effect')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('rule-clause-rule_full-errorMessage')),
+          findsOneWidget,
+        );
+        expect(find.text('Quand'), findsOneWidget);
+        expect(find.text('Si'), findsNWidgets(2));
+        expect(find.text('Alors'), findsNWidgets(2));
+        expect(find.text('Message'), findsOneWidget);
+        expect(find.text('enhancementDone == true'), findsOneWidget);
+        expect(find.text('Commande déjà terminée.'), findsOneWidget);
+
+        // Les badges courts/moyens (Quand, Si, Alors) partagent la même colonne grâce au minWidth uniforme.
+        final triggerValueLeft = tester
+            .getTopLeft(find.text('Lors de la mise à jour'))
+            .dx;
+        final conditionValueLeft = tester
+            .getTopLeft(find.text('enhancementDone == true'))
+            .dx;
+        final effectValueLeft = tester
+            .getTopLeft(find.text('Rejeter avec erreur de conflit'))
+            .dx;
+        final messageValueLeft = tester
+            .getTopLeft(find.text('Commande déjà terminée.'))
+            .dx;
+        expect(conditionValueLeft, closeTo(triggerValueLeft, 0.5));
+        expect(effectValueLeft, closeTo(triggerValueLeft, 0.5));
+        expect(messageValueLeft, greaterThanOrEqualTo(triggerValueLeft - 0.5));
+
+        // Les clauses vides de rule_partial ne sont pas rendues.
+        expect(
+          find.byKey(const ValueKey('rule-clause-rule_partial-trigger')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('rule-clause-rule_partial-errorMessage')),
+          findsNothing,
+        );
+      },
+    );
   });
 }

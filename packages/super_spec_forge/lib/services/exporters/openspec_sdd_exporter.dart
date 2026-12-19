@@ -33,6 +33,7 @@ import '../../models/value_object_spec.dart';
 import '../spec_storage_slug.dart';
 import 'adr_markdown_exporter.dart';
 import 'endpoint_asyncapi_exporter.dart';
+import 'endpoint_graphql_exporter.dart';
 import 'endpoint_openapi_exporter.dart';
 import 'prompt_generator/model_prompt_context.dart';
 import 'prompt_generator/prompt_json_schema_builder.dart';
@@ -50,6 +51,9 @@ enum OpenSpecFileKind {
 
   /// Contrat OpenAPI REST `specs/contracts/rest/openapi-<domain>.yaml`.
   contractRest('OpenAPI REST', 'openapi'),
+
+  /// Contrat GraphQL SDL `specs/contracts/graphql/schema-<domain>.graphql`.
+  contractGraphQl('GraphQL SDL', 'graphql'),
 
   /// Schéma d'événement `specs/contracts/events/<event>.yaml`.
   contractEvent('Event Schema', 'event'),
@@ -684,6 +688,25 @@ abstract final class OpenSpecSddExporter {
           content: openApiYaml,
         ),
       );
+
+      // 3a bis. specs/contracts/graphql/schema-<domain-slug>.graphql
+      final graphQlSdl = _buildDomainGraphQlSdl(
+        domain: d,
+        catalog: catalog,
+        serviceId: serviceId,
+      );
+      if (graphQlSdl != null) {
+        result.add(
+          OpenSpecFileEntry(
+            id: uniqueId('contract_graphql_$slug'),
+            relativePath: 'specs/contracts/graphql/schema-$slug.graphql',
+            title: 'schema-$slug.graphql',
+            kind: OpenSpecFileKind.contractGraphQl,
+            folderGroup: 'contracts/graphql',
+            content: graphQlSdl,
+          ),
+        );
+      }
     }
 
     // 3b. specs/contracts/events/<event-slug>.yaml (couche AsyncAPI uniquement)
@@ -748,6 +771,58 @@ abstract final class OpenSpecSddExporter {
         ],
   };
 
+  static String? _buildDomainGraphQlSdl({
+    required FunctionalDomain domain,
+    required DomainCatalog catalog,
+    String? serviceId,
+  }) {
+    final inboundDoc = domain.inboundEndpoints;
+    if (inboundDoc == null) return null;
+    final gqlEndpoints = inboundDoc.endpoints
+        .where(
+          (ep) =>
+              DomainInboundEndpoints.isGraphQlEndpoint(ep) &&
+              (serviceId == null ||
+                  inboundDoc.detailsFor(ep.id).matchesService(serviceId)),
+        )
+        .toList(growable: false);
+    if (gqlEndpoints.isEmpty) return null;
+
+    final resolvedVos = catalog
+        .resolvedValueObjectsForDomain(domain.id)
+        .map((v) => v.spec)
+        .toList(growable: false);
+    final extTypes = <String>{
+      ..._externalTypesFor(domain, resolvedVos),
+      ...inboundDoc.schemaTypeNames,
+    };
+    final env = catalog.environments
+        .where((e) => e.domainId == domain.id)
+        .firstOrNull;
+    final operations = <GraphQlOperationInput>[
+      for (final ep in gqlEndpoints)
+        GraphQlOperationInput(
+          endpoint: ep,
+          details: inboundDoc.detailsFor(ep.id),
+          requestSections: _tryParseDsl(
+            inboundDoc.detailsFor(ep.id).requestSource,
+            extTypes,
+          ),
+          responseSections: _tryParseDsl(
+            inboundDoc.detailsFor(ep.id).responsesSource,
+            extTypes,
+          ),
+        ),
+    ];
+    return EndpointGraphQlExporter.buildConsolidatedSdl(
+      operations: operations,
+      domain: domain,
+      environment: env,
+      valueObjects: resolvedVos,
+      sharedTypes: inboundDoc.schemaTypes,
+    );
+  }
+
   static String _buildDomainOpenApiYaml({
     required FunctionalDomain domain,
     required DomainCatalog catalog,
@@ -767,7 +842,7 @@ abstract final class OpenSpecSddExporter {
         : inboundDoc.endpoints
               .where(
                 (ep) =>
-                    !DomainInboundEndpoints.isAsyncEndpoint(ep) &&
+                    DomainInboundEndpoints.isRestEndpoint(ep) &&
                     (serviceId == null ||
                         inboundDoc.detailsFor(ep.id).matchesService(serviceId)),
               )
@@ -1899,6 +1974,7 @@ abstract final class OpenSpecSddExporter {
         final method = DomainInboundEndpoints.methodOf(ep);
         final path = DomainInboundEndpoints.openApiPathOf(ep);
         final isAsync = DomainInboundEndpoints.isAsyncEndpoint(ep);
+        final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(ep);
         final title = details.title.trim().isNotEmpty
             ? ' — ${details.title.trim()}'
             : '';
@@ -1912,7 +1988,9 @@ abstract final class OpenSpecSddExporter {
           ..writeln(
             isAsync
                 ? 'The infrastructure layer SHALL consume async channel `$method $path` via `${details.asyncProtocol.isEmpty ? 'broker' : details.asyncProtocol}` (`v${details.version}`).'
-                : 'The infrastructure layer SHALL expose HTTP endpoint `$method $path` (`v${details.version}`, security: `$security`).',
+                : (isGraphQl
+                      ? 'The infrastructure layer SHALL expose GraphQL operation `$method $path` on `${details.effectiveGraphQlEndpoint}` (`v${details.version}`, security: `$security`).'
+                      : 'The infrastructure layer SHALL expose HTTP endpoint `$method $path` (`v${details.version}`, security: `$security`).'),
           );
         if (details.operationId.trim().isNotEmpty) {
           b.writeln('- **operationId** : `${details.operationId.trim()}`');

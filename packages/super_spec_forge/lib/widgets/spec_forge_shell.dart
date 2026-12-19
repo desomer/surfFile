@@ -19,6 +19,7 @@ import '../models/spec_forge_page_visibility.dart';
 import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
+import '../models/usecase_orchestration_spec.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_forge_spec.dart';
 import '../models/ux/ux_screen_spec.dart';
@@ -43,6 +44,7 @@ import 'build/build_tech_stacks_dialog.dart';
 import 'cost_stage_ai_chat_pane.dart';
 import 'cost_wizard_stepper.dart';
 import 'design/adr_management_view.dart';
+import 'design/capability_links_dialog.dart';
 import 'design/company_glossary_view.dart';
 import 'design/context_map/architecture_context_map_view.dart';
 import 'design/context_map/context_map_wizard_stepper.dart';
@@ -354,6 +356,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   String? _initialModelsDomainId;
   String? _initialAdrId;
   String? _initialServiceId;
+  String? _initialReverseDesignIncludedPaths;
+  String? _initialReverseDesignReverseSpecDir;
   String? _initialDesignSearchQuery;
   String? _initialDesignProtocolFilter;
   ContextMapWizardStage? _initialContextMapStage;
@@ -500,7 +504,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       activeProject: activeProject,
       activeDesignDomainId: activeDesignDomainId,
       uxSpec: uxSpec,
-      activeProjectName: activeProject?.name,
+      onDomainSelected: (domain) =>
+          widget.controller.setActiveDesignDomainId(domain.id),
     );
     return _cachedDesignSections!;
   }
@@ -687,6 +692,46 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _outboundNavController.reset();
     _systemsServicesNavController.reset();
   });
+
+  Future<void> _jumpToCapabilityBusinessRule(
+    CapabilityBusinessRuleJumpTarget target,
+  ) async {
+    final projectId = target.projectId?.trim();
+    if (projectId != null && projectId.isNotEmpty) {
+      if (widget.controller.project?.id != projectId) {
+        await widget.controller.openProject(projectId);
+        if (!mounted) return;
+      }
+      final featureId = target.featureId?.trim();
+      if (featureId != null &&
+          featureId.isNotEmpty &&
+          widget.controller.project?.activeFeatureId != featureId) {
+        await widget.controller.selectActiveFeature(featureId);
+        if (!mounted) return;
+      }
+      widget.controller.focusBusinessRule(target.ruleId);
+      widget.controller.triggerFocusHighlight('rule:${target.ruleId}');
+      setState(() {
+        _selectedRailIndex = 0;
+        _activeSpecLinkId = 'wizard';
+        _activeDesignLinkId = null;
+        _designDetail = null;
+        _designBackStack.clear();
+        _initialContextMapStage = null;
+      });
+      await widget.controller.goToStage(SpecForgeStage.businessRules);
+      return;
+    }
+
+    final designDomainId = target.designDomainId?.trim();
+    if (designDomainId != null && designDomainId.isNotEmpty) {
+      _selectDesignPage(
+        'models_contracts',
+        initialDomainId: designDomainId,
+        pushCurrentToBackStack: true,
+      );
+    }
+  }
 
   void _selectDesignDetail(String? domainId, String? entryId) => setState(() {
     _designDetail = domainId == null
@@ -2407,6 +2452,22 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           initialAdrId: adrId,
           pushCurrentToBackStack: true,
         ),
+        onJumpToBusinessRule: (target) =>
+            unawaited(_jumpToCapabilityBusinessRule(target)),
+        onJumpToUseCase: (target) {
+          widget.controller.setUseCaseOrchestrationActiveTab(
+            target.domainId,
+            UseCaseOrchestrationTab.useCases,
+          );
+          widget.controller.triggerFocusHighlight(
+            'usecase:${target.useCaseId}',
+          );
+          _selectDesignPage(
+            'usecase_orchestration',
+            initialDomainId: target.domainId,
+            pushCurrentToBackStack: true,
+          );
+        },
         navigationController: _systemsServicesNavController,
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
@@ -2616,10 +2677,16 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     }
     if (_activeDesignLinkId == 'reverse_design_backend_api') {
       return ReverseDesignBackendView(
-        key: const ValueKey('design-reverse-backend-api-view'),
+        key: ValueKey(
+          'design-reverse-backend-api-view-${_initialModelsDomainId ?? ''}-${_initialReverseDesignReverseSpecDir ?? ''}',
+        ),
         controller: widget.controller,
         pickDirectory: widget.pickDirectory,
         pickAttachments: widget.pickAttachments,
+        initialDomainId: _initialModelsDomainId,
+        initialServiceId: _initialServiceId,
+        initialIncludedPaths: _initialReverseDesignIncludedPaths,
+        initialReverseSpecDirectory: _initialReverseDesignReverseSpecDir,
         onOpenWizard: (wizardId, domainId) => _selectDesignPage(
           wizardId,
           initialDomainId: domainId,
@@ -2932,12 +2999,27 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         controller: widget.controller,
         pickDirectory: widget.pickDirectory,
         pickAttachments: widget.pickAttachments,
+        onLaunchReverseDesignBackend:
+            ({domainId, includedPaths, reverseSpecDirectory}) {
+              if (!mounted) return;
+              setState(() {
+                _selectedRailIndex = _railDesign;
+                _activeDesignLinkId = 'reverse_design_backend_api';
+                _initialModelsDomainId = domainId;
+                _initialServiceId = null;
+                _initialReverseDesignIncludedPaths = includedPaths;
+                _initialReverseDesignReverseSpecDir = reverseSpecDirectory;
+              });
+            },
         onProjectImported: (result, {required openInitiatives}) {
           if (!mounted) return;
           setState(() {
             _activeSpecLinkId = openInitiatives ? 'initiatives' : 'wizard';
             _wizardOpenedFromInitiatives = false;
           });
+          final targetDomainId =
+              widget.controller.activeDesignDomainId ??
+              widget.controller.domainCatalog.domains.firstOrNull?.id;
           ScaffoldMessenger.maybeOf(context)
             ?..hideCurrentSnackBar()
             ..showSnackBar(
@@ -2951,8 +3033,22 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   '${result.stats.openQuestionsCount} question(s), '
                   '${result.stats.gherkinScenariosCount} scénario(s) BDD.',
                 ),
+                action: SnackBarAction(
+                  label: 'Reverse Design →',
+                  onPressed: () {
+                    if (!mounted) return;
+                    setState(() {
+                      _selectedRailIndex = _railDesign;
+                      _activeDesignLinkId = 'reverse_design_backend_api';
+                      _initialModelsDomainId = targetDomainId;
+                      _initialServiceId = null;
+                      _initialReverseDesignIncludedPaths = null;
+                      _initialReverseDesignReverseSpecDir = 'reverse-spec';
+                    });
+                  },
+                ),
                 behavior: SnackBarBehavior.floating,
-                duration: const Duration(seconds: 4),
+                duration: const Duration(seconds: 7),
               ),
             );
         },

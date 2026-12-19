@@ -1039,8 +1039,38 @@ abstract final class FeatureObjectSyncEngine {
       registerTargetAlias(existing.id, existing.id);
       registerTargetAlias(existing.technicalName, existing.id);
       final baseline = targetFeature.syncBaselineFor(existing.id);
-      if (baseline != null && baseline.sourceEntryId.trim().isNotEmpty) {
-        registerTargetAlias(baseline.sourceEntryId, existing.id);
+      if (baseline != null) {
+        if (baseline.sourceEntryId.trim().isNotEmpty) {
+          registerTargetAlias(baseline.sourceEntryId, existing.id);
+        }
+        if (baseline.baseObject.id.trim().isNotEmpty) {
+          registerTargetAlias(baseline.baseObject.id, existing.id);
+        }
+        if (baseline.baseObject.technicalName.trim().isNotEmpty) {
+          registerTargetAlias(baseline.baseObject.technicalName, existing.id);
+        }
+      }
+    }
+
+    if (catalog != null) {
+      final existingIds = {for (final o in targetFeature.businessObjects) o.id};
+      for (final domain in catalog.domains) {
+        final contracts = domain.contracts;
+        if (contracts == null) continue;
+        for (final group in contracts.groups) {
+          for (final entry in group.children) {
+            final origin = contracts.details[entry.id]?.specOrigin;
+            if (origin != null &&
+                origin.projectId == project.id &&
+                existingIds.contains(origin.specObjectId)) {
+              registerTargetAlias(entry.id, origin.specObjectId);
+              registerTargetAlias(
+                DomainContracts.technicalNameOf(entry),
+                origin.specObjectId,
+              );
+            }
+          }
+        }
       }
     }
 

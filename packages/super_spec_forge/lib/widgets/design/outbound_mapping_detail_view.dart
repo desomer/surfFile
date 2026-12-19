@@ -68,6 +68,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
   late final TextEditingController _titleCtrl;
   late final TextEditingController _portNameCtrl;
   late final TextEditingController _portMethodCtrl;
+  late final TextEditingController _graphqlEndpointCtrl;
   late final TextEditingController _descriptionCtrl;
   late final TextEditingController _authHeaderCtrl;
   late final TextEditingController _secretKeyCtrl;
@@ -115,6 +116,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
     for (final vo in _valueObjects) {
       set.add(vo.technicalName);
     }
+    set.addAll(_effectiveDocument.schemaTypeNames);
     return set;
   }
 
@@ -173,6 +175,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
     _titleCtrl = TextEditingController();
     _portNameCtrl = TextEditingController();
     _portMethodCtrl = TextEditingController();
+    _graphqlEndpointCtrl = TextEditingController();
     _descriptionCtrl = TextEditingController();
     _authHeaderCtrl = TextEditingController();
     _secretKeyCtrl = TextEditingController();
@@ -206,6 +209,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
     _titleCtrl.dispose();
     _portNameCtrl.dispose();
     _portMethodCtrl.dispose();
+    _graphqlEndpointCtrl.dispose();
     _descriptionCtrl.dispose();
     _authHeaderCtrl.dispose();
     _secretKeyCtrl.dispose();
@@ -232,6 +236,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
       _titleCtrl.text = d.title;
       _portNameCtrl.text = d.outboundPortName;
       _portMethodCtrl.text = d.outboundPortMethod;
+      _graphqlEndpointCtrl.text = d.effectiveGraphQlEndpoint;
       _descriptionCtrl.text = d.description;
       _authHeaderCtrl.text = d.resilience.authHeaderOrParam;
       _secretKeyCtrl.text = d.resilience.secretConfigKey;
@@ -331,10 +336,13 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
     final call = _effectiveCall;
     final detail = _effectiveDetails;
     final isAsync = DomainOutboundMappings.isAsyncCall(call);
+    final isGraphQl = DomainOutboundMappings.isGraphQlCall(call);
     final method = DomainOutboundMappings.methodOf(call);
     final choices = isAsync
         ? DomainOutboundMappings.asyncMethods
-        : DomainOutboundMappings.httpMethods;
+        : (isGraphQl
+              ? DomainOutboundMappings.graphqlMethods
+              : DomainOutboundMappings.httpMethods);
     final routePath = DomainOutboundMappings.openApiPathOf(call);
     final services = _availableServices;
     final linkedService = services
@@ -387,7 +395,9 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                   height: 36,
                   text: isAsync
                       ? 'Aperçu ACL & AsyncAPI'
-                      : 'Aperçu ACL & OpenAPI',
+                      : (isGraphQl
+                            ? 'Aperçu ACL & GraphQL'
+                            : 'Aperçu ACL & OpenAPI'),
                 ),
               ],
             ),
@@ -406,9 +416,13 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
             spacing: 8,
             children: [
               Icon(
-                isAsync ? Icons.bolt_rounded : Icons.call_made_rounded,
+                isAsync
+                    ? Icons.bolt_rounded
+                    : (isGraphQl
+                          ? Icons.graphic_eq_rounded
+                          : Icons.call_made_rounded),
                 size: 18,
-                color: colors.primary,
+                color: isGraphQl ? const Color(0xFFE10098) : colors.primary,
               ),
               PopupMenuButton<String>(
                 key: const ValueKey('outbound-detail-method-picker'),
@@ -423,6 +437,31 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                 onSelected: _changeMethod,
                 child: HttpMethodBadge(method: method, compact: false),
               ),
+              if (isGraphQl)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE10098).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: const Color(0xFFE10098).withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      detail.effectiveGraphQlEndpoint,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFE10098),
+                      ),
+                    ),
+                  ),
+                ),
               Expanded(
                 child: Row(
                   spacing: 8,
@@ -616,8 +655,15 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                 call,
                 detail,
                 isAsync: isAsync,
+                isGraphQl: isGraphQl,
               ),
-              _buildResilienceAndDocTab(theme, colors, domain, detail),
+              _buildResilienceAndDocTab(
+                theme,
+                colors,
+                domain,
+                detail,
+                isGraphQl: isGraphQl,
+              ),
               _buildAclPreviewTab(
                 theme,
                 colors,
@@ -628,6 +674,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                 resSections,
                 activeEnv,
                 isAsync: isAsync,
+                isGraphQl: isGraphQl,
               ),
             ],
           ),
@@ -642,6 +689,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
     JsonNode call,
     OutboundCallDetails detail, {
     required bool isAsync,
+    required bool isGraphQl,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -660,12 +708,16 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
               Tab(
                 key: const ValueKey('outbound-subtab-request'),
                 height: 32,
-                text: isAsync ? 'Message publié' : 'External Request',
+                text: isAsync
+                    ? 'Message publié'
+                    : (isGraphQl ? 'Arguments & Headers' : 'External Request'),
               ),
               Tab(
                 key: const ValueKey('outbound-subtab-responses'),
                 height: 32,
-                text: isAsync ? 'Ack / DLQ' : 'External Responses',
+                text: isAsync
+                    ? 'Ack / DLQ'
+                    : (isGraphQl ? 'Data & Errors' : 'External Responses'),
               ),
               const Tab(
                 key: ValueKey('outbound-subtab-version'),
@@ -782,8 +834,9 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
     ThemeData theme,
     ColorScheme colors,
     FunctionalDomain domain,
-    OutboundCallDetails detail,
-  ) {
+    OutboundCallDetails detail, {
+    required bool isGraphQl,
+  }) {
     final res = detail.resilience;
     final configKeys = widget.controller.domainCatalog.configurationEntries
         .where((c) => c.domainId == domain.id)
@@ -810,6 +863,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
           title: _titleCtrl.text.trim(),
           outboundPortName: _portNameCtrl.text.trim(),
           outboundPortMethod: _portMethodCtrl.text.trim(),
+          graphqlEndpoint: isGraphQl ? _graphqlEndpointCtrl.text.trim() : detail.graphqlEndpoint,
           description: _descriptionCtrl.text,
           resilience: res.copyWith(
             authHeaderOrParam: _authHeaderCtrl.text.trim(),
@@ -872,6 +926,19 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                           ),
                         ],
                       ),
+                      if (isGraphQl)
+                        TextField(
+                          key: const ValueKey(
+                            'outbound-graphql-endpoint-field',
+                          ),
+                          controller: _graphqlEndpointCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Chemin endpoint GraphQL cible',
+                            hintText: '/graphql',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
                       Row(
                         spacing: 10,
                         children: [
@@ -1161,6 +1228,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
     List<JsonNode> resSections,
     LogicalEnvironment activeEnv, {
     required bool isAsync,
+    required bool isGraphQl,
   }) {
     final String rendered;
     if (_previewFormat == _PreviewFormat.aclMarkdown) {
@@ -1170,6 +1238,27 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
         domain: domain,
         catalog: widget.controller.domainCatalog,
       );
+    } else if (isGraphQl) {
+      rendered = _previewFormat == _PreviewFormat.json
+          ? OutboundAclExporter.buildGraphQlClientOperation(
+              call: call,
+              details: detail,
+              requestSections: reqSections,
+              responseSections: resSections,
+              domain: domain,
+              valueObjects: _valueObjects,
+              sharedTypes: _effectiveDocument.schemaTypes,
+            )
+          : OutboundAclExporter.buildGraphQlSdl(
+              call: call,
+              details: detail,
+              requestSections: reqSections,
+              responseSections: resSections,
+              domain: domain,
+              environment: activeEnv,
+              valueObjects: _valueObjects,
+              sharedTypes: _effectiveDocument.schemaTypes,
+            );
     } else {
       final contractDoc = OutboundAclExporter.buildExternalContractDocument(
         call: call,
@@ -1207,12 +1296,16 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                   ButtonSegment(
                     value: _PreviewFormat.yaml,
                     label: Text(
-                      isAsync ? 'AsyncAPI 3.0.0 (YAML)' : 'OpenAPI 3.0.3 (YAML)',
+                      isAsync
+                          ? 'AsyncAPI 3.0.0 (YAML)'
+                          : (isGraphQl
+                                ? 'GraphQL SDL (.graphql)'
+                                : 'OpenAPI 3.0.3 (YAML)'),
                     ),
                   ),
-                  const ButtonSegment(
+                  ButtonSegment(
                     value: _PreviewFormat.json,
-                    label: Text('JSON'),
+                    label: Text(isGraphQl ? 'Opération GraphQL' : 'JSON'),
                   ),
                 ],
                 selected: {_previewFormat},

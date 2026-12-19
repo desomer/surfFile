@@ -21,6 +21,7 @@ import '../../models/domain_contracts.dart';
 import '../../models/domain_inbound_endpoints.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/exporters/endpoint_asyncapi_exporter.dart';
+import '../../services/exporters/endpoint_graphql_exporter.dart';
 import '../../services/exporters/endpoint_openapi_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_split_handle.dart';
@@ -67,6 +68,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
   late final TextEditingController _descriptionCtrl;
   late final TextEditingController _messageNameCtrl;
   late final TextEditingController _correlationIdCtrl;
+  late final TextEditingController _graphqlEndpointCtrl;
 
   // Version tab controllers
   late final TextEditingController _versionCtrl;
@@ -122,6 +124,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
     for (final vo in _valueObjects) {
       types.add(vo.technicalName);
     }
+    types.addAll(_effectiveDocument.schemaTypeNames);
     return types;
   }
 
@@ -184,6 +187,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
     _descriptionCtrl = TextEditingController();
     _messageNameCtrl = TextEditingController();
     _correlationIdCtrl = TextEditingController();
+    _graphqlEndpointCtrl = TextEditingController();
     _versionCtrl = TextEditingController();
     _changelogSummaryCtrl = TextEditingController();
     _changelogAuthorCtrl = TextEditingController();
@@ -215,6 +219,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
     _descriptionCtrl.dispose();
     _messageNameCtrl.dispose();
     _correlationIdCtrl.dispose();
+    _graphqlEndpointCtrl.dispose();
     _versionCtrl.dispose();
     _changelogSummaryCtrl.dispose();
     _changelogAuthorCtrl.dispose();
@@ -240,6 +245,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
       _descriptionCtrl.text = detail.description;
       _messageNameCtrl.text = detail.messageName;
       _correlationIdCtrl.text = detail.correlationId;
+      _graphqlEndpointCtrl.text = detail.effectiveGraphQlEndpoint;
       _versionCtrl.text = detail.version;
     } else {
       if (_versionCtrl.text != detail.version &&
@@ -454,10 +460,13 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
     final endpoint = _effectiveEndpoint;
     final detail = _effectiveDetails;
     final isAsync = DomainInboundEndpoints.isAsyncEndpoint(endpoint);
+    final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(endpoint);
     final method = DomainInboundEndpoints.methodOf(endpoint);
     final methodChoices = isAsync
         ? DomainInboundEndpoints.asyncMethods
-        : DomainInboundEndpoints.httpMethods;
+        : (isGraphQl
+              ? DomainInboundEndpoints.graphqlMethods
+              : DomainInboundEndpoints.httpMethods);
     final broker = detail.asyncProtocol.trim().isEmpty
         ? 'kafka'
         : detail.asyncProtocol.trim();
@@ -512,7 +521,9 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                   height: 36,
                   text: isAsync
                       ? 'AsyncAPI spec preview'
-                      : 'Swagger spec preview',
+                      : (isGraphQl
+                            ? 'GraphQL SDL preview'
+                            : 'Swagger spec preview'),
                 ),
               ],
             ),
@@ -533,17 +544,25 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
             spacing: 8,
             children: [
               Icon(
-                isAsync ? Icons.bolt_rounded : Icons.hub_outlined,
+                isAsync
+                    ? Icons.bolt_rounded
+                    : (isGraphQl
+                          ? Icons.graphic_eq_rounded
+                          : Icons.hub_outlined),
                 size: 18,
                 color: isAsync
                     ? const Color(0xFF00796B)
-                    : colors.onSurfaceVariant,
+                    : (isGraphQl
+                          ? const Color(0xFFE10098)
+                          : colors.onSurfaceVariant),
               ),
               PopupMenuButton<String>(
                 key: const ValueKey('inbound-detail-method-picker'),
                 tooltip: isAsync
                     ? 'Changer l’opération AsyncAPI'
-                    : 'Changer la méthode HTTP',
+                    : (isGraphQl
+                          ? 'Changer l’opération GraphQL'
+                          : 'Changer la méthode HTTP'),
                 initialValue: method,
                 itemBuilder: (_) => [
                   for (final m in methodChoices)
@@ -555,6 +574,31 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                 onSelected: _changeMethod,
                 child: HttpMethodBadge(method: method, compact: false),
               ),
+              if (isGraphQl)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE10098).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: const Color(0xFFE10098).withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      detail.effectiveGraphQlEndpoint,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFE10098),
+                      ),
+                    ),
+                  ),
+                ),
               if (isAsync)
                 PopupMenuButton<String>(
                   key: const ValueKey('inbound-detail-broker-picker'),
@@ -725,6 +769,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
     List<JsonNode> responseSections,
   ) {
     final isAsync = DomainInboundEndpoints.isAsyncEndpoint(endpoint);
+    final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(endpoint);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -749,12 +794,16 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
               Tab(
                 key: const ValueKey('inbound-subtab-request'),
                 height: 32,
-                text: isAsync ? 'Message' : 'Request',
+                text: isAsync
+                    ? 'Message'
+                    : (isGraphQl ? 'Arguments & Headers' : 'Request'),
               ),
               Tab(
                 key: const ValueKey('inbound-subtab-responses'),
                 height: 32,
-                text: isAsync ? 'Reply / DLQ' : 'Responses',
+                text: isAsync
+                    ? 'Reply / DLQ'
+                    : (isGraphQl ? 'Data & Errors' : 'Responses'),
               ),
               const Tab(
                 key: ValueKey('inbound-subtab-version'),
@@ -779,9 +828,12 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                 valueObjects: _valueObjects,
                 isResponseMode: false,
                 isAsync: isAsync,
+                isGraphQl: isGraphQl,
                 leftHeaderTitle: isAsync
                     ? 'Message parameters, headers, payload...'
-                    : 'Parameters query, header, cookie...',
+                    : (isGraphQl
+                          ? 'GraphQL headers, arguments...'
+                          : 'Parameters query, header, cookie...'),
                 codeFraction: _requestCodeFraction,
                 collapsed: _requestCodeCollapsed,
                 onCodeFractionChanged: (v) =>
@@ -796,6 +848,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                         DomainInboundEndpoints.defaultRequestSourceForUrl(
                           DomainInboundEndpoints.pathOf(endpoint),
                           isAsync: isAsync,
+                          isGraphQl: isGraphQl,
                         ),
                   ),
                 ),
@@ -817,9 +870,12 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                 valueObjects: _valueObjects,
                 isResponseMode: true,
                 isAsync: isAsync,
+                isGraphQl: isGraphQl,
                 leftHeaderTitle: isAsync
                     ? 'Reply / DLQ (reply, dlq...)'
-                    : 'Responses (200, 400, 404...)',
+                    : (isGraphQl
+                          ? 'GraphQL Response (data, errors...)'
+                          : 'Responses (200, 400, 404...)'),
                 codeFraction: _responseCodeFraction,
                 collapsed: _responseCodeCollapsed,
                 onCodeFractionChanged: (v) =>
@@ -832,7 +888,9 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                   detail.copyWith(
                     responsesSource: isAsync
                         ? EndpointDetails.defaultAsyncResponsesSource
-                        : EndpointDetails.defaultResponsesSource,
+                        : (isGraphQl
+                              ? EndpointDetails.defaultGraphQlResponsesSource
+                              : EndpointDetails.defaultResponsesSource),
                   ),
                 ),
                 onShowHelp: _showDslHelpDialog,
@@ -1130,6 +1188,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
           description: _descriptionCtrl.text,
           messageName: _messageNameCtrl.text.trim(),
           correlationId: _correlationIdCtrl.text.trim(),
+          graphqlEndpoint: _graphqlEndpointCtrl.text.trim(),
         ),
       );
       if (mounted) {
@@ -1146,6 +1205,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
     }
 
     final isAsync = DomainInboundEndpoints.isAsyncEndpoint(endpoint);
+    final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(endpoint);
     final method = DomainInboundEndpoints.methodOf(endpoint);
     final routePath = DomainInboundEndpoints.openApiPathOf(endpoint);
 
@@ -1279,6 +1339,17 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                         ),
                       ],
                     ),
+                    if (isGraphQl)
+                      TextField(
+                        key: const ValueKey('inbound-doc-graphql-endpoint-field'),
+                        controller: _graphqlEndpointCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Chemin endpoint GraphQL',
+                          hintText: '/graphql',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
                     if (isAsync)
                       Row(
                         spacing: 10,
@@ -1492,9 +1563,14 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
     }
 
     final isAsync = DomainInboundEndpoints.isAsyncEndpoint(_effectiveEndpoint);
+    final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(
+      _effectiveEndpoint,
+    );
     final locations = isAsync
         ? const ['all', 'parameters', 'headers', 'payload']
-        : const ['all', 'path', 'query', 'header', 'cookie', 'body'];
+        : (isGraphQl
+              ? const ['all', 'headers', 'arguments']
+              : const ['all', 'path', 'query', 'header', 'cookie', 'body']);
     final activeFilter = locations.contains(_paramLocationFilter)
         ? _paramLocationFilter
         : 'all';
@@ -1684,32 +1760,51 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
     LogicalEnvironment activeEnv,
   ) {
     final isAsync = DomainInboundEndpoints.isAsyncEndpoint(endpoint);
-    final specDoc = isAsync
-        ? EndpointAsyncApiExporter.buildDocument(
-            endpoint: endpoint,
-            details: detail,
-            messageSections: requestSections,
-            replySections: responseSections,
-            domain: _domain,
-            environment: activeEnv,
-            valueObjects: _valueObjects,
-          )
-        : EndpointOpenApiExporter.buildDocument(
-            endpoint: endpoint,
-            details: detail,
-            requestSections: requestSections,
-            responseSections: responseSections,
-            domain: _domain,
-            environment: activeEnv,
-            valueObjects: _valueObjects,
-          );
-    final rendered = _swaggerAsJson
-        ? EndpointOpenApiExporter.toPrettyJson(specDoc)
-        : EndpointOpenApiExporter.toYaml(specDoc);
-    final specLabel = isAsync ? 'AsyncAPI 3.0.0' : 'OpenAPI 3.0.3';
+    final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(endpoint);
+    final String rendered;
+    if (isGraphQl) {
+      rendered = EndpointGraphQlExporter.buildOperationSdl(
+        endpoint: endpoint,
+        details: detail,
+        requestSections: requestSections,
+        responseSections: responseSections,
+        domain: _domain,
+        environment: activeEnv,
+        valueObjects: _valueObjects,
+        sharedTypes: _effectiveDocument.schemaTypes,
+      );
+    } else {
+      final specDoc = isAsync
+          ? EndpointAsyncApiExporter.buildDocument(
+              endpoint: endpoint,
+              details: detail,
+              messageSections: requestSections,
+              replySections: responseSections,
+              domain: _domain,
+              environment: activeEnv,
+              valueObjects: _valueObjects,
+            )
+          : EndpointOpenApiExporter.buildDocument(
+              endpoint: endpoint,
+              details: detail,
+              requestSections: requestSections,
+              responseSections: responseSections,
+              domain: _domain,
+              environment: activeEnv,
+              valueObjects: _valueObjects,
+            );
+      rendered = _swaggerAsJson
+          ? EndpointOpenApiExporter.toPrettyJson(specDoc)
+          : EndpointOpenApiExporter.toYaml(specDoc);
+    }
+    final specLabel = isAsync
+        ? 'AsyncAPI 3.0.0'
+        : (isGraphQl ? 'GraphQL SDL' : 'OpenAPI 3.0.3');
     final serverText = isAsync
         ? 'Broker: ${EndpointAsyncApiExporter.serverPreviewUrl(protocol: detail.asyncProtocol, envCode: activeEnv.environmentCode, domainCode: _domain?.domainCode ?? 'events')}'
-        : 'Server: https://${activeEnv.environmentCode}.${_domain?.domainCode ?? 'api'}.local';
+        : (isGraphQl
+              ? 'Endpoint: ${EndpointGraphQlExporter.endpointPreviewUrl(graphqlEndpoint: detail.effectiveGraphQlEndpoint, envCode: activeEnv.environmentCode, domainCode: _domain?.domainCode ?? 'api')}'
+              : 'Server: https://${activeEnv.environmentCode}.${_domain?.domainCode ?? 'api'}.local');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1725,26 +1820,31 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
             children: [
               Chip(
                 avatar: Icon(
-                  isAsync ? Icons.bolt_rounded : Icons.api_rounded,
+                  isAsync
+                      ? Icons.bolt_rounded
+                      : (isGraphQl
+                            ? Icons.graphic_eq_rounded
+                            : Icons.api_rounded),
                   size: 15,
                 ),
                 label: Text(specLabel),
                 visualDensity: VisualDensity.compact,
               ),
-              SegmentedButton<bool>(
-                key: const ValueKey('inbound-swagger-format-toggle'),
-                segments: const [
-                  ButtonSegment<bool>(value: false, label: Text('YAML')),
-                  ButtonSegment<bool>(value: true, label: Text('JSON')),
-                ],
-                selected: {_swaggerAsJson},
-                onSelectionChanged: (set) =>
-                    setState(() => _swaggerAsJson = set.first),
-                showSelectedIcon: false,
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
+              if (!isGraphQl)
+                SegmentedButton<bool>(
+                  key: const ValueKey('inbound-swagger-format-toggle'),
+                  segments: const [
+                    ButtonSegment<bool>(value: false, label: Text('YAML')),
+                    ButtonSegment<bool>(value: true, label: Text('JSON')),
+                  ],
+                  selected: {_swaggerAsJson},
+                  onSelectionChanged: (set) =>
+                      setState(() => _swaggerAsJson = set.first),
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                  ),
                 ),
-              ),
               Expanded(
                 child: Text(
                   serverText,
@@ -1765,7 +1865,9 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                     ..showSnackBar(
                       SnackBar(
                         content: Text(
-                          'Spécification $specLabel (${_swaggerAsJson ? 'JSON' : 'YAML'}) copiée.',
+                          isGraphQl
+                              ? 'Schéma $specLabel copié.'
+                              : 'Spécification $specLabel (${_swaggerAsJson ? 'JSON' : 'YAML'}) copiée.',
                         ),
                         behavior: SnackBarBehavior.floating,
                         duration: const Duration(seconds: 2),
@@ -1979,6 +2081,7 @@ class _EndpointSchemaSplitPane extends StatefulWidget {
     required this.valueObjects,
     required this.isResponseMode,
     required this.isAsync,
+    this.isGraphQl = false,
     required this.leftHeaderTitle,
     required this.codeFraction,
     required this.collapsed,
@@ -1999,6 +2102,7 @@ class _EndpointSchemaSplitPane extends StatefulWidget {
   final List<ValueObjectSpec> valueObjects;
   final bool isResponseMode;
   final bool isAsync;
+  final bool isGraphQl;
   final String leftHeaderTitle;
   final double codeFraction;
   final bool collapsed;
@@ -2051,6 +2155,7 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
   ];
 
   static const _commonAsyncReplies = <String>['reply', 'ack', 'dlq', 'error'];
+  static const _commonGraphQlSections = <String>['data', 'errors', 'extensions'];
 
   double? _splitX(Offset global) {
     final box = _splitRowKey.currentContext?.findRenderObject() as RenderBox?;
@@ -2474,7 +2579,9 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
     final rightHeaderLabel = widget.isResponseMode
         ? (widget.isAsync
               ? '${_parsedRoots.length} channel(s) · $propCount properties'
-              : '${_parsedRoots.length} status · $propCount properties')
+              : (widget.isGraphQl
+                    ? '${_parsedRoots.length} section(s) · $propCount fields'
+                    : '${_parsedRoots.length} status · $propCount properties'))
         : '$propCount properties';
 
     final leftPane = Column(
@@ -2503,7 +2610,9 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
                 PopupMenuButton<String>(
                   tooltip: widget.isAsync
                       ? 'Ajouter une section AsyncAPI (reply, ack, dlq…)'
-                      : 'Ajouter un code HTTP',
+                      : (widget.isGraphQl
+                            ? 'Ajouter une section GraphQL (data, errors, extensions)'
+                            : 'Ajouter un code HTTP'),
                   icon: Icon(
                     Icons.add_circle_outline,
                     size: 16,
@@ -2525,20 +2634,34 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
                               ),
                             ),
                         ]
-                      : [
-                          for (final code in _commonStatusCodes)
-                            PopupMenuItem(
-                              value: code,
-                              child: Text(
-                                'HTTP $code',
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontWeight: FontWeight.w700,
-                                  color: httpStatusCodeColor(code),
-                                ),
-                              ),
-                            ),
-                        ],
+                      : (widget.isGraphQl
+                            ? [
+                                for (final section in _commonGraphQlSections)
+                                  PopupMenuItem(
+                                    value: section,
+                                    child: Text(
+                                      section,
+                                      style: const TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                              ]
+                            : [
+                                for (final code in _commonStatusCodes)
+                                  PopupMenuItem(
+                                    value: code,
+                                    child: Text(
+                                      'HTTP $code',
+                                      style: TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontWeight: FontWeight.w700,
+                                        color: httpStatusCodeColor(code),
+                                      ),
+                                    ),
+                                  ),
+                              ]),
                   onSelected: _appendStatusCode,
                 ),
               Tooltip(

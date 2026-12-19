@@ -1,6 +1,6 @@
-/// Générateur de spécification externe (OpenAPI 3.0.3 / AsyncAPI 3.0.0) et de
-/// fiche Markdown d'Anti-Corruption Layer (ACL) pour un appel sortant
-/// ([OutboundAclExporter]).
+/// Générateur de spécification externe (OpenAPI 3.0.3 / AsyncAPI 3.0.0 /
+/// GraphQL SDL) et de fiche Markdown d'Anti-Corruption Layer (ACL) pour un
+/// appel sortant ([OutboundAclExporter]).
 library;
 
 import 'package:super_schema_dsl/super_schema_dsl.dart';
@@ -10,10 +10,11 @@ import '../../models/domain_contracts.dart';
 import '../../models/domain_outbound_mappings.dart';
 import '../../models/value_object_spec.dart';
 import 'endpoint_asyncapi_exporter.dart';
+import 'endpoint_graphql_exporter.dart';
 import 'endpoint_openapi_exporter.dart';
 
 /// Exporte un appel sortant sous forme de contrat OpenAPI 3.0.3 / AsyncAPI 3.0.0
-/// ou de spécification Markdown d'Anti-Corruption Layer (ACL).
+/// / GraphQL SDL ou de spécification Markdown d'Anti-Corruption Layer (ACL).
 abstract final class OutboundAclExporter {
   /// Construit le document OpenAPI 3.0.3 (REST) ou AsyncAPI 3.0.0 (`PUBLISH`/`SEND`)
   /// décrivant le contrat externe ciblé par [call].
@@ -49,6 +50,48 @@ abstract final class OutboundAclExporter {
     );
   }
 
+  /// Construit le schéma GraphQL SDL (`.graphql`) décrivant le contrat externe
+  /// d'un appel GraphQL sortant (`QUERY` / `MUTATION` / `SUBSCRIPTION`).
+  static String buildGraphQlSdl({
+    required JsonNode call,
+    required OutboundCallDetails details,
+    required List<JsonNode> requestSections,
+    required List<JsonNode> responseSections,
+    FunctionalDomain? domain,
+    LogicalEnvironment? environment,
+    List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
+    List<JsonNode> sharedTypes = const <JsonNode>[],
+  }) => EndpointGraphQlExporter.buildOperationSdl(
+    endpoint: call,
+    details: details.toEndpointDetails(),
+    requestSections: requestSections,
+    responseSections: responseSections,
+    domain: domain,
+    environment: environment,
+    valueObjects: valueObjects,
+    sharedTypes: sharedTypes,
+  );
+
+  /// Construit le document d'opération cliente GraphQL (`query` / `mutation` /
+  /// `subscription`) pour un appel GraphQL sortant.
+  static String buildGraphQlClientOperation({
+    required JsonNode call,
+    required OutboundCallDetails details,
+    required List<JsonNode> requestSections,
+    required List<JsonNode> responseSections,
+    FunctionalDomain? domain,
+    List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
+    List<JsonNode> sharedTypes = const <JsonNode>[],
+  }) => EndpointGraphQlExporter.buildClientOperationDocument(
+    endpoint: call,
+    details: details.toEndpointDetails(),
+    requestSections: requestSections,
+    responseSections: responseSections,
+    domain: domain,
+    valueObjects: valueObjects,
+    sharedTypes: sharedTypes,
+  );
+
   /// Génère la fiche Markdown complète de l'Anti-Corruption Layer (ACL) d'un appel sortant.
   static String toAclMarkdown({
     required JsonNode call,
@@ -59,6 +102,7 @@ abstract final class OutboundAclExporter {
     final method = DomainOutboundMappings.methodOf(call);
     final path = DomainOutboundMappings.openApiPathOf(call);
     final isAsync = DomainOutboundMappings.isAsyncCall(call);
+    final isGraphQl = DomainOutboundMappings.isGraphQlCall(call);
     final service = _resolveService(details.targetServiceId, catalog);
     final reqModelName = _resolveModelLabel(details.requestDomainEntryId, domain, catalog);
     final resModelName = _resolveModelLabel(details.responseDomainEntryId, domain, catalog);
@@ -78,14 +122,18 @@ abstract final class OutboundAclExporter {
         ..writeln();
     }
 
+    final protocolLabel = isAsync
+        ? 'AsyncAPI 3.0.0 (`${details.asyncProtocol.isEmpty ? 'kafka' : details.asyncProtocol}`)'
+        : (isGraphQl
+              ? 'GraphQL (`${details.effectiveGraphQlEndpoint}`)'
+              : 'HTTP / REST (OpenAPI 3.0.3)');
+
     buf
       ..writeln('## 1. Rattachement Architecture Hexagonale')
       ..writeln(
         '- **Système cible** : ${service != null ? '`${service.name}` (${service.kind.shortLabel}${service.vendor.isNotEmpty ? ' · ${service.vendor}' : ''})' : (call.parent?.name != null ? '`${call.parent!.name}`' : '_Non rattaché_')}',
       )
-      ..writeln(
-        '- **Protocole** : ${isAsync ? 'AsyncAPI 3.0.0 (`${details.asyncProtocol.isEmpty ? 'kafka' : details.asyncProtocol}`)' : 'HTTP / REST (OpenAPI 3.0.3)'}',
-      )
+      ..writeln('- **Protocole** : $protocolLabel')
       ..writeln(
         '- **Port sortant (`Driven Port`)** : ${details.portSignature.isNotEmpty ? '`${details.portSignature}`' : '_Non renseigné_'}',
       )

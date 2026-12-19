@@ -38,6 +38,15 @@ typedef ReverseEngineeringImportCallback =
       required bool openInitiatives,
     });
 
+/// Paramètres de pré-remplissage transmis par la passerelle Reverse Spec →
+/// Reverse Design Backend.
+typedef ReverseDesignBackendBridgeCallback =
+    void Function({
+      String? domainId,
+      String? includedPaths,
+      String? reverseSpecDirectory,
+    });
+
 /// Ouvre le wizard Reverse Engineering dans un dialogue modal.
 Future<void> showReverseEngineeringDialog(
   BuildContext context, {
@@ -45,6 +54,7 @@ Future<void> showReverseEngineeringDialog(
   DirectoryPickerCallback? pickDirectory,
   Future<List<VibeChatAttachment>> Function()? pickAttachments,
   ReverseEngineeringImportCallback? onProjectImported,
+  ReverseDesignBackendBridgeCallback? onLaunchReverseDesignBackend,
   ReverseSpecBundle? initialBundle,
 }) => showDialog<void>(
   context: context,
@@ -53,6 +63,7 @@ Future<void> showReverseEngineeringDialog(
     pickDirectory: pickDirectory,
     pickAttachments: pickAttachments,
     onProjectImported: onProjectImported,
+    onLaunchReverseDesignBackend: onLaunchReverseDesignBackend,
     initialBundle: initialBundle,
   ),
 );
@@ -66,6 +77,7 @@ class ReverseEngineeringView extends StatelessWidget {
     this.pickDirectory,
     this.pickAttachments,
     this.onProjectImported,
+    this.onLaunchReverseDesignBackend,
     this.initialBundle,
     super.key,
   });
@@ -82,6 +94,9 @@ class ReverseEngineeringView extends StatelessWidget {
   /// Callback appelée après création/enrichissement réussi du projet.
   final ReverseEngineeringImportCallback? onProjectImported;
 
+  /// Passerelle optionnelle pour enchaîner directement sur Reverse Design Backend.
+  final ReverseDesignBackendBridgeCallback? onLaunchReverseDesignBackend;
+
   /// Bundle pré-chargé optionnel (utile en test ou lors d'un ré-import).
   final ReverseSpecBundle? initialBundle;
 
@@ -94,6 +109,7 @@ class ReverseEngineeringView extends StatelessWidget {
       pickDirectory: pickDirectory,
       pickAttachments: pickAttachments,
       onProjectImported: onProjectImported,
+      onLaunchReverseDesignBackend: onLaunchReverseDesignBackend,
       initialBundle: initialBundle,
       builder: (context, stepper, stepContent, feedback, footerActions) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -184,6 +200,7 @@ class _ReverseEngineeringDialog extends StatelessWidget {
     this.pickDirectory,
     this.pickAttachments,
     this.onProjectImported,
+    this.onLaunchReverseDesignBackend,
     this.initialBundle,
   });
 
@@ -191,6 +208,7 @@ class _ReverseEngineeringDialog extends StatelessWidget {
   final DirectoryPickerCallback? pickDirectory;
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
   final ReverseEngineeringImportCallback? onProjectImported;
+  final ReverseDesignBackendBridgeCallback? onLaunchReverseDesignBackend;
   final ReverseSpecBundle? initialBundle;
 
   @override
@@ -202,6 +220,16 @@ class _ReverseEngineeringDialog extends StatelessWidget {
       Navigator.of(context).pop();
       onProjectImported?.call(result, openInitiatives: openInitiatives);
     },
+    onLaunchReverseDesignBackend: onLaunchReverseDesignBackend == null
+        ? null
+        : ({domainId, includedPaths, reverseSpecDirectory}) {
+            Navigator.of(context).pop();
+            onLaunchReverseDesignBackend?.call(
+              domainId: domainId,
+              includedPaths: includedPaths,
+              reverseSpecDirectory: reverseSpecDirectory,
+            );
+          },
     initialBundle: initialBundle,
     builder: (context, stepper, stepContent, feedback, footerActions) =>
         AlertDialog(
@@ -238,6 +266,7 @@ class _ReverseEngineeringWizardHost extends StatefulWidget {
     this.pickDirectory,
     this.pickAttachments,
     this.onProjectImported,
+    this.onLaunchReverseDesignBackend,
     this.initialBundle,
   });
 
@@ -245,6 +274,7 @@ class _ReverseEngineeringWizardHost extends StatefulWidget {
   final DirectoryPickerCallback? pickDirectory;
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
   final ReverseEngineeringImportCallback? onProjectImported;
+  final ReverseDesignBackendBridgeCallback? onLaunchReverseDesignBackend;
   final ReverseSpecBundle? initialBundle;
 
   final Widget Function(
@@ -273,6 +303,7 @@ class _ReverseEngineeringWizardHostState
     text: '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool',
   );
   final _instructions = TextEditingController();
+  bool _includeExistingCatalogContext = true;
   bool _copying = false;
   bool _promptCopied = false;
   String? _feedback;
@@ -342,12 +373,112 @@ class _ReverseEngineeringWizardHostState
     return null;
   }
 
-  String get _prompt => buildReverseEngineeringPrompt(
-    outputDirectory: _outputDirectory.text,
-    includedPaths: _includedPaths.text,
-    excludedPaths: _excludedPaths.text,
-    instructions: _instructions.text,
-  );
+  bool get _hasExistingSiOrGlossaryContext {
+    final c = widget.controller;
+    if (c == null) return false;
+    final catalog = c.domainCatalog;
+    return catalog.domains.isNotEmpty ||
+        catalog.enterpriseCapabilities.isNotEmpty ||
+        catalog.boundedContexts.isNotEmpty ||
+        catalog.microservices.isNotEmpty ||
+        c.companyGlossary.terms.isNotEmpty;
+  }
+
+  String get _prompt {
+    final c = widget.controller;
+    final inject = _includeExistingCatalogContext && c != null;
+    final catalog = c?.domainCatalog;
+    final existingDomains = inject && catalog != null
+        ? [
+            for (final d in catalog.domains.take(40))
+              '${d.domainCode} (${d.name})',
+          ]
+        : const <String>[];
+    final existingCapabilities = inject && catalog != null
+        ? [
+            for (final cap in catalog.enterpriseCapabilities.take(50))
+              '${cap.code} (${cap.name}, ${cap.strategicType.name})',
+          ]
+        : const <String>[];
+    final existingBoundedContexts = inject && catalog != null
+        ? [
+            for (final bc in catalog.boundedContexts.take(50))
+              '${bc.code} (${bc.name})',
+          ]
+        : const <String>[];
+    final existingSystems = inject && catalog != null
+        ? [
+            for (final svc in catalog.microservices.take(60))
+              '${svc.serviceCode} | ${svc.name} | ${svc.kind.name}'
+                  '${svc.vendor.trim().isNotEmpty ? ' | vendor:${svc.vendor.trim()}' : ''}',
+          ]
+        : const <String>[];
+    final glossaryTerms = inject
+        ? [
+            for (final term in c.companyGlossary.terms.take(60))
+              term.definition.trim().isNotEmpty
+                  ? '${term.term} — ${term.definition.trim()}'
+                  : term.term,
+          ]
+        : const <String>[];
+    return buildReverseEngineeringPrompt(
+      outputDirectory: _outputDirectory.text,
+      includedPaths: _includedPaths.text,
+      excludedPaths: _excludedPaths.text,
+      instructions: _instructions.text,
+      existingDomains: existingDomains,
+      existingCapabilities: existingCapabilities,
+      existingBoundedContexts: existingBoundedContexts,
+      existingSystems: existingSystems,
+      companyGlossaryTerms: glossaryTerms,
+    );
+  }
+
+  String _deriveSuggestedIncludedPathsForDesign() {
+    final bundle = _bundle;
+    if (bundle == null) return '';
+    final prefixes = <String>{};
+    for (final bcId in _selectedBcIds) {
+      final ctxFile = bundle.contextFilesByBcId[bcId];
+      if (ctxFile != null) {
+        for (final ev in ctxFile.evidence) {
+          final p = ev.path.trim().replaceAll(r'\', '/');
+          if (p.isEmpty) continue;
+          final parts = p.split('/').where((s) => s.isNotEmpty).toList();
+          if (parts.length >= 2) {
+            prefixes.add('${parts[0]}/${parts[1]}');
+          } else if (parts.isNotEmpty) {
+            prefixes.add(parts.first);
+          }
+          if (prefixes.length >= 8) break;
+        }
+      }
+      if (prefixes.length >= 8) break;
+    }
+    return prefixes.join('\n');
+  }
+
+  String? _resolvePrimaryImportedDomainId() {
+    final catalog = widget.controller?.domainCatalog;
+    if (catalog == null || catalog.domains.isEmpty) return null;
+    final bundle = _bundle;
+    if (bundle != null) {
+      for (final bc in bundle.boundedContexts) {
+        if (!_selectedBcIds.contains(bc.id)) continue;
+        final matchedBc = catalog.boundedContexts
+            .where(
+              (existing) =>
+                  existing.id == bc.id ||
+                  existing.code.toLowerCase() == bc.slug.toLowerCase() ||
+                  existing.name.trim().toLowerCase() ==
+                      bc.name.trim().toLowerCase(),
+            )
+            .firstOrNull;
+        if (matchedBc != null) return matchedBc.domainId;
+      }
+    }
+    return widget.controller?.activeDesignDomainId ?? catalog.domains.first.id;
+  }
 
   int _itemCountForStep(ReverseEngineeringWizardStep step) => switch (step) {
     ReverseEngineeringWizardStep.prompt => _promptCopied ? 1 : 0,
@@ -872,6 +1003,20 @@ class _ReverseEngineeringWizardHostState
               hintText: 'Vocabulaire, parcours prioritaires, limites connues…',
             ),
           ),
+          if (_hasExistingSiOrGlossaryContext)
+            SwitchListTile(
+              key: const ValueKey('reverse-engineering-include-si-context'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Injecter le référentiel SI & le glossaire existants',
+              ),
+              subtitle: const Text(
+                'Réutilise les domaines, Business Capabilities, Bounded Contexts, applicatifs et termes canoniques déjà présents (recommandé en multi-dépôts).',
+              ),
+              value: _includeExistingCatalogContext,
+              onChanged: (v) =>
+                  setState(() => _includeExistingCatalogContext = v),
+            ),
           ExpansionTile(
             key: const ValueKey('reverse-engineering-preview'),
             tilePadding: EdgeInsets.zero,
@@ -939,6 +1084,19 @@ class _ReverseEngineeringWizardHostState
           icon: const Icon(Icons.arrow_back_rounded, size: 18),
           label: const Text('Précédent'),
         ),
+        if (widget.onLaunchReverseDesignBackend != null)
+          OutlinedButton.icon(
+            key: const ValueKey('reverse-engineering-launch-reverse-design'),
+            onPressed: busy || _bundle == null
+                ? null
+                : () => widget.onLaunchReverseDesignBackend?.call(
+                    domainId: _resolvePrimaryImportedDomainId(),
+                    includedPaths: _deriveSuggestedIncludedPathsForDesign(),
+                    reverseSpecDirectory: _normalizedOutputDirectory,
+                  ),
+            icon: const Icon(Icons.hub_outlined, size: 18),
+            label: const Text('Enchaîner : Reverse Design'),
+          ),
         FilledButton.icon(
           key: const ValueKey('reverse-engineering-execute-import'),
           onPressed:

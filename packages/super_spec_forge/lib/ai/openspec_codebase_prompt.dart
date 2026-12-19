@@ -190,12 +190,14 @@ $normalizedSpecsRoot/
 ├── contracts/
 │   ├── rest/
 │   │   └── openapi-<domain>.yaml   # Contrats OpenAPI 3.0.3 consolidés par domaine
+│   ├── graphql/
+│   │   └── schema-<domain>.graphql # Schémas GraphQL SDL consolidés par domaine (si GraphQL)
 │   ├── events/
 │   │   └── <event-slug>.yaml       # Schémas YAML des événements métier
 │   └── asyncapi/
 │       └── asyncapi.yaml           # Spécification AsyncAPI 3.0.0 consolidée
 ├── infrastructure/
-│   ├── inbound/spec.md      # Points d'entrée entrants (REST OpenAPI & AsyncAPI consumers)
+│   ├── inbound/spec.md      # Points d'entrée entrants (REST OpenAPI, GraphQL & AsyncAPI consumers)
 │   ├── outbound/spec.md     # Appels & publications sortants, ACL & politiques de résilience
 │   ├── persistence/spec.md  # Politiques de persistance, ports Repository & concurrence
 │   └── environments/spec.md # Environnements, clés de configuration (sans secrets) & conteneurs infra C4
@@ -219,7 +221,7 @@ ${adrSection.toString().trimRight()}
 1. **Cadrage** : cartographie le dépôt (domaines, points d'entrée, cas d'usage, contrats API/événements, couche infrastructure, ADR existants) en appliquant `includedPaths` et `excludedPaths`.
 2. **Par modèle du domaine (`$normalizedSpecsRoot/domains/<model-slug>/`)** : consolide chaque modèle/agrégat, Value Objects, invariants, règles `RG` et scénarios comportementaux (`- **GIVEN**` / `- **WHEN**` / `- **THEN**` / `- **AND**`).
 3. **Par cas d'usage (`$normalizedSpecsRoot/use-cases/<use-case-slug>/`)** : documente ou vérifie chaque commande/query (contrats d'entrée/sortie, ports sortants, événements émis, erreurs, scénarios `- **GIVEN**` / `- **WHEN**` / `- **THEN**` / `- **AND**` et checklist de tâches).
-4. **Contrats (`$normalizedSpecsRoot/contracts/`)** : synchronise `rest/openapi-*.yaml`, `events/*.yaml` et `asyncapi/asyncapi.yaml` avec les endpoints et événements réels.
+4. **Contrats (`$normalizedSpecsRoot/contracts/`)** : synchronise `rest/openapi-*.yaml`, `graphql/schema-*.graphql`, `events/*.yaml` et `asyncapi/asyncapi.yaml` avec les endpoints, opérations GraphQL et événements réels.
 5. **Infrastructure (`$normalizedSpecsRoot/infrastructure/`)** : aligne `inbound/spec.md`, `outbound/spec.md`, `persistence/spec.md` et `environments/spec.md` (sans jamais exposer de secret).
 6. **Architecture (`$normalizedSpecsRoot/architecture/`)** : aligne `context.md`, `containers.md`, `components.md` et `adr/` avec les frontières réelles du codebase.
 7. **Vérification finale** : contrôle la cohérence croisée entre `domains/`, `use-cases/`, `contracts/`, `infrastructure/`, `architecture/` et le code source.

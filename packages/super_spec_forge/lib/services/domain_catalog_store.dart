@@ -4,6 +4,7 @@
 /// Stocke le référentiel sous `<workspace>/domains/` selon un découpage fin :
 /// - `domains/catalog.json` : manifeste léger (`updatedAt`, version de format) ;
 /// - `domains/audit_log.json` : journal d'audit append-only immuable ;
+/// - `domains/reverse_spec_moderation.json` : registre de modération (IA, Reverse Spec, Reverse Design) ;
 /// - `domains/domains_chat.json` : historique du chat IA « Gestion des domaines applicatifs » ;
 /// - `domains/tech_stacks/<slug>.json` (+ `_order.json`) : profils de stacks ;
 /// - `domains/shared_value_objects/<slug>.json` (+ `_order.json`, `chat.json`) : Shared Kernel ;
@@ -26,6 +27,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../models/architecture_plan_graph.dart';
 import '../models/build_tech_stack_profile.dart';
 import '../models/c4_architecture_spec.dart';
 import '../models/context_map_spec.dart';
@@ -36,6 +38,7 @@ import '../models/domain_iteration_snapshot.dart';
 import '../models/domain_outbound_mappings.dart';
 import '../models/front_nocode_bridge_config.dart';
 import '../models/frontend_design_spec.dart';
+import '../models/reverse_spec_moderation.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/usecase_orchestration_spec.dart';
 import '../models/value_object_spec.dart';
@@ -88,6 +91,11 @@ class DomainCatalogStore {
   File get auditLogFile =>
       File('${domainsDirectory.path}${Platform.pathSeparator}audit_log.json');
 
+  /// Fichier du registre de modération `domains/reverse_spec_moderation.json`.
+  File get reverseSpecModerationFile => File(
+    '${domainsDirectory.path}${Platform.pathSeparator}reverse_spec_moderation.json',
+  );
+
   /// Fichier d'historique du chat IA `domains/domains_chat.json`.
   File get domainsChatFile =>
       File('${domainsDirectory.path}${Platform.pathSeparator}domains_chat.json');
@@ -128,6 +136,7 @@ class DomainCatalogStore {
     final hasSharedVos = await sharedValueObjectsDirectory.exists();
     final hasArch = await architectureDirectory.exists();
     final hasAudit = await auditLogFile.exists();
+    final hasModeration = await reverseSpecModerationFile.exists();
     final hasDomainsChat = await domainsChatFile.exists();
     if (!hasCatalog &&
         !hasItems &&
@@ -135,6 +144,7 @@ class DomainCatalogStore {
         !hasSharedVos &&
         !hasArch &&
         !hasAudit &&
+        !hasModeration &&
         !hasDomainsChat) {
       return DomainCatalog.empty;
     }
@@ -170,6 +180,7 @@ class DomainCatalogStore {
       ),
     );
     final auditLogFuture = _loadAuditLog();
+    final moderationFuture = _loadReverseSpecModeration();
     final architectureFuture = _loadArchitecture();
     final domainsChatFuture = _loadChatFile(domainsChatFile);
     final domainsBundleFuture = _loadDomainsBundle();
@@ -179,6 +190,7 @@ class DomainCatalogStore {
       sharedVosFuture,
       sharedVoChatFuture,
       auditLogFuture,
+      moderationFuture,
       architectureFuture,
       domainsChatFuture,
       domainsBundleFuture,
@@ -205,8 +217,10 @@ class DomainCatalogStore {
       valueStreams: arch.valueStreams,
       businessProcesses: arch.businessProcesses,
       c4Architecture: arch.c4Architecture,
+      planViewProfiles: arch.planViewProfiles,
       architectureChat: arch.architectureChat,
       domainsChat: await domainsChatFuture,
+      reverseSpecModeration: await moderationFuture,
       updatedAt: updatedAt,
     );
     catalog.validate();
@@ -242,6 +256,7 @@ class DomainCatalogStore {
         nextTmpId: () => _tmpCounter++,
       ),
       _syncAuditLog(catalog.auditLog),
+      _syncReverseSpecModeration(catalog.reverseSpecModeration),
       _syncTechStacks(catalog.techStacks),
       _syncSharedValueObjects(
         catalog.sharedValueObjects,
@@ -288,6 +303,37 @@ class DomainCatalogStore {
         'format': sectionFormat,
         'version': storageVersion,
         'items': [for (final e in auditLog) e.toJson()],
+      },
+      nextTmpId: () => _tmpCounter++,
+    );
+  }
+
+  Future<ReverseSpecModerationRegistry> _loadReverseSpecModeration() async {
+    if (!await reverseSpecModerationFile.exists()) {
+      return ReverseSpecModerationRegistry.empty;
+    }
+    final raw = jsonDecode(await reverseSpecModerationFile.readAsString());
+    if (raw is! Map) {
+      throw const FormatException(
+        'domains/reverse_spec_moderation.json doit être un objet JSON.',
+      );
+    }
+    return ReverseSpecModerationRegistry.fromJson(raw['data'] ?? raw);
+  }
+
+  Future<void> _syncReverseSpecModeration(
+    ReverseSpecModerationRegistry registry,
+  ) async {
+    if (registry.isEmpty) {
+      await _deleteFileIfExists(reverseSpecModerationFile);
+      return;
+    }
+    await SpecStorageIo.writeJsonAtomicallyIfChanged(
+      reverseSpecModerationFile,
+      <String, Object?>{
+        'format': sectionFormat,
+        'version': storageVersion,
+        'data': registry.toJson(),
       },
       nextTmpId: () => _tmpCounter++,
     );
@@ -363,6 +409,7 @@ class DomainCatalogStore {
       List<ValueStreamSpec> valueStreams,
       List<BusinessProcessSpec> businessProcesses,
       C4ArchitectureSpec c4Architecture,
+      List<PlanViewProfile> planViewProfiles,
       List<SpecChatMessage> architectureChat,
     })
   >
@@ -378,6 +425,7 @@ class DomainCatalogStore {
         valueStreams: const <ValueStreamSpec>[],
         businessProcesses: const <BusinessProcessSpec>[],
         c4Architecture: C4ArchitectureSpec.empty,
+        planViewProfiles: const <PlanViewProfile>[],
         architectureChat: const <SpecChatMessage>[],
       );
     }
@@ -420,6 +468,10 @@ class DomainCatalogStore {
     final c4Future = _readOptionalJsonMap(
       File('${architectureDirectory.path}${sep}c4_architecture.json'),
     );
+    final planProfilesFuture = _loadListSection<PlanViewProfile>(
+      File('${architectureDirectory.path}${sep}plan_view_profiles.json'),
+      PlanViewProfile.fromJson,
+    );
     final chatFuture = _loadChatFile(
       File('${architectureDirectory.path}${sep}chat.json'),
     );
@@ -434,6 +486,7 @@ class DomainCatalogStore {
       vsFuture,
       procFuture,
       c4Future,
+      planProfilesFuture,
       chatFuture,
     ]);
 
@@ -454,6 +507,7 @@ class DomainCatalogStore {
       c4Architecture: c4Payload == null
           ? C4ArchitectureSpec.empty
           : C4ArchitectureSpec.fromJson(c4Payload),
+      planViewProfiles: await planProfilesFuture,
       architectureChat: await chatFuture,
     );
   }
@@ -469,6 +523,7 @@ class DomainCatalogStore {
         catalog.valueStreams.isNotEmpty ||
         catalog.businessProcesses.isNotEmpty ||
         !catalog.c4Architecture.isEmpty ||
+        catalog.planViewProfiles.isNotEmpty ||
         catalog.architectureChat.isNotEmpty;
 
     if (!hasAny) {
@@ -501,6 +556,9 @@ class DomainCatalogStore {
     );
     final c4File = File(
       '${architectureDirectory.path}${sep}c4_architecture.json',
+    );
+    final planProfilesFile = File(
+      '${architectureDirectory.path}${sep}plan_view_profiles.json',
     );
     final chatFile = File('${architectureDirectory.path}${sep}chat.json');
 
@@ -541,6 +599,11 @@ class DomainCatalogStore {
       _syncListSection(prodFile, catalog.products, (p) => p.toJson()),
       _syncListSection(vsFile, catalog.valueStreams, (v) => v.toJson()),
       _syncListSection(procFile, catalog.businessProcesses, (p) => p.toJson()),
+      _syncListSection(
+        planProfilesFile,
+        catalog.planViewProfiles,
+        (p) => p.toJson(),
+      ),
       if (!catalog.c4Architecture.isEmpty)
         SpecStorageIo.writeJsonAtomicallyIfChanged(
           c4File,

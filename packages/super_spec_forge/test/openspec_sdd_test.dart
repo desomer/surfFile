@@ -1611,6 +1611,56 @@ components:
         expect(find.text('order.created.v1'), findsOneWidget);
         expect(find.text('OrderCreated'), findsWidgets);
         expect(find.text('orderId'), findsWidgets);
+
+        // Rendu GraphQL SDL natif + export OpenSpec contracts/graphql/.
+        final gqlDomain = FunctionalDomain(
+          id: 'dom_gql',
+          domainCode: 'companies',
+          name: 'Companies',
+          inboundEndpoints: DomainInboundEndpoints.parse('''
+rest:
+  GET /companies:
+graphql:
+  QUERY companyById:
+  MUTATION createCompany:
+'''),
+        );
+        final gqlBundle = OpenSpecSddExporter.buildBundle(
+          domain: gqlDomain,
+          generatedAt: DateTime.utc(2026, 12, 17),
+        );
+        final gqlEntry = gqlBundle.files.firstWhere(
+          (f) => f.relativePath == 'specs/contracts/graphql/schema-companies.graphql',
+        );
+        expect(gqlEntry.kind, OpenSpecFileKind.contractGraphQl);
+        expect(gqlEntry.content, contains('type Query {'));
+        expect(gqlEntry.content, contains('type Mutation {'));
+        expect(gqlEntry.content, contains('companyById'));
+
+        final restEntry = gqlBundle.files.firstWhere(
+          (f) => f.relativePath == 'specs/contracts/rest/openapi-companies.yaml',
+        );
+        expect(restEntry.content, contains('/companies'));
+        expect(restEntry.content, isNot(contains('companyById')));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ApiContractNativeViewer(
+                yamlSource: gqlEntry.content,
+                fileLabel: gqlEntry.relativePath,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('api-contract-graphql-viewer')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('companyById'), findsWidgets);
+        expect(find.textContaining('createCompany'), findsWidgets);
       },
     );
 

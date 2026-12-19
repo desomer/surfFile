@@ -301,6 +301,7 @@ String _formatImplementationBody({
       final method = DomainOutboundMappings.methodOf(call);
       final path = DomainOutboundMappings.openApiPathOf(call);
       final isAsync = DomainOutboundMappings.isAsyncCall(call);
+      final isGraphQl = DomainOutboundMappings.isGraphQlCall(call);
       final svc = catalog?.microservices
           .where((s) => s.id == d.targetServiceId)
           .firstOrNull;
@@ -316,7 +317,7 @@ String _formatImplementationBody({
       );
       buf.writeln(
         '- **Système cible** : `${svc?.name ?? call.parent?.name ?? 'externe'}`'
-        '${isAsync ? ' · AsyncAPI (`${d.asyncProtocol.isEmpty ? 'kafka' : d.asyncProtocol}`)' : ' · HTTP/REST'}',
+        '${isAsync ? ' · AsyncAPI (`${d.asyncProtocol.isEmpty ? 'kafka' : d.asyncProtocol}`)' : (isGraphQl ? ' · GraphQL (`${d.effectiveGraphQlEndpoint}`)' : ' · HTTP/REST')}',
       );
       if (d.portSignature.isNotEmpty) {
         buf.writeln('- **Port sortant implémenté** : `${d.portSignature}`');

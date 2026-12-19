@@ -516,6 +516,44 @@ mixin _SpecForgeDesignDomainsMixin
     return result;
   }
 
+  /// Prévisualise sans effet de bord le remplacement / fusion ciblé d'un objet
+  /// métier existant dans la Feature active depuis un candidat similaire.
+  TargetObjectReplacePreview previewReplaceBusinessObjectInActiveFeature(
+    TargetObjectReplaceRequest request,
+  ) {
+    final currentProject = _project;
+    if (currentProject == null) {
+      throw StateError('Aucun projet actif pour la prévisualisation.');
+    }
+    return BusinessObjectReplaceEngine.preview(
+      project: currentProject,
+      domainCatalog: _domainCatalog,
+      request: request,
+    );
+  }
+
+  /// Exécute le remplacement / fusion ciblé d'un objet métier existant dans la
+  /// Feature active (avec propagation multi-features, import des sous-objets /
+  /// RG Design, mise à jour bidirectionnelle `SpecOriginBaseline` et Undo/Redo).
+  Future<TargetObjectReplaceResult> replaceBusinessObjectInActiveFeature(
+    TargetObjectReplaceRequest request,
+  ) async {
+    final currentProject = _project;
+    if (currentProject == null) {
+      throw StateError('Aucun projet actif pour le remplacement.');
+    }
+    final result = BusinessObjectReplaceEngine.execute(
+      project: currentProject,
+      domainCatalog: _domainCatalog,
+      request: request,
+    );
+    await updateProject(result.updatedProject);
+    if (result.updatedCatalog != null) {
+      await updateDomainCatalog(result.updatedCatalog!);
+    }
+    return result;
+  }
+
   DomainContracts? _domainContractsOf(String domainId) => _domainCatalog.domains
       .where((domain) => domain.id == domainId)
       .firstOrNull

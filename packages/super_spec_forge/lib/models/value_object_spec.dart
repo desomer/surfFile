@@ -589,32 +589,70 @@ class ValueObjectSpec {
       }
     }
 
+    final rawConstraints = raw['constraints'];
+    final mergedSchemaMap = <String, Object?>{};
+    var constraintsText = '';
+    if (rawConstraints is Map) {
+      for (final entry in rawConstraints.entries) {
+        final key = entry.key?.toString().trim() ?? '';
+        if (key.isEmpty) continue;
+        if (key == 'min') {
+          mergedSchemaMap.putIfAbsent('minimum', () => entry.value);
+        } else if (key == 'max') {
+          mergedSchemaMap.putIfAbsent('maximum', () => entry.value);
+        } else {
+          mergedSchemaMap[key] = entry.value;
+        }
+      }
+      constraintsText = [
+        for (final entry in rawConstraints.entries)
+          if (entry.key != null) '${entry.key}: ${entry.value}',
+      ].join(', ');
+    } else if (rawConstraints is String) {
+      constraintsText = rawConstraints.trim();
+    } else if (rawConstraints != null) {
+      constraintsText = rawConstraints.toString().trim();
+    }
+    if (raw['schemaConstraints'] is Map) {
+      for (final entry in (raw['schemaConstraints'] as Map).entries) {
+        if (entry.key is String) {
+          mergedSchemaMap[entry.key as String] = entry.value;
+        }
+      }
+    }
+
     final item = ValueObjectSpec(
       id: rawId.isEmpty ? 'vo_${effectiveTech.toLowerCase()}' : rawId,
       technicalName: effectiveTech,
       name: effectiveName,
-      description: (raw['description'] as String?)?.trim() ?? '',
-      category: ((raw['category'] as String?)?.trim().isNotEmpty ?? false)
+      description: raw['description'] is String
+          ? (raw['description'] as String).trim()
+          : (raw['description']?.toString().trim() ?? ''),
+      category:
+          (raw['category'] is String &&
+              (raw['category'] as String).trim().isNotEmpty)
           ? (raw['category'] as String).trim()
           : 'Métier',
       version: effectiveVersion,
       kind: kind,
       primitiveType: effectivePrimitive,
       enumValues: _cleanStringList(raw['enumValues']),
-      schemaConstraints: raw['schemaConstraints'] != null
-          ? JsonSchemaConstraints.fromJson(raw['schemaConstraints'])
+      schemaConstraints: mergedSchemaMap.isNotEmpty
+          ? JsonSchemaConstraints.fromJson(mergedSchemaMap)
           : JsonSchemaConstraints.empty,
       normalizationRules: _cleanStringList(
         raw['normalizationRules'] ?? raw['normalization'],
       ),
-      constraints: (raw['constraints'] as String?)?.trim() ?? '',
+      constraints: constraintsText,
       fields: parsedFields,
       crossFieldRules: _cleanStringList(raw['crossFieldRules']),
       examples: parsedExamples,
       states: parseContractStatesJson(raw['states']),
-      serviceId: ((raw['serviceId'] as String?)?.trim().isEmpty ?? true)
-          ? null
-          : (raw['serviceId'] as String).trim(),
+      serviceId:
+          (raw['serviceId'] is String &&
+              (raw['serviceId'] as String).trim().isNotEmpty)
+          ? (raw['serviceId'] as String).trim()
+          : null,
     );
     item.validate();
     return item;

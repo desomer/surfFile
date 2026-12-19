@@ -1,11 +1,13 @@
 /// Modèles immuables du graphe hiérarchique en poupées russes du visualiseur
-/// « Plan » façon IcePanel ([ArchitecturePlanGraph], [PlanNode], [PlanEdge],
-/// [PlanFlowOverlay]).
+/// « Plan » façon IcePanel ([ArchitecturePlanGraph], [ArchitecturePlanFilter],
+/// [PlanViewProfile], [PlanNode], [PlanEdge], [PlanFlowOverlay]).
 library;
 
 import 'package:flutter/foundation.dart';
 
+import 'c4_architecture_spec.dart';
 import 'context_map_spec.dart';
+import 'domain_catalog.dart';
 import 'system_capability.dart';
 
 /// Mode de regroupement racine du visualiseur « Plan ».
@@ -36,6 +38,17 @@ enum PlanGroupingMode {
 
   /// Description affichée en info-bulle.
   final String description;
+
+  /// Désérialise un mode de regroupement (`byCapability` par défaut).
+  static PlanGroupingMode fromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final mode in values) {
+        if (mode.name == trimmed) return mode;
+      }
+    }
+    return PlanGroupingMode.byCapability;
+  }
 }
 
 /// Profondeur de détail maximale affichée simultanément dans les poupées russes.
@@ -74,6 +87,24 @@ enum PlanZoomDepth {
   static PlanZoomDepth fromDepth(int depth) {
     final clamped = depth.clamp(1, values.length);
     return values[clamped - 1];
+  }
+
+  /// Désérialise un palier de profondeur depuis son nom, son libellé court ou son entier.
+  static PlanZoomDepth fromJson(Object? raw) {
+    if (raw is int) return fromDepth(raw);
+    if (raw is num) return fromDepth(raw.round());
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final value in values) {
+        if (value.name == trimmed ||
+            value.shortLabel.toLowerCase() == trimmed.toLowerCase()) {
+          return value;
+        }
+      }
+      final parsedInt = int.tryParse(trimmed);
+      if (parsedInt != null) return fromDepth(parsedInt);
+    }
+    return PlanZoomDepth.l1DomainsCapabilities;
   }
 }
 
@@ -189,6 +220,8 @@ class PlanNode {
     this.maturity,
     this.ownerTeam = '',
     this.protocolOrTech = '',
+    this.systemKind,
+    this.c4ContainerKind,
     List<String> badges = const <String>[],
     List<String> attributes = const <String>[],
     this.domainId,
@@ -196,6 +229,7 @@ class PlanNode {
     this.serviceId,
     this.designTarget,
     this.isVirtual = false,
+    this.isUnlinked = false,
     List<PlanNode> children = const <PlanNode>[],
   }) : badges = List<String>.unmodifiable(badges),
        attributes = List<String>.unmodifiable(attributes),
@@ -234,6 +268,12 @@ class PlanNode {
   /// Technologie, protocole ou type de système (ex. `REST`, `Kafka`, `PostgreSQL`).
   final String protocolOrTech;
 
+  /// Catégorie d'urbanisme de l'applicatif si applicable.
+  final DomainSystemKind? systemKind;
+
+  /// Catégorie technique du conteneur C4 si applicable.
+  final C4ContainerKind? c4ContainerKind;
+
   /// Étiquettes compactes (statut, protocole, kind…).
   final List<String> badges;
 
@@ -254,6 +294,10 @@ class PlanNode {
 
   /// Vrai si le nœud est un regroupement synthétique (ex. « Non rattachés »).
   final bool isVirtual;
+
+  /// Vrai si l'élément est orphelin / non rattaché (capability sans BC, BC sans
+  /// applicatif, applicatif interne sans BC, conteneur C4 interne sans BC…).
+  final bool isUnlinked;
 
   /// Enfants imbriqués à l'intérieur de cette poupée russe.
   final List<PlanNode> children;
@@ -313,6 +357,8 @@ class PlanEdge {
     required this.kind,
     required this.label,
     this.protocol = '',
+    this.relationType,
+    this.dependencyMode,
     this.isAsync = false,
     this.isSymmetric = false,
     this.criticality = ContextDependencyCriticality.medium,
@@ -337,6 +383,12 @@ class PlanEdge {
   /// Protocole ou mode technique.
   final String protocol;
 
+  /// Pattern stratégique DDD pour une relation Context Map (`OHS/PL`, `ACL`…).
+  final DddRelationType? relationType;
+
+  /// Mode d'échange technique (`API Synchrone`, `Événement Asynchrone`…).
+  final ContextDependencyMode? dependencyMode;
+
   /// Vrai si le flux est asynchrone (tracé pointillé).
   final bool isAsync;
 
@@ -348,6 +400,625 @@ class PlanEdge {
 
   /// Description complète pour l'inspecteur.
   final String description;
+}
+
+/// État immuable des filtres appliqués au visualiseur « Plan ».
+///
+/// Chaque critère sélectif supporte une sélection multiple (logique OU au sein
+/// d'un même filtre, logique ET entre filtres distincts). Un ensemble vide
+/// signifie « Tous » (aucune restriction sur ce critère).
+@immutable
+class ArchitecturePlanFilter {
+  /// Crée un état de filtres pour le Plan d'architecture.
+  const ArchitecturePlanFilter({
+    this.searchQuery = '',
+    this.domainIds = const <String>{},
+    this.boundedContextIds = const <String>{},
+    this.strategicTypes = const <CapabilityStrategicType>{},
+    this.ownerTeams = const <String>{},
+    this.maturities = const <CapabilityMaturity>{},
+    this.relationTypes = const <DddRelationType>{},
+    this.dependencyModes = const <ContextDependencyMode>{},
+    this.criticalities = const <ContextDependencyCriticality>{},
+    this.systemKinds = const <DomainSystemKind>{},
+    this.c4ContainerKinds = const <C4ContainerKind>{},
+    this.nodeKinds = const <PlanNodeKind>{},
+    this.unlinkedOnly = false,
+  });
+
+  /// État sans aucun filtre actif.
+  static const ArchitecturePlanFilter empty = ArchitecturePlanFilter();
+
+  /// Requête de recherche libre (nom, code, équipe, technologie, description).
+  final String searchQuery;
+
+  /// Identifiants des domaines applicatifs filtrés (vide = tous).
+  final Set<String> domainIds;
+
+  /// Identifiants des Bounded Contexts filtrés (vide = tous).
+  final Set<String> boundedContextIds;
+
+  /// Classifications stratégiques DDD (`Core`, `Supporting`, `Generic`).
+  final Set<CapabilityStrategicType> strategicTypes;
+
+  /// Équipes responsables (`ownerTeam`).
+  final Set<String> ownerTeams;
+
+  /// Maturités / cycles de vie (`Cible`, `Existante`, `En évolution`, `À décommissionner`).
+  final Set<CapabilityMaturity> maturities;
+
+  /// Patterns stratégiques DDD de relation (`OHS/PL`, `ACL`, `CS`, `SK`…).
+  final Set<DddRelationType> relationTypes;
+
+  /// Modes d'échange techniques (`API Synchrone`, `Événement Asynchrone`, `DB`…).
+  final Set<ContextDependencyMode> dependencyModes;
+
+  /// Criticités opérationnelles des relations ou dépendances.
+  final Set<ContextDependencyCriticality> criticalities;
+
+  /// Catégories d'urbanisme d'applicatifs (`Front Web`, `BFF`, `Microservice`…).
+  final Set<DomainSystemKind> systemKinds;
+
+  /// Catégories techniques de conteneurs C4 (`Web`, `API`, `DB`, `Broker`…).
+  final Set<C4ContainerKind> c4ContainerKinds;
+
+  /// Natures de boîtes du Plan (`Capability`, `Bounded Context`, `Application`, `Agrégat`…).
+  final Set<PlanNodeKind> nodeKinds;
+
+  /// N'affiche que les éléments non rattachés / orphelins.
+  final bool unlinkedOnly;
+
+  /// Vrai si une recherche textuelle non vide est saisie.
+  bool get hasSearch => searchQuery.trim().isNotEmpty;
+
+  /// Vrai si au moins un filtre portant sur les liaisons (relations/flux) est actif.
+  bool get hasEdgeFilter =>
+      relationTypes.isNotEmpty ||
+      dependencyModes.isNotEmpty ||
+      criticalities.isNotEmpty;
+
+  /// Nombre de sélections actives dans les filtres avancés (2e ligne « Plus de filtres »).
+  int get advancedActiveCount =>
+      maturities.length +
+      relationTypes.length +
+      dependencyModes.length +
+      criticalities.length +
+      systemKinds.length +
+      c4ContainerKinds.length +
+      nodeKinds.length +
+      (unlinkedOnly ? 1 : 0);
+
+  /// Vrai si au moins un filtre avancé est actif.
+  bool get hasAdvancedFilter => advancedActiveCount > 0;
+
+  /// Nombre total de sélections de filtres actives (principaux + avancés).
+  int get activeCount =>
+      (hasSearch ? 1 : 0) +
+      domainIds.where((id) => id.isNotEmpty).length +
+      boundedContextIds.where((id) => id.isNotEmpty).length +
+      strategicTypes.length +
+      ownerTeams.where((t) => t.trim().isNotEmpty).length +
+      advancedActiveCount;
+
+  /// Vrai si au moins un filtre est actif.
+  bool get hasAnyFilter => activeCount > 0;
+
+  /// Extrait la liste triée des équipes / responsables (`ownerTeam`) distincts du [catalog].
+  static List<String> availableOwnerTeams(DomainCatalog catalog) {
+    final byFold = <String, String>{};
+    void collect(String raw) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return;
+      byFold.putIfAbsent(trimmed.toLowerCase(), () => trimmed);
+    }
+
+    for (final cap in catalog.enterpriseCapabilities) {
+      collect(cap.ownerTeam);
+    }
+    for (final bc in catalog.boundedContexts) {
+      collect(bc.ownerTeam);
+    }
+    for (final fn in catalog.businessFunctions) {
+      collect(fn.ownerTeam);
+    }
+    for (final prod in catalog.products) {
+      collect(prod.productOwner);
+    }
+    for (final vs in catalog.valueStreams) {
+      collect(vs.ownerTeam);
+    }
+    for (final proc in catalog.businessProcesses) {
+      collect(proc.ownerTeam);
+    }
+    for (final svc in catalog.microservices) {
+      for (final cap in svc.capabilities) {
+        collect(cap.owner);
+      }
+    }
+    final list = byFold.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return list;
+  }
+
+  /// Retourne une copie cohérente vis-à-vis des entités présentes dans [catalog].
+  ArchitecturePlanFilter sanitizedFor(DomainCatalog catalog) {
+    final catalogDomainIds = <String>{for (final d in catalog.domains) d.id};
+    final validDomainIds = <String>{
+      for (final id in domainIds)
+        if (catalogDomainIds.contains(id)) id,
+    };
+    final validBcIds = <String>{
+      for (final id in boundedContextIds)
+        if (catalog.boundedContexts.any(
+          (bc) =>
+              bc.id == id &&
+              (validDomainIds.isEmpty || validDomainIds.contains(bc.domainId)),
+        ))
+          id,
+    };
+    final teamsByFold = <String, String>{
+      for (final t in availableOwnerTeams(catalog)) t.toLowerCase(): t,
+    };
+    final validTeams = <String>{
+      for (final t in ownerTeams)
+        if (teamsByFold.containsKey(t.trim().toLowerCase()))
+          teamsByFold[t.trim().toLowerCase()]!,
+    };
+    if (setEquals(validDomainIds, domainIds) &&
+        setEquals(validBcIds, boundedContextIds) &&
+        setEquals(validTeams, ownerTeams)) {
+      return this;
+    }
+    return copyWith(
+      domainIds: validDomainIds,
+      boundedContextIds: validBcIds,
+      ownerTeams: validTeams,
+    );
+  }
+
+  /// Retourne une copie modifiée de l'état des filtres.
+  ArchitecturePlanFilter copyWith({
+    String? searchQuery,
+    Set<String>? domainIds,
+    Set<String>? boundedContextIds,
+    Set<CapabilityStrategicType>? strategicTypes,
+    Set<String>? ownerTeams,
+    Set<CapabilityMaturity>? maturities,
+    Set<DddRelationType>? relationTypes,
+    Set<ContextDependencyMode>? dependencyModes,
+    Set<ContextDependencyCriticality>? criticalities,
+    Set<DomainSystemKind>? systemKinds,
+    Set<C4ContainerKind>? c4ContainerKinds,
+    Set<PlanNodeKind>? nodeKinds,
+    bool? unlinkedOnly,
+  }) => ArchitecturePlanFilter(
+    searchQuery: searchQuery ?? this.searchQuery,
+    domainIds: domainIds != null
+        ? Set<String>.unmodifiable(domainIds)
+        : this.domainIds,
+    boundedContextIds: boundedContextIds != null
+        ? Set<String>.unmodifiable(boundedContextIds)
+        : this.boundedContextIds,
+    strategicTypes: strategicTypes != null
+        ? Set<CapabilityStrategicType>.unmodifiable(strategicTypes)
+        : this.strategicTypes,
+    ownerTeams: ownerTeams != null
+        ? Set<String>.unmodifiable(ownerTeams)
+        : this.ownerTeams,
+    maturities: maturities != null
+        ? Set<CapabilityMaturity>.unmodifiable(maturities)
+        : this.maturities,
+    relationTypes: relationTypes != null
+        ? Set<DddRelationType>.unmodifiable(relationTypes)
+        : this.relationTypes,
+    dependencyModes: dependencyModes != null
+        ? Set<ContextDependencyMode>.unmodifiable(dependencyModes)
+        : this.dependencyModes,
+    criticalities: criticalities != null
+        ? Set<ContextDependencyCriticality>.unmodifiable(criticalities)
+        : this.criticalities,
+    systemKinds: systemKinds != null
+        ? Set<DomainSystemKind>.unmodifiable(systemKinds)
+        : this.systemKinds,
+    c4ContainerKinds: c4ContainerKinds != null
+        ? Set<C4ContainerKind>.unmodifiable(c4ContainerKinds)
+        : this.c4ContainerKinds,
+    nodeKinds: nodeKinds != null
+        ? Set<PlanNodeKind>.unmodifiable(nodeKinds)
+        : this.nodeKinds,
+    unlinkedOnly: unlinkedOnly ?? this.unlinkedOnly,
+  );
+
+  /// Sérialise les filtres actifs en JSON compact déterministe.
+  Map<String, Object?> toJson() {
+    List<String> sortedStrings(Set<String> items) => items.toList()..sort();
+    List<String> sortedEnumNames<T extends Enum>(Set<T> items) =>
+        [for (final item in items) item.name]..sort();
+
+    return <String, Object?>{
+      if (searchQuery.trim().isNotEmpty) 'searchQuery': searchQuery,
+      if (domainIds.isNotEmpty) 'domainIds': sortedStrings(domainIds),
+      if (boundedContextIds.isNotEmpty)
+        'boundedContextIds': sortedStrings(boundedContextIds),
+      if (strategicTypes.isNotEmpty)
+        'strategicTypes': sortedEnumNames(strategicTypes),
+      if (ownerTeams.isNotEmpty) 'ownerTeams': sortedStrings(ownerTeams),
+      if (maturities.isNotEmpty) 'maturities': sortedEnumNames(maturities),
+      if (relationTypes.isNotEmpty)
+        'relationTypes': sortedEnumNames(relationTypes),
+      if (dependencyModes.isNotEmpty)
+        'dependencyModes': sortedEnumNames(dependencyModes),
+      if (criticalities.isNotEmpty)
+        'criticalities': sortedEnumNames(criticalities),
+      if (systemKinds.isNotEmpty) 'systemKinds': sortedEnumNames(systemKinds),
+      if (c4ContainerKinds.isNotEmpty)
+        'c4ContainerKinds': sortedEnumNames(c4ContainerKinds),
+      if (nodeKinds.isNotEmpty) 'nodeKinds': sortedEnumNames(nodeKinds),
+      if (unlinkedOnly) 'unlinkedOnly': true,
+    };
+  }
+
+  /// Désérialise un état de filtres depuis JSON (tolérant aux valeurs inconnues).
+  factory ArchitecturePlanFilter.fromJson(Object? raw) {
+    if (raw is! Map) return ArchitecturePlanFilter.empty;
+    Set<String> parseStrings(Object? value) {
+      if (value is! List) return const <String>{};
+      return Set<String>.unmodifiable({
+        for (final item in value)
+          if (item is String && item.trim().isNotEmpty) item.trim(),
+      });
+    }
+
+    Set<T> parseEnums<T extends Enum>(Object? value, List<T> enumValues) {
+      if (value is! List) return Set<T>.unmodifiable(<T>{});
+      final byName = <String, T>{for (final v in enumValues) v.name: v};
+      return Set<T>.unmodifiable({
+        for (final item in value)
+          if (item is String && byName.containsKey(item.trim()))
+            byName[item.trim()]!,
+      });
+    }
+
+    return ArchitecturePlanFilter(
+      searchQuery: (raw['searchQuery'] as String?) ?? '',
+      domainIds: parseStrings(raw['domainIds']),
+      boundedContextIds: parseStrings(raw['boundedContextIds']),
+      strategicTypes: parseEnums(
+        raw['strategicTypes'],
+        CapabilityStrategicType.values,
+      ),
+      ownerTeams: parseStrings(raw['ownerTeams']),
+      maturities: parseEnums(raw['maturities'], CapabilityMaturity.values),
+      relationTypes: parseEnums(raw['relationTypes'], DddRelationType.values),
+      dependencyModes: parseEnums(
+        raw['dependencyModes'],
+        ContextDependencyMode.values,
+      ),
+      criticalities: parseEnums(
+        raw['criticalities'],
+        ContextDependencyCriticality.values,
+      ),
+      systemKinds: parseEnums(raw['systemKinds'], DomainSystemKind.values),
+      c4ContainerKinds: parseEnums(
+        raw['c4ContainerKinds'],
+        C4ContainerKind.values,
+      ),
+      nodeKinds: parseEnums(raw['nodeKinds'], PlanNodeKind.values),
+      unlinkedOnly: raw['unlinkedOnly'] == true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArchitecturePlanFilter &&
+          other.searchQuery == searchQuery &&
+          setEquals(other.domainIds, domainIds) &&
+          setEquals(other.boundedContextIds, boundedContextIds) &&
+          setEquals(other.strategicTypes, strategicTypes) &&
+          setEquals(other.ownerTeams, ownerTeams) &&
+          setEquals(other.maturities, maturities) &&
+          setEquals(other.relationTypes, relationTypes) &&
+          setEquals(other.dependencyModes, dependencyModes) &&
+          setEquals(other.criticalities, criticalities) &&
+          setEquals(other.systemKinds, systemKinds) &&
+          setEquals(other.c4ContainerKinds, c4ContainerKinds) &&
+          setEquals(other.nodeKinds, nodeKinds) &&
+          other.unlinkedOnly == unlinkedOnly;
+
+  @override
+  int get hashCode => Object.hash(
+    searchQuery,
+    Object.hashAllUnordered(domainIds),
+    Object.hashAllUnordered(boundedContextIds),
+    Object.hashAllUnordered(strategicTypes),
+    Object.hashAllUnordered(ownerTeams),
+    Object.hashAllUnordered(maturities),
+    Object.hashAllUnordered(relationTypes),
+    Object.hashAllUnordered(dependencyModes),
+    Object.hashAllUnordered(criticalities),
+    Object.hashAllUnordered(systemKinds),
+    Object.hashAllUnordered(c4ContainerKinds),
+    Object.hashAllUnordered(nodeKinds),
+    unlinkedOnly,
+  );
+}
+
+/// Profil de vue sauvegardé pour le visualiseur « Plan » ([ArchitecturePlanView]).
+///
+/// Capture de manière immuable l'ensemble des réglages de la vue (regroupement,
+/// profondeur sémantique, filtres, parcours, focus de drill-down, options
+/// d'affichage et niveau de zoom) afin de le réappliquer en un clic et de le
+/// partager dans le workspace Git.
+@immutable
+class PlanViewProfile {
+  /// Borne minimale autorisée pour le zoom visuel.
+  static const double minZoomScale = 0.25;
+
+  /// Borne maximale autorisée pour le zoom visuel.
+  static const double maxZoomScale = 2.80;
+
+  /// Crée un profil de vue du Plan.
+  PlanViewProfile({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.groupingMode = PlanGroupingMode.byCapability,
+    this.zoomDepth = PlanZoomDepth.l1DomainsCapabilities,
+    this.filters = ArchitecturePlanFilter.empty,
+    this.activeFlowId,
+    this.focusNodeId,
+    this.showEdges = true,
+    this.hideEmptyContainers = false,
+    this.inspectorVisible = true,
+    this.zoomScale = 1.0,
+    this.isDefault = false,
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt?.toUtc();
+
+  /// Identifiant unique stable du profil.
+  final String id;
+
+  /// Nom lisible du profil (ex. `Vue Core L1`, `FinOps Détaillé`).
+  final String name;
+
+  /// Description ou contexte d'usage optionnel.
+  final String description;
+
+  /// Mode de regroupement racine (`Par Capability Map`, `Par Fonction & Produit`, `Par Domaine`).
+  final PlanGroupingMode groupingMode;
+
+  /// Palier de profondeur sémantique (`L1`..`L6`).
+  final PlanZoomDepth zoomDepth;
+
+  /// État complet des filtres de la barre de filtres.
+  final ArchitecturePlanFilter filters;
+
+  /// Identifiant optionnel du parcours transverse (Flow) activé.
+  final String? activeFlowId;
+
+  /// Identifiant optionnel du nœud focalisé (drill-down).
+  final String? focusNodeId;
+
+  /// Indique si « Flux & Relations » est activé.
+  final bool showEdges;
+
+  /// Indique si « Masquer vides » est activé.
+  final bool hideEmptyContainers;
+
+  /// Indique si l'inspecteur latéral est affiché.
+  final bool inspectorVisible;
+
+  /// Facteur de zoom visuel (`0.25..2.80`).
+  final double zoomScale;
+
+  /// Vrai si ce profil est chargé automatiquement à l'ouverture du Plan.
+  final bool isDefault;
+
+  /// Date UTC de dernière modification.
+  final DateTime? updatedAt;
+
+  /// Vérifie les invariants du profil.
+  void validate() {
+    if (id.trim().isEmpty) {
+      throw const FormatException('L’identifiant du profil de vue est requis.');
+    }
+    if (name.trim().isEmpty) {
+      throw const FormatException('Le nom du profil de vue est requis.');
+    }
+    if (!zoomScale.isFinite ||
+        zoomScale < minZoomScale ||
+        zoomScale > maxZoomScale) {
+      throw FormatException(
+        'Facteur de zoom invalide pour le profil « $name » : $zoomScale',
+      );
+    }
+  }
+
+  /// Indique si ce profil correspond exactement à l'état courant de la vue.
+  bool matchesState({
+    required PlanGroupingMode groupingMode,
+    required PlanZoomDepth zoomDepth,
+    required ArchitecturePlanFilter filters,
+    required String? activeFlowId,
+    required String? focusNodeId,
+    required bool showEdges,
+    required bool hideEmptyContainers,
+    required bool inspectorVisible,
+    required double zoomScale,
+    DomainCatalog? catalog,
+  }) {
+    final expectedFilters = catalog != null
+        ? this.filters.sanitizedFor(catalog)
+        : this.filters;
+    final actualFilters = catalog != null
+        ? filters.sanitizedFor(catalog)
+        : filters;
+    return this.groupingMode == groupingMode &&
+        this.zoomDepth == zoomDepth &&
+        expectedFilters == actualFilters &&
+        _normalizeOptId(this.activeFlowId) == _normalizeOptId(activeFlowId) &&
+        _normalizeOptId(this.focusNodeId) == _normalizeOptId(focusNodeId) &&
+        this.showEdges == showEdges &&
+        this.hideEmptyContainers == hideEmptyContainers &&
+        this.inspectorVisible == inspectorVisible &&
+        (this.zoomScale - zoomScale).abs() < 0.015;
+  }
+
+  static String? _normalizeOptId(String? value) {
+    final trimmed = value?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  /// Résumé compact lisible des principaux paramètres du profil.
+  String get summaryLine {
+    final parts = <String>[groupingMode.label, zoomDepth.shortLabel];
+    final filterCount = filters.activeCount;
+    if (filterCount > 0) {
+      parts.add('$filterCount filtre${filterCount > 1 ? 's' : ''}');
+    }
+    if (activeFlowId != null && activeFlowId!.trim().isNotEmpty) {
+      parts.add('Parcours');
+    }
+    if (focusNodeId != null && focusNodeId!.trim().isNotEmpty) {
+      parts.add('Focus');
+    }
+    if (!showEdges) parts.add('Sans flux');
+    if (hideEmptyContainers) parts.add('Sans vides');
+    final pct = (zoomScale * 100).round();
+    if (pct != 100) parts.add('$pct%');
+    return parts.join(' · ');
+  }
+
+  /// Retourne une copie modifiée du profil.
+  PlanViewProfile copyWith({
+    String? id,
+    String? name,
+    String? description,
+    PlanGroupingMode? groupingMode,
+    PlanZoomDepth? zoomDepth,
+    ArchitecturePlanFilter? filters,
+    String? activeFlowId,
+    bool clearActiveFlowId = false,
+    String? focusNodeId,
+    bool clearFocusNodeId = false,
+    bool? showEdges,
+    bool? hideEmptyContainers,
+    bool? inspectorVisible,
+    double? zoomScale,
+    bool? isDefault,
+    DateTime? updatedAt,
+  }) => PlanViewProfile(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    groupingMode: groupingMode ?? this.groupingMode,
+    zoomDepth: zoomDepth ?? this.zoomDepth,
+    filters: filters ?? this.filters,
+    activeFlowId: clearActiveFlowId
+        ? null
+        : (activeFlowId ?? this.activeFlowId),
+    focusNodeId: clearFocusNodeId ? null : (focusNodeId ?? this.focusNodeId),
+    showEdges: showEdges ?? this.showEdges,
+    hideEmptyContainers: hideEmptyContainers ?? this.hideEmptyContainers,
+    inspectorVisible: inspectorVisible ?? this.inspectorVisible,
+    zoomScale: zoomScale ?? this.zoomScale,
+    isDefault: isDefault ?? this.isDefault,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+
+  /// Sérialise le profil en JSON déterministe.
+  Map<String, Object?> toJson() {
+    final filterJson = filters.toJson();
+    final normFlow = _normalizeOptId(activeFlowId);
+    final normFocus = _normalizeOptId(focusNodeId);
+    return <String, Object?>{
+      'id': id,
+      'name': name,
+      if (description.trim().isNotEmpty) 'description': description.trim(),
+      'groupingMode': groupingMode.name,
+      'zoomDepth': zoomDepth.name,
+      if (filterJson.isNotEmpty) 'filters': filterJson,
+      'activeFlowId': ?normFlow,
+      'focusNodeId': ?normFocus,
+      'showEdges': showEdges,
+      'hideEmptyContainers': hideEmptyContainers,
+      'inspectorVisible': inspectorVisible,
+      'zoomScale': double.parse(zoomScale.toStringAsFixed(2)),
+      if (isDefault) 'isDefault': true,
+      if (updatedAt != null) 'updatedAt': updatedAt!.toUtc().toIso8601String(),
+    };
+  }
+
+  /// Désérialise et valide un profil depuis JSON.
+  factory PlanViewProfile.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('Profil de vue Plan invalide.');
+    }
+    final rawZoom = raw['zoomScale'];
+    final parsedZoom = rawZoom is num
+        ? rawZoom.toDouble().clamp(minZoomScale, maxZoomScale)
+        : 1.0;
+    final rawDate = raw['updatedAt'];
+    final profile = PlanViewProfile(
+      id: (raw['id'] as String?)?.trim() ?? '',
+      name: (raw['name'] as String?)?.trim() ?? '',
+      description: (raw['description'] as String?)?.trim() ?? '',
+      groupingMode: PlanGroupingMode.fromJson(raw['groupingMode']),
+      zoomDepth: PlanZoomDepth.fromJson(raw['zoomDepth']),
+      filters: ArchitecturePlanFilter.fromJson(raw['filters']),
+      activeFlowId: _normalizeOptId(raw['activeFlowId'] as String?),
+      focusNodeId: _normalizeOptId(raw['focusNodeId'] as String?),
+      showEdges: raw['showEdges'] is bool ? raw['showEdges'] as bool : true,
+      hideEmptyContainers: raw['hideEmptyContainers'] == true,
+      inspectorVisible: raw['inspectorVisible'] is bool
+          ? raw['inspectorVisible'] as bool
+          : true,
+      zoomScale: parsedZoom,
+      isDefault: raw['isDefault'] == true,
+      updatedAt: rawDate is String ? DateTime.tryParse(rawDate)?.toUtc() : null,
+    );
+    profile.validate();
+    return profile;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlanViewProfile &&
+          other.id == id &&
+          other.name == name &&
+          other.description == description &&
+          other.groupingMode == groupingMode &&
+          other.zoomDepth == zoomDepth &&
+          other.filters == filters &&
+          _normalizeOptId(other.activeFlowId) ==
+              _normalizeOptId(activeFlowId) &&
+          _normalizeOptId(other.focusNodeId) == _normalizeOptId(focusNodeId) &&
+          other.showEdges == showEdges &&
+          other.hideEmptyContainers == hideEmptyContainers &&
+          other.inspectorVisible == inspectorVisible &&
+          (other.zoomScale - zoomScale).abs() < 0.0001 &&
+          other.isDefault == isDefault &&
+          other.updatedAt == updatedAt;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    description,
+    groupingMode,
+    zoomDepth,
+    filters,
+    _normalizeOptId(activeFlowId),
+    _normalizeOptId(focusNodeId),
+    showEdges,
+    hideEmptyContainers,
+    inspectorVisible,
+    zoomScale.toStringAsFixed(2),
+    isDefault,
+    updatedAt,
+  );
 }
 
 /// Étape numérotée d'un parcours transverse (Use Case, Saga ou chaîne C4).

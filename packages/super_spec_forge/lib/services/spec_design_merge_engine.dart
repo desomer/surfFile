@@ -307,9 +307,22 @@ abstract final class SpecDesignMergeEngine {
       designRelations: currentDesign.relations,
     );
 
+    final effectiveSpecBaseName = baseSpec?.name.trim() ?? '';
+    final effectiveSpecNextName = (nextSpec ?? nextSpecResolved).name.trim();
+    final String mergedName;
+    if (baseSpec != null) {
+      mergedName = effectiveSpecNextName != effectiveSpecBaseName
+          ? nextSpecResolved.name
+          : currentDesign.name;
+    } else {
+      mergedName = nextSpecResolved.name.trim().isNotEmpty
+          ? nextSpecResolved.name
+          : currentDesign.name;
+    }
+
     final mergedObject = BusinessObjectSpec(
       id: currentDesign.id,
-      name: nextSpecResolved.name,
+      name: mergedName,
       technicalName: currentDesign.technicalName,
       description: mergedDescription,
       aggregateRoot: mergedAggregateRoot,

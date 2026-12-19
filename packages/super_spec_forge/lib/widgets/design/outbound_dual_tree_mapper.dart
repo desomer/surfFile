@@ -1483,7 +1483,7 @@ class _FieldMappingRuleDialogState extends State<_FieldMappingRuleDialog> {
                             : _sourceKind == OutboundFieldSourceKind.envSecret
                             ? 'Clé Config / Secret (ex. STRIPE_ACCOUNT_ID)'
                             : 'Champ source Domaine (ex. totalAmount)')
-                      : 'Champ source Réponse API (ex. 200.id)',
+                      : 'Champ source Réponse API (ex. 200.id, data.id)',
                   border: const OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -1508,7 +1508,7 @@ class _FieldMappingRuleDialogState extends State<_FieldMappingRuleDialog> {
                 controller: _targetCtrl,
                 decoration: InputDecoration(
                   labelText: widget.isRequestMode
-                      ? 'Champ cible API externe (ex. body.amount_cents)'
+                      ? 'Champ cible API externe (ex. body.amount_cents, arguments.id)'
                       : 'Champ cible Modèle Domaine (ex. externalRef)',
                   border: const OutlineInputBorder(),
                   isDense: true,

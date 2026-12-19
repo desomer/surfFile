@@ -259,6 +259,8 @@ class _SuperTreeViewState extends State<SuperTreeView> {
   int _renderRevision = 0;
 
   String? _selectedNodePath;
+  String? _appliedBgPath;
+  Color? _appliedBgColor;
   final Map<String, bool> _expandedByPath = {};
   bool? _defaultExpandedOverride;
   final Map<String, TreeNodeData<SuperTreeNodeItem>> _nodeByPath = {};
@@ -284,56 +286,65 @@ class _SuperTreeViewState extends State<SuperTreeView> {
       node.toggleGeneration++;
       node.isToogleRequested = false;
       node.isInvisibleRequested = false;
+      node.timeChange = 0;
       node.isExpanded = expanded;
       _expandedByPath[entry.key] = expanded;
     }
     if (mounted) {
-      setState(() => _renderRevision++);
+      setState(() {});
     }
   }
 
   void _collapseSiblingsOf(String keepPath) {
     final parent = _parentPathOf(keepPath);
+    final siblings = _nodeByPath[parent]?.children ?? _cachedTreeNodes;
     var changed = false;
-    for (final entry in _nodeByPath.entries) {
-      if (entry.key == keepPath) continue;
-      if (_parentPathOf(entry.key) != parent) continue;
-      final node = entry.value;
+    for (final node in siblings) {
+      final path = node.data.nodePath;
+      if (path == keepPath) continue;
       if (node.isExpanded || node.isToogleRequested) {
         node.toggleGeneration++;
         node.isToogleRequested = false;
         node.isInvisibleRequested = false;
+        node.timeChange = 0;
         node.isExpanded = false;
-        _expandedByPath[entry.key] = false;
+        _expandedByPath[path] = false;
         changed = true;
       }
     }
     if (changed && mounted) {
-      setState(() => _renderRevision++);
+      setState(() {});
     }
   }
 
   void _enforceSingleExpand({bool notify = true}) {
-    final seenExpandedByParent = <String>{};
     var changed = false;
-    for (final entry in _nodeByPath.entries) {
-      final node = entry.value;
-      final hasChildren = node.children != null && node.children!.isNotEmpty;
-      if (!hasChildren) continue;
-      final parent = _parentPathOf(entry.key);
-      if (node.isExpanded && !node.isToogleRequested) {
-        if (!seenExpandedByParent.add(parent)) {
-          node.toggleGeneration++;
-          node.isToogleRequested = false;
-          node.isInvisibleRequested = false;
-          node.isExpanded = false;
-          _expandedByPath[entry.key] = false;
-          changed = true;
+
+    void enforceLevel(List<TreeNodeData<SuperTreeNodeItem>> siblings) {
+      var seenExpanded = false;
+      for (final node in siblings) {
+        final children = node.children;
+        if (children == null || children.isEmpty) continue;
+        if (node.isExpanded && !node.isToogleRequested) {
+          if (seenExpanded) {
+            node.toggleGeneration++;
+            node.isToogleRequested = false;
+            node.isInvisibleRequested = false;
+            node.timeChange = 0;
+            node.isExpanded = false;
+            _expandedByPath[node.data.nodePath] = false;
+            changed = true;
+          } else {
+            seenExpanded = true;
+          }
         }
+        enforceLevel(children);
       }
     }
+
+    enforceLevel(_cachedTreeNodes);
     if (changed && notify && mounted) {
-      setState(() => _renderRevision++);
+      setState(() {});
     }
   }
 
@@ -372,9 +383,18 @@ class _SuperTreeViewState extends State<SuperTreeView> {
       oldWidget.treeController?._detach(this);
       widget.treeController?._attach(this);
     }
-    if (oldWidget.id != widget.id || oldWidget.config != widget.config) {
+    final oldCfg = oldWidget.config;
+    final newCfg = widget.config;
+    if (oldWidget.id != widget.id || oldCfg != newCfg) {
       _localConfig.value = widget._initialConfig;
-      _renderRevision++;
+      final onlyHeaderSizeChanged =
+          oldWidget.id == widget.id &&
+          oldCfg != null &&
+          newCfg != null &&
+          oldCfg.copyWith(headerSize: newCfg.headerSize) == newCfg;
+      if (!onlyHeaderSizeChanged) {
+        _renderRevision++;
+      }
     }
     if (oldWidget.id != widget.id ||
         oldWidget.templateStyle != widget.templateStyle) {
@@ -699,7 +719,8 @@ class _SuperTreeViewState extends State<SuperTreeView> {
       _renderRevision,
       templateMode,
       editing,
-      config,
+      config.childrenKey,
+      config.initiallyExpanded,
       _source?.binding,
       _singleRootObject,
     );
@@ -707,6 +728,8 @@ class _SuperTreeViewState extends State<SuperTreeView> {
       return _cachedTreeNodes;
     }
     _cachedTreeSign = sign;
+    _appliedBgPath = null;
+    _appliedBgColor = null;
 
     final activePaths = <String>{};
 
@@ -757,7 +780,9 @@ class _SuperTreeViewState extends State<SuperTreeView> {
       final isFirst = !firstRowAssigned;
       firstRowAssigned = true;
 
-      final map = rawNode is Map
+      final map = rawNode is Map<String, Object?>
+          ? rawNode
+          : rawNode is Map
           ? <String, Object?>{
               for (final entry in rawNode.entries)
                 entry.key.toString(): entry.value,
@@ -765,12 +790,19 @@ class _SuperTreeViewState extends State<SuperTreeView> {
           : const <String, Object?>{};
 
       final rawChildren = map[config.childrenKey];
-      final childNodes = <TreeNodeData<SuperTreeNodeItem>>[];
-      if (rawChildren is List) {
-        for (var i = 0; i < rawChildren.length; i++) {
-          final childPath = '$currentPath.${config.childrenKey}[$i]';
-          childNodes.add(buildNode(rawChildren[i], childPath, rootIndex));
-        }
+      final List<TreeNodeData<SuperTreeNodeItem>> childNodes;
+      if (rawChildren is List && rawChildren.isNotEmpty) {
+        childNodes = List<TreeNodeData<SuperTreeNodeItem>>.generate(
+          rawChildren.length,
+          (i) => buildNode(
+            rawChildren[i],
+            '$currentPath.${config.childrenKey}[$i]',
+            rootIndex,
+          ),
+          growable: false,
+        );
+      } else {
+        childNodes = const [];
       }
 
       final expanded =
@@ -795,10 +827,10 @@ class _SuperTreeViewState extends State<SuperTreeView> {
       result.add(buildNode(rawList[i], path, i));
     }
     _nodeByPath.removeWhere((path, _) => !activePaths.contains(path));
+    _cachedTreeNodes = result;
     if (widget.treeController?.singleExpand ?? false) {
       _enforceSingleExpand(notify: false);
     }
-    _cachedTreeNodes = result;
     return _cachedTreeNodes;
   }
 
@@ -1072,21 +1104,29 @@ class _SuperTreeViewState extends State<SuperTreeView> {
               final hasCustomSelectedStyle =
                   currentRowStyle.states?.hasSelected == true;
               final animateIndicators = config.animateSelectionAndHover;
-              for (final root in treeNodes) {
-                void applySelectionBg(TreeNodeData<SuperTreeNodeItem> node) {
-                  node.bgColor =
-                      !animateIndicators &&
-                          !hasCustomSelectedStyle &&
-                          _isNodeSelected(node.data)
-                      ? Theme.of(context).colorScheme.primary
-                            .withValues(alpha: 0.14)
-                      : null;
-                  for (final child in node.children ?? const []) {
-                    applySelectionBg(child);
+              final shouldApplyStaticBg =
+                  !animateIndicators && !hasCustomSelectedStyle;
+              final targetBgPath = shouldApplyStaticBg
+                  ? _currentSelectedNodePath
+                  : null;
+              final targetBgColor = shouldApplyStaticBg
+                  ? Theme.of(context).colorScheme.primary.withValues(
+                      alpha: 0.14,
+                    )
+                  : null;
+              if (_appliedBgPath != targetBgPath ||
+                  _appliedBgColor != targetBgColor) {
+                if (_appliedBgPath != null) {
+                  _nodeByPath[_appliedBgPath]?.bgColor = null;
+                }
+                if (targetBgPath != null) {
+                  final targetNode = _nodeByPath[targetBgPath];
+                  if (targetNode != null && !targetNode.data.isTemplate) {
+                    targetNode.bgColor = targetBgColor;
                   }
                 }
-
-                applySelectionBg(root);
+                _appliedBgPath = targetBgPath;
+                _appliedBgColor = targetBgColor;
               }
 
               final rowExtraExtent =

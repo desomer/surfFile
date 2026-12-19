@@ -66,6 +66,7 @@ class TreeNodeData<T> {
   String? rowCacheKey;
   Widget? rowCache;
   int numUpdate = 0;
+  int rowCacheGeneration = -1;
 
   TreeViewState? stateCache;
   late TreeViewState tree;
@@ -265,7 +266,8 @@ class TreeView<T> extends StatefulWidget {
 // final Set<TreeNodeData> _clipboardNodes = {};
 
 /// État interne de [TreeView] gérant le défilement, l'expansion des nœuds et le redimensionnement du `header`.
-class TreeViewState<T> extends State<TreeView<T>> {
+class TreeViewState<T> extends State<TreeView<T>>
+    with SingleTickerProviderStateMixin {
   double headerSize = -1;
   int animateDelay = 200;
   //double height = 30.0;
@@ -306,15 +308,69 @@ class TreeViewState<T> extends State<TreeView<T>> {
   bool _wasSelectionVisible = false;
   bool _shouldAnimateSelectionSlide = false;
 
+  static const int _maxAnimatedToggleRows = 32;
+
+  int _repaintGeneration = 0;
+  Map<TreeNodeData<T>, int> _indexByNode = const {};
+  late final AnimationController _toggleAnimController;
+  final Set<TreeNodeData<T>> _animatingExpandingNodes = {};
+  final Set<TreeNodeData<T>> _animatingCollapsingNodes = {};
+  TreeNodeData<T>? _collapsingParent;
+  int _collapsingGen = 0;
+
+  bool get _hasActiveToggleAnimation =>
+      _animatingExpandingNodes.isNotEmpty ||
+      _animatingCollapsingNodes.isNotEmpty;
+
+  void _markRepaintNeeded() {
+    _repaintGeneration++;
+    repaintInProgess = DateTime.now().millisecondsSinceEpoch;
+  }
+
+  void _finishPendingToggleAnimation() {
+    final pendingParent = _collapsingParent;
+    if (pendingParent != null) {
+      _collapsingParent = null;
+      if (pendingParent.toggleGeneration == _collapsingGen) {
+        pendingParent.isToogleRequested = false;
+        pendingParent.isExpanded = false;
+      }
+      _clearAnimatingFlags(pendingParent);
+    }
+    for (final node in _animatingExpandingNodes) {
+      node.timeChange = 0;
+      node.isInvisibleRequested = false;
+    }
+    for (final node in _animatingCollapsingNodes) {
+      node.timeChange = 0;
+      node.isInvisibleRequested = false;
+    }
+    _animatingExpandingNodes.clear();
+    _animatingCollapsingNodes.clear();
+  }
+
+  void _onToggleAnimationTick() {
+    if (mounted && _hasActiveToggleAnimation) {
+      setState(() {});
+    }
+  }
+
+  void _onToggleAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && _hasActiveToggleAnimation) {
+      if (!mounted) return;
+      setState(_finishPendingToggleAnimation);
+    }
+  }
+
   void toggleCheckboxMode() {
     setState(() {
       showCheckboxes = !showCheckboxes;
-      repaintInProgess = DateTime.now().millisecondsSinceEpoch;
+      _markRepaintNeeded();
     });
   }
 
   void repaint() {
-    repaintInProgess = DateTime.now().millisecondsSinceEpoch;
+    _markRepaintNeeded();
     // ignore: invalid_use_of_protected_member
     setState(() {});
   }
@@ -335,6 +391,12 @@ class TreeViewState<T> extends State<TreeView<T>> {
   void initState() {
     super.initState();
     showCheckboxes = widget.showCheckboxes;
+    _toggleAnimController = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: animateDelay),
+    )
+      ..addListener(_onToggleAnimationTick)
+      ..addStatusListener(_onToggleAnimationStatus);
   }
 
   @override
@@ -342,20 +404,24 @@ class TreeViewState<T> extends State<TreeView<T>> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.showCheckboxes != widget.showCheckboxes) {
       showCheckboxes = widget.showCheckboxes;
-      repaintInProgess = DateTime.now().millisecondsSinceEpoch;
+      _markRepaintNeeded();
     }
     if (oldWidget.rowHeight != widget.rowHeight ||
         oldWidget.indentSize != widget.indentSize ||
         oldWidget.showConnectors != widget.showConnectors ||
         oldWidget.animateSelectionAndHover != widget.animateSelectionAndHover ||
         oldWidget.rowExtraExtent != widget.rowExtraExtent) {
-      repaintInProgess = DateTime.now().millisecondsSinceEpoch;
+      _markRepaintNeeded();
     }
   }
 
   @override
   void dispose() {
     isDisposed = true;
+    _toggleAnimController
+      ..removeListener(_onToggleAnimationTick)
+      ..removeStatusListener(_onToggleAnimationStatus)
+      ..dispose();
     _hoveredNodeNotifier.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -394,13 +460,26 @@ class TreeViewState<T> extends State<TreeView<T>> {
     TreeViewData<T> data = widget.getNodes();
     List<TreeNodeData<T>> nodes = data.nodes;
 
-    NodeStack stack = NodeStack();
-    list = _flattenNodeTree(stack, 0, nodes);
-    //openStructureMode = 'all';
+    timeBuild = DateTime.now().millisecondsSinceEpoch;
+    final visibleNodes = <TreeNodeData<T>>[];
+    final indexByNode = <TreeNodeData<T>, int>{};
+    final stack = NodeStack();
+    _flattenNodeTreeInto(
+      stack,
+      0,
+      nodes,
+      visibleNodes,
+      indexByNode,
+    );
+    list = visibleNodes;
+    _indexByNode = indexByNode;
 
     var ret = LayoutBuilder(
       builder: (context, constraints) {
         final double maxWidth = constraints.maxWidth;
+        final bool shouldShrinkWrap =
+            !constraints.hasBoundedHeight ||
+            widget.scrollPhysics is NeverScrollableScrollPhysics;
         return ValueListenableBuilder(
           valueListenable: zoom,
           // pour appel durant le changement de zoom
@@ -409,7 +488,7 @@ class TreeViewState<T> extends State<TreeView<T>> {
             if (headerSize == -1 ||
                 (headerSize != data.headerSize && dragInProgess == 0)) {
               headerSize = data.headerSize;
-              repaintInProgess = timeBuild;
+              _markRepaintNeeded();
             }
             final double clampedHeaderSize = maxWidth.isFinite
                 ? headerSize.clamp(
@@ -419,24 +498,47 @@ class TreeViewState<T> extends State<TreeView<T>> {
                 : (headerSize < 100.0 ? 100.0 : headerSize);
             if (clampedHeaderSize != headerSize) {
               headerSize = clampedHeaderSize;
-              repaintInProgess = timeBuild;
+              _markRepaintNeeded();
             }
+            final extent = _totalRowExtent;
+            final animValue = _toggleAnimController.value;
+            final hasToggleAnim = _hasActiveToggleAnimation;
             final innerListView = ListView.builder(
               primary: false,
               clipBehavior: Clip.none,
               controller: widget.showScrollbar ? _scrollController : null,
               physics: widget.scrollPhysics,
-              shrinkWrap: true,
+              shrinkWrap: shouldShrinkWrap,
               itemCount: list.length,
+              itemExtentBuilder: shouldShrinkWrap
+                  ? null
+                  : (index, _) {
+                      if (index < 0 || index >= list.length) return null;
+                      if (!hasToggleAnim) return extent;
+                      final node = list[index];
+                      if (_animatingExpandingNodes.contains(node)) {
+                        return extent * animValue;
+                      }
+                      if (_animatingCollapsingNodes.contains(node)) {
+                        return extent * (1.0 - animValue);
+                      }
+                      return extent;
+                    },
+              findChildIndexCallback: (key) {
+                if (key is ValueKey<TreeNodeData<T>>) {
+                  return _indexByNode[key.value];
+                }
+                return null;
+              },
               itemBuilder: (context, index) {
                 var node = list[index];
                 node.tree = this;
-                var row = _getAnimatedHeightRow(
+                return _getAnimatedHeightRow(
                   node,
                   _buildNode(context, node),
-                  GlobalObjectKey(node),
+                  ValueKey<TreeNodeData<T>>(node),
+                  useFixedExtent: !shouldShrinkWrap,
                 );
-                return row;
               },
             );
             final listView = widget.showScrollbar
@@ -480,142 +582,75 @@ class TreeViewState<T> extends State<TreeView<T>> {
     return ret;
   }
 
-  List<TreeNodeData<T>> _flattenNodeTree(
+  void _flattenNodeTreeInto(
     NodeStack stackLevelIndicator,
     int deep,
-    List<TreeNodeData<T>> nodes, {
-    bool parentExpanded = true,
-  }) {
-    List<TreeNodeData<T>> result = [];
-    var millisecondsSinceEpoch2 = DateTime.now().millisecondsSinceEpoch;
-
-    for (var node in nodes) {
+    List<TreeNodeData<T>> nodes,
+    List<TreeNodeData<T>> out,
+    Map<TreeNodeData<T>, int> indexByNode,
+  ) {
+    final lastIdx = nodes.length - 1;
+    for (var i = 0; i < nodes.length; i++) {
+      final node = nodes[i];
       node.depth = deep;
       node.isRoot = deep == 0;
-      node.isLast = node == nodes.last;
-      node.isHiddenByParent = !parentExpanded;
-
-      if (millisecondsSinceEpoch2 - openFactorInProgess < 500) {
-        // if (openStructureMode == 'structure') {
-        //   node.isExpanded = false;
-        //   if (hasStructure(node)) {
-        //     node.isExpanded = true;
-        //   }
-        // } else if (openStructureMode == 'onlyStructure') {
-        //   node.isExpanded = false;
-        //   if (!isStructure(node)) {
-        //     node.isShow = false;
-        //     continue;
-        //   }
-        //   if (node.isRoot || hasStructure(node)) {
-        //     node.isExpanded = true;
-        //   }
-        // } else {
-        //   node.isShow = true;
-        //   node.isExpanded = deep < openFactor;
-        // }
-      }
+      node.isLast = i == lastIdx;
+      node.isHiddenByParent = false;
 
       if (node.isShow == false) {
         continue;
       }
 
-      // if (filterType != 'all') {
-      //   if (node.data is NodeAttribut) {
-      //     var info = (node.data as NodeAttribut).info;
-      //     if (!(info.properties?["#target"]?.toString().contains(filterType) ??
-      //         true)) {
-      //       continue;
-      //     }
-      //   }
-      // }
+      indexByNode[node] = out.length;
+      out.add(node);
 
-      //bool noDisplayNodeButKeepChildren = false;
-      //bool noTab = false;
-
-      // if (node.data is NodeAttribut) {
-      //   var attr = (node.data as NodeAttribut);
-      //   var info = attr.info;
-      //   if (info.name == constInherit) {
-      //     // les attributs d'un $inherit sont affichés au même niveau que le $inherit lui même
-      //     noTab = true;
-      //   }
-
-      //   // if (attr.parent?.info.name == constInherit && info.type == '\$ref') {
-      //   //   noTab = true;
-      //   //   //noDisplayNodeButKeepChildren = true;
-      //   // }
-
-      //   if (info.type == '\$ref') {
-      //     noTab = true;
-      //     //noDisplayNodeButKeepChildren = true;
-      //   }
-      // }
-
-      // if (noDisplayNodeButKeepChildren) {
-      //   // on affiche pas le noeud $ref mais on affiche directement ses attributs
-      //   noTab = true;
-      // } else {
-      result.add(node);
-      //}
-
-      var r = <bool>[];
-      for (var i = 0; i < stackLevelIndicator.stack.length; i++) {
-        if (stackLevelIndicator.stack[i].noTab) {
-          // if (stackLevelIndicator.stack.length > i + 1) {
-          //   stackLevelIndicator.stack[i + 1].isLast = false;
-          // }
+      final r = <bool>[];
+      for (var s = 0; s < stackLevelIndicator.stack.length; s++) {
+        if (stackLevelIndicator.stack[s].noTab) {
           continue;
         }
-        r.add(stackLevelIndicator.stack[i].isLast);
+        r.add(stackLevelIndicator.stack[s].isLast);
       }
-
       node.listParentIndicator = r;
 
-      stackLevelIndicator.push(node);
-
-      // if (noTab) {
-      //   node.noTab = true;
-      //   // on affiche pas le noeud $ref mais on affiche directement ses attributs
-      //   deep--;
-      // }
-
-      if (node.children != null && node.children!.isNotEmpty) {
-        result.addAll(
-          _flattenNodeTree(
-            stackLevelIndicator,
-            deep + 1,
-            node.children!,
-            parentExpanded: parentExpanded && node.isExpanded,
-          ),
+      if (node.isExpanded &&
+          node.children != null &&
+          node.children!.isNotEmpty) {
+        stackLevelIndicator.push(node);
+        _flattenNodeTreeInto(
+          stackLevelIndicator,
+          deep + 1,
+          node.children!,
+          out,
+          indexByNode,
         );
+        stackLevelIndicator.pop();
       }
-
-      // if (noTab) {
-      //   // on affiche pas le noeud $ref mais on affiche directement ses attributs
-      //   deep++;
-      // }
-
-      stackLevelIndicator.pop();
     }
-
-    return result;
   }
 
   double? _computeNodeTopOffset(TreeNodeData<T>? target) {
     if (target == null) return null;
     if (target.isHiddenByParent || target.isInvisibleRequested) return null;
-    double top = 0.0;
+    final idx = _indexByNode[target];
+    if (idx == null) return null;
     final extent = _totalRowExtent;
-    for (final node in list) {
-      if (identical(node, target)) {
-        return top;
-      }
-      if (!node.isHiddenByParent && !node.isInvisibleRequested) {
+    if (!_hasActiveToggleAnimation) {
+      return idx * extent;
+    }
+    final animValue = _toggleAnimController.value;
+    double top = 0.0;
+    for (var i = 0; i < idx; i++) {
+      final node = list[i];
+      if (_animatingExpandingNodes.contains(node)) {
+        top += extent * animValue;
+      } else if (_animatingCollapsingNodes.contains(node)) {
+        top += extent * (1.0 - animValue);
+      } else if (!node.isHiddenByParent && !node.isInvisibleRequested) {
         top += extent;
       }
     }
-    return null;
+    return top;
   }
 
   TreeNodeData<T>? _findSelectedNode() {
@@ -784,27 +819,76 @@ class TreeViewState<T> extends State<TreeView<T>> {
     }
   }
 
+  int _countVisibleDescendants(
+    TreeNodeData<T> node, {
+    int limit = _maxAnimatedToggleRows + 1,
+  }) {
+    var count = 0;
+    void visit(TreeNodeData<T> parent) {
+      final children = parent.children;
+      if (children == null) return;
+      for (final child in children) {
+        if (!child.isShow) continue;
+        count++;
+        if (count >= limit) return;
+        if (child.isExpanded &&
+            child.children != null &&
+            child.children!.isNotEmpty) {
+          visit(child);
+          if (count >= limit) return;
+        }
+      }
+    }
+
+    visit(node);
+    return count;
+  }
+
   void doToogle(TreeNodeData<T> node) {
     if (node.children != null && node.children!.isNotEmpty) {
       final gen = ++node.toggleGeneration;
+      final shouldAnimate =
+          _countVisibleDescendants(node) <= _maxAnimatedToggleRows;
       if (node.isExpanded == false || node.isToogleRequested) {
         setState(() {
+          _finishPendingToggleAnimation();
           node.isExpanded = true;
           node.isToogleRequested = false;
-          _toogleChildren(node, false);
+          _toogleChildren(
+            node,
+            false,
+            animate: shouldAnimate,
+            collectInto: shouldAnimate ? _animatingExpandingNodes : null,
+          );
+        });
+        if (shouldAnimate && _animatingExpandingNodes.isNotEmpty) {
+          _toggleAnimController.duration = Duration(milliseconds: animateDelay);
+          _toggleAnimController.forward(from: 0.0);
+        }
+      } else if (!shouldAnimate) {
+        setState(() {
+          _finishPendingToggleAnimation();
+          node.isToogleRequested = false;
+          node.isExpanded = false;
+          _clearAnimatingFlags(node);
         });
       } else {
         setState(() {
+          _finishPendingToggleAnimation();
           node.isToogleRequested = true;
-          _toogleChildren(node, true);
+          _collapsingParent = node;
+          _collapsingGen = gen;
+          _toogleChildren(
+            node,
+            true,
+            animate: true,
+            collectInto: _animatingCollapsingNodes,
+          );
         });
-        Future.delayed(Duration(milliseconds: animateDelay)).then((value) {
-          if (!mounted || node.toggleGeneration != gen) return;
-          setState(() {
-            node.isToogleRequested = false;
-            node.isExpanded = false;
-          });
-        });
+        if (_animatingCollapsingNodes.isNotEmpty) {
+          _toggleAnimController.duration = Duration(milliseconds: animateDelay);
+          _toggleAnimController.forward(from: 0.0);
+        }
       }
       widget.onToggleNode?.call(node);
     }
@@ -1181,11 +1265,12 @@ class TreeViewState<T> extends State<TreeView<T>> {
 
     if (node.rowCache == null ||
         node.stateCache != this ||
-        timeBuild - repaintInProgess < 500 ||
+        node.rowCacheGeneration != _repaintGeneration ||
         timeBuild - timezoom < 500 ||
         numUpdate != node.numUpdate) {
       node.numUpdate = numUpdate;
       node.stateCache = this;
+      node.rowCacheGeneration = _repaintGeneration;
       node.rowCache = _getRow(node);
     }
     return node.rowCache!;
@@ -1252,7 +1337,7 @@ class TreeViewState<T> extends State<TreeView<T>> {
         behavior: HitTestBehavior.opaque,
         onHorizontalDragUpdate: (details) {
           setState(() {
-            repaintInProgess = DateTime.now().millisecondsSinceEpoch;
+            _markRepaintNeeded();
             dragInProgess = DateTime.now().millisecondsSinceEpoch;
             headerSize = headerSize + details.delta.dx;
             if (headerSize < 100) {
@@ -1266,17 +1351,40 @@ class TreeViewState<T> extends State<TreeView<T>> {
     );
   }
 
-  void _toogleChildren(TreeNodeData node, bool invisible) {
-    for (var element in node.children ?? const <TreeNodeData>[]) {
+  void _toogleChildren(
+    TreeNodeData<T> node,
+    bool invisible, {
+    bool animate = true,
+    Set<TreeNodeData<T>>? collectInto,
+  }) {
+    final now = animate ? DateTime.now().millisecondsSinceEpoch : 0;
+    final children = node.children;
+    if (children == null) return;
+    for (final element in children) {
       element.isShow = true;
-      if (invisible) {
-        element.isInvisibleRequested = invisible;
-      } else {
-        element.isInvisibleRequested = false;
-        element.isExpanded = true;
+      element.isInvisibleRequested = invisible;
+      element.timeChange = now;
+      collectInto?.add(element);
+      if (element.isExpanded &&
+          element.children != null &&
+          element.children!.isNotEmpty) {
+        _toogleChildren(
+          element,
+          invisible,
+          animate: animate,
+          collectInto: collectInto,
+        );
       }
-      element.timeChange = DateTime.now().millisecondsSinceEpoch;
-      _toogleChildren(element, invisible);
+    }
+  }
+
+  void _clearAnimatingFlags(TreeNodeData node) {
+    for (var element in node.children ?? const <TreeNodeData>[]) {
+      element.isInvisibleRequested = false;
+      element.timeChange = 0;
+      if (element.children != null && element.children!.isNotEmpty) {
+        _clearAnimatingFlags(element);
+      }
     }
   }
 
@@ -1314,50 +1422,40 @@ class TreeViewState<T> extends State<TreeView<T>> {
     );
   }
 
-  Widget _getAnimatedHeightRow(TreeNodeData node, Widget child, Key key) {
-    if (node.isHiddenByParent) {
-      return TweenAnimationBuilder<double>(
+  Widget _getAnimatedHeightRow(
+    TreeNodeData<T> node,
+    Widget child,
+    Key key, {
+    required bool useFixedExtent,
+  }) {
+    final isExpanding = _animatingExpandingNodes.contains(node);
+    final isCollapsing = _animatingCollapsingNodes.contains(node);
+    if (!isExpanding && !isCollapsing) {
+      return KeyedSubtree(key: key, child: child);
+    }
+    if (useFixedExtent) {
+      return ClipRect(
         key: key,
-        tween: Tween<double>(begin: 0.0, end: 0.0),
-        duration: Duration.zero,
-        builder: (context, value, child) {
-          return ClipRect(
-            clipBehavior: Clip.hardEdge,
-            child: Align(heightFactor: 0.0, child: child),
-          );
-        },
-        child: child,
+        clipBehavior: Clip.hardEdge,
+        child: OverflowBox(
+          minHeight: 0,
+          maxHeight: _totalRowExtent,
+          alignment: Alignment.topCenter,
+          child: child,
+        ),
       );
     }
-
-    final bool animate =
-        node.timeChange > 0 && timeBuild - node.timeChange < 500;
-    final Tween<double> tween = animate
-        ? (node.isInvisibleRequested
-              ? Tween<double>(begin: 1.0, end: 0.0)
-              : Tween<double>(begin: 0.0, end: 1.0))
-        : (node.isInvisibleRequested
-              ? Tween<double>(begin: 0.0, end: 0.0)
-              : Tween<double>(begin: 1.0, end: 1.0));
-
-    return TweenAnimationBuilder<double>(
+    final factor = isExpanding
+        ? _toggleAnimController.value
+        : (1.0 - _toggleAnimController.value);
+    return ClipRect(
       key: key,
-      tween: tween,
-      duration: Duration(milliseconds: animate ? animateDelay : 0),
-      builder: (context, value, child) {
-        return ClipRect(
-          clipBehavior: value < 1.0 ? Clip.hardEdge : Clip.none,
-          child: Align(heightFactor: value, child: child),
-        );
-      },
-      onEnd: () {
-        node.timeChange = 0;
-        if (node.isInvisibleRequested) {
-          node.isExpanded = true;
-        }
-        node.isInvisibleRequested = false;
-      },
-      child: child,
+      clipBehavior: Clip.hardEdge,
+      child: Align(
+        heightFactor: factor,
+        alignment: Alignment.topCenter,
+        child: child,
+      ),
     );
   }
 

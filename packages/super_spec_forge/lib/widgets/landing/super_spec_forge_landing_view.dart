@@ -302,10 +302,10 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
       icon: Icons.commit_rounded,
     ),
     (
-      title: 'Chiffrement fort des secrets (AES-256-GCM)',
+      title: 'Base vectorielle locale (SQLite FTS5 + Vecteurs)',
       body:
-          'Gérez vos environnements et configurations applicatives en toute sécurité ; les secrets sont chiffrés via une clé conservée exclusivement dans le coffre sécurisé de votre OS et remplacés par des placeholders lors des exports .env.',
-      icon: Icons.enhanced_encryption_outlined,
+          'Index hybride embarqué dans votre workspace mêlant recherche exacte et vecteurs sémantiques. Avantages : détection instantanée des ADR applicables, impacts, doublons et synonymes cachés — tout en nourrissant vos agents IA/MCP sans serveur externe. Sécurité : zéro base vectorielle cloud tierce, index ignoré par Git et garde de souveraineté locale (100 % hors-ligne via Ollama / llama.cpp ou FTS5 seul).',
+      icon: Icons.storage_rounded,
     ),
     (
       title: 'Liberté Multi-LLM totale (Cloud & LLM locaux)',

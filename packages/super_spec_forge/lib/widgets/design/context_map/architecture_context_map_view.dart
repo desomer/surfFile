@@ -730,6 +730,10 @@ class _ArchitectureContextMapViewState
                   stageKinds,
                 )
               : null,
+          onClearApproved: canEdit
+              ? () => widget.controller
+                    .clearApprovedDesignReverseSpecArtifacts(stageKinds)
+              : null,
           approveAllLabel: otherStagesPending > 0
               ? 'Valider cette étape ($stagePending)'
               : 'Tout valider',

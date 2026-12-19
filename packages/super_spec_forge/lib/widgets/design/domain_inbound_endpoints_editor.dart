@@ -15,12 +15,14 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_inbound_endpoints.dart';
+import '../../models/reverse_spec_moderation.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
 
 const _repo = 'domain_inbound_endpoints';
 
-/// Couleur associée à une méthode HTTP ou opération AsyncAPI.
+/// Couleur associée à une méthode HTTP, opération AsyncAPI ou opération GraphQL.
 Color httpMethodColor(String method) => switch (method.toUpperCase()) {
   'GET' => const Color(0xFF2E7D32),
   'POST' => const Color(0xFF1565C0),
@@ -33,6 +35,9 @@ Color httpMethodColor(String method) => switch (method.toUpperCase()) {
   'RECEIVE' => const Color(0xFF00838F),
   'PUBLISH' => const Color(0xFF5E35B1),
   'SEND' => const Color(0xFF3949AB),
+  'QUERY' => const Color(0xFFE10098),
+  'MUTATION' => const Color(0xFFAD1457),
+  'SUBSCRIPTION' => const Color(0xFF7B1FA2),
   _ => Colors.indigo,
 };
 
@@ -151,6 +156,9 @@ class DomainInboundEndpointsEditor extends StatefulWidget {
     this.selectedServiceId,
     this.initialSearchQuery,
     this.initialProtocolFilter,
+    this.moderationRegistry,
+    this.onModerateArtifact,
+    this.onDismissArtifact,
     super.key,
   });
 
@@ -171,6 +179,20 @@ class DomainInboundEndpointsEditor extends StatefulWidget {
 
   /// Filtre de protocole initial (`'all'`, `'rest'` ou `'asyncapi'`).
   final String? initialProtocolFilter;
+
+  /// Registre optionnel de modération Reverse Spec / Reverse Design.
+  final ReverseSpecModerationRegistry? moderationRegistry;
+
+  /// Callback de modération d'un endpoint entrant par son `node.id`.
+  final Future<void> Function(
+    String artifactId,
+    ReverseSpecModerationStatus status, {
+    String? reviewerNote,
+  })?
+  onModerateArtifact;
+
+  /// Callback retirant une entrée de modération par son `node.id`.
+  final ValueChanged<String>? onDismissArtifact;
 
   /// Types externes connus du domaine (contrats, DTO, Value Objects).
   final Set<String> externalTypes;
@@ -202,6 +224,12 @@ class _DomainInboundEndpointsEditorState
   final _byPath = <String, _TreeRowItem>{};
   final _endpointSummaryCache =
       <String, ({int requestProps, List<String> responseCodes})>{};
+  static const int _maxDslCacheEntries = 1024;
+  static final Map<(String, String), List<JsonNode>> _sharedDslCache = {};
+  Set<String> _cachedExternalTypes = const <String>{};
+  String _externalTypesKey = '';
+  Yaml2JsonSchemasParser? _dslParser;
+  int _treeRevision = 0;
   String _protocolFilter = 'all';
   String? _methodFilter;
   bool _singleExpand = true;
@@ -217,6 +245,22 @@ class _DomainInboundEndpointsEditorState
       _protocolFilter != 'all' ||
       _methodFilter != null;
 
+  void _syncExternalTypesCache() {
+    final next = <String>{
+      ...widget.externalTypes,
+      ...widget.document.schemaTypeNames,
+    };
+    if (_dslParser != null &&
+        _cachedExternalTypes.length == next.length &&
+        _cachedExternalTypes.containsAll(next)) {
+      return;
+    }
+    _cachedExternalTypes = Set<String>.unmodifiable(next);
+    final sorted = _cachedExternalTypes.toList()..sort();
+    _externalTypesKey = sorted.join('\x00');
+    _dslParser = Yaml2JsonSchemasParser(externalTypes: _cachedExternalTypes);
+  }
+
   void _refreshTree() {
     unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
     if (mounted) setState(() {});
@@ -229,24 +273,30 @@ class _DomainInboundEndpointsEditorState
     _refreshTree();
   }
 
-  bool _matchesEndpoint(
+  bool _matchesEndpointQuick(JsonNode node, EndpointDetails detail) {
+    if (!detail.matchesService(widget.selectedServiceId)) return false;
+
+    final isAsync = DomainInboundEndpoints.isAsyncEndpoint(node);
+    final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(node);
+    if (_protocolFilter == 'rest' && (isAsync || isGraphQl)) return false;
+    if (_protocolFilter == 'asyncapi' && !isAsync) return false;
+    if (_protocolFilter == 'graphql' && !isGraphQl) return false;
+
+    final method = DomainInboundEndpoints.methodOf(node);
+    if (_methodFilter != null && method != _methodFilter) return false;
+    return true;
+  }
+
+  bool _matchesEndpointQuery(
     JsonNode node, {
+    required EndpointDetails detail,
+    required String query,
     required String? groupName,
     required List<JsonNode> reqSections,
     required List<JsonNode> resSections,
   }) {
-    final detail = widget.document.detailsFor(node.id);
-    if (!detail.matchesService(widget.selectedServiceId)) return false;
-
-    final isAsync = DomainInboundEndpoints.isAsyncEndpoint(node);
-    if (_protocolFilter == 'rest' && isAsync) return false;
-    if (_protocolFilter == 'asyncapi' && !isAsync) return false;
-
-    final method = DomainInboundEndpoints.methodOf(node);
-    if (_methodFilter != null && method != _methodFilter) return false;
-
-    final query = _searchCtrl.text.trim().toLowerCase();
     if (query.isEmpty) return true;
+    final method = DomainInboundEndpoints.methodOf(node);
     if (method.toLowerCase().contains(query)) return true;
     if (DomainInboundEndpoints.pathOf(node).toLowerCase().contains(query)) {
       return true;
@@ -261,6 +311,7 @@ class _DomainInboundEndpointsEditorState
     if (detail.operationId.toLowerCase().contains(query)) return true;
     if (detail.messageName.toLowerCase().contains(query)) return true;
     if (detail.asyncProtocol.toLowerCase().contains(query)) return true;
+    if (detail.graphqlEndpoint.toLowerCase().contains(query)) return true;
     if (detail.tags.any((t) => t.toLowerCase().contains(query))) return true;
 
     bool matchesNodes(List<JsonNode> nodes) {
@@ -284,18 +335,29 @@ class _DomainInboundEndpointsEditorState
 
   List<JsonNode> _tryParseDsl(String yaml) {
     if (yaml.trim().isEmpty) return const [];
+    _syncExternalTypesCache();
+    final key = (_externalTypesKey, yaml);
+    final cached = _sharedDslCache[key];
+    if (cached != null) return cached;
+    List<JsonNode> parsed;
     try {
-      return Yaml2JsonSchemasParser(
-        externalTypes: widget.externalTypes,
-      ).parse(yaml);
+      parsed = _dslParser!.parse(yaml);
     } on FormatException {
-      return const [];
+      parsed = const [];
     }
+    if (_sharedDslCache.length >= _maxDslCacheEntries) {
+      _sharedDslCache.remove(_sharedDslCache.keys.first);
+    }
+    _sharedDslCache[key] = parsed;
+    return parsed;
   }
 
   List<Map<String, Object?>> _tree() {
+    _treeRevision++;
     _byPath.clear();
     _endpointSummaryCache.clear();
+    _syncExternalTypesCache();
+    final query = _searchCtrl.text.trim().toLowerCase();
 
     Map<String, Object?> buildPropertyRow(
       JsonNode endpoint,
@@ -308,9 +370,10 @@ class _DomainInboundEndpointsEditorState
         detailNode: propNode,
         sectionLabel: sectionLabel,
       );
+      if (propNode.children.isEmpty) {
+        return const <String, Object?>{};
+      }
       return {
-        'name': propNode.name,
-        'type': propNode.type,
         'children': [
           for (final (i, child) in propNode.children.indexed)
             buildPropertyRow(
@@ -329,10 +392,15 @@ class _DomainInboundEndpointsEditorState
       String? groupName,
     }) {
       final detail = widget.document.detailsFor(node.id);
+      if (!_matchesEndpointQuick(node, detail)) {
+        return null;
+      }
       final reqSections = _tryParseDsl(detail.requestSource);
       final resSections = _tryParseDsl(detail.responsesSource);
-      if (!_matchesEndpoint(
+      if (!_matchesEndpointQuery(
         node,
+        detail: detail,
+        query: query,
         groupName: groupName,
         reqSections: reqSections,
         resSections: resSections,
@@ -371,8 +439,6 @@ class _DomainInboundEndpointsEditorState
             sectionLabel: 'request:${section.name}',
           );
           subRows.add({
-            'name': section.name,
-            'type': 'request_section',
             'children': [
               for (final (ci, child) in section.children.indexed)
                 buildPropertyRow(
@@ -394,19 +460,21 @@ class _DomainInboundEndpointsEditorState
           endpoint: node,
           sectionLabel: 'response:${statusNode.name}',
         );
-        subRows.add({
-          'name': statusNode.name,
-          'type': 'response_status',
-          'children': [
-            for (final (ci, child) in statusNode.children.indexed)
-              buildPropertyRow(
-                node,
-                child,
-                'response:${statusNode.name}',
-                '$statusPath.children[$ci]',
-              ),
-          ],
-        });
+        subRows.add(
+          statusNode.children.isEmpty
+              ? const <String, Object?>{}
+              : {
+                  'children': [
+                    for (final (ci, child) in statusNode.children.indexed)
+                      buildPropertyRow(
+                        node,
+                        child,
+                        'response:${statusNode.name}',
+                        '$statusPath.children[$ci]',
+                      ),
+                  ],
+                },
+        );
       }
 
       // Fallback : si le DSL de liste déclare des sections inline sur l'endpoint
@@ -421,18 +489,15 @@ class _DomainInboundEndpointsEditorState
         }
       }
 
-      return {
-        'name': node.name,
-        'type': node.type,
-        'method': DomainInboundEndpoints.methodOf(node),
-        'path': DomainInboundEndpoints.pathOf(node),
-        'children': subRows,
-      };
+      return subRows.isEmpty
+          ? const <String, Object?>{}
+          : {'children': subRows};
     }
 
     final result = <Map<String, Object?>>[];
     var rootIdx = 0;
     for (final root in widget.document.roots) {
+      if (DomainInboundEndpoints.isSchemaType(root)) continue;
       if (DomainInboundEndpoints.isEndpoint(root)) {
         final row = buildEndpointRow(root, 'nodes[$rootIdx]');
         if (row != null) {
@@ -456,11 +521,11 @@ class _DomainInboundEndpointsEditorState
         }
         if (matchedChildren.isNotEmpty || !_hasActiveFilters) {
           _byPath[groupPath] = _TreeRowItem.group(root);
-          result.add({
-            'name': root.name,
-            'type': root.type,
-            'children': matchedChildren,
-          });
+          result.add(
+            matchedChildren.isEmpty
+                ? const <String, Object?>{}
+                : {'children': matchedChildren},
+          );
           rootIdx++;
         }
       }
@@ -469,7 +534,7 @@ class _DomainInboundEndpointsEditorState
   }
 
   static String _normalizeProtocolFilter(String? raw) => switch (raw) {
-    'rest' || 'asyncapi' => raw!,
+    'rest' || 'asyncapi' || 'graphql' => raw!,
     _ => 'all',
   };
 
@@ -501,6 +566,9 @@ class _DomainInboundEndpointsEditorState
     if (initialFiltersChanged) {
       _protocolFilter = _normalizeProtocolFilter(widget.initialProtocolFilter);
       _searchCtrl.text = widget.initialSearchQuery?.trim() ?? '';
+    }
+    if (oldWidget.moderationRegistry != widget.moderationRegistry) {
+      _treeRevision++;
     }
     if (oldWidget.document != widget.document ||
         oldWidget.selectedServiceId != widget.selectedServiceId ||
@@ -840,7 +908,10 @@ class _DomainInboundEndpointsEditorState
     final asyncTotal = allEndpoints
         .where(DomainInboundEndpoints.isAsyncEndpoint)
         .length;
-    final restTotal = allEndpoints.length - asyncTotal;
+    final graphqlTotal = allEndpoints
+        .where(DomainInboundEndpoints.isGraphQlEndpoint)
+        .length;
+    final restTotal = allEndpoints.length - asyncTotal - graphqlTotal;
     final availableMethods = <String>{
       for (final ep in allEndpoints) DomainInboundEndpoints.methodOf(ep),
     };
@@ -926,9 +997,20 @@ class _DomainInboundEndpointsEditorState
               _refreshTree();
             },
           ),
+          ChoiceChip(
+            key: const ValueKey('inbound-filter-protocol-graphql'),
+            label: Text('GraphQL ($graphqlTotal)'),
+            selected: _protocolFilter == 'graphql',
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            onSelected: (_) {
+              _protocolFilter = 'graphql';
+              _refreshTree();
+            },
+          ),
           PopupMenuButton<String>(
             key: const ValueKey('inbound-filter-method'),
-            tooltip: 'Filtrer par méthode HTTP ou opération AsyncAPI',
+            tooltip: 'Filtrer par méthode HTTP, AsyncAPI ou GraphQL',
             initialValue: _methodFilter ?? '',
             itemBuilder: (_) => [
               const PopupMenuItem(value: '', child: Text('Toutes les méthodes')),
@@ -1124,6 +1206,7 @@ class _DomainInboundEndpointsEditorState
                 child: SuperTreeView(
                   id: 'domain-inbound-endpoints-tree',
                   treeController: _treeController,
+                  renderToken: _treeRevision,
                   config: SuperTreeViewConfig(
                     binding: JsonTextBinding(
                       repositoryId: _repo,
@@ -1248,9 +1331,12 @@ class _DomainInboundEndpointsEditorState
         final node = item.node!;
         final method = DomainInboundEndpoints.methodOf(node);
         final isAsync = DomainInboundEndpoints.isAsyncEndpoint(node);
+        final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(node);
         final methodChoices = isAsync
             ? DomainInboundEndpoints.asyncMethods
-            : DomainInboundEndpoints.httpMethods;
+            : (isGraphQl
+                  ? DomainInboundEndpoints.graphqlMethods
+                  : DomainInboundEndpoints.httpMethods);
         final rawRoutePath = DomainInboundEndpoints.pathOf(node);
         final routePath = DomainInboundEndpoints.openApiPathOf(node);
         final detail = widget.document.detailsFor(node.id);
@@ -1261,7 +1347,9 @@ class _DomainInboundEndpointsEditorState
               key: ValueKey('method-${node.path}'),
               tooltip: isAsync
                   ? 'Modifier l’opération AsyncAPI de $routePath'
-                  : 'Modifier la méthode HTTP de $routePath',
+                  : (isGraphQl
+                        ? 'Modifier l’opération GraphQL de $routePath'
+                        : 'Modifier la méthode HTTP de $routePath'),
               enabled: !_saving,
               initialValue: method,
               itemBuilder: (_) => [
@@ -1432,6 +1520,7 @@ class _DomainInboundEndpointsEditorState
       case _TreeRowKind.endpoint:
         final node = item.node!;
         final isAsync = DomainInboundEndpoints.isAsyncEndpoint(node);
+        final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(node);
         final detail = widget.document.detailsFor(node.id);
         final summary = _endpointSummaryCache[node.id];
         final reqProps = summary?.requestProps ?? 0;
@@ -1475,10 +1564,42 @@ class _DomainInboundEndpointsEditorState
                   ),
                 ),
               ),
+              if (widget.moderationRegistry != null)
+                Builder(
+                  builder: (context) {
+                    final modEntry = widget.moderationRegistry!.entryFor(
+                      ReverseSpecArtifactKind.inboundEndpoint,
+                      node.id,
+                    );
+                    if (modEntry == null) return const SizedBox.shrink();
+                    return ReverseSpecModerationBadge(
+                      key: ValueKey('inbound-moderation-badge-${node.id}'),
+                      entry: modEntry,
+                      showOrigin: false,
+                      showQuickApprove: true,
+                      onModerate: widget.onModerateArtifact == null
+                          ? null
+                          : (status, {reviewerNote}) => widget
+                                .onModerateArtifact!(
+                                  node.id,
+                                  status,
+                                  reviewerNote: reviewerNote,
+                                ),
+                      onDismiss: widget.onDismissArtifact == null
+                          ? null
+                          : () => widget.onDismissArtifact!(node.id),
+                    );
+                  },
+                ),
               if (isAsync)
                 _MiniChip(
                   label: broker.toUpperCase(),
                   color: const Color(0xFF00796B),
+                ),
+              if (isGraphQl)
+                _MiniChip(
+                  label: detail.effectiveGraphQlEndpoint,
+                  color: const Color(0xFFE10098),
                 ),
               if (detail.deprecated)
                 _MiniChip(
@@ -1745,6 +1866,9 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
   late final bool _isAsync = DomainInboundEndpoints.isAsyncEndpoint(
     widget.node,
   );
+  late final bool _isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(
+    widget.node,
+  );
   late String _method = DomainInboundEndpoints.methodOf(widget.node);
   late String? _serviceId =
       widget.backendServices.any((s) => s.id == widget.details.serviceId)
@@ -1762,6 +1886,7 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
       ? 'application/json'
       : widget.details.contentType;
   late String _correlationId = widget.details.correlationId;
+  late String _graphqlEndpoint = widget.details.effectiveGraphQlEndpoint;
   late bool _deprecated = widget.details.deprecated;
   late final _states = Map<ContractStage, ContractStatus>.of(
     widget.details.states,
@@ -1771,7 +1896,9 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
   Widget build(BuildContext context) {
     final methodChoices = _isAsync
         ? DomainInboundEndpoints.asyncMethods
-        : DomainInboundEndpoints.httpMethods;
+        : (_isGraphQl
+              ? DomainInboundEndpoints.graphqlMethods
+              : DomainInboundEndpoints.httpMethods);
     return AlertDialog(
       title: Text(widget.node.name),
       content: SizedBox(
@@ -1790,7 +1917,7 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
                   decoration: InputDecoration(
                     labelText: _isAsync
                         ? 'Opération AsyncAPI'
-                        : 'Méthode HTTP',
+                        : (_isGraphQl ? 'Opération GraphQL' : 'Méthode HTTP'),
                   ),
                   items: [
                     for (final method in methodChoices)
@@ -1803,6 +1930,14 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
                     if (value != null) _method = value;
                   },
                 ),
+                if (_isGraphQl)
+                  TextFormField(
+                    initialValue: _graphqlEndpoint,
+                    decoration: const InputDecoration(
+                      labelText: 'Chemin endpoint GraphQL (ex. /graphql)',
+                    ),
+                    onChanged: (value) => _graphqlEndpoint = value.trim(),
+                  ),
                 if (_isAsync) ...[
                   DropdownButtonFormField<String>(
                     initialValue:
@@ -1973,8 +2108,11 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
                 security: _security,
                 asyncProtocol: _isAsync ? _asyncProtocol : '',
                 messageName: _isAsync ? _messageName : '',
-                contentType: _isAsync ? _contentType : '',
+                contentType: _isAsync
+                    ? _contentType
+                    : (_isGraphQl ? 'application/json' : ''),
                 correlationId: _isAsync ? _correlationId : '',
+                graphqlEndpoint: _isGraphQl ? _graphqlEndpoint : '',
                 deprecated: _deprecated,
                 states: _states,
                 serviceId: _serviceId,

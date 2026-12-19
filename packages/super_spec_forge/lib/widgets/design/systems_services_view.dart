@@ -17,6 +17,7 @@ import '../../models/spec_forge_project.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_split_handle.dart';
 import 'applicatif_card.dart';
+import 'capability_links_dialog.dart';
 import 'design_domain_breadcrumb.dart';
 import 'reverse_engineering_dialog.dart';
 import 'system_capabilities_view.dart';
@@ -120,6 +121,8 @@ class SystemsServicesView extends StatefulWidget {
     this.onDomainChanged,
     this.onOpenEventStorming,
     this.onOpenAdr,
+    this.onJumpToBusinessRule,
+    this.onJumpToUseCase,
     this.navigationController,
     this.pickAttachments,
     this.pasteAttachments,
@@ -152,6 +155,12 @@ class SystemsServicesView extends StatefulWidget {
 
   /// Callback optionnelle ouvrant l'atelier ADR ciblé sur [domainId] et [adrId].
   final void Function(String domainId, String? adrId)? onOpenAdr;
+
+  /// Callback optionnelle de saut vers une Règle de gestion (Spec ou contrat Design).
+  final ValueChanged<CapabilityBusinessRuleJumpTarget>? onJumpToBusinessRule;
+
+  /// Callback optionnelle de saut vers un Use Case Design.
+  final ValueChanged<CapabilityUseCaseJumpTarget>? onJumpToUseCase;
 
   /// Contrôleur optionnel exposant le niveau courant (0 = systèmes, 1 = capabilities) à l'`AppBar`.
   final SystemsServicesNavigationController? navigationController;
@@ -620,6 +629,9 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                                 controller: widget.controller,
                                 domain: selected,
                                 service: openedService,
+                                onJumpToBusinessRule:
+                                    widget.onJumpToBusinessRule,
+                                onJumpToUseCase: widget.onJumpToUseCase,
                                 pickAttachments: widget.pickAttachments,
                                 pasteAttachments: widget.pasteAttachments,
                                 hasClipboardMedia: widget.hasClipboardMedia,
@@ -737,10 +749,10 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                         ],
                       ),
                       Text(
-                        '$externalCount app(s) externe(s) (EXT-*) · '
-                        '$openSourceCount tool(s) openSource · '
                         '$frontCount front(s) Web/Mobile · '
-                        '$backendCount BFF / service(s) / monolithe(s)',
+                        '$backendCount BFF / service(s) / monolithe(s) · '
+                        '$externalCount app(s) externe(s) (EXT-*) · '
+                        '$openSourceCount tool(s) openSource',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),

@@ -222,16 +222,26 @@ abstract final class JsonSchemaSeedFixer {
         if (branches.isNotEmpty) {
           var alreadyValid = false;
           for (final branch in branches) {
-            if (branch is Map<String, Object?> &&
-                JsonSchemaValidator.validate(current, branch).isValid) {
-              alreadyValid = true;
-              break;
+            if (branch is Map) {
+              final wrappedBranch = _wrapWithRootDefs(
+                _asStringMap(branch),
+                rootSchema,
+              );
+              if (JsonSchemaValidator.validate(
+                current,
+                wrappedBranch,
+              ).isValid) {
+                alreadyValid = true;
+                break;
+              }
             }
           }
           if (!alreadyValid) {
-            final preferred = branches.firstWhere(
-              (b) => b is Map && b['type'] != 'null',
-              orElse: () => branches.first,
+            final preferred = _pickPreferredBranch(
+              branches,
+              current: current,
+              rootSchema: rootSchema,
+              activeRefs: activeRefs,
             );
             current = _fixValue(
               value: current,
@@ -728,33 +738,63 @@ abstract final class JsonSchemaSeedFixer {
       }
     }
 
+    final minLength = schemaNode['minLength'] as int?;
+    final maxLength = schemaNode['maxLength'] as int?;
+
     final pattern = schemaNode['pattern'] as String?;
+    RegExp? compiledPattern;
     if (pattern != null) {
-      final regex = RegExp(pattern);
-      if (!regex.hasMatch(result)) {
-        result = _repairStringForPattern(
-          result,
-          regex: regex,
-          schemaNode: schemaNode,
-          fieldName: fieldName,
-          index: index,
-        );
+      try {
+        compiledPattern = RegExp(pattern);
+      } on FormatException {
+        compiledPattern = null;
       }
     }
 
-    final minLength = schemaNode['minLength'] as int?;
-    final maxLength = schemaNode['maxLength'] as int?;
+    bool satisfiesLength(String candidate) {
+      final len = candidate.runes.length;
+      if (minLength != null && len < minLength) return false;
+      if (maxLength != null && len > maxLength) return false;
+      return true;
+    }
+
+    if (compiledPattern != null &&
+        (!compiledPattern.hasMatch(result) || !satisfiesLength(result))) {
+      result = _repairStringForPattern(
+        result,
+        pattern: pattern!,
+        regex: compiledPattern,
+        schemaNode: schemaNode,
+        fieldName: fieldName,
+        index: index,
+        minLength: minLength,
+        maxLength: maxLength,
+      );
+    }
+
     if (minLength != null && result.runes.length < minLength) {
+      final beforePad = result;
       if (result.isEmpty) {
         result = 'exemple_${fieldName}_$index';
       }
       while (result.runes.length < minLength) {
         result = '${result}x';
       }
+      if (compiledPattern != null &&
+          !compiledPattern.hasMatch(result) &&
+          compiledPattern.hasMatch(beforePad)) {
+        result = beforePad;
+      }
     }
     if (maxLength != null && result.runes.length > maxLength) {
+      final beforeTrim = result;
       final runes = result.runes.take(maxLength).toList();
       result = String.fromCharCodes(runes);
+      if (compiledPattern != null &&
+          !compiledPattern.hasMatch(result) &&
+          compiledPattern.hasMatch(beforeTrim)) {
+        result = beforeTrim;
+      }
     }
 
     return result;
@@ -762,11 +802,22 @@ abstract final class JsonSchemaSeedFixer {
 
   static String _repairStringForPattern(
     String current, {
+    required String pattern,
     required RegExp regex,
     required Map<String, Object?> schemaNode,
     required String fieldName,
     required int index,
+    int? minLength,
+    int? maxLength,
   }) {
+    bool isAcceptable(String candidate) {
+      if (!regex.hasMatch(candidate)) return false;
+      final len = candidate.runes.length;
+      if (minLength != null && len < minLength) return false;
+      if (maxLength != null && len > maxLength) return false;
+      return true;
+    }
+
     final candidates = <String>[
       if (schemaNode['default'] is String) schemaNode['default'] as String,
       if (schemaNode['examples'] is List)
@@ -783,6 +834,25 @@ abstract final class JsonSchemaSeedFixer {
       'ABC',
       'abc',
     ];
+    for (final candidate in candidates) {
+      if (candidate.isNotEmpty && isAcceptable(candidate)) {
+        return candidate;
+      }
+    }
+
+    // Synthèse déterministe directement depuis l'expression régulière.
+    final synthesized = _RegexPatternSampleGenerator.generate(
+      pattern,
+      regex: regex,
+      seed: index,
+      minLength: minLength,
+      maxLength: maxLength,
+    );
+    if (synthesized != null) {
+      return synthesized;
+    }
+
+    // Repli : accepter un candidat conforme au motif même hors bornes min/max.
     for (final candidate in candidates) {
       if (candidate.isNotEmpty && regex.hasMatch(candidate)) {
         return candidate;
@@ -1180,6 +1250,40 @@ abstract final class JsonSchemaSeedFixer {
         _ => 'exemple_${index + 1}',
       };
 
+  static Map<String, Object?> _wrapWithRootDefs(
+    Map<String, Object?> schemaNode,
+    Map<String, Object?> rootSchema,
+  ) => <String, Object?>{
+    ...schemaNode,
+    if (!schemaNode.containsKey(r'$defs') && rootSchema.containsKey(r'$defs'))
+      r'$defs': rootSchema[r'$defs'],
+    if (!schemaNode.containsKey('definitions') &&
+        rootSchema.containsKey('definitions'))
+      'definitions': rootSchema['definitions'],
+  };
+
+  static Object? _pickPreferredBranch(
+    List branches, {
+    required Object? current,
+    required Map<String, Object?> rootSchema,
+    required Set<String> activeRefs,
+  }) {
+    if (current != null) {
+      for (final branch in branches) {
+        if (branch is! Map) continue;
+        final resolved = _resolveRef(branch, rootSchema, activeRefs);
+        final types = _allowedTypes(resolved);
+        if (types.any((t) => t != 'null' && _matchesType(current, t))) {
+          return branch;
+        }
+      }
+    }
+    return branches.firstWhere(
+      (b) => b is Map && b['type'] != 'null',
+      orElse: () => branches.first,
+    );
+  }
+
   static Map<String, Object?> _asStringMap(Map raw) => <String, Object?>{
     for (final entry in raw.entries) entry.key.toString(): entry.value,
   };
@@ -1218,5 +1322,552 @@ abstract final class JsonSchemaSeedFixer {
       return true;
     }
     return a == b;
+  }
+}
+
+/// Synthétiseur déterministe et léger de chaînes d'exemple satisfaisant une
+/// expression régulière JSON Schema (alternances, groupes, classes de
+/// caractères, échappements, quantificateurs `{n}`, `{n,m}`, `+`, `*`, `?`).
+final class _RegexPatternSampleGenerator {
+  _RegexPatternSampleGenerator(
+    this._pattern, {
+    required this._seed,
+    required this._extraRepeat,
+    required this._preferOptional,
+  });
+
+  final String _pattern;
+  final int _seed;
+  final int _extraRepeat;
+  final bool _preferOptional;
+  int _pos = 0;
+  int _charCounter = 0;
+  int _branchDepth = 0;
+  final List<String> _captures = <String>[];
+
+  static const int _maxGeneratedLength = 2048;
+  static const int _maxDepth = 32;
+  static const String _digits = '0123456789';
+  static const String _upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  static const String _lower = 'abcdefghijklmnopqrstuvwxyz';
+  static const String _wordChars =
+      'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  static const String _safePrintable =
+      'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-';
+
+  /// Génère une chaîne déterministe correspondant à [regex] (et, lorsque
+  /// possible, aux bornes [minLength] / [maxLength]).
+  static String? generate(
+    String pattern, {
+    required RegExp regex,
+    required int seed,
+    int? minLength,
+    int? maxLength,
+  }) {
+    bool satisfiesLength(String value) {
+      final len = value.runes.length;
+      if (minLength != null && len < minLength) return false;
+      if (maxLength != null && len > maxLength) return false;
+      return true;
+    }
+
+    String? bestMatch;
+    final budgets = <int>[
+      0,
+      1,
+      2,
+      if (minLength != null && minLength > 2) minLength,
+      if (minLength != null && minLength > 4) minLength ~/ 2,
+      4,
+      8,
+    ];
+    for (final extra in budgets) {
+      for (var variant = 0; variant < 6; variant++) {
+        for (final preferOpt in const <bool>[false, true]) {
+          final gen = _RegexPatternSampleGenerator(
+            pattern,
+            seed: seed + variant,
+            extraRepeat: extra,
+            preferOptional: preferOpt,
+          );
+          final candidate = gen._run();
+          if (candidate == null) continue;
+          if (!regex.hasMatch(candidate)) continue;
+          if (satisfiesLength(candidate)) {
+            return candidate;
+          }
+          bestMatch ??= candidate;
+        }
+      }
+    }
+    return bestMatch;
+  }
+
+  String? _run() {
+    try {
+      final out = _parseAlternation(stopAtParen: false);
+      return out.length > _maxGeneratedLength
+          ? out.substring(0, _maxGeneratedLength)
+          : out;
+    } on Object {
+      return null;
+    }
+  }
+
+  String _parseAlternation({required bool stopAtParen}) {
+    if (_branchDepth > _maxDepth) return '';
+    _branchDepth++;
+    try {
+      final start = _pos;
+      final branchSpans = <({int start, int end})>[];
+      var branchStart = start;
+      var depth = 0;
+      var inClass = false;
+      var escaped = false;
+
+      while (_pos < _pattern.length) {
+        final ch = _pattern[_pos];
+        if (escaped) {
+          escaped = false;
+          _pos++;
+          continue;
+        }
+        if (ch == r'\') {
+          escaped = true;
+          _pos++;
+          continue;
+        }
+        if (inClass) {
+          if (ch == ']') inClass = false;
+          _pos++;
+          continue;
+        }
+        if (ch == '[') {
+          inClass = true;
+          _pos++;
+          continue;
+        }
+        if (ch == '(') {
+          depth++;
+          _pos++;
+          continue;
+        }
+        if (ch == ')') {
+          if (depth == 0) {
+            if (stopAtParen) break;
+            _pos++;
+            continue;
+          }
+          depth--;
+          _pos++;
+          continue;
+        }
+        if (ch == '|' && depth == 0) {
+          branchSpans.add((start: branchStart, end: _pos));
+          _pos++;
+          branchStart = _pos;
+          continue;
+        }
+        _pos++;
+      }
+
+      branchSpans.add((start: branchStart, end: _pos));
+      final endPos = _pos;
+
+      // Choisit une branche de façon déterministe en variant selon `_seed` et
+      // la profondeur d'imbrication pour diversifier les exemples générés.
+      final chosenIndex = branchSpans.length == 1
+          ? 0
+          : ((_seed + (_branchDepth - 1)) % branchSpans.length).abs();
+      final chosen = branchSpans[chosenIndex];
+
+      _pos = chosen.start;
+      final value = _parseSequence(limit: chosen.end);
+      _pos = endPos;
+      return value;
+    } finally {
+      _branchDepth--;
+    }
+  }
+
+  String _parseSequence({required int limit}) {
+    final buffer = StringBuffer();
+    while (_pos < limit && buffer.length < _maxGeneratedLength) {
+      final atomStart = _pos;
+      final atomEnd = _scanAtomEnd(limit);
+      if (atomEnd <= atomStart) {
+        _pos++;
+        continue;
+      }
+      _pos = atomEnd;
+      final quant = _parseQuantifier(limit);
+      final afterQuant = _pos;
+
+      final repeatCount = _resolveRepeatCount(quant);
+      for (var i = 0; i < repeatCount; i++) {
+        if (buffer.length >= _maxGeneratedLength) break;
+        _pos = atomStart;
+        buffer.write(_evalAtom(atomEnd));
+      }
+      _pos = afterQuant;
+    }
+    return buffer.toString();
+  }
+
+  int _scanAtomEnd(int limit) {
+    if (_pos >= limit) return _pos;
+    final ch = _pattern[_pos];
+    if (ch == r'\') {
+      if (_pos + 1 >= limit) return limit;
+      final next = _pattern[_pos + 1];
+      if (next == 'x' && _pos + 4 <= limit) return _pos + 4;
+      if (next == 'u' && _pos + 6 <= limit) return _pos + 6;
+      return _pos + 2;
+    }
+    if (ch == '[') {
+      var i = _pos + 1;
+      if (i < limit && _pattern[i] == '^') i++;
+      if (i < limit && _pattern[i] == ']') i++;
+      var escaped = false;
+      while (i < limit) {
+        final c = _pattern[i];
+        if (escaped) {
+          escaped = false;
+        } else if (c == r'\') {
+          escaped = true;
+        } else if (c == ']') {
+          return i + 1;
+        }
+        i++;
+      }
+      return limit;
+    }
+    if (ch == '(') {
+      var i = _pos + 1;
+      var depth = 1;
+      var inClass = false;
+      var escaped = false;
+      while (i < limit && depth > 0) {
+        final c = _pattern[i];
+        if (escaped) {
+          escaped = false;
+        } else if (c == r'\') {
+          escaped = true;
+        } else if (inClass) {
+          if (c == ']') inClass = false;
+        } else if (c == '[') {
+          inClass = true;
+        } else if (c == '(') {
+          depth++;
+        } else if (c == ')') {
+          depth--;
+          if (depth == 0) return i + 1;
+        }
+        i++;
+      }
+      return limit;
+    }
+    return _pos + 1;
+  }
+
+  ({int min, int? max, bool isOptional}) _parseQuantifier(int limit) {
+    if (_pos >= limit) return (min: 1, max: 1, isOptional: false);
+    final ch = _pattern[_pos];
+    ({int min, int? max, bool isOptional})? q;
+    if (ch == '?') {
+      _pos++;
+      q = (min: 0, max: 1, isOptional: true);
+    } else if (ch == '*') {
+      _pos++;
+      q = (min: 0, max: null, isOptional: true);
+    } else if (ch == '+') {
+      _pos++;
+      q = (min: 1, max: null, isOptional: false);
+    } else if (ch == '{') {
+      final saved = _pos;
+      final close = _pattern.indexOf('}', _pos + 1);
+      if (close != -1 && close < limit) {
+        final inside = _pattern.substring(_pos + 1, close).trim();
+        final parts = inside.split(',');
+        if (parts.length == 1) {
+          final exact = int.tryParse(parts[0].trim());
+          if (exact != null && exact >= 0) {
+            _pos = close + 1;
+            q = (min: exact, max: exact, isOptional: false);
+          }
+        } else if (parts.length == 2) {
+          final low = int.tryParse(parts[0].trim());
+          final highStr = parts[1].trim();
+          final high = highStr.isEmpty ? null : int.tryParse(highStr);
+          if (low != null &&
+              low >= 0 &&
+              (highStr.isEmpty || (high != null && high >= low))) {
+            _pos = close + 1;
+            q = (min: low, max: high, isOptional: low == 0);
+          }
+        }
+      }
+      if (q == null) {
+        _pos = saved;
+      }
+    }
+    if (q != null) {
+      // Ignore un éventuel modificateur lazy/possessive (`?`, `+`).
+      if (_pos < limit && (_pattern[_pos] == '?' || _pattern[_pos] == '+')) {
+        _pos++;
+      }
+      return q;
+    }
+    return (min: 1, max: 1, isOptional: false);
+  }
+
+  int _resolveRepeatCount(({int min, int? max, bool isOptional}) quant) {
+    final min = quant.min.clamp(0, _maxGeneratedLength);
+    final max = quant.max?.clamp(min, _maxGeneratedLength);
+    if (max != null && min == max) return min;
+    if (quant.isOptional && max == 1) {
+      return _preferOptional ? 1 : 0;
+    }
+    if (max == null) {
+      final base = min == 0 ? (_preferOptional ? 1 : 0) : min;
+      return (base + _extraRepeat).clamp(min, min + 64);
+    }
+    final spread = max - min;
+    final desired = min + (_extraRepeat > 0 ? _extraRepeat : (_seed % (spread + 1)));
+    return desired.clamp(min, max);
+  }
+
+  String _evalAtom(int atomEnd) {
+    if (_pos >= atomEnd) return '';
+    final ch = _pattern[_pos];
+    if (ch == '^' || ch == r'$') {
+      _pos = atomEnd;
+      return '';
+    }
+    if (ch == '.') {
+      _pos = atomEnd;
+      return _pickFrom(_lower);
+    }
+    if (ch == r'\') {
+      return _evalEscape(atomEnd);
+    }
+    if (ch == '[') {
+      return _evalCharClass(atomEnd);
+    }
+    if (ch == '(') {
+      return _evalGroup(atomEnd);
+    }
+    _pos = atomEnd;
+    return ch;
+  }
+
+  String _evalEscape(int atomEnd) {
+    if (_pos + 1 >= atomEnd) {
+      _pos = atomEnd;
+      return '';
+    }
+    final code = _pattern[_pos + 1];
+    if (code == 'x' && _pos + 4 <= atomEnd) {
+      final v = int.tryParse(_pattern.substring(_pos + 2, _pos + 4), radix: 16);
+      _pos = atomEnd;
+      return v != null ? String.fromCharCode(v) : 'a';
+    }
+    if (code == 'u' && _pos + 6 <= atomEnd) {
+      final v = int.tryParse(_pattern.substring(_pos + 2, _pos + 6), radix: 16);
+      _pos = atomEnd;
+      return v != null ? String.fromCharCode(v) : 'a';
+    }
+    _pos = atomEnd;
+    switch (code) {
+      case 'd':
+        return _pickFrom(_digits);
+      case 'D':
+        return _pickFrom(_upper);
+      case 'w':
+        return _pickFrom(_wordChars);
+      case 'W':
+        return '-';
+      case 's':
+        return ' ';
+      case 'S':
+        return _pickFrom(_lower);
+      case 'b':
+      case 'B':
+        return '';
+      case 't':
+        return '\t';
+      case 'n':
+        return '\n';
+      case 'r':
+        return '\r';
+      default:
+        final backRef = int.tryParse(code);
+        if (backRef != null && backRef >= 1 && backRef <= _captures.length) {
+          return _captures[backRef - 1];
+        }
+        return code;
+    }
+  }
+
+  String _evalGroup(int atomEnd) {
+    final innerStart = _pos + 1;
+    final innerEnd = (atomEnd > innerStart && _pattern[atomEnd - 1] == ')')
+        ? atomEnd - 1
+        : atomEnd;
+    if (innerStart >= innerEnd) {
+      _pos = atomEnd;
+      return '';
+    }
+
+    var bodyStart = innerStart;
+    var capturing = true;
+    if (_pattern[innerStart] == '?') {
+      capturing = false;
+      if (innerStart + 1 >= innerEnd) {
+        _pos = atomEnd;
+        return '';
+      }
+      final marker = _pattern[innerStart + 1];
+      // Lookahead / lookbehind : on saute sans émettre.
+      if (marker == '=' || marker == '!') {
+        _pos = atomEnd;
+        return '';
+      }
+      if (marker == '<' && innerStart + 2 < innerEnd) {
+        final next = _pattern[innerStart + 2];
+        if (next == '=' || next == '!') {
+          _pos = atomEnd;
+          return '';
+        }
+        final closeName = _pattern.indexOf('>', innerStart + 2);
+        if (closeName != -1 && closeName < innerEnd) {
+          capturing = true;
+          bodyStart = closeName + 1;
+        }
+      } else if (marker == ':') {
+        bodyStart = innerStart + 2;
+      } else {
+        // Inline flags (?i) ou (?i:...)
+        final colon = _pattern.indexOf(':', innerStart + 1);
+        if (colon != -1 && colon < innerEnd) {
+          bodyStart = colon + 1;
+        } else {
+          _pos = atomEnd;
+          return '';
+        }
+      }
+    }
+
+    final captureIndex = capturing ? _captures.length : -1;
+    if (capturing) {
+      _captures.add('');
+    }
+    _pos = bodyStart;
+    final result = _parseAlternation(stopAtParen: true);
+    if (capturing && captureIndex >= 0 && captureIndex < _captures.length) {
+      _captures[captureIndex] = result;
+    }
+    _pos = atomEnd;
+    return result;
+  }
+
+  String _evalCharClass(int atomEnd) {
+    var i = _pos + 1;
+    final end = (atomEnd > i && _pattern[atomEnd - 1] == ']')
+        ? atomEnd - 1
+        : atomEnd;
+    var negated = false;
+    if (i < end && _pattern[i] == '^') {
+      negated = true;
+      i++;
+    }
+
+    final chars = <int>[];
+    void addRange(int startCode, int endCode) {
+      final hi = endCode > startCode + 128 ? startCode + 128 : endCode;
+      for (var c = startCode; c <= hi; c++) {
+        chars.add(c);
+      }
+    }
+
+    int? readClassUnit() {
+      if (i >= end) return null;
+      final c = _pattern[i];
+      if (c == r'\' && i + 1 < end) {
+        final esc = _pattern[i + 1];
+        i += 2;
+        switch (esc) {
+          case 'd':
+            addRange(0x30, 0x39);
+            return -1;
+          case 'w':
+            addRange(0x61, 0x7A);
+            addRange(0x30, 0x39);
+            addRange(0x41, 0x5A);
+            chars.add(0x5F);
+            return -1;
+          case 's':
+            chars.add(0x20);
+            return -1;
+          case 'D':
+          case 'S':
+            addRange(0x61, 0x7A);
+            return -1;
+          case 'W':
+            chars.add(0x2D);
+            return -1;
+          case 't':
+            return 0x09;
+          case 'n':
+            return 0x0A;
+          case 'r':
+            return 0x0D;
+          default:
+            return esc.codeUnitAt(0);
+        }
+      }
+      i++;
+      return c.codeUnitAt(0);
+    }
+
+    while (i < end) {
+      final first = readClassUnit();
+      if (first == null) break;
+      if (first == -1) continue;
+      if (i + 1 < end && _pattern[i] == '-') {
+        final saved = i;
+        i++; // skip '-'
+        final second = readClassUnit();
+        if (second != null && second >= first) {
+          addRange(first, second);
+          continue;
+        }
+        i = saved;
+      }
+      chars.add(first);
+    }
+
+    _pos = atomEnd;
+    if (negated) {
+      final excluded = chars.toSet();
+      final allowed = [
+        for (final code in _safePrintable.codeUnits)
+          if (!excluded.contains(code)) code,
+      ];
+      if (allowed.isEmpty) return 'a';
+      return String.fromCharCode(_pickCode(allowed));
+    }
+    if (chars.isEmpty) return 'a';
+    return String.fromCharCode(_pickCode(chars));
+  }
+
+  String _pickFrom(String pool) {
+    final idx = (_seed + _charCounter++) % pool.length;
+    return pool[idx.abs()];
+  }
+
+  int _pickCode(List<int> pool) {
+    final idx = (_seed + _charCounter++) % pool.length;
+    return pool[idx.abs()];
   }
 }

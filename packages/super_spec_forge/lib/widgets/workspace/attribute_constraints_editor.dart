@@ -63,6 +63,7 @@ class AttributeSchemaPreviewCard extends StatefulWidget {
     required this.schemaMap,
     this.badges = const <String>[],
     this.title = 'Contraintes & Aperçu JSON Schema',
+    this.trailing,
     super.key,
   });
 
@@ -74,6 +75,9 @@ class AttributeSchemaPreviewCard extends StatefulWidget {
 
   /// Titre de la carte.
   final String title;
+
+  /// Action optionnelle affichée à droite de la carte (ex. « Importer / Remplacer… »).
+  final Widget? trailing;
 
   @override
   State<AttributeSchemaPreviewCard> createState() =>
@@ -99,83 +103,122 @@ class _AttributeSchemaPreviewCardState
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 8,
-              runSpacing: 4,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final leftContent = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  runSpacing: 4,
                   children: [
-                    Icon(Icons.schema_outlined, size: 16, color: colors.primary),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        widget.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.schema_outlined,
+                          size: 16,
+                          color: colors.primary,
                         ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    TextButton(
+                      key: const ValueKey('spec-attr-toggle-json-schema'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => setState(() => _showJson = !_showJson),
+                      child: Text(
+                        _showJson ? 'Masquer JSON' : 'Voir JSON Schema',
                       ),
                     ),
                   ],
                 ),
-                TextButton(
-                  key: const ValueKey('spec-attr-toggle-json-schema'),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                if (widget.badges.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final b in widget.badges)
+                        Chip(
+                          label: Text(b),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
                   ),
-                  onPressed: () => setState(() => _showJson = !_showJson),
-                  child: Text(_showJson ? 'Masquer JSON' : 'Voir JSON Schema'),
-                ),
-              ],
-            ),
-            if (widget.badges.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final b in widget.badges)
-                    Chip(
-                      label: Text(b),
-                      visualDensity: VisualDensity.compact,
+                ] else
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Aucune contrainte JSON Schema additionnelle.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
-                ],
-              ),
-            ] else
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Aucune contrainte JSON Schema additionnelle.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
                   ),
-                ),
-              ),
-            if (_showJson) ...[
-              const SizedBox(height: 8),
-              Container(
-                key: const ValueKey('spec-attr-json-schema-preview'),
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
-                child: SelectableText(
-                  pretty,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                ),
-              ),
-            ],
-          ],
+              ],
+            );
+
+            final wideEnough = constraints.maxWidth >= 460;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (widget.trailing != null && wideEnough)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: leftContent),
+                      const SizedBox(width: 12),
+                      widget.trailing!,
+                    ],
+                  )
+                else ...[
+                  leftContent,
+                  if (widget.trailing != null) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: widget.trailing!,
+                    ),
+                  ],
+                ],
+                if (_showJson) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: const ValueKey('spec-attr-json-schema-preview'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: colors.outlineVariant),
+                    ),
+                    child: SelectableText(
+                      pretty,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );

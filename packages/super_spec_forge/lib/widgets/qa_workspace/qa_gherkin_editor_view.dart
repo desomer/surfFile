@@ -1188,6 +1188,13 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                     ReverseSpecArtifactKind.gherkinScenario,
                   })
                 : null,
+            onClearApproved: canEdit
+                ? () => widget.controller
+                      .clearApprovedReverseSpecArtifacts(const {
+                        ReverseSpecArtifactKind.gherkinFeature,
+                        ReverseSpecArtifactKind.gherkinScenario,
+                      })
+                : null,
             onOpenAuditReport: project.reverseSpecAuditReport == null
                 ? null
                 : () => showReverseSpecAuditReportDialog(

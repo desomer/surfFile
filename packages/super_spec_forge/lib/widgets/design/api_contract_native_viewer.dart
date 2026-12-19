@@ -153,6 +153,10 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
       _methodFilter = 'ALL';
     }
 
+    if (_looksLikeGraphQlSdl(widget.yamlSource, widget.fileLabel)) {
+      return _buildGraphQlSdlView(context, widget.yamlSource);
+    }
+
     final doc = _parseYamlDoc();
     if (doc == null) {
       return _buildParseFallback(context);
@@ -167,6 +171,309 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
       return _buildEventSchemaView(context, doc);
     }
     return _buildParseFallback(context);
+  }
+
+  static bool _looksLikeGraphQlSdl(String source, String fileLabel) {
+    if (fileLabel.toLowerCase().endsWith('.graphql') ||
+        fileLabel.toLowerCase().endsWith('.gql')) {
+      return true;
+    }
+    return RegExp(
+      r'^\s*(?:type\s+(?:Query|Mutation|Subscription)\s*\{|input\s+\w+\s*\{|interface\s+\w+\s*(?:implements\s+[^{]+)?\{|union\s+\w+\s*=|scalar\s+\w+)',
+      multiLine: true,
+    ).hasMatch(source);
+  }
+
+  Widget _buildGraphQlSdlView(BuildContext context, String sdl) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    String headerTitle = 'GraphQL Schema';
+    String endpointUrl = '';
+    for (final rawLine in sdl.split('\n')) {
+      final line = rawLine.trim();
+      if (line.startsWith('# GraphQL SDL —')) {
+        headerTitle = line.substring('# GraphQL SDL —'.length).trim();
+      } else if (line.startsWith('# Endpoint:')) {
+        endpointUrl = line.substring('# Endpoint:'.length).trim();
+      } else if (line.isNotEmpty && !line.startsWith('#')) {
+        break;
+      }
+    }
+
+    final operations = <({String kind, String name, String signature, String doc})>[];
+    final declarations = <({String kind, String name, String header, String body})>[];
+
+    final blockPattern = RegExp(
+      r'^(type|input|enum|interface)\s+([A-Za-z_]\w*)(\s+implements\s+[^{]+?)?\s*\{([\s\S]*?)^\}',
+      multiLine: true,
+    );
+    for (final match in blockPattern.allMatches(sdl)) {
+      final kind = match[1]!;
+      final name = match[2]!;
+      final implClause = (match[3] ?? '').trimRight();
+      final body = (match[4] ?? '').trim();
+      if (kind == 'type' &&
+          (name == 'Query' || name == 'Mutation' || name == 'Subscription')) {
+        final opKind = name.toUpperCase();
+        String pendingDoc = '';
+        var inTripleQuote = false;
+        final docBuf = StringBuffer();
+        for (final rawLine in body.split('\n')) {
+          final line = rawLine.trim();
+          if (line.isEmpty || line.startsWith('#')) continue;
+          if (inTripleQuote) {
+            if (line.endsWith('"""')) {
+              final piece = line.substring(0, line.length - 3).trim();
+              if (piece.isNotEmpty) docBuf.writeln(piece);
+              pendingDoc = docBuf.toString().trim();
+              docBuf.clear();
+              inTripleQuote = false;
+            } else {
+              docBuf.writeln(line);
+            }
+            continue;
+          }
+          if (line.startsWith('"""')) {
+            if (line.length >= 6 && line.endsWith('"""')) {
+              pendingDoc = line.substring(3, line.length - 3).trim();
+            } else {
+              inTripleQuote = true;
+              final piece = line.substring(3).trim();
+              if (piece.isNotEmpty) docBuf.writeln(piece);
+            }
+            continue;
+          }
+          final fieldMatch = RegExp(r'^([A-Za-z_]\w*)(.*)$').firstMatch(line);
+          if (fieldMatch != null) {
+            operations.add((
+              kind: opKind,
+              name: fieldMatch[1]!,
+              signature: line,
+              doc: pendingDoc,
+            ));
+            pendingDoc = '';
+          }
+        }
+      } else {
+        declarations.add((
+          kind: kind,
+          name: name,
+          header: '$kind $name$implClause',
+          body: body,
+        ));
+      }
+    }
+
+    final unionPattern = RegExp(
+      r'^union\s+([A-Za-z_]\w*)\s*=\s*(.+)$',
+      multiLine: true,
+    );
+    final unions = [
+      for (final m in unionPattern.allMatches(sdl))
+        (name: m[1]!, members: m[2]!.trim()),
+    ];
+
+    final scalarPattern = RegExp(r'^scalar\s+([A-Za-z_]\w*)\s*$', multiLine: true);
+    final scalars = [
+      for (final m in scalarPattern.allMatches(sdl)) m[1]!,
+    ];
+
+    final query = _searchCtrl.text.trim().toLowerCase();
+    final filteredOps = operations.where((op) {
+      if (_methodFilter != 'ALL' && op.kind != _methodFilter) return false;
+      if (query.isEmpty) return true;
+      return op.name.toLowerCase().contains(query) ||
+          op.signature.toLowerCase().contains(query) ||
+          op.doc.toLowerCase().contains(query);
+    }).toList(growable: false);
+
+    return ListView(
+      key: const ValueKey('api-contract-graphql-viewer'),
+      padding: const EdgeInsets.all(14),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const HttpMethodBadge(method: 'QUERY', compact: false),
+                  Text(
+                    headerTitle,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    '${operations.length} opération(s) · ${declarations.length} type(s)',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              if (endpointUrl.isNotEmpty)
+                SelectableText(
+                  endpointUrl,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                    color: const Color(0xFFE10098),
+                  ),
+                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 240,
+                    child: TextField(
+                      controller: _searchCtrl,
+                      decoration: const InputDecoration(
+                        hintText: 'Filtrer opérations GraphQL…',
+                        prefixIcon: Icon(Icons.search, size: 16),
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  for (final filter in const ['ALL', 'QUERY', 'MUTATION', 'SUBSCRIPTION'])
+                    ChoiceChip(
+                      label: Text(filter == 'ALL' ? 'Toutes' : filter),
+                      selected: _methodFilter == filter,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _methodFilter = filter),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final op in filteredOps)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                  color: httpMethodColor(op.kind).withValues(alpha: 0.35),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  Row(
+                    spacing: 8,
+                    children: [
+                      HttpMethodBadge(method: op.kind),
+                      Expanded(
+                        child: SelectableText(
+                          op.signature,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (op.doc.isNotEmpty)
+                    Text(
+                      op.doc,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        if (declarations.isNotEmpty || unions.isNotEmpty || scalars.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Types, Interfaces, Unions, Inputs, Enums & Scalars',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (scalars.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final s in scalars)
+                    Chip(
+                      label: Text(
+                        'scalar $s',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                        ),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+            ),
+          for (final u in unions)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: colors.outlineVariant),
+                ),
+                child: SelectableText(
+                  'union ${u.name} = ${u.members}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ),
+          for (final decl in declarations)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: colors.outlineVariant),
+                ),
+                child: SelectableText(
+                  '${decl.header} {\n${decl.body}\n}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
   }
 
   Widget _buildParseFallback(BuildContext context) {

@@ -11,10 +11,12 @@ import 'package:super_container_layout/super_container_layout.dart'
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/glossary_governance.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import '../workspace/promote_business_objects_dialog.dart';
@@ -490,44 +492,95 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
     required String? selectedServiceId,
   }) {
     final colors = Theme.of(context).colorScheme;
-    final editor = DomainContractsEditor(
-      key: ValueKey(selected.id),
-      document: document,
-      specDriftReport: specDriftReport,
-      backendServices: backendServices,
-      selectedServiceId: selectedServiceId,
-      onOpen: (id) => _goTo(1, domainId: selected.id, entryId: id),
-      onOpenDomainLayer: (id) => _goTo(2, domainId: selected.id, entryId: id),
-      onSave: (next) async {
-        final gov = widget.controller.glossaryGovernance;
-        if (gov.policy.enforceOnCreateAndRename &&
-            gov.activeRulesCount > 0 &&
-            gov.policy.coversScope(
-              GlossaryModelingScope.designContractsModels,
-            )) {
-          for (final group in next.groups) {
-            for (final entry in group.children) {
-              final check = widget.controller.checkGlossaryIdentifier(
-                identifier: entry.name,
-                scope: GlossaryModelingScope.designContractsModels,
-                targetKind: GlossaryTargetKind.designContractEntryName,
-                domainId: selected.id,
-                domainName: selected.name,
-              );
-              if (check.hasBlockingViolation) {
-                final v = check.violations.first;
-                throw FormatException(
-                  'Gouvernance Glossaire : ${v.explanation}'
-                  '${v.canAutoRemediate ? ' Suggestion : « ${v.suggestedReplacement} ».' : ''}',
-                );
+    final moderation = widget.controller.domainCatalog.reverseSpecModeration;
+    final editor = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (moderation
+            .entriesForKinds(const <ReverseSpecArtifactKind>{
+              ReverseSpecArtifactKind.domainContract,
+            })
+            .isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: ReverseSpecModerationBanner(
+              registry: moderation,
+              kinds: const <ReverseSpecArtifactKind>{
+                ReverseSpecArtifactKind.domainContract,
+              },
+              onApproveAll: () => unawaited(
+                widget.controller.approveAllDesignReverseSpecArtifacts(
+                  const <ReverseSpecArtifactKind>{
+                    ReverseSpecArtifactKind.domainContract,
+                  },
+                ),
+              ),
+              onClearApproved: () => unawaited(
+                widget.controller.clearApprovedDesignReverseSpecArtifacts(
+                  const <ReverseSpecArtifactKind>{
+                    ReverseSpecArtifactKind.domainContract,
+                  },
+                ),
+              ),
+            ),
+          ),
+        Expanded(
+          child: DomainContractsEditor(
+            key: ValueKey(selected.id),
+            document: document,
+            specDriftReport: specDriftReport,
+            backendServices: backendServices,
+            selectedServiceId: selectedServiceId,
+            moderationRegistry: moderation,
+            onModerateArtifact: (artifactId, status, {reviewerNote}) =>
+                widget.controller.moderateDesignReverseSpecArtifact(
+                  kind: ReverseSpecArtifactKind.domainContract,
+                  artifactId: artifactId,
+                  status: status,
+                  reviewerNote: reviewerNote,
+                ),
+              onDismissArtifact: (artifactId) => unawaited(
+                widget.controller.dismissDesignReverseSpecArtifact(
+                  kind: ReverseSpecArtifactKind.domainContract,
+                  artifactId: artifactId,
+                ),
+              ),
+            onOpen: (id) => _goTo(1, domainId: selected.id, entryId: id),
+            onOpenDomainLayer: (id) => _goTo(2, domainId: selected.id, entryId: id),
+            onSave: (next) async {
+              final gov = widget.controller.glossaryGovernance;
+              if (gov.policy.enforceOnCreateAndRename &&
+                  gov.activeRulesCount > 0 &&
+                  gov.policy.coversScope(
+                    GlossaryModelingScope.designContractsModels,
+                  )) {
+                for (final group in next.groups) {
+                  for (final entry in group.children) {
+                    final check = widget.controller.checkGlossaryIdentifier(
+                      identifier: entry.name,
+                      scope: GlossaryModelingScope.designContractsModels,
+                      targetKind: GlossaryTargetKind.designContractEntryName,
+                      domainId: selected.id,
+                      domainName: selected.name,
+                    );
+                    if (check.hasBlockingViolation) {
+                      final v = check.violations.first;
+                      throw FormatException(
+                        'Gouvernance Glossaire : ${v.explanation}'
+                        '${v.canAutoRemediate ? ' Suggestion : « ${v.suggestedReplacement} ».' : ''}',
+                      );
+                    }
+                  }
+                }
               }
-            }
-          }
-        }
-        await widget.controller.updateDomainContracts(selected.id, next);
-      },
-      codeFraction: _codeFraction,
-      onCodeFractionChanged: (value) => setState(() => _codeFraction = value),
+              await widget.controller.updateDomainContracts(selected.id, next);
+            },
+            codeFraction: _codeFraction,
+            onCodeFractionChanged: (value) =>
+                setState(() => _codeFraction = value),
+          ),
+        ),
+      ],
     );
 
     return LayoutBuilder(

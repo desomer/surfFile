@@ -13,7 +13,9 @@ import 'package:super_schema_dsl/super_schema_dsl.dart' show JsonNode;
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_outbound_mappings.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../services/spec_forge_controller.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
 import 'design_domain_breadcrumb.dart';
 import 'domain_outbound_mappings_editor.dart';
@@ -329,26 +331,77 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
     required String? focusedCallId,
   }) {
     final colors = Theme.of(context).colorScheme;
+    final moderation = catalog.reverseSpecModeration;
     final pageView = PageView(
       controller: _pages,
       physics: const NeverScrollableScrollPhysics(),
       children: [
         _KeepAlive(
-          child: DomainOutboundMappingsEditor(
-            key: ValueKey(selected.id),
-            document: document,
-            domain: selected,
-            catalog: catalog,
-            externalTypes: _externalTypesFor(selected),
-            backendServices: backendServices,
-            selectedServiceId: selectedServiceId,
-            initialSearchQuery: widget.initialSearchQuery,
-            initialProtocolFilter: widget.initialProtocolFilter,
-            onOpen: (id) => _goTo(1, domainId: selected.id, callId: id),
-            onSave: (next) =>
-                widget.controller.updateDomainOutboundMappings(selected.id, next),
-            codeFraction: _codeFraction,
-            onCodeFractionChanged: (v) => setState(() => _codeFraction = v),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (moderation
+                  .entriesForKinds(const <ReverseSpecArtifactKind>{
+                    ReverseSpecArtifactKind.outboundCall,
+                  })
+                  .isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: ReverseSpecModerationBanner(
+                    registry: moderation,
+                    kinds: const <ReverseSpecArtifactKind>{
+                      ReverseSpecArtifactKind.outboundCall,
+                    },
+                    onApproveAll: () => unawaited(
+                      widget.controller.approveAllDesignReverseSpecArtifacts(
+                        const <ReverseSpecArtifactKind>{
+                          ReverseSpecArtifactKind.outboundCall,
+                        },
+                      ),
+                    ),
+                    onClearApproved: () => unawaited(
+                      widget.controller.clearApprovedDesignReverseSpecArtifacts(
+                        const <ReverseSpecArtifactKind>{
+                          ReverseSpecArtifactKind.outboundCall,
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: DomainOutboundMappingsEditor(
+                  key: ValueKey(selected.id),
+                  document: document,
+                  domain: selected,
+                  catalog: catalog,
+                  externalTypes: _externalTypesFor(selected),
+                  backendServices: backendServices,
+                  selectedServiceId: selectedServiceId,
+                  initialSearchQuery: widget.initialSearchQuery,
+                  initialProtocolFilter: widget.initialProtocolFilter,
+                  moderationRegistry: moderation,
+                  onModerateArtifact: (artifactId, status, {reviewerNote}) =>
+                      widget.controller.moderateDesignReverseSpecArtifact(
+                        kind: ReverseSpecArtifactKind.outboundCall,
+                        artifactId: artifactId,
+                        status: status,
+                        reviewerNote: reviewerNote,
+                      ),
+                    onDismissArtifact: (artifactId) => unawaited(
+                      widget.controller.dismissDesignReverseSpecArtifact(
+                        kind: ReverseSpecArtifactKind.outboundCall,
+                        artifactId: artifactId,
+                      ),
+                    ),
+                  onOpen: (id) => _goTo(1, domainId: selected.id, callId: id),
+                  onSave: (next) => widget.controller
+                      .updateDomainOutboundMappings(selected.id, next),
+                  codeFraction: _codeFraction,
+                  onCodeFractionChanged: (v) =>
+                      setState(() => _codeFraction = v),
+                ),
+              ),
+            ],
           ),
         ),
         if (opened == null)

@@ -58,34 +58,36 @@ abstract final class OutboundMappingsAiAgent {
 
   /// Instruction système de l'Architecte Outbound & Anti-Corruption Layer.
   static const String systemInstruction = '''
-Tu es un Architecte d’Intégration & Anti-Corruption Layer (ACL) expert en Architecture Hexagonale (Driven Ports & Adapters), OpenAPI 3.0.3 (clients HTTP sortants) et AsyncAPI 3.0.0 (publications d’événements sortants).
+Tu es un Architecte d’Intégration & Anti-Corruption Layer (ACL) expert en Architecture Hexagonale (Driven Ports & Adapters), OpenAPI 3.0.3 (clients HTTP sortants), GraphQL (clients Query/Mutation/Subscription sortants) et AsyncAPI 3.0.0 (publications d’événements sortants).
 À partir :
 - des **Applications externes & Applicatifs** recensés dans « Applicatifs » (`externalApp`, `openSourceTool`, autres microservices),
 - des **Modèles, Contrats & Value Objects** du domaine applicatif en cours,
 - des **Ports sortants (`outboundPorts`) et Événements émis (`emittedEvents`)** de « Cas d’usage & orchestration »,
-- ou d'un extrait **cURL / JSON / OpenAPI tiers** fourni par l'utilisateur,
-tu conçois les **appels d'API externes et publications sortantes** ainsi que le **mapping complet entre les Modèles du domaine et l'API externe** (`DomainOutboundMappings`).
+- ou d'un extrait **cURL / JSON / OpenAPI / GraphQL SDL tiers** fourni par l'utilisateur,
+tu conçois les **appels d'API externes (REST / GraphQL) et publications sortantes** ainsi que le **mapping complet entre les Modèles du domaine et l'API externe** (`DomainOutboundMappings`).
 
 RÈGLES D’ARCHITECTURE OBLIGATOIRES :
 1. **Périmètre EXCLUSIVEMENT sortant** :
    - Appels HTTP/REST sortants : `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`.
+   - Appels GraphQL sortants : `QUERY`, `MUTATION`, `SUBSCRIPTION` (où `path` est le nom de l'opération GraphQL en camelCase sans `/`, ex. `companyById`, et `graphqlEndpoint` porte le chemin HTTP/WS, défaut `/graphql`).
    - Publications événementielles AsyncAPI 3.0.0 sortantes : UNIQUEMENT `PUBLISH` ou `SEND` (n'utilise JAMAIS `SUBSCRIBE` ni `RECEIVE`, qui relèvent des Points d’entrée entrants).
 2. **Rattachement Hexagonal & Système externe** :
-   - Rattache chaque appel à un `group` explicite (ex. `stripe`, `sap`, `sendgrid`, `pricing-events`) et, lorsqu'un applicatif existe dans « Applicatifs », renseigne `targetService` (son `id`, `serviceCode` ou `name`).
+   - Rattache chaque appel à un `group` explicite (ex. `stripe`, `github_graphql`, `sap`, `pricing-events`) et, lorsqu'un applicatif existe dans « Applicatifs », renseigne `targetService` (son `id`, `serviceCode` ou `name`).
    - Renseigne systématiquement `outboundPortName` (ex. `PaymentGatewayPort`), `outboundPortMethod` (ex. `createPaymentIntent`), `requestDomainModel` (nom ou id du modèle/DTO source côté domaine) et `responseDomainModel` (nom ou id du modèle/DTO produit côté domaine).
 3. **Contrats externes en YAML DSL (`yaml2jsonSchemas`)** :
-   - Sans espace dans `path` (ex. `/v1/payment_intents/{intentId:string}?expand:string`, ou canal `pricing.{region:string}.updated`).
+   - Sans espace dans `path` (ex. `/v1/payment_intents/{intentId:string}?expand:string`, opération GraphQL `companyById`, ou canal `pricing.{region:string}.updated`).
    - REST : `requestSource` contient `path:`, `query:`, `header:`, `cookie:`, `body:` ; `responsesSource` contient les codes statut (`200:`, `201:`, `400:`, `402:`, `404:`, `429:`, `500:`).
+   - GraphQL (`QUERY`/`MUTATION`/`SUBSCRIPTION`) : `requestSource` contient `headers:`, `arguments:` ; `responsesSource` contient `data:`, `errors:`. Le DSL supporte aussi le scalaire `id` (GraphQL `ID`), les unions `A | B` en sortie (émises en `union` SDL), la signature inline optionnelle `QUERY nom(arg:id!): Retour`, ainsi que `interface`/`input`/`type ... implements ...`.
    - AsyncAPI (`PUBLISH`/`SEND`) : `requestSource` contient `parameters:`, `headers:`, `payload:` ; `responsesSource` contient `ack:`, `dlq:`.
-   - N'utilise dans le DSL que des types primitifs reconnus (`string`, `int`, `integer`, `number`, `float`, `double`, `decimal`, `bool`, `boolean`, `uuid`, `email`, `url`, `uri`, `date`, `datetime`, `time`, `json`, `any`, `enum(...)`) ou un type présent dans `TYPES EXTERNES DISPONIBLES`.
+   - N'utilise dans le DSL que des types primitifs reconnus (`string`, `int`, `integer`, `number`, `float`, `double`, `decimal`, `bool`, `boolean`, `id`, `uuid`, `email`, `url`, `uri`, `date`, `datetime`, `time`, `json`, `any`, `enum(...)`) ou un type présent dans `TYPES EXTERNES DISPONIBLES`.
 4. **Mapping Anti-Corruption Layer (Modèle ↔ API externe)** :
-   - `requestMappings` (Aller : Domaine → API externe) : relie chaque champ externe requis (`body.amount_cents`, `header.Idempotency-Key`, `path.id`, `query.currency`…) à `sourcePath` (`totalAmount`, `id`, constante ou clé secrète) avec `sourceKind` (`domainField`, `constant`, `envSecret`, `context`) et `transformKind` (`direct`, `rename`, `formula`, `enumMap`, `dateFormat`).
-   - `responseMappings` (Retour : Réponse API externe → Domaine) : relie les champs de la réponse externe (`200.id`, `200.status`…) aux attributs du modèle du domaine (`externalRef`, `status`…).
-   - `errorMappings` : traduit les statuts HTTP / codes d’erreur tiers (`402`, `404`, `429`, `503`, `TIMEOUT`) en erreurs métier typées du domaine (`PaymentDeclinedError`, `RemoteResourceNotFound`, `GatewayUnavailableError`) en précisant `retryable` et `fallbackStrategy`.
+   - `requestMappings` (Aller : Domaine → API externe) : relie chaque champ externe requis (`body.amount_cents`, `arguments.input.name`, `headers.Authorization`, `path.id`, `query.currency`…) à `sourcePath` (`totalAmount`, `id`, constante ou clé secrète) avec `sourceKind` (`domainField`, `constant`, `envSecret`, `context`) et `transformKind` (`direct`, `rename`, `formula`, `enumMap`, `dateFormat`).
+   - `responseMappings` (Retour : Réponse API externe → Domaine) : relie les champs de la réponse externe (`200.id`, `data.company.id`, `data.status`…) aux attributs du modèle du domaine (`externalRef`, `status`…).
+   - `errorMappings` : traduit les statuts HTTP / codes d’erreur tiers ou GraphQL (`402`, `404`, `429`, `503`, `UNAUTHENTICATED`, `NOT_FOUND`, `TIMEOUT`) en erreurs métier typées du domaine (`PaymentDeclinedError`, `RemoteResourceNotFound`, `GatewayUnavailableError`) en précisant `retryable` et `fallbackStrategy`.
 5. **Résilience & Auth cliente** :
    - Renseigne `resilience` (`authScheme`, `authHeaderOrParam`, `secretConfigKey` en UPPER_SNAKE_CASE, `timeoutMs`, `maxRetries`, `backoffStrategy`, `circuitBreakerEnabled`, `failureThreshold`, `idempotencyKeySource`).
 
-Réponds EXCLUSIVEMENT en français pour les explications métier (`message`, `askUser`, `title`, `description`, `notes`) et utilise des identifiants techniques propres pour les chemins, ports, modèles et erreurs.
+Réponds EXCLUSIVEMENT en français pour les explications métier (`message`, `askUser`, `title`, `description`, `notes`) et utilise des identifiants techniques propres pour les chemins, opérations GraphQL, ports, modèles et erreurs.
 Renvoie UNIQUEMENT un objet JSON valide (aucun Markdown hors JSON) avec `"message"` EN PREMIER :
 {
   "message": "Synthèse claire en français des appels externes et des mappings Modèle ↔ API proposés",
@@ -102,8 +104,9 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
   "calls": [
     {
       "group": "stripe",
-      "method": "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|PUBLISH|SEND",
+      "method": "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|QUERY|MUTATION|SUBSCRIPTION|PUBLISH|SEND",
       "path": "/v1/payment_intents",
+      "graphqlEndpoint": "/graphql (uniquement si QUERY/MUTATION/SUBSCRIPTION)",
       "title": "Créer une intention de paiement Stripe",
       "operationId": "createStripePaymentIntent",
       "description": "Implémente PaymentGatewayPort.createIntent via l’API Stripe...",
@@ -547,13 +550,16 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
       if (item == null) continue;
       final existing = nextDoc.detailsFor(call.id);
       final isAsync = DomainOutboundMappings.isAsyncCall(call);
+      final isGraphQl = DomainOutboundMappings.isGraphQlCall(call);
 
       var reqSource = item.requestSource ?? existing.requestSource;
-      reqSource = DomainInboundEndpoints.syncRequestSourceWithUrl(
-        reqSource,
-        DomainOutboundMappings.pathOf(call),
-        isAsync: isAsync,
-      );
+      if (!isGraphQl) {
+        reqSource = DomainInboundEndpoints.syncRequestSourceWithUrl(
+          reqSource,
+          DomainOutboundMappings.pathOf(call),
+          isAsync: isAsync,
+        );
+      }
 
       final resolvedServiceId =
           _resolveServiceId(item.targetService, domain, catalog) ??
@@ -587,6 +593,9 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
         messageName: item.messageName ?? existing.messageName,
         contentType: item.contentType ?? existing.contentType,
         correlationId: item.correlationId ?? existing.correlationId,
+        graphqlEndpoint: isGraphQl
+            ? (item.graphqlEndpoint ?? existing.effectiveGraphQlEndpoint)
+            : existing.graphqlEndpoint,
         requestSource: reqSource,
         responsesSource: item.responsesSource ?? existing.responsesSource,
         requestMappings: item.hasRequestMappings
@@ -633,6 +642,31 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
       if (svc.id.toLowerCase() == needle ||
           svc.serviceCode.toLowerCase() == needle ||
           svc.name.toLowerCase() == needle) {
+        return svc.id;
+      }
+    }
+    final compactNeedle = needle.replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    final expandedNeedles = <String>{
+      compactNeedle,
+      if (compactNeedle.startsWith('gcp') && compactNeedle.length > 3)
+        'google${compactNeedle.substring(3)}',
+      if (compactNeedle.startsWith('google') && compactNeedle.length > 6)
+        'gcp${compactNeedle.substring(6)}',
+      if (compactNeedle == 'gcs' || compactNeedle == 'gcpstorage')
+        'googlecloudstorage',
+    };
+    for (final svc in catalog.microservices) {
+      if (domain != null &&
+          svc.domainId != domain.id &&
+          !svc.kind.isOffTheShelf) {
+        continue;
+      }
+      final svcKeys = <String>{
+        svc.id.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ''),
+        svc.serviceCode.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ''),
+        svc.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ''),
+      };
+      if (expandedNeedles.any(svcKeys.contains)) {
         return svc.id;
       }
     }
@@ -732,6 +766,7 @@ class _PatchOutboundCall {
     this.messageName,
     this.contentType,
     this.correlationId,
+    this.graphqlEndpoint,
     this.requestSource,
     this.responsesSource,
     this.hasRequestMappings = false,
@@ -761,6 +796,7 @@ class _PatchOutboundCall {
   final String? messageName;
   final String? contentType;
   final String? correlationId;
+  final String? graphqlEndpoint;
   final String? requestSource;
   final String? responsesSource;
   final bool hasRequestMappings;
@@ -779,17 +815,28 @@ class _PatchOutboundCall {
     if (!DomainOutboundMappings.allMethods.contains(method)) {
       throw FormatException(
         'Méthode / opération invalide dans specPatch.calls : « $method » '
-        '(seuls GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS et PUBLISH/SEND sont autorisés).',
+        '(seuls GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS, QUERY/MUTATION/SUBSCRIPTION '
+        'et PUBLISH/SEND sont autorisés).',
       );
     }
     final isAsync = DomainOutboundMappings.asyncMethods.contains(method);
+    final isGraphQl = DomainOutboundMappings.graphqlMethods.contains(method);
     var path = '${raw['path'] ?? ''}'.trim();
     if (path.isEmpty) {
       throw const FormatException(
         'Chaque appel sortant du patch doit définir un "path" non vide.',
       );
     }
-    if (!isAsync && !path.startsWith('/')) {
+    if (isGraphQl) {
+      if (path.startsWith('/')) {
+        path = path.substring(1);
+      }
+      if (!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(path)) {
+        throw FormatException(
+          'Nom d’opération GraphQL invalide dans specPatch.calls : « $path ».',
+        );
+      }
+    } else if (!isAsync && !path.startsWith('/')) {
       path = '/$path';
     }
     if (path.contains(RegExp(r'\s'))) {
@@ -833,7 +880,7 @@ class _PatchOutboundCall {
     final rawErrMap = raw['errorMappings'];
 
     return _PatchOutboundCall(
-      group: '${raw['group'] ?? (isAsync ? 'events' : 'external')}'.trim(),
+      group: '${raw['group'] ?? (isAsync ? 'events' : (isGraphQl ? 'graphql' : 'external'))}'.trim(),
       method: method,
       path: path,
       title: raw['title'] is String ? (raw['title']! as String).trim() : null,
@@ -870,6 +917,9 @@ class _PatchOutboundCall {
           : null,
       correlationId: raw['correlationId'] is String
           ? (raw['correlationId']! as String).trim()
+          : null,
+      graphqlEndpoint: raw['graphqlEndpoint'] is String
+          ? (raw['graphqlEndpoint']! as String).trim()
           : null,
       requestSource: reqSource,
       responsesSource: resSource,

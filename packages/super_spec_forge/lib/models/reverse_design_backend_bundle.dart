@@ -13,8 +13,26 @@ import 'domain_contracts.dart';
 import 'domain_inbound_endpoints.dart';
 import 'domain_layer_spec.dart';
 import 'domain_outbound_mappings.dart';
+import 'reverse_spec_moderation.dart';
 import 'usecase_orchestration_spec.dart';
 import 'value_object_spec.dart';
+
+/// Métadonnées de provenance (`assessment` + `evidenceRefs`) extraites par
+/// l'audit Reverse Design pour un artefact (ex. Use Case CQRS ou Saga).
+@immutable
+class ReverseDesignArtifactProvenance {
+  /// Crée une fiche de provenance immuable.
+  ReverseDesignArtifactProvenance({
+    this.assessment = ReverseSpecAssessment.observed,
+    List<String> evidenceRefs = const <String>[],
+  }) : evidenceRefs = List<String>.unmodifiable(evidenceRefs);
+
+  /// Niveau de certitude de l'audit (`observed`, `inferred`, `documentedOnly`).
+  final ReverseSpecAssessment assessment;
+
+  /// Références de preuves source (`fichier:lignes` ou symbole).
+  final List<String> evidenceRefs;
+}
 
 /// Métadonnées globales d'un audit Reverse Design API Backend.
 @immutable
@@ -127,6 +145,7 @@ class ReverseDesignBackendValueObjectEntry {
   const ReverseDesignBackendValueObjectEntry({
     required this.spec,
     this.scope = ValueObjectScope.domain,
+    this.assessment = ReverseSpecAssessment.observed,
     this.evidenceRefs = const <String>[],
   });
 
@@ -135,6 +154,9 @@ class ReverseDesignBackendValueObjectEntry {
 
   /// Portée cible (`shared` pour Shared Kernel, `domain` pour le domaine applicatif).
   final ValueObjectScope scope;
+
+  /// Niveau de certitude issu de l'audit source.
+  final ReverseSpecAssessment assessment;
 
   /// Références de fichiers source prouvant ce Value Object.
   final List<String> evidenceRefs;
@@ -152,6 +174,7 @@ class ReverseDesignBackendContractEntry {
     this.version = '0.0.1',
     required this.object,
     this.domainLayer,
+    this.assessment = ReverseSpecAssessment.observed,
     List<BusinessRuleSpec> businessRules = const <BusinessRuleSpec>[],
     List<String> evidenceRefs = const <String>[],
   }) : businessRules = List<BusinessRuleSpec>.unmodifiable(businessRules),
@@ -178,6 +201,9 @@ class ReverseDesignBackendContractEntry {
   /// Spécification optionnelle de la couche Domain Hexagonale (pour `model`/`part`).
   final HexagonalDomainLayerSpec? domainLayer;
 
+  /// Niveau de certitude issu de l'audit source.
+  final ReverseSpecAssessment assessment;
+
   /// Règles de gestion (`RG-xxx`) rattachées à ce modèle.
   final List<BusinessRuleSpec> businessRules;
 
@@ -202,6 +228,7 @@ class ReverseDesignBackendOutboundCallEntry {
     this.outboundPortMethod = '',
     this.targetService = '',
     this.mappingsCount = 0,
+    this.assessment = ReverseSpecAssessment.observed,
     required Map<String, Object?> rawPatchItem,
     List<String> evidenceRefs = const <String>[],
   }) : rawPatchItem = Map<String, Object?>.unmodifiable(rawPatchItem),
@@ -231,6 +258,9 @@ class ReverseDesignBackendOutboundCallEntry {
   /// Nombre total de règles ACL (`requestMappings` + `responseMappings` + `errorMappings`).
   final int mappingsCount;
 
+  /// Niveau de certitude issu de l'audit source.
+  final ReverseSpecAssessment assessment;
+
   /// Objet JSON prêt à être fusionné via `OutboundMappingsAiAgent.applyPatch`.
   final Map<String, Object?> rawPatchItem;
 
@@ -239,6 +269,9 @@ class ReverseDesignBackendOutboundCallEntry {
 
   /// Indique s'il s'agit d'une publication AsyncAPI sortante (`PUBLISH` / `SEND`).
   bool get isAsync => DomainOutboundMappings.asyncMethods.contains(method);
+
+  /// Indique s'il s'agit d'un appel GraphQL sortant (`QUERY` / `MUTATION` / `SUBSCRIPTION`).
+  bool get isGraphQl => DomainOutboundMappings.graphqlMethods.contains(method);
 }
 
 /// Point d'entrée entrant issu de `inbound-endpoints.json` (format compatible
@@ -253,6 +286,7 @@ class ReverseDesignBackendInboundEndpointEntry {
     this.title = '',
     this.operationId = '',
     this.security = '',
+    this.assessment = ReverseSpecAssessment.observed,
     required Map<String, Object?> rawPatchItem,
     List<String> evidenceRefs = const <String>[],
   }) : rawPatchItem = Map<String, Object?>.unmodifiable(rawPatchItem),
@@ -276,6 +310,9 @@ class ReverseDesignBackendInboundEndpointEntry {
   /// Schéma de sécurité (`bearerAuth`, `public`, etc.).
   final String security;
 
+  /// Niveau de certitude issu de l'audit source.
+  final ReverseSpecAssessment assessment;
+
   /// Objet JSON prêt à être fusionné via `InboundEndpointsAiAgent.applyPatch`.
   final Map<String, Object?> rawPatchItem;
 
@@ -284,6 +321,9 @@ class ReverseDesignBackendInboundEndpointEntry {
 
   /// Indique s'il s'agit d'un consommateur AsyncAPI entrant (`SUBSCRIBE`/`RECEIVE`).
   bool get isAsync => DomainInboundEndpoints.asyncMethods.contains(method);
+
+  /// Indique s'il s'agit d'une opération GraphQL entrante (`QUERY`/`MUTATION`/`SUBSCRIPTION`).
+  bool get isGraphQl => DomainInboundEndpoints.graphqlMethods.contains(method);
 }
 
 /// Bundle complet chargé pour le wizard **Reverse Design — API Backend**,
@@ -303,6 +343,10 @@ class ReverseDesignBackendBundle {
     List<ReverseDesignBackendOutboundCallEntry> outboundCalls =
         const <ReverseDesignBackendOutboundCallEntry>[],
     UseCaseOrchestrationSpec? orchestration,
+    Map<String, ReverseDesignArtifactProvenance> useCaseProvenanceById =
+        const <String, ReverseDesignArtifactProvenance>{},
+    Map<String, ReverseDesignArtifactProvenance> sagaProvenanceById =
+        const <String, ReverseDesignArtifactProvenance>{},
     List<ReverseDesignBackendInboundEndpointEntry> inboundEndpoints =
         const <ReverseDesignBackendInboundEndpointEntry>[],
     List<ReverseDesignBackendOpenQuestion> openQuestions =
@@ -319,6 +363,14 @@ class ReverseDesignBackendBundle {
          outboundCalls,
        ),
        orchestration = orchestration ?? UseCaseOrchestrationSpec.empty,
+       useCaseProvenanceById =
+           Map<String, ReverseDesignArtifactProvenance>.unmodifiable(
+             useCaseProvenanceById,
+           ),
+       sagaProvenanceById =
+           Map<String, ReverseDesignArtifactProvenance>.unmodifiable(
+             sagaProvenanceById,
+           ),
        inboundEndpoints =
            List<ReverseDesignBackendInboundEndpointEntry>.unmodifiable(
              inboundEndpoints,
@@ -348,6 +400,12 @@ class ReverseDesignBackendBundle {
 
   /// 4. Cas d'usage & orchestration (Cartographie, Use Cases CQRS & Sagas).
   final UseCaseOrchestrationSpec orchestration;
+
+  /// Provenance (`assessment` + `evidenceRefs`) indexée par `ApplicationUseCaseSpec.id`.
+  final Map<String, ReverseDesignArtifactProvenance> useCaseProvenanceById;
+
+  /// Provenance (`assessment` + `evidenceRefs`) indexée par `OrchestrationSagaSpec.id`.
+  final Map<String, ReverseDesignArtifactProvenance> sagaProvenanceById;
 
   /// 5. Points d'entrée entrants (Routes REST & consommateurs AsyncAPI).
   final List<ReverseDesignBackendInboundEndpointEntry> inboundEndpoints;
@@ -381,11 +439,20 @@ class ReverseDesignBackendBundle {
     (sum, call) => sum + call.mappingsCount,
   );
 
-  /// Nombre d'endpoints entrants REST (hors AsyncAPI).
-  int get inboundRestCount => inboundEndpoints.where((e) => !e.isAsync).length;
+  /// Nombre d'endpoints entrants REST (hors AsyncAPI et GraphQL).
+  int get inboundRestCount =>
+      inboundEndpoints.where((e) => !e.isAsync && !e.isGraphQl).length;
+
+  /// Nombre d'opérations entrantes GraphQL (`QUERY`/`MUTATION`/`SUBSCRIPTION`).
+  int get inboundGraphQlCount =>
+      inboundEndpoints.where((e) => e.isGraphQl).length;
 
   /// Nombre de canaux entrants AsyncAPI (`SUBSCRIBE`/`RECEIVE`).
   int get inboundAsyncCount => inboundEndpoints.where((e) => e.isAsync).length;
+
+  /// Nombre d'opérations sortantes GraphQL (`QUERY`/`MUTATION`/`SUBSCRIPTION`).
+  int get outboundGraphQlCount =>
+      outboundCalls.where((c) => c.isGraphQl).length;
 
   /// Nombre total d'artefacts importables dans les 5 assistants backend.
   int get totalArtifactsCount =>

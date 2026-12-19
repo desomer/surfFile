@@ -34,11 +34,13 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
   String? _objectFilter;
 
   @override
-  Widget build(BuildContext context) {
-    final project = widget.controller.project;
-    if (project == null) return const SizedBox.shrink();
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller,
+    builder: (context, _) {
+      final project = widget.controller.project;
+      if (project == null) return const SizedBox.shrink();
 
-    final focusedRuleRef = widget.controller.focusedBusinessRuleId?.trim();
+      final focusedRuleRef = widget.controller.focusedBusinessRuleId?.trim();
     BusinessRuleSpec? focusedRule;
     if (focusedRuleRef != null && focusedRuleRef.isNotEmpty) {
       final needle = focusedRuleRef.toLowerCase();
@@ -189,6 +191,10 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                   .approveAllReverseSpecArtifacts(const {
                     ReverseSpecArtifactKind.businessRule,
                   }),
+              onClearApproved: () => widget.controller
+                  .clearApprovedReverseSpecArtifacts(const {
+                    ReverseSpecArtifactKind.businessRule,
+                  }),
               onOpenAuditReport: project.reverseSpecAuditReport == null
                   ? null
                   : () => showReverseSpecAuditReportDialog(
@@ -230,6 +236,19 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                       SpecWizardNotions.rulesFormalClauses,
                                 );
                             final isFocused = focusedRule?.id == rule.id;
+                            final clauses = <(_RuleClauseKind, String)>[
+                              if (rule.trigger.isNotEmpty)
+                                (_RuleClauseKind.trigger, rule.trigger),
+                              if (rule.condition.isNotEmpty)
+                                (_RuleClauseKind.condition, rule.condition),
+                              if (rule.effect.isNotEmpty)
+                                (_RuleClauseKind.effect, rule.effect),
+                              if (rule.errorMessage.isNotEmpty)
+                                (
+                                  _RuleClauseKind.errorMessage,
+                                  rule.errorMessage,
+                                ),
+                            ];
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 10),
                               child: SpecFocusHighlight(
@@ -246,7 +265,7 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                       ? colors.primaryContainer.withValues(
                                           alpha: 0.22,
                                         )
-                                      : null,
+                                      : colors.surfaceContainerLow,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                     side: BorderSide(
@@ -400,28 +419,18 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                     ],
                                   ),
                                 ],
-                                if (cardShowClauses) ...[
-                                  const SizedBox(height: 6),
-                                  if (rule.trigger.isNotEmpty)
+                                if (cardShowClauses && clauses.isNotEmpty) ...[
+                                  const SizedBox(height: 10),
+                                  for (var i = 0; i < clauses.length; i++) ...[
+                                    if (i > 0) const SizedBox(height: 6),
                                     _RuleClause(
-                                      label: 'Quand',
-                                      value: rule.trigger,
+                                      key: ValueKey(
+                                        'rule-clause-${rule.id}-${clauses[i].$1.name}',
+                                      ),
+                                      kind: clauses[i].$1,
+                                      value: clauses[i].$2,
                                     ),
-                                  if (rule.condition.isNotEmpty)
-                                    _RuleClause(
-                                      label: 'Si',
-                                      value: rule.condition,
-                                    ),
-                                  if (rule.effect.isNotEmpty)
-                                    _RuleClause(
-                                      label: 'Alors',
-                                      value: rule.effect,
-                                    ),
-                                  if (rule.errorMessage.isNotEmpty)
-                                    _RuleClause(
-                                      label: 'Message',
-                                      value: rule.errorMessage,
-                                    ),
+                                  ],
                                 ],
                                 if (cardIsExpert) ...[
                                   const SizedBox(height: 6),
@@ -450,7 +459,8 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
         ),
       ],
     );
-  }
+    },
+  );
 
   Future<void> _editRuleDialog(
     BuildContext context,
@@ -713,28 +723,110 @@ class _RuleDetailButton extends StatelessWidget {
   }
 }
 
-class _RuleClause extends StatelessWidget {
-  const _RuleClause({required this.label, required this.value});
+enum _RuleClauseKind {
+  trigger('Quand'),
+  condition('Si'),
+  effect('Alors'),
+  errorMessage('Message');
+
+  const _RuleClauseKind(this.label);
 
   final String label;
+
+  (Color bg, Color fg) colors(ColorScheme scheme) {
+    final isDark = scheme.brightness == Brightness.dark;
+    return switch (this) {
+      _RuleClauseKind.trigger => (
+        isDark ? const Color(0xFF4E342E) : const Color(0xFFFFF3E0),
+        isDark ? const Color(0xFFFFCC80) : const Color(0xFFE65100),
+      ),
+      _RuleClauseKind.condition => (
+        isDark ? const Color(0xFF1E3A5F) : const Color(0xFFE3F2FD),
+        isDark ? const Color(0xFF90CAF9) : const Color(0xFF0D47A1),
+      ),
+      _RuleClauseKind.effect => (
+        isDark ? const Color(0xFF1B4332) : const Color(0xFFE8F5E9),
+        isDark ? const Color(0xFFA5D6A7) : const Color(0xFF1B5E20),
+      ),
+      _RuleClauseKind.errorMessage => (
+        scheme.errorContainer,
+        scheme.onErrorContainer,
+      ),
+    };
+  }
+}
+
+class _RuleClause extends StatelessWidget {
+  const _RuleClause({
+    required this.kind,
+    required this.value,
+    super.key,
+  });
+
+  final _RuleClauseKind kind;
   final String value;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: RichText(
-        text: TextSpan(
-          style: theme.textTheme.bodySmall,
-          children: [
-            TextSpan(
-              text: '$label : ',
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            TextSpan(text: value),
-          ],
+    final colors = theme.colorScheme;
+    final (badgeBg, badgeFg) = kind.colors(colors);
+
+    Widget buildBadge({bool alignColumn = false}) => Container(
+      constraints: alignColumn ? const BoxConstraints(minWidth: 76) : null,
+      alignment: alignColumn ? Alignment.center : null,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: badgeBg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        kind.label,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: badgeFg,
+          fontWeight: FontWeight.w700,
         ),
+      ),
+    );
+
+    final valueText = Text(
+      value,
+      style: theme.textTheme.bodyMedium?.copyWith(height: 1.35),
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 420) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                buildBadge(alignColumn: true),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: valueText,
+                  ),
+                ),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              buildBadge(),
+              const SizedBox(height: 4),
+              valueText,
+            ],
+          );
+        },
       ),
     );
   }

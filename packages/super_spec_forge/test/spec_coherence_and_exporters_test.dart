@@ -1051,6 +1051,162 @@ erDiagram
     );
 
     test(
+      'JsonSchemaSeedFixer et BusinessObjectExamplesBuilder réparent automatiquement les motifs regex complexes (alternances, hex64, quantificateurs, anyOf/\$ref)',
+      () {
+        const patterns = <String, String>{
+          'visualCode': r'^(\d{3}|RS\d{5})$',
+          'fileChecksum': r'^[a-f0-9]{64}$',
+          'orderId': r'^((II|OS)-\d{7}|(CH|MT|AP)-\d{8})$',
+          'batchRef': r'^SYN01\d{4}(FABIP|AVBIP)\d{6}$',
+          'phone': r'^\+?\d{10,15}$',
+          'docRef':
+              r'^(C-\d{7}|Q-\d{6}|F-\d{6,7}|A-\d{7}|B-\d{7}|O-\d{8}|OS-\d{8})$',
+          'token': r'^[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$',
+          'vat': r'^[A-Z]{2}[0-9A-Z]{2,12}$',
+          'safeName': r'^[^/\\]+$',
+        };
+
+        final schema = <String, Object?>{
+          r'$schema': 'https://json-schema.org/draft/2020-12/schema',
+          r'$defs': <String, Object?>{
+            'NestedCheck': <String, Object?>{
+              'type': 'object',
+              'required': <String>['visualCode'],
+              'properties': <String, Object?>{
+                'visualCode': <String, Object?>{
+                  'type': 'string',
+                  'pattern': patterns['visualCode'],
+                },
+              },
+            },
+          },
+          'type': 'object',
+          'required': <String>['items'],
+          'properties': <String, Object?>{
+            'items': <String, Object?>{
+              'type': 'array',
+              'items': <String, Object?>{
+                'type': 'object',
+                'required': <String>[...patterns.keys, 'nested'],
+                'properties': <String, Object?>{
+                  for (final entry in patterns.entries)
+                    entry.key: <String, Object?>{
+                      'type': 'string',
+                      'pattern': entry.value,
+                    },
+                  'nested': <String, Object?>{
+                    'anyOf': <Object?>[
+                      <String, Object?>{'type': 'null'},
+                      <String, Object?>{r'$ref': r'#/$defs/NestedCheck'},
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        };
+
+        final brokenSeed = jsonEncode(<String, Object?>{
+          'items': [
+            for (var i = 0; i < 5; i++)
+              <String, Object?>{
+                for (final key in patterns.keys) key: 'INVALID-$i',
+                'nested': <String, Object?>{'visualCode': 'FUL-2026-00$i'},
+              },
+          ],
+        });
+
+        final fixResult = JsonSchemaSeedFixer.fix(brokenSeed, schema);
+        expect(fixResult.syntaxError, isNull);
+        expect(
+          fixResult.isValid,
+          isTrue,
+          reason: fixResult.validation?.formatSummary(),
+        );
+        expect(fixResult.validation!.issues, isEmpty);
+
+        // Vérifie aussi que BusinessObjectExamplesBuilder génère directement 0 erreur
+        // sur un modèle synchronisé avec des attributs portant ces mêmes motifs regex.
+        final base = buildSampleProject();
+        final project = base.copyWith(
+          businessObjects: [
+            BusinessObjectSpec(
+              id: 'obj_enh',
+              name: 'Commande enrichissement',
+              technicalName: 'EnhancementOrder',
+              attributes: [
+                BusinessAttribute(
+                  id: 'a_order_id',
+                  name: 'orderId',
+                  type: BusinessAttributeType.string,
+                  required: true,
+                  schemaConstraints: JsonSchemaConstraints(
+                    pattern: patterns['orderId']!,
+                  ),
+                ),
+                BusinessAttribute(
+                  id: 'a_checksum',
+                  name: 'fileChecksum',
+                  type: BusinessAttributeType.string,
+                  required: true,
+                  schemaConstraints: JsonSchemaConstraints(
+                    pattern: patterns['fileChecksum']!,
+                    minLength: 64,
+                    maxLength: 64,
+                  ),
+                ),
+                BusinessAttribute(
+                  id: 'a_visual',
+                  name: 'visualCode',
+                  type: BusinessAttributeType.string,
+                  required: true,
+                  schemaConstraints: JsonSchemaConstraints(
+                    pattern: patterns['visualCode']!,
+                  ),
+                ),
+                BusinessAttribute(
+                  id: 'a_schema_version',
+                  name: 'schema_version',
+                  type: BusinessAttributeType.integer,
+                  required: true,
+                  defaultValue: '4',
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final preview = SpecSuperDesignerExporter.buildRepositoryPreview(
+          project,
+          project.businessObjects.single,
+        );
+        final previewValidation = JsonSchemaValidator.validate(
+          preview.seed,
+          preview.schema,
+        );
+        expect(
+          previewValidation.isValid,
+          isTrue,
+          reason: previewValidation.formatSummary(),
+        );
+        final firstSeedRow =
+            (preview.seed['enhancement_orders'] as List).single as Map;
+        expect(firstSeedRow['schema_version'], 4);
+
+        final bundles = BusinessObjectExamplesBuilder.buildAll(
+          project,
+          exampleCount: 5,
+        );
+        expect(bundles, hasLength(1));
+        expect(
+          bundles.single.validation.isValid,
+          isTrue,
+          reason: bundles.single.validation.formatSummary(),
+        );
+      },
+    );
+
+    test(
       'SpecMarkdownExporter.buildBusinessObjectsMermaidMarkdown génère erDiagram (PK/FK/UK, listes, relations) et stateDiagram-v2',
       () async {
         final base = buildSampleProject();

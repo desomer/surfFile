@@ -839,6 +839,17 @@ void main() {
         controller.project!.activeFeature.reverseSpecModeration.pendingCount,
         0,
       );
+
+      // Retirer les validés supprime le bandeau et les badges validés
+      await tester.tap(
+        find.byKey(const ValueKey('reverse-mod-clear-approved')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('reverse-mod-banner-businessRule')),
+        findsNothing,
+      );
+      expect(find.byType(ReverseSpecModerationBadge), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1442,6 +1453,54 @@ void main() {
       expect(find.textContaining('src/legacy'), findsOneWidget);
       expect(find.textContaining('src/profiles'), findsNothing);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'ReverseSpecBusinessRule.fromJson resolves alias keys and derives readable title instead of technical id/slug',
+    () {
+      // 1. Titre omis : synthétisé depuis description (<= 20 mots) plutôt que rg-fab-08
+      final missingTitle = ReverseSpecBusinessRule.fromJson(<String, Object?>{
+        'id': 'rg-fab-08',
+        'code': 'RG-008',
+        'description':
+            'Toute commande taguée #CANCELLED ou #CANCEL_REQUESTED est ignorée sans erreur lors de la mise en fabrication. Une commande sans carte passe directement à #MANUFACTURED.',
+      });
+      expect(missingTitle.title, isNot('rg-fab-08'));
+      expect(missingTitle.title, isNot('RG-008'));
+      expect(
+        missingTitle.title,
+        contains('Toute commande taguée #CANCELLED'),
+      );
+      expect(
+        missingTitle.title.split(RegExp(r'\s+')).length,
+        lessThanOrEqualTo(21),
+      );
+
+      // 2. Titre égal au slug id (ex. title: "rg-fab-09") : repli sur description
+      final slugTitle = ReverseSpecBusinessRule.fromJson(<String, Object?>{
+        'id': 'rg-fab-09',
+        'code': 'RG-009',
+        'title': 'rg-fab-09',
+        'description':
+            'Le fichier TXT généré est chiffré avec la clé PGP récupérée depuis GCP Secret Manager puis déposé sous l’extension .enc dans les deux buckets GCS.',
+      });
+      expect(
+        slugTitle.title,
+        'Le fichier TXT généré est chiffré avec la clé PGP récupérée depuis GCP Secret Manager puis déposé sous l’extension .enc…',
+      );
+
+      // 3. Alias 'statement' / 'name' reconnu directement
+      final aliasTitle = ReverseSpecBusinessRule.fromJson(<String, Object?>{
+        'id': 'rg-fab-10',
+        'code': 'RG-010',
+        'statement': 'Passage de la vente en statut livré à réception de shipping.completed',
+        'description': 'Détail complet.',
+      });
+      expect(
+        aliasTitle.title,
+        'Passage de la vente en statut livré à réception de shipping.completed',
+      );
     },
   );
 }

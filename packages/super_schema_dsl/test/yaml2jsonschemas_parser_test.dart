@@ -529,6 +529,53 @@ Payment:
     expect(() => parser.parse('when: {}'), throwsFormatException);
   });
 
+  test('parses GraphQL operations (QUERY/MUTATION/SUBSCRIPTION) without conflicting with REST query section', () {
+    final roots = parser.parse('''
+graphql:
+  QUERY companyById:
+  MUTATION createCompany:
+  SUBSCRIPTION companyUpdated:
+rest:
+  GET /companies:
+    query:
+      limit: int = 20
+''');
+    final gqlGroup = roots.first;
+    expect(gqlGroup.name, 'graphql');
+    expect(gqlGroup.children, hasLength(3));
+
+    final q = gqlGroup.children[0];
+    expect(q.type, Yaml2JsonSchemasParser.endpointType);
+    expect(q.properties['method'], 'QUERY');
+    expect(q.properties['path'], 'companyById');
+    expect(q.properties['protocol'], 'graphql');
+
+    final m = gqlGroup.children[1];
+    expect(m.type, Yaml2JsonSchemasParser.endpointType);
+    expect(m.properties['method'], 'MUTATION');
+    expect(m.properties['path'], 'createCompany');
+    expect(m.properties['protocol'], 'graphql');
+
+    final s = gqlGroup.children[2];
+    expect(s.type, Yaml2JsonSchemasParser.endpointType);
+    expect(s.properties['method'], 'SUBSCRIPTION');
+    expect(s.properties['path'], 'companyUpdated');
+    expect(s.properties['protocol'], 'graphql');
+
+    // REST query: section remains a regular object section, not a GraphQL operation.
+    final restEp = roots[1].children.single;
+    expect(restEp.properties['protocol'], isNull);
+    expect(restEp.children.single.name, 'query');
+    expect(restEp.children.single.type, Yaml2JsonSchemasParser.objectType);
+
+    // Patching keeps stable IDs.
+    final model = parser.model('gql', 'QUERY companyById:\n');
+    final initialId = model.nodes.single.id;
+    parser.patch(model, 'QUERY companyById:\nMUTATION createCompany:\n');
+    expect(model.nodes.first.id, initialId);
+    expect(model.nodes[1].properties['protocol'], 'graphql');
+  });
+
   test('accepts OpenAPI HTTP status range keys such as 4xx and 5XX', () {
     final roots = parser.parse('''
 200:
@@ -794,5 +841,123 @@ SEND invoices.issued:
       at(asyncNodes, 'RECEIVE payments.authorized').properties['protocol'],
       'asyncapi',
     );
+  });
+
+  test('supports id primitive, inline GraphQL operation signatures, and interface/input/implements definitions', () {
+    final nodes = parser.parse('''
+interface Node:
+  id: id!
+
+interface Timestamped:
+  createdAt: datetime!
+
+type Company implements Node, Timestamped:
+  id: id!
+  name: string!
+  createdAt: datetime!
+
+input CreateCompanyInput:
+  name: string!
+
+graphql:
+  QUERY companyById(id:id!, includeArchived:bool=false): Company?
+  MUTATION createCompany(input:CreateCompanyInput!, tags[]:string!): Company!
+  SUBSCRIPTION companyUpdated(companyId:id!): Company | NotFoundError
+''');
+
+    final nodeIface = at(nodes, 'Node');
+    expect(nodeIface.type, Yaml2JsonSchemasParser.objectType);
+    expect(nodeIface.properties['kind'], 'interface');
+    expect(at(nodes, 'Node.id').type, 'id');
+    expect(at(nodes, 'Node.id').properties['required'], true);
+
+    final company = at(nodes, 'Company');
+    expect(company.type, Yaml2JsonSchemasParser.objectType);
+    expect(company.properties['kind'], 'type');
+    expect(company.properties['implements'], ['Node', 'Timestamped']);
+
+    final inputDef = at(nodes, 'CreateCompanyInput');
+    expect(inputDef.type, Yaml2JsonSchemasParser.objectType);
+    expect(inputDef.properties['kind'], 'input');
+
+    final gqlGroup = at(nodes, 'graphql');
+    expect(gqlGroup.children, hasLength(3));
+
+    final queryNode = gqlGroup.children[0];
+    expect(queryNode.type, Yaml2JsonSchemasParser.endpointType);
+    expect(queryNode.properties['method'], 'QUERY');
+    expect(queryNode.properties['path'], 'companyById');
+    expect(queryNode.properties['protocol'], 'graphql');
+    expect(queryNode.properties['returns'], 'Company?');
+    expect(queryNode.properties['args'], [
+      {'name': 'id', 'type': 'id!'},
+      {'name': 'includeArchived', 'type': 'bool = false'},
+    ]);
+
+    final mutationNode = gqlGroup.children[1];
+    expect(mutationNode.properties['path'], 'createCompany');
+    expect(mutationNode.properties['returns'], 'Company!');
+    expect(mutationNode.properties['args'], [
+      {'name': 'input', 'type': 'CreateCompanyInput!'},
+      {'name': 'tags', 'type': 'string[]!'},
+    ]);
+
+    final subNode = gqlGroup.children[2];
+    expect(subNode.properties['returns'], 'Company | NotFoundError');
+
+    final parsedOp = Yaml2JsonSchemasParser.parseGraphQlOperation(
+      queryNode.name,
+      returnType: queryNode.properties['returns'] as String?,
+    );
+    expect(parsedOp.method, 'QUERY');
+    expect(parsedOp.name, 'companyById');
+    expect(parsedOp.returnType, 'Company?');
+    expect(parsedOp.arguments.map((a) => a.toString()), [
+      'id: id!',
+      'includeArchived: bool = false',
+    ]);
+
+    // Field named "type" or "input" inside an object keeps working normally.
+    final normalObj = parser.parse('''
+Event:
+  type: string!
+  input: string
+''');
+    expect(at(normalObj, 'Event.type').type, 'string');
+    expect(at(normalObj, 'Event.input').type, 'string');
+
+    // Validation errors: unknown interface, input implements, invalid inline args/return.
+    expect(
+      () => parser.parse('type Broken implements UnknownIface:\n  id: id!\n'),
+      throwsFormatException,
+    );
+    expect(
+      () => parser.parse('interface Node:\n  id: id!\ninput Bad implements Node:\n  id: id!\n'),
+      throwsFormatException,
+    );
+    expect(
+      () => parser.parse('QUERY bad(123invalid): string\n'),
+      throwsFormatException,
+    );
+    expect(
+      () => parser.parse('QUERY bad: 123!!!\n'),
+      throwsFormatException,
+    );
+
+    // Patching preserves stable IDs while recalculating kind/implements/args/returns.
+    final model = parser.model(
+      'gql_sdl',
+      'interface Node:\n  id: id!\ntype Company implements Node:\n  id: id!\nQUERY companyById(id:id!): Company?\n',
+    );
+    final companyId = model.nodes[1].id;
+    final queryId = model.nodes[2].id;
+    parser.patch(
+      model,
+      'interface Node:\n  id: id!\ninterface Auditable:\n  updatedAt: datetime\ntype Company implements Node, Auditable:\n  id: id!\nQUERY companyById(id:id!, includeArchived:bool=false): Company!\n',
+    );
+    expect(model.nodes[2].id, companyId);
+    expect(model.nodes[2].properties['implements'], ['Node', 'Auditable']);
+    expect(model.nodes[3].id, queryId);
+    expect(model.nodes[3].properties['returns'], 'Company!');
   });
 }

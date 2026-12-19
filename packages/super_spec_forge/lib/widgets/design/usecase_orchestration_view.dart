@@ -15,6 +15,7 @@ import 'package:super_container_layout/super_container_layout.dart'
 
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/usecase_orchestration_spec.dart';
@@ -22,7 +23,9 @@ import '../../services/design_evolution_analyzer.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_focus_highlight.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'contract_entry_view.dart'
@@ -946,6 +949,34 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                 ],
         ),
         const Divider(height: 1),
+        if (widget.controller.domainCatalog.reverseSpecModeration
+            .entriesForKinds(const <ReverseSpecArtifactKind>{
+              ReverseSpecArtifactKind.useCaseOrchestration,
+            })
+            .isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: ReverseSpecModerationBanner(
+              registry: widget.controller.domainCatalog.reverseSpecModeration,
+              kinds: const <ReverseSpecArtifactKind>{
+                ReverseSpecArtifactKind.useCaseOrchestration,
+              },
+              onApproveAll: () => unawaited(
+                widget.controller.approveAllDesignReverseSpecArtifacts(
+                  const <ReverseSpecArtifactKind>{
+                    ReverseSpecArtifactKind.useCaseOrchestration,
+                  },
+                ),
+              ),
+              onClearApproved: () => unawaited(
+                widget.controller.clearApprovedDesignReverseSpecArtifacts(
+                  const <ReverseSpecArtifactKind>{
+                    ReverseSpecArtifactKind.useCaseOrchestration,
+                  },
+                ),
+              ),
+            ),
+          ),
         Expanded(
           child: visibleUseCases.isEmpty
               ? _EmptyTabPlaceholder(
@@ -962,17 +993,52 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                   separatorBuilder: (_, _) => const SizedBox(height: 14),
                   itemBuilder: (context, index) {
                     final uc = visibleUseCases[index];
+                    final highlightTarget =
+                        widget.controller.focusHighlightTargetKey;
+                    final highlightRevision =
+                        widget.controller.focusHighlightRevision;
+                    final isHighlightedUseCase =
+                        highlightTarget == 'usecase:${uc.id}';
                     final ucEvolution = domainEvolution.useCases[uc.id];
                     final ucSpecRefDrifts =
                         specDriftReport?.driftsForUseCase(uc.id) ??
                         const <LinkedSpecRefDrift>[];
-                    return _UseCaseCard(
-                      key: ValueKey('usecase-card-${uc.id}'),
-                      useCase: uc,
-                      theme: theme,
-                      colors: colors,
-                      isAiBusy: widget.controller.isSending,
-                      expanded: !_collapsedUseCaseIds.contains(uc.id),
+                    final ucModeration = widget
+                        .controller
+                        .domainCatalog
+                        .reverseSpecModeration
+                        .entryFor(
+                          ReverseSpecArtifactKind.useCaseOrchestration,
+                          uc.id,
+                        );
+                    return SpecFocusHighlight(
+                      key: ValueKey('spec-focus-highlight-usecase-${uc.id}'),
+                      active: isHighlightedUseCase,
+                      revision: highlightRevision,
+                      borderRadius: 12,
+                      child: _UseCaseCard(
+                        key: ValueKey('usecase-card-${uc.id}'),
+                        useCase: uc,
+                        theme: theme,
+                        colors: colors,
+                        isAiBusy: widget.controller.isSending,
+                        expanded:
+                            isHighlightedUseCase ||
+                            !_collapsedUseCaseIds.contains(uc.id),
+                      moderationEntry: ucModeration,
+                      onModerate: (status, {reviewerNote}) => widget.controller
+                          .moderateDesignReverseSpecArtifact(
+                            kind: ReverseSpecArtifactKind.useCaseOrchestration,
+                            artifactId: uc.id,
+                            status: status,
+                            reviewerNote: reviewerNote,
+                          ),
+                      onDismiss: () => unawaited(
+                        widget.controller.dismissDesignReverseSpecArtifact(
+                          kind: ReverseSpecArtifactKind.useCaseOrchestration,
+                          artifactId: uc.id,
+                        ),
+                      ),
                       evolutionReport: ucEvolution,
                       baselineLabel: domainEvolution.baseline?.label,
                       specRefDrifts: ucSpecRefDrifts,
@@ -1028,6 +1094,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                               .toList(),
                         ),
                       ),
+                    ),
                     );
                   },
                 ),
@@ -1101,6 +1168,34 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                 ],
         ),
         const Divider(height: 1),
+        if (widget.controller.domainCatalog.reverseSpecModeration
+            .entriesForKinds(const <ReverseSpecArtifactKind>{
+              ReverseSpecArtifactKind.orchestrationSaga,
+            })
+            .isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: ReverseSpecModerationBanner(
+              registry: widget.controller.domainCatalog.reverseSpecModeration,
+              kinds: const <ReverseSpecArtifactKind>{
+                ReverseSpecArtifactKind.orchestrationSaga,
+              },
+              onApproveAll: () => unawaited(
+                widget.controller.approveAllDesignReverseSpecArtifacts(
+                  const <ReverseSpecArtifactKind>{
+                    ReverseSpecArtifactKind.orchestrationSaga,
+                  },
+                ),
+              ),
+              onClearApproved: () => unawaited(
+                widget.controller.clearApprovedDesignReverseSpecArtifacts(
+                  const <ReverseSpecArtifactKind>{
+                    ReverseSpecArtifactKind.orchestrationSaga,
+                  },
+                ),
+              ),
+            ),
+          ),
         Expanded(
           child: visibleSagas.isEmpty
               ? _EmptyTabPlaceholder(
@@ -1117,6 +1212,14 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                   itemBuilder: (context, index) {
                     final saga = visibleSagas[index];
                     final sagaEvolution = domainEvolution.sagas[saga.id];
+                    final sagaModeration = widget
+                        .controller
+                        .domainCatalog
+                        .reverseSpecModeration
+                        .entryFor(
+                          ReverseSpecArtifactKind.orchestrationSaga,
+                          saga.id,
+                        );
                     return _SagaCard(
                       key: ValueKey('usecase-saga-card-${saga.id}'),
                       saga: saga,
@@ -1124,6 +1227,20 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       colors: colors,
                       isAiBusy: widget.controller.isSending,
                       expanded: !_collapsedSagaIds.contains(saga.id),
+                      moderationEntry: sagaModeration,
+                      onModerate: (status, {reviewerNote}) => widget.controller
+                          .moderateDesignReverseSpecArtifact(
+                            kind: ReverseSpecArtifactKind.orchestrationSaga,
+                            artifactId: saga.id,
+                            status: status,
+                            reviewerNote: reviewerNote,
+                          ),
+                      onDismiss: () => unawaited(
+                        widget.controller.dismissDesignReverseSpecArtifact(
+                          kind: ReverseSpecArtifactKind.orchestrationSaga,
+                          artifactId: saga.id,
+                        ),
+                      ),
                       evolutionReport: sagaEvolution,
                       baselineLabel: domainEvolution.baseline?.label,
                       onApplyVersionBump: (newVer) => unawaited(
@@ -2532,6 +2649,9 @@ class _UseCaseCard extends StatelessWidget {
     this.baselineLabel,
     this.specRefDrifts = const <LinkedSpecRefDrift>[],
     this.onApplyVersionBump,
+    this.moderationEntry,
+    this.onModerate,
+    this.onDismiss,
     super.key,
   });
 
@@ -2553,16 +2673,24 @@ class _UseCaseCard extends StatelessWidget {
   final String? baselineLabel;
   final List<LinkedSpecRefDrift> specRefDrifts;
   final ValueChanged<String>? onApplyVersionBump;
+  final ReverseSpecModerationEntry? moderationEntry;
+  final ReverseSpecModerateCallback? onModerate;
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
     final isQuery = useCase.cqrsType == UseCaseCqrsType.query;
     final isDark = colors.brightness == Brightness.dark;
+    final modStyle = moderationCardDecoration(moderationEntry, colors);
     return Card(
       elevation: 0,
+      color: modStyle.cardBg,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
+        side: BorderSide(
+          color: modStyle.cardBorder ?? colors.outlineVariant,
+          width: modStyle.borderWidth,
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -2621,6 +2749,16 @@ class _UseCaseCard extends StatelessWidget {
                                   background: colors.surfaceContainerHighest,
                                   foreground: colors.onSurfaceVariant,
                                 ),
+                                if (moderationEntry != null)
+                                  ReverseSpecModerationBadge(
+                                    key: ValueKey(
+                                      'usecase-moderation-badge-${useCase.id}',
+                                    ),
+                                    entry: moderationEntry,
+                                    showQuickApprove: true,
+                                    onModerate: onModerate,
+                                    onDismiss: onDismiss,
+                                  ),
                                 if (evolutionReport != null &&
                                     evolutionReport!.state !=
                                         ArtifactEvolutionState.noBaseline &&
@@ -3109,6 +3247,9 @@ class _SagaCard extends StatelessWidget {
     this.evolutionReport,
     this.baselineLabel,
     this.onApplyVersionBump,
+    this.moderationEntry,
+    this.onModerate,
+    this.onDismiss,
     super.key,
   });
 
@@ -3134,6 +3275,9 @@ class _SagaCard extends StatelessWidget {
   final ArtifactEvolutionReport? evolutionReport;
   final String? baselineLabel;
   final ValueChanged<String>? onApplyVersionBump;
+  final ReverseSpecModerationEntry? moderationEntry;
+  final ReverseSpecModerateCallback? onModerate;
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -3142,12 +3286,17 @@ class _SagaCard extends StatelessWidget {
         saga.triggerEventOrCommand.isNotEmpty ||
         saga.correlationKey.isNotEmpty ||
         saga.failureRecoveryStrategy.isNotEmpty;
+    final modStyle = moderationCardDecoration(moderationEntry, colors);
 
     return Card(
       elevation: 0,
+      color: modStyle.cardBg,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
+        side: BorderSide(
+          color: modStyle.cardBorder ?? colors.outlineVariant,
+          width: modStyle.borderWidth,
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -3202,6 +3351,16 @@ class _SagaCard extends StatelessWidget {
                                   background: colors.surfaceContainerHighest,
                                   foreground: colors.onSurfaceVariant,
                                 ),
+                                if (moderationEntry != null)
+                                  ReverseSpecModerationBadge(
+                                    key: ValueKey(
+                                      'saga-moderation-badge-${saga.id}',
+                                    ),
+                                    entry: moderationEntry,
+                                    showQuickApprove: true,
+                                    onModerate: onModerate,
+                                    onDismiss: onDismiss,
+                                  ),
                                 if (evolutionReport != null &&
                                     evolutionReport!.state !=
                                         ArtifactEvolutionState.noBaseline &&

@@ -1292,9 +1292,12 @@ abstract final class TechnicalDossierExporter {
         final method = DomainInboundEndpoints.methodOf(ep);
         final path = DomainInboundEndpoints.openApiPathOf(ep);
         final isAsync = DomainInboundEndpoints.isAsyncEndpoint(ep);
+        final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(ep);
         final proto = isAsync
             ? 'AsyncAPI (${details.asyncProtocol.isEmpty ? 'broker' : details.asyncProtocol})'
-            : 'REST';
+            : (isGraphQl
+                  ? 'GraphQL (${details.effectiveGraphQlEndpoint})'
+                  : 'REST');
         final security = details.security.trim().isEmpty
             ? '—'
             : details.security.trim();

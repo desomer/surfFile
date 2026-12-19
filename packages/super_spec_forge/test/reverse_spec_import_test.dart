@@ -1248,4 +1248,105 @@ void main() {
       );
     },
   );
+
+  test(
+    'extracts English technicalName from parenthetical bilingual names when technicalNames is omitted without colliding',
+    () {
+      expect(
+        ReverseSpecProjectImporter.extractTechnicalNamesFromDisplayName(
+          'Vente / Commande (Sale)',
+        ),
+        <String>['Sale'],
+      );
+      expect(
+        ReverseSpecProjectImporter.extractTechnicalNamesFromDisplayName(
+          'Commande à fabriquer (Sale / ManufacturingOrder)',
+        ),
+        <String>['Sale', 'ManufacturingOrder'],
+      );
+      expect(
+        ReverseSpecProjectImporter.extractTechnicalNamesFromDisplayName(
+          'Client (personne physique)',
+        ),
+        isEmpty,
+      );
+      expect(
+        ReverseSpecProjectImporter.extractTechnicalNamesFromDisplayName(
+          'Facture (TTC)',
+        ),
+        isEmpty,
+      );
+
+      final files = Map<String, String>.from(_sampleMultiFileAudit());
+      final bcJson =
+          jsonDecode(files['bounded-contexts/gestion-commandes.json']!)
+              as Map<String, Object?>;
+      bcJson['businessObjects'] = <Object?>[
+        <String, Object?>{
+          'id': 'obj-so-sale',
+          'name': 'Vente / Commande (Sale)',
+          'kind': 'aggregateRoot',
+          'description': 'Agrégat de vente.',
+          'attributes': <String>['orderId'],
+          'assessment': 'observed',
+          'evidenceIds': <String>['ev-submit'],
+        },
+        <String, Object?>{
+          'id': 'obj-ms-manufacturing-order',
+          'name': 'Commande à fabriquer (Sale / ManufacturingOrder)',
+          'kind': 'entity',
+          'description': 'Vue fabrication.',
+          'attributes': <String>['batchId'],
+          'assessment': 'observed',
+          'evidenceIds': <String>['ev-submit'],
+        },
+        <String, Object?>{
+          'id': 'obj-client-fr',
+          'name': 'Client (personne physique)',
+          'kind': 'entity',
+          'description': 'Client particulier.',
+          'attributes': <String>['fullName'],
+          'assessment': 'observed',
+          'evidenceIds': <String>['ev-submit'],
+        },
+      ];
+      files['bounded-contexts/gestion-commandes.json'] = jsonEncode(bcJson);
+
+      final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+      final plan = ReverseSpecProjectImporter.buildDefaultPlan(
+        bundle,
+        selectedBoundedContextIds: const {'bc-ordering'},
+      );
+      final result = ReverseSpecProjectImporter.buildProject(
+        bundle: bundle,
+        plan: plan,
+        options: const ReverseSpecImportOptions(),
+      );
+
+      final objs = result.project.businessObjects;
+      expect(
+        objs.firstWhere((o) => o.name == 'Vente / Commande (Sale)').technicalName,
+        'Sale',
+      );
+      expect(
+        objs
+            .firstWhere(
+              (o) =>
+                  o.name == 'Commande à fabriquer (Sale / ManufacturingOrder)',
+            )
+            .technicalName,
+        'ManufacturingOrder',
+      );
+      expect(
+        objs
+            .firstWhere((o) => o.name == 'Client (personne physique)')
+            .technicalName,
+        'ClientPersonnePhysique',
+      );
+      final saleTerm = result.project.lexicon.terms.firstWhere(
+        (t) => t.term == 'Vente / Commande (Sale)',
+      );
+      expect(saleTerm.codeTerm, 'Sale');
+    },
+  );
 }

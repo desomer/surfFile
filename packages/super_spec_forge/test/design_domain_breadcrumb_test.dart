@@ -236,4 +236,164 @@ void main() {
       expect(selectedServiceId, isNull);
     },
   );
+
+  testWidgets(
+    'Le menu des domaines applicatifs est large et affiche plusieurs badges sur une ligne',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      const manyDomains = [
+        FunctionalDomain(
+          id: 'dom_clients',
+          domainCode: 'clients',
+          name: 'Référentiel Clients & Identité',
+        ),
+        FunctionalDomain(
+          id: 'dom_partners',
+          domainCode: 'partners',
+          name: 'Référentiel Partenaires & Acceptation',
+        ),
+        FunctionalDomain(
+          id: 'dom_rh',
+          domainCode: 'rh',
+          name: 'Vitrine & Simulateur RH',
+        ),
+        FunctionalDomain(
+          id: 'dom_tpe',
+          domainCode: 'tpe',
+          name: 'Espace Acheteur TPE/PME',
+        ),
+        FunctionalDomain(
+          id: 'dom_avantages',
+          domainCode: 'avantages',
+          name: 'Avantages, Poches & Émission',
+        ),
+        FunctionalDomain(
+          id: 'dom_support',
+          domainCode: 'support',
+          name: 'Support & Back-office illicado',
+        ),
+        FunctionalDomain(
+          id: 'dom_ent',
+          domainCode: 'entreprises',
+          name: 'Référentiel d’entreprises',
+        ),
+      ];
+
+      FunctionalDomain? chosenDomain;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DesignDomainBreadcrumbBar(
+              domains: manyDomains,
+              selectedDomain: manyDomains.last,
+              onDomainSelected: (domain) => chosenDomain = domain,
+              segments: const [
+                DesignBreadcrumbSegment(label: 'Applicatifs'),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('design-domain-crumb')));
+      await tester.pumpAndSettle();
+
+      final rects = [
+        for (final domain in manyDomains)
+          tester.getRect(
+            find.byKey(ValueKey('design-domain-option-${domain.id}')),
+          ),
+      ];
+
+      // Plusieurs badges doivent partager une même ligne (menu large multi-colonnes).
+      final rowCounts = <double, int>{};
+      for (final rect in rects) {
+        final existingKey = rowCounts.keys
+            .where((top) => (top - rect.top).abs() < 1.0)
+            .firstOrNull;
+        final key = existingKey ?? rect.top;
+        rowCounts[key] = (rowCounts[key] ?? 0) + 1;
+      }
+      expect(rowCounts.values.any((count) => count >= 2), isTrue);
+      expect(rowCounts.length, lessThan(manyDomains.length));
+
+      // Aucun badge ne doit dépasser les bornes horizontales de l'écran.
+      for (final rect in rects) {
+        expect(rect.right, lessThanOrEqualTo(1440));
+      }
+
+      await tester.tap(
+        find.byKey(const ValueKey('design-domain-option-dom_rh')),
+      );
+      await tester.pumpAndSettle();
+      expect(chosenDomain?.id, 'dom_rh');
+    },
+  );
+
+  testWidgets(
+    'Le menu des segments applicatifs affiche également plusieurs badges sur une ligne',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final services = [
+        for (var i = 1; i <= 6; i++)
+          Microservice(
+            id: 'svc_$i',
+            domainId: 'dom_sales',
+            serviceCode: 'svc-$i',
+            name: 'Service $i',
+            kind: DomainSystemKind.microservice,
+          ),
+      ];
+      String? selectedServiceId;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DesignDomainBreadcrumbBar(
+              domains: domains,
+              selectedDomain: domains.first,
+              onDomainSelected: (_) {},
+              segments: [
+                buildDesignServiceBreadcrumbSegment(
+                  services: services,
+                  selectedService: null,
+                  onServiceSelected: (id) => selectedServiceId = id,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('design-service-crumb')));
+      await tester.pumpAndSettle();
+
+      final rects = [
+        tester.getRect(
+          find.byKey(const ValueKey('design-service-option-domain')),
+        ),
+        for (final service in services)
+          tester.getRect(
+            find.byKey(ValueKey('design-service-option-${service.id}')),
+          ),
+      ];
+      final firstRowTop = rects.first.top;
+      final sameRowCount = rects
+          .where((r) => (r.top - firstRowTop).abs() < 1.0)
+          .length;
+      expect(sameRowCount, greaterThanOrEqualTo(2));
+
+      await tester.tap(
+        find.byKey(const ValueKey('design-service-option-svc_4')),
+      );
+      await tester.pumpAndSettle();
+      expect(selectedServiceId, 'svc_4');
+    },
+  );
 }

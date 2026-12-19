@@ -234,7 +234,22 @@ enum ReverseSpecArtifactKind {
   publishedEvent('Événement publié'),
 
   /// Endpoint entrant pré-rempli dans `DomainInboundEndpoints`.
-  inboundEndpoint('Endpoint entrant');
+  inboundEndpoint('Endpoint entrant'),
+
+  /// Value Object du catalogue (`DomainCatalog.sharedValueObjects` ou `FunctionalDomain.valueObjects`).
+  valueObject('Value Object'),
+
+  /// Modèle, DTO, composant ou message dans `DomainContracts`.
+  domainContract('Modèle / Contrat'),
+
+  /// Appel REST / GraphQL / publication AsyncAPI dans `DomainOutboundMappings`.
+  outboundCall('Appel sortant'),
+
+  /// Cas d'usage applicatif CQRS dans `UseCaseOrchestrationSpec.useCases`.
+  useCaseOrchestration('Use Case CQRS'),
+
+  /// Saga d'orchestration / chorégraphie dans `UseCaseOrchestrationSpec.sagas`.
+  orchestrationSaga('Saga');
 
   /// Construit une catégorie d'artefact.
   const ReverseSpecArtifactKind(this.label);
@@ -563,6 +578,19 @@ class ReverseSpecModerationRegistry {
       }
     }
     return changed ? ReverseSpecModerationRegistry(entries: next) : this;
+  }
+
+  /// Supprime du registre toutes les entrées déjà validées (`approved`)
+  /// appartenant à [kinds] afin de désencombrer les ateliers après relecture.
+  ReverseSpecModerationRegistry clearApprovedForKinds(
+    Set<ReverseSpecArtifactKind> kinds,
+  ) {
+    if (kinds.isEmpty) return this;
+    return whereEntries(
+      (entry) =>
+          !kinds.contains(entry.artifactKind) ||
+          entry.status != ReverseSpecModerationStatus.approved,
+    );
   }
 
   /// Fusionne [other] dans ce registre (les entrées existantes déjà modérées

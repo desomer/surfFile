@@ -122,6 +122,7 @@ import 'event_storming_operations.dart';
 import 'example_mapping_operations.dart';
 import 'exporters/adr_markdown_exporter.dart';
 import 'exporters/qa_tdd_prompt_exporter.dart';
+import 'business_object_replace_engine.dart';
 import 'feature_object_sync_engine.dart';
 import 'frontend_design_promoter.dart';
 import 'frontend_mockup_store.dart';
@@ -191,8 +192,8 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     SpecAiService? aiService,
     VibeAppToolRegistry? toolRegistry,
     WorkspaceEmbeddingProvider? embeddingProvider,
-    this.useInMemorySearchIndex = false,
-    this.enableAutoSearchIndex = true,
+    bool? useInMemorySearchIndex,
+    bool? enableAutoSearchIndex,
     SpecAiProvider initialAiProvider = SpecAiProvider.gemini,
     SpecAiChatRole initialChatRole = SpecAiChatRole.general,
     SpecAiChatLevel initialChatLevel = SpecAiChatLevel.intermediate,
@@ -201,7 +202,13 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     VibeAiSpeedMode initialSpeedMode = VibeAiSpeedMode.fast,
     VibeQuestioningLevel initialQuestioningLevel =
         VibeQuestioningLevel.balanced,
-  }) : _hasCustomStores =
+  }) : useInMemorySearchIndex =
+           useInMemorySearchIndex ??
+           (store != null && store.runtimeType != SpecProjectStore),
+       enableAutoSearchIndex =
+           enableAutoSearchIndex ??
+           !(store != null && store.runtimeType != SpecProjectStore),
+       _hasCustomStores =
            store != null ||
            glossaryStore != null ||
            glossaryGovernanceStore != null ||

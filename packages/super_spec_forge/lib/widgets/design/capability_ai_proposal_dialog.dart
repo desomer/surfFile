@@ -577,7 +577,9 @@ class _CapabilityAiProposalDialogState
                             fontStyle: FontStyle.italic,
                           ),
                         ),
-                      if (cap.linkedSystemIds.isNotEmpty)
+                      if (cap.linkedSystemIds.isNotEmpty ||
+                          cap.linkedBusinessRuleIds.isNotEmpty ||
+                          cap.linkedUseCaseIds.isNotEmpty)
                         Wrap(
                           spacing: 4,
                           runSpacing: 4,
@@ -592,6 +594,22 @@ class _CapabilityAiProposalDialogState
                                   ),
                                   fg: colors.onSecondaryContainer,
                                 ),
+                            if (cap.linkedBusinessRuleIds.isNotEmpty)
+                              _badge(
+                                context,
+                                '${cap.linkedBusinessRuleIds.length} RG',
+                                bg: colors.tertiary.withValues(alpha: 0.14),
+                                fg: colors.tertiary,
+                                bold: true,
+                              ),
+                            if (cap.linkedUseCaseIds.isNotEmpty)
+                              _badge(
+                                context,
+                                '${cap.linkedUseCaseIds.length} UC',
+                                bg: colors.primary.withValues(alpha: 0.14),
+                                fg: colors.primary,
+                                bold: true,
+                              ),
                           ],
                         ),
                     ],
@@ -720,7 +738,9 @@ class _CapabilityAiProposalDialogState
                       fontStyle: FontStyle.italic,
                     ),
                   ),
-                if (sub.linkedSystemIds.isNotEmpty)
+                if (sub.linkedSystemIds.isNotEmpty ||
+                    sub.linkedBusinessRuleIds.isNotEmpty ||
+                    sub.linkedUseCaseIds.isNotEmpty)
                   Wrap(
                     spacing: 4,
                     runSpacing: 4,
@@ -735,6 +755,22 @@ class _CapabilityAiProposalDialogState
                             ),
                             fg: colors.onSecondaryContainer,
                           ),
+                      if (sub.linkedBusinessRuleIds.isNotEmpty)
+                        _badge(
+                          context,
+                          '${sub.linkedBusinessRuleIds.length} RG',
+                          bg: colors.tertiary.withValues(alpha: 0.14),
+                          fg: colors.tertiary,
+                          bold: true,
+                        ),
+                      if (sub.linkedUseCaseIds.isNotEmpty)
+                        _badge(
+                          context,
+                          '${sub.linkedUseCaseIds.length} UC',
+                          bg: colors.primary.withValues(alpha: 0.14),
+                          fg: colors.primary,
+                          bold: true,
+                        ),
                     ],
                   ),
               ],

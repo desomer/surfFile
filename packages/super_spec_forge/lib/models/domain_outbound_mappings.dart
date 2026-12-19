@@ -563,6 +563,7 @@ class OutboundCallDetails {
     this.messageName = '',
     this.contentType = '',
     this.correlationId = '',
+    this.graphqlEndpoint = '',
     this.requestSource = EndpointDetails.defaultRequestSource,
     this.responsesSource = EndpointDetails.defaultResponsesSource,
     Map<String, EndpointPropertyMeta> requestPropertyMeta = const {},
@@ -609,6 +610,14 @@ class OutboundCallDetails {
     contentType: 'application/json',
     requestSource: defaultAsyncRequestSource,
     responsesSource: defaultAsyncResponsesSource,
+  );
+
+  /// Valeurs par défaut pour un appel GraphQL sortant (`QUERY` / `MUTATION` / `SUBSCRIPTION`).
+  static final graphqlDefaults = OutboundCallDetails(
+    graphqlEndpoint: EndpointDetails.defaultGraphQlEndpoint,
+    contentType: 'application/json',
+    requestSource: EndpointDetails.defaultGraphQlRequestSource,
+    responsesSource: EndpointDetails.defaultGraphQlResponsesSource,
   );
 
   /// Résumé court de l'appel externe.
@@ -659,10 +668,18 @@ class OutboundCallDetails {
   /// Emplacement de l'identifiant de corrélation AsyncAPI.
   final String correlationId;
 
-  /// Source YAML DSL décrivant la requête externe (`path`, `query`, `header`, `cookie`, `body` ou `parameters`, `headers`, `payload`).
+  /// Chemin HTTP/WS du serveur GraphQL cible (ex. `/graphql`, `/api/graphql`).
+  final String graphqlEndpoint;
+
+  /// Chemin GraphQL effectif (`/graphql` si [graphqlEndpoint] est vide).
+  String get effectiveGraphQlEndpoint => graphqlEndpoint.trim().isEmpty
+      ? EndpointDetails.defaultGraphQlEndpoint
+      : graphqlEndpoint.trim();
+
+  /// Source YAML DSL décrivant la requête externe (`path`, `query`, `header`, `cookie`, `body` ; `parameters`, `headers`, `payload` ; ou `headers`, `arguments`).
   final String requestSource;
 
-  /// Source YAML DSL décrivant les réponses externes (`200`, `400`, `404`, `429`, `500` ou `ack`, `dlq`).
+  /// Source YAML DSL décrivant les réponses externes (`200`, `400`, `404`, `429`, `500` ; `ack`, `dlq` ; ou `data`, `errors`).
   final String responsesSource;
 
   /// Métadonnées UI des champs de requête externe.
@@ -731,6 +748,7 @@ class OutboundCallDetails {
     messageName: messageName,
     contentType: contentType,
     correlationId: correlationId,
+    graphqlEndpoint: graphqlEndpoint,
     requestSource: requestSource,
     responsesSource: responsesSource,
     requestPropertyMeta: requestPropertyMeta,
@@ -786,6 +804,7 @@ class OutboundCallDetails {
     String? messageName,
     String? contentType,
     String? correlationId,
+    String? graphqlEndpoint,
     String? requestSource,
     String? responsesSource,
     Map<String, EndpointPropertyMeta>? requestPropertyMeta,
@@ -822,6 +841,7 @@ class OutboundCallDetails {
     messageName: messageName ?? this.messageName,
     contentType: contentType ?? this.contentType,
     correlationId: correlationId ?? this.correlationId,
+    graphqlEndpoint: graphqlEndpoint ?? this.graphqlEndpoint,
     requestSource: requestSource ?? this.requestSource,
     responsesSource: responsesSource ?? this.responsesSource,
     requestPropertyMeta: requestPropertyMeta ?? this.requestPropertyMeta,
@@ -859,6 +879,7 @@ class OutboundCallDetails {
     if (messageName.isNotEmpty) 'messageName': messageName,
     if (contentType.isNotEmpty) 'contentType': contentType,
     if (correlationId.isNotEmpty) 'correlationId': correlationId,
+    if (graphqlEndpoint.isNotEmpty) 'graphqlEndpoint': graphqlEndpoint,
     'requestSource': requestSource,
     'responsesSource': responsesSource,
     if (requestPropertyMeta.isNotEmpty)
@@ -924,6 +945,7 @@ class OutboundCallDetails {
       messageName: raw['messageName'] as String? ?? '',
       contentType: raw['contentType'] as String? ?? '',
       correlationId: raw['correlationId'] as String? ?? '',
+      graphqlEndpoint: raw['graphqlEndpoint'] as String? ?? '',
       requestSource:
           raw['requestSource'] as String? ??
           EndpointDetails.defaultRequestSource,
@@ -989,6 +1011,7 @@ class OutboundCallDetails {
           other.messageName == messageName &&
           other.contentType == contentType &&
           other.correlationId == correlationId &&
+          other.graphqlEndpoint == graphqlEndpoint &&
           other.requestSource == requestSource &&
           other.responsesSource == responsesSource &&
           mapEquals(other.requestPropertyMeta, requestPropertyMeta) &&
@@ -1021,6 +1044,7 @@ class OutboundCallDetails {
     messageName,
     contentType,
     correlationId,
+    graphqlEndpoint,
     requestSource,
     responsesSource,
     Object.hashAllUnordered([
@@ -1062,17 +1086,24 @@ class DomainOutboundMappings {
   /// Opérations AsyncAPI sortantes autorisées (publications uniquement).
   static const List<String> asyncMethods = <String>['PUBLISH', 'SEND'];
 
+  /// Opérations GraphQL sortantes autorisées (`QUERY`, `MUTATION`, `SUBSCRIPTION`).
+  static const List<String> graphqlMethods =
+      DomainInboundEndpoints.graphqlMethods;
+
   /// Toutes les méthodes/opérations autorisées dans le Mapping sortant.
   static const List<String> allMethods = <String>[
     ...httpMethods,
     ...asyncMethods,
+    ...graphqlMethods,
   ];
 
-  /// Document initial vierge prêt à recevoir des appels d'API externes et publications.
+  /// Document initial vierge prêt à recevoir des appels d'API externes, GraphQL et publications.
   static final DomainOutboundMappings empty = parse(
     '# Exemple : regroupez vos appels externes par système ou port sortant\n'
     '# stripe:\n'
     '#   POST /v1/payment_intents:\n'
+    '# crm:\n'
+    '#   QUERY companyById:\n'
     '# events:\n'
     '#   PUBLISH pricing.price.updated:\n'
     'external:\n',
@@ -1110,6 +1141,19 @@ class DomainOutboundMappings {
   static String openApiPathOf(JsonNode node) =>
       DomainInboundEndpoints.openApiPathOf(node);
 
+  /// Nom d'opération GraphQL (ex. `companyById`) ou chemin URL normalisé.
+  static String operationNameOf(JsonNode node) =>
+      DomainInboundEndpoints.operationNameOf(node);
+
+  /// Retourne `true` si [node] est une déclaration de type SDL partagé
+  /// (`interface`, `input`, `type ... implements ...`) en racine du document.
+  static bool isSchemaType(JsonNode node) =>
+      DomainInboundEndpoints.isSchemaType(node);
+
+  /// Analyse la signature inline d'une opération GraphQL sortante.
+  static ParsedGraphQlOperation? parsedGraphQlOperationOf(JsonNode node) =>
+      DomainInboundEndpoints.parsedGraphQlOperationOf(node);
+
   /// Vrai si [node] est un nœud de type `endpoint`.
   static bool isCall(JsonNode node) => DomainInboundEndpoints.isEndpoint(node);
 
@@ -1118,12 +1162,32 @@ class DomainOutboundMappings {
       node.properties['protocol'] == 'asyncapi' ||
       asyncMethods.contains(methodOf(node));
 
+  /// Vrai si [node] est une opération GraphQL sortante (`QUERY`, `MUTATION`, `SUBSCRIPTION`).
+  static bool isGraphQlCall(JsonNode node) =>
+      node.properties['protocol'] == 'graphql' ||
+      graphqlMethods.contains(methodOf(node));
+
+  /// Vrai si [node] est un appel HTTP REST sortant (ni AsyncAPI ni GraphQL).
+  static bool isRestCall(JsonNode node) =>
+      isCall(node) && !isAsyncCall(node) && !isGraphQlCall(node);
+
+  /// Déclarations de types SDL partagés présentes en racine du document.
+  List<JsonNode> get schemaTypes => [
+    for (final root in roots)
+      if (isSchemaType(root)) root,
+  ];
+
+  /// Noms des types SDL partagés déclarés en racine du document.
+  Set<String> get schemaTypeNames => {
+    for (final node in schemaTypes) node.name,
+  };
+
   /// Liste à plat de tous les appels sortants du document.
   List<JsonNode> get calls => [
     for (final root in roots)
       if (isCall(root))
         root
-      else
+      else if (!isSchemaType(root))
         for (final child in root.children)
           if (isCall(child)) child,
   ];
@@ -1148,8 +1212,9 @@ class DomainOutboundMappings {
     final stored = details[id];
     if (stored != null) return stored;
     final node = callById(id);
-    if (node != null && isAsyncCall(node)) {
-      return OutboundCallDetails.asyncDefaults;
+    if (node != null) {
+      if (isAsyncCall(node)) return OutboundCallDetails.asyncDefaults;
+      if (isGraphQlCall(node)) return OutboundCallDetails.graphqlDefaults;
     }
     return OutboundCallDetails.defaults;
   }
@@ -1173,6 +1238,10 @@ class DomainOutboundMappings {
     final previousPathsById = <String, String>{
       for (final call in calls) call.id: pathOf(call),
     };
+    final previousGraphQlOpsById = <String, ParsedGraphQlOperation>{
+      for (final call in calls)
+        if (isGraphQlCall(call)) call.id: ?parsedGraphQlOperationOf(call),
+    };
     final model = JsonModel(
       name: 'outbound',
       json: null,
@@ -1186,6 +1255,7 @@ class DomainOutboundMappings {
     if (trimmedService != null && trimmedService.isNotEmpty) {
       final enriched = Map<String, OutboundCallDetails>.of(baseDetails);
       for (final root in model.nodes) {
+        if (isSchemaType(root)) continue;
         final candidates = isCall(root) ? <JsonNode>[root] : root.children;
         for (final call in candidates) {
           if (isCall(call) &&
@@ -1193,7 +1263,9 @@ class DomainOutboundMappings {
               !enriched.containsKey(call.id)) {
             final base = isAsyncCall(call)
                 ? OutboundCallDetails.asyncDefaults
-                : OutboundCallDetails.defaults;
+                : (isGraphQlCall(call)
+                      ? OutboundCallDetails.graphqlDefaults
+                      : OutboundCallDetails.defaults);
             enriched[call.id] = base.copyWith(serviceId: trimmedService);
           }
         }
@@ -1206,6 +1278,7 @@ class DomainOutboundMappings {
       model.removedNodes,
       effectiveDetails,
       previousPathsById: previousPathsById,
+      previousGraphQlOpsById: previousGraphQlOpsById,
       chatMessages: chatMessages,
     );
   }
@@ -1280,7 +1353,7 @@ class DomainOutboundMappings {
         'Modifiez la méthode de ${live.path} directement dans le DSL.',
       );
     }
-    final newKey = '$nextMethod ${pathOf(live)}';
+    final newKey = live.name.replaceFirst(RegExp(r'^[A-Za-z]+'), nextMethod);
     final nextSource = source.replaceRange(
       keyScalar.span.start.offset,
       keyScalar.span.end.offset,
@@ -1299,6 +1372,7 @@ class DomainOutboundMappings {
     List<JsonNode> removed,
     Map<String, OutboundCallDetails> details, {
     Map<String, String> previousPathsById = const {},
+    Map<String, ParsedGraphQlOperation> previousGraphQlOpsById = const {},
     List<SpecChatMessage> chatMessages = const <SpecChatMessage>[],
   }) {
     void validateCallMethod(JsonNode node) {
@@ -1306,9 +1380,9 @@ class DomainOutboundMappings {
       if (!allMethods.contains(method)) {
         throw FormatException(
           '${node.path} : opération « $method » non autorisée dans le Mapping '
-          'sortant (utilisez GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS ou '
-          'PUBLISH/SEND pour une publication sortante ; SUBSCRIBE/RECEIVE '
-          'relèvent des Points d’entrée entrants).',
+          'sortant (utilisez GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS, '
+          'QUERY/MUTATION/SUBSCRIPTION pour GraphQL ou PUBLISH/SEND pour une '
+          'publication sortante ; SUBSCRIBE/RECEIVE relèvent des Points d’entrée entrants).',
         );
       }
     }
@@ -1318,17 +1392,20 @@ class DomainOutboundMappings {
         validateCallMethod(root);
         continue;
       }
+      if (isSchemaType(root)) {
+        continue;
+      }
       if ((root.type != Yaml2JsonSchemasParser.objectType &&
               root.type != 'null') ||
           root.properties.isNotEmpty) {
         throw FormatException(
-          '${root.name} : système externe/groupe ou appel (ex. POST /v1/...) attendu.',
+          '${root.name} : système externe/groupe ou appel (ex. POST /v1/..., QUERY nom) attendu.',
         );
       }
       for (final child in root.children) {
         if (!isCall(child)) {
           throw FormatException(
-            '${child.path} : appel sortant attendu (ex. POST /v1/..., PUBLISH topic...).',
+            '${child.path} : appel sortant attendu (ex. POST /v1/..., QUERY nom, PUBLISH topic...).',
           );
         }
         validateCallMethod(child);
@@ -1344,9 +1421,38 @@ class DomainOutboundMappings {
     for (final node in _walk(roots)) {
       if (!isCall(node)) continue;
       final isAsync = isAsyncCall(node);
+      final isGraphQl = isGraphQlCall(node);
+      final existing = nextDetails[node.id];
+      if (isGraphQl) {
+        final base = existing ?? OutboundCallDetails.graphqlDefaults;
+        final nextOp = parsedGraphQlOperationOf(node);
+        final prevOp = previousGraphQlOpsById[node.id];
+        var syncedRequest = base.requestSource;
+        var syncedResponses = base.responsesSource;
+        if (nextOp != null) {
+          syncedRequest = DomainInboundEndpoints.syncGraphQlRequestSource(
+            syncedRequest,
+            nextOp.arguments,
+            prevArgs: prevOp?.arguments ?? const <ParsedUrlParam>[],
+          );
+          syncedResponses = DomainInboundEndpoints.syncGraphQlResponsesSource(
+            syncedResponses,
+            nextOp.returnType,
+            prevReturnType: prevOp?.returnType,
+          );
+        }
+        if (existing == null ||
+            syncedRequest != base.requestSource ||
+            syncedResponses != base.responsesSource) {
+          nextDetails[node.id] = base.copyWith(
+            requestSource: syncedRequest,
+            responsesSource: syncedResponses,
+          );
+        }
+        continue;
+      }
       final rawUrl = pathOf(node);
       final prevRawUrl = previousPathsById[node.id];
-      final existing = nextDetails[node.id];
       final base =
           existing ??
           (isAsync
@@ -1408,8 +1514,12 @@ class DomainOutboundMappings {
           section.name == 'path' ||
           section.name == 'params' ||
           section.name == 'parameters';
-      for (final child in section.children) {
-        walk(child, inPathSection: isPath);
+      if (section.children.isEmpty) {
+        walk(section, inPathSection: isPath);
+      } else {
+        for (final child in section.children) {
+          walk(child, inPathSection: isPath);
+        }
       }
     }
     return leaves;

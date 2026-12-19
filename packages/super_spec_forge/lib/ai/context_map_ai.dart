@@ -28,6 +28,7 @@ class ContextMapPatchResult {
     this.relationsChanged = 0,
     this.dependenciesChanged = 0,
     this.c4Changed = 0,
+    this.systemsChanged = 0,
   });
 
   /// Catalogue mis à jour et validé.
@@ -51,13 +52,17 @@ class ContextMapPatchResult {
   /// Nombre d'éléments C4 créés, modifiés ou supprimés.
   final int c4Changed;
 
+  /// Nombre d'applicatifs / systèmes créés, modifiés, fusionnés ou supprimés.
+  final int systemsChanged;
+
   /// Indique si au moins une modification a été appliquée.
   bool get hasChanges =>
       capabilitiesChanged > 0 ||
       boundedContextsChanged > 0 ||
       relationsChanged > 0 ||
       dependenciesChanged > 0 ||
-      c4Changed > 0;
+      c4Changed > 0 ||
+      systemsChanged > 0;
 }
 
 /// Orchestre les instructions système, la construction du contexte et la fusion
@@ -116,9 +121,10 @@ Pour chaque Bounded Context d'entreprise, tu veilles à qualifier :
 8. **Capability Map (ArchiMate Strategy)** : **Business Capabilities** métier stables L1/L2 (groupes nominaux indépendants des applications, de l'organigramme et de la technologie), reliées aux Bounded Contexts. **Ne crée jamais d'Application Functions, d'écrans ou de verbes d'action techniques** dans `upsertCapabilities` : ceux-ci relèvent des Fonctions applicatives portées par chaque `Application Component`.
 9. **Modèle C4** : Acteurs (`Person`/`Person_Ext`), Conteneurs (`webApp`, `mobileApp`, `bff`, `apiService`, `worker`, `database`, `messageBroker`, `cache`, `externalSystem`) rattachés aux Bounded Contexts et flux `C4Relation`.
 10. **Architecture Métier étendue** : lors de l'analyse de l'onglet *Capability Map*, qualifier systématiquement les **Fonctions Métier** (`upsertBusinessFunctions`), les **Chaînes de Valeur** (`upsertValueStreams`), et lorsque pertinent les **Produits** (`upsertProducts`) et **Processus Métier** (`upsertBusinessProcesses`), en les reliant aux Capabilities L1/L2, aux Domaines et aux Bounded Contexts.
+11. **Applicatifs & Systèmes (`upsertSystems`, `mergeSystems`, `removeSystemIds`)** : tu peux créer, mettre à jour, fusionner deux doublons (remappage automatique des liens BC, dépendances, C4, produits et processus) et supprimer un applicatif orphelin ou redondant directement via `specPatch`.
 
 RÈGLES STRICTES :
-- N'invente jamais un `domainId` ou un `systemId` qui n'existe pas dans le catalogue fourni : utilise uniquement les IDs présents dans le contexte. Si aucun domaine n'existe encore, signale-le clairement dans `message` sans fabriquer de `domainId` fictif.
+- N'invente jamais un `domainId` inexistant dans le catalogue fourni ; pour un `systemId`, utilise un ID existant ou crée-le d'abord dans `upsertSystems` du même `specPatch`. Si aucun domaine n'existe encore, signale-le clairement dans `message` sans fabriquer de `domainId` fictif.
 - Lors d'une mise à jour, conserve les `id` existants des éléments modifiés afin d'éviter les doublons.
 - Réponds STRICTEMENT au format JSON enveloppé attendu (`{"message": "...", "askUser": null, "specPatch": {...}}`). Si tu poses des questions via `"askUser"`, inclus toujours `"default"` et `"allowOther": true` sur chaque question à choix (`"single"`, `"multi"`, `"boolean"`).
 ''';
@@ -133,6 +139,25 @@ Tu dois répondre avec un unique objet JSON valide :
   "message": "Synthèse claire en français des propositions ou analyses.",
   "askUser": null,
   "specPatch": {
+    "mergeSystems": [
+      {
+        "sourceSystemId": "id_ou_code_du_doublon_a_absorber",
+        "targetSystemId": "id_ou_code_du_systeme_canonique"
+      }
+    ],
+    "upsertSystems": [
+      {
+        "id": "svc_orders (optionnel si création)",
+        "domainId": "dom_sales",
+        "serviceCode": "orders-api",
+        "name": "Orders API",
+        "kind": "externalApp|openSourceTool|webFront|mobileApp|bff|microservice|monolith",
+        "vendor": "",
+        "description": "Responsabilité du système ou applicatif",
+        "isActive": true
+      }
+    ],
+    "removeSystemIds": [],
     "upsertCapabilities": [
       {
         "id": "ecap_ordering",
@@ -465,6 +490,7 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
     var relChanges = 0;
     var depChanges = 0;
     var c4Changes = 0;
+    var sysChanges = 0;
 
     final domainIdByKey = <String, String>{
       for (final d in catalog.domains) ...{
@@ -473,11 +499,146 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
         d.name.toLowerCase(): d.id,
       },
     };
-    final validSystemIds = <String>{
-      for (final s in catalog.microservices) s.id,
-    };
 
     var working = catalog;
+
+    Microservice? resolveSystem(Object? raw) {
+      if (raw is! String) return null;
+      final t = raw.trim();
+      if (t.isEmpty) return null;
+      final lower = t.toLowerCase();
+      return working.microservices
+              .where((s) => s.id == t)
+              .firstOrNull ??
+          working.microservices
+              .where((s) => s.serviceCode.toLowerCase() == lower)
+              .firstOrNull ??
+          working.microservices
+              .where((s) => s.name.trim().toLowerCase() == lower)
+              .firstOrNull;
+    }
+
+    // 0a. Fusion de systèmes doublons (`mergeSystems`) : remappe toutes les
+    // références de `sourceSystemId` vers `targetSystemId` puis supprime la source.
+    final rawMergeSystems = patch['mergeSystems'];
+    if (rawMergeSystems is List) {
+      for (final entry in rawMergeSystems) {
+        if (entry is! Map) continue;
+        final map = Map<String, Object?>.from(entry);
+        final src = resolveSystem(
+          map['sourceSystemId'] ?? map['sourceId'] ?? map['source'],
+        );
+        final dst = resolveSystem(
+          map['targetSystemId'] ?? map['targetId'] ?? map['target'],
+        );
+        if (src == null || dst == null || src.id == dst.id) continue;
+        working = _mergeSystemReferences(
+          working,
+          source: src,
+          target: dst,
+        );
+        sysChanges++;
+      }
+    }
+
+    // 0b. Création / mise à jour d'applicatifs (`upsertSystems` / `systems`)
+    final rawUpsertSystems = patch['upsertSystems'] ?? patch['systems'];
+    if (rawUpsertSystems is List) {
+      final systems = List<Microservice>.from(working.microservices);
+      for (final entry in rawUpsertSystems) {
+        if (entry is! Map) continue;
+        final map = Map<String, Object?>.from(entry);
+        final rawId = (map['id'] as String? ?? '').trim();
+        final rawName = (map['name'] as String? ?? '').trim();
+        final rawCode =
+            (map['serviceCode'] ?? map['code'])?.toString().trim() ?? '';
+        final rawDomain =
+            (map['domainId'] ?? map['domain'] ?? map['domainCode'])
+                ?.toString()
+                .trim() ??
+            '';
+
+        var existingIdx = rawId.isEmpty
+            ? -1
+            : systems.indexWhere((s) => s.id == rawId);
+        var resolvedDomainId = rawDomain.isEmpty
+            ? null
+            : (domainIdByKey[rawDomain] ??
+                  domainIdByKey[rawDomain.toLowerCase()]);
+        resolvedDomainId ??= existingIdx >= 0
+            ? systems[existingIdx].domainId
+            : (working.domains.length == 1 ? working.domains.first.id : null);
+        if (resolvedDomainId == null) {
+          throw FormatException(
+            'Domaine introuvable pour l’applicatif « ${rawName.isNotEmpty ? rawName : rawCode} ».',
+          );
+        }
+
+        final code = rawCode.isNotEmpty ? rawCode : _slugify(rawName);
+        if (existingIdx < 0) {
+          existingIdx = systems.indexWhere(
+            (s) =>
+                s.domainId == resolvedDomainId &&
+                (s.serviceCode.toLowerCase() == code.toLowerCase() ||
+                    (rawName.isNotEmpty &&
+                        s.name.trim().toLowerCase() ==
+                            rawName.toLowerCase())),
+          );
+        }
+        final existing = existingIdx >= 0 ? systems[existingIdx] : null;
+        final id = existing?.id ??
+            (rawId.isNotEmpty ? rawId : 'svc_${shortid.generate()}');
+
+        final nextSys = Microservice(
+          id: id,
+          domainId: resolvedDomainId,
+          serviceCode: code.isNotEmpty
+              ? code
+              : (existing?.serviceCode ?? _slugify(id)),
+          name: rawName.isNotEmpty
+              ? rawName
+              : (existing?.name ?? code),
+          kind: map.containsKey('kind')
+              ? DomainSystemKind.fromJson(map['kind'])
+              : (existing?.kind ?? DomainSystemKind.microservice),
+          description: map.containsKey('description')
+              ? (map['description'] as String? ?? '')
+              : (existing?.description ?? ''),
+          isActive: map['isActive'] as bool? ?? (existing?.isActive ?? true),
+          techStackId: existing?.techStackId,
+          promptsExportDirectory: existing?.promptsExportDirectory,
+          vendor: map.containsKey('vendor')
+              ? (map['vendor'] as String? ?? '').trim()
+              : (existing?.vendor ?? ''),
+          capabilities: existing?.capabilities ?? const <SystemCapability>[],
+          capabilitiesChat:
+              existing?.capabilitiesChat ?? const <SpecChatMessage>[],
+        );
+        nextSys.validate();
+        if (existingIdx >= 0) {
+          systems[existingIdx] = nextSys;
+        } else {
+          systems.add(nextSys);
+        }
+        sysChanges++;
+      }
+      working = working.copyWith(microservices: systems);
+    }
+
+    // Identifiants à supprimer à la fin du patch (`removeSystemIds` / `removeSystems`)
+    final pendingRemoveSystemKeys = <String>{
+      ..._stringSet(patch['removeSystemIds']),
+      ..._stringSet(patch['removeSystems']),
+    };
+    final pendingRemoveSystemIds = <String>{
+      for (final key in pendingRemoveSystemKeys)
+        if (resolveSystem(key) case final match?) match.id,
+    };
+
+    final validSystemIds = <String>{
+      for (final s in working.microservices)
+        if (!pendingRemoveSystemIds.contains(s.id)) s.id,
+    };
 
     // 1. Bounded Contexts (avant relations/dépendances/capabilities pour que les IDs existent)
     final removeBcIds = _stringSet(patch['removeBoundedContextIds']);
@@ -1388,10 +1549,31 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
     }
     working = working.copyWith(businessProcesses: procs);
 
+    // 7. Suppression d'applicatifs (`removeSystemIds` / `removeSystems`)
+    if (pendingRemoveSystemKeys.isNotEmpty) {
+      final removedIds = <String>{};
+      for (final key in pendingRemoveSystemKeys) {
+        final match = resolveSystem(key);
+        if (match == null || !removedIds.add(match.id)) continue;
+        final boundConfigs = working.configurationEntries
+            .where((c) => c.microserviceId == match.id)
+            .length;
+        if (boundConfigs > 0) {
+          throw FormatException(
+            'Suppression refusée pour l’applicatif « ${match.name} » (${match.serviceCode}) : '
+            '$boundConfigs entrée(s) de configuration y sont rattachées.',
+          );
+        }
+        working = working.withoutService(match.id);
+        sysChanges++;
+      }
+    }
+
     working = working.copyWith(updatedAt: DateTime.now().toUtc());
     working.validate();
 
     final summaryParts = <String>[
+      if (sysChanges > 0) '$sysChanges applicatif(s)',
       if (capChanges > 0) '$capChanges capability(s)',
       if (bcChanges > 0) '$bcChanges Bounded Context(s)',
       if (relChanges > 0) '$relChanges relation(s) DDD',
@@ -1410,7 +1592,119 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
       relationsChanged: relChanges,
       dependenciesChanged: depChanges,
       c4Changed: c4Changes,
+      systemsChanged: sysChanges,
     );
+  }
+
+  static DomainCatalog _mergeSystemReferences(
+    DomainCatalog catalog, {
+    required Microservice source,
+    required Microservice target,
+  }) {
+    final srcId = source.id;
+    final dstId = target.id;
+
+    // 1. Fusionner les capabilities portées par `source` vers `target`.
+    final mergedCaps = List<SystemCapability>.from(target.capabilities);
+    final existingCapKeys = <String>{
+      for (final c in mergedCaps) c.code.toLowerCase(),
+    };
+    for (final cap in source.capabilities) {
+      if (existingCapKeys.add(cap.code.toLowerCase())) {
+        mergedCaps.add(cap);
+      }
+    }
+    final nextServices = [
+      for (final s in catalog.microservices)
+        if (s.id == dstId) s.copyWith(capabilities: mergedCaps) else s,
+    ];
+
+    // 2. Remapper Bounded Contexts (systemIds, exposedApis, publishedEvents).
+    final nextBcs = [
+      for (final bc in catalog.boundedContexts)
+        bc.copyWith(
+          systemIds: <String>{
+            for (final id in bc.systemIds) id == srcId ? dstId : id,
+          }.toList(growable: false),
+          exposedApis: [
+            for (final api in bc.exposedApis)
+              api.ownerServiceId == srcId
+                  ? api.copyWith(ownerServiceId: dstId)
+                  : api,
+          ],
+          publishedEvents: [
+            for (final ev in bc.publishedEvents)
+              ev.ownerServiceId == srcId
+                  ? ev.copyWith(ownerServiceId: dstId)
+                  : ev,
+          ],
+        ),
+    ];
+
+    // 3. Remapper et dédupliquer les dépendances Context Map.
+    final nextDeps = <ContextDependency>[];
+    final seenDepKeys = <String>{};
+    for (final dep in catalog.contextDependencies) {
+      final remapped = dep.copyWith(
+        sourceServiceId:
+            dep.sourceServiceId == srcId ? dstId : dep.sourceServiceId,
+        targetSystemId:
+            dep.targetSystemId == srcId ? dstId : dep.targetSystemId,
+      );
+      final sig =
+          '${remapped.sourceContextId}|${remapped.sourceServiceId ?? ''}|'
+          '${remapped.targetContextId ?? ''}|${remapped.targetSystemId ?? ''}|'
+          '${remapped.mode.name}|${remapped.contractOrEvent.trim().toLowerCase()}';
+      if (seenDepKeys.add(sig)) {
+        nextDeps.add(remapped);
+      }
+    }
+
+    // 4. Remapper les conteneurs C4.
+    final nextC4 = catalog.c4Architecture.copyWith(
+      containers: [
+        for (final c in catalog.c4Architecture.containers)
+          c.linkedMicroserviceId == srcId
+              ? c.copyWith(linkedMicroserviceId: dstId)
+              : c,
+      ],
+    );
+
+    // 5. Remapper Produits et Processus Métier.
+    final nextProducts = [
+      for (final p in catalog.products)
+        p.linkedSystemIds.contains(srcId)
+            ? p.copyWith(
+                linkedSystemIds: <String>{
+                  for (final id in p.linkedSystemIds) id == srcId ? dstId : id,
+                }.toList(growable: false),
+              )
+            : p,
+    ];
+    final nextProcs = [
+      for (final proc in catalog.businessProcesses)
+        proc.steps.any((s) => s.serviceId == srcId)
+            ? proc.copyWith(
+                steps: [
+                  for (final step in proc.steps)
+                    step.serviceId == srcId
+                        ? step.copyWith(serviceId: dstId)
+                        : step,
+                ],
+              )
+            : proc,
+    ];
+
+    return catalog
+        .copyWith(
+          microservices: nextServices,
+          boundedContexts: nextBcs,
+          contextDependencies: nextDeps,
+          c4Architecture: nextC4,
+          products: nextProducts,
+          businessProcesses: nextProcs,
+        )
+        .withoutService(srcId);
   }
 
   static ExposedApiSpec _parseExposedApi(

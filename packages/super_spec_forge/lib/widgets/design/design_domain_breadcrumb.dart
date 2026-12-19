@@ -137,6 +137,153 @@ class DesignBreadcrumbSegment {
   final EdgeInsetsGeometry? padding;
 }
 
+/// Pilule déroulante réutilisable permettant d'afficher et de sélectionner le
+/// domaine applicatif actif (même menu de `ChoiceChip` que [DesignDomainBreadcrumbBar]).
+class DesignDomainSelectorPill extends StatefulWidget {
+  /// Crée une pilule de sélection du domaine applicatif actif.
+  const DesignDomainSelectorPill({
+    required this.domains,
+    required this.selectedDomain,
+    this.onDomainSelected,
+    this.triggerKey,
+    this.optionKeyPrefix = 'design-domain-option',
+    this.height = 30,
+    super.key,
+  });
+
+  /// Domaines applicatifs disponibles dans le catalogue.
+  final List<FunctionalDomain> domains;
+
+  /// Domaine applicatif actuellement sélectionné, ou `null` si aucun.
+  final FunctionalDomain? selectedDomain;
+
+  /// Callback déclenché lorsqu'un autre domaine est choisi dans le menu.
+  final ValueChanged<FunctionalDomain>? onDomainSelected;
+
+  /// Clé optionnelle appliquée au déclencheur cliquable.
+  final Key? triggerKey;
+
+  /// Préfixe de clé appliqué aux `ChoiceChip` du menu déroulant.
+  final String optionKeyPrefix;
+
+  /// Hauteur de la pilule.
+  final double height;
+
+  @override
+  State<DesignDomainSelectorPill> createState() =>
+      _DesignDomainSelectorPillState();
+}
+
+class _DesignDomainSelectorPillState extends State<DesignDomainSelectorPill> {
+  final MenuController _menu = MenuController();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final selected = widget.selectedDomain;
+    final domains = widget.domains;
+    final canOpen =
+        selected != null &&
+        domains.isNotEmpty &&
+        widget.onDomainSelected != null;
+
+    final domainBg = selected == null
+        ? colors.surfaceContainerHighest
+        : colors.primary;
+    final domainFg = selected == null
+        ? colors.onSurfaceVariant
+        : colors.onPrimary;
+
+    final maxMenuWidth = _breadcrumbMenuMaxWidth(context);
+    final maxMenuHeight = _breadcrumbMenuMaxHeight(context);
+
+    Widget buildPill(VoidCallback? onTap) => Material(
+      color: domainBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(6),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.65)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: widget.triggerKey,
+        mouseCursor: onTap == null
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
+        hoverColor: domainFg.withValues(alpha: 0.10),
+        splashColor: domainFg.withValues(alpha: 0.16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: SizedBox(
+            height: widget.height,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                Icon(Icons.domain_rounded, size: 16, color: domainFg),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 220),
+                  child: Text(
+                    selected?.name ?? 'Aucun domaine applicatif',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: domainFg,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (canOpen)
+                  Icon(
+                    Icons.arrow_drop_down_rounded,
+                    size: 18,
+                    color: domainFg,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (!canOpen) {
+      return buildPill(null);
+    }
+
+    return MenuAnchor(
+      controller: _menu,
+      style: _breadcrumbChipMenuStyle(maxMenuWidth, maxMenuHeight),
+      menuChildren: [
+        _BreadcrumbChipMenuPanel(
+          maxWidth: maxMenuWidth,
+          children: [
+            for (final domain in domains)
+              ChoiceChip(
+                key: ValueKey('${widget.optionKeyPrefix}-${domain.id}'),
+                label: Text(
+                  domain.name,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                tooltip: '${domain.name} · ${domain.domainCode}',
+                selected: domain.id == selected.id,
+                onSelected: (_) {
+                  widget.onDomainSelected!(domain);
+                  _menu.close();
+                },
+              ),
+          ],
+        ),
+      ],
+      builder: (context, menu, _) => Tooltip(
+        message: 'Choisir un domaine applicatif',
+        child: buildPill(() => menu.isOpen ? menu.close() : menu.open()),
+      ),
+    );
+  }
+}
+
 /// Fil d'Ariane horizontal des vues Design permettant de changer de domaine en
 /// cours via un menu déroulant et de naviguer entre les niveaux de la page.
 class DesignDomainBreadcrumbBar extends StatefulWidget {
@@ -198,6 +345,9 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
         ? colors.onSurfaceVariant
         : colors.onPrimary;
 
+    final maxMenuWidth = _breadcrumbMenuMaxWidth(context);
+    final maxMenuHeight = _breadcrumbMenuMaxHeight(context);
+
     final ribbon = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -212,24 +362,27 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
               separatorColor: colors.surfaceContainerLow,
               child: MenuAnchor(
                 controller: _menu,
+                style: _breadcrumbChipMenuStyle(maxMenuWidth, maxMenuHeight),
                 menuChildren: [
-                  for (final domain in domains)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: ChoiceChip(
-                        key: ValueKey('design-domain-option-${domain.id}'),
-                        label: Text(
-                          domain.name,
-                          overflow: TextOverflow.ellipsis,
+                  _BreadcrumbChipMenuPanel(
+                    maxWidth: maxMenuWidth,
+                    children: [
+                      for (final domain in domains)
+                        ChoiceChip(
+                          key: ValueKey('design-domain-option-${domain.id}'),
+                          label: Text(
+                            domain.name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          tooltip: '${domain.name} · ${domain.domainCode}',
+                          selected: domain.id == selected?.id,
+                          onSelected: (_) {
+                            widget.onDomainSelected(domain);
+                            _menu.close();
+                          },
                         ),
-                        tooltip: '${domain.name} · ${domain.domainCode}',
-                        selected: domain.id == selected?.id,
-                        onSelected: (_) {
-                          widget.onDomainSelected(domain);
-                          _menu.close();
-                        },
-                      ),
-                    ),
+                    ],
+                  ),
                 ],
                 builder: (context, menu, _) => Tooltip(
                   message: 'Choisir un domaine applicatif',
@@ -528,6 +681,40 @@ Path _buildChevronPath(
   return path;
 }
 
+double _breadcrumbMenuMaxWidth(BuildContext context) {
+  final viewportWidth = MediaQuery.sizeOf(context).width;
+  return math.min(960.0, math.max(280.0, viewportWidth - 32.0));
+}
+
+double _breadcrumbMenuMaxHeight(BuildContext context) {
+  final viewportHeight = MediaQuery.sizeOf(context).height;
+  return math.min(440.0, math.max(200.0, viewportHeight - 120.0));
+}
+
+MenuStyle _breadcrumbChipMenuStyle(double maxWidth, double maxHeight) =>
+    MenuStyle(
+      maximumSize: WidgetStatePropertyAll<Size>(Size(maxWidth + 24, maxHeight)),
+      padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+        EdgeInsets.all(10),
+      ),
+    );
+
+class _BreadcrumbChipMenuPanel extends StatelessWidget {
+  const _BreadcrumbChipMenuPanel({
+    required this.maxWidth,
+    required this.children,
+  });
+
+  final double maxWidth;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(maxWidth: maxWidth),
+    child: Wrap(spacing: 8, runSpacing: 8, children: children),
+  );
+}
+
 class _BreadcrumbMenuSegment extends StatefulWidget {
   const _BreadcrumbMenuSegment({
     required this.foregroundColor,
@@ -552,24 +739,32 @@ class _BreadcrumbMenuSegmentState extends State<_BreadcrumbMenuSegment> {
 
   @override
   Widget build(BuildContext context) {
+    final maxMenuWidth = _breadcrumbMenuMaxWidth(context);
+    final maxMenuHeight = _breadcrumbMenuMaxHeight(context);
+
     return MenuAnchor(
       controller: _menu,
+      style: _breadcrumbChipMenuStyle(maxMenuWidth, maxMenuHeight),
       menuChildren: [
-        for (final option in widget.options)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            child: ChoiceChip(
-              key: option.key,
-              avatar: option.icon != null ? Icon(option.icon, size: 15) : null,
-              label: Text(option.label, overflow: TextOverflow.ellipsis),
-              tooltip: option.tooltip,
-              selected: option.selected,
-              onSelected: (_) {
-                option.onSelected();
-                _menu.close();
-              },
-            ),
-          ),
+        _BreadcrumbChipMenuPanel(
+          maxWidth: maxMenuWidth,
+          children: [
+            for (final option in widget.options)
+              ChoiceChip(
+                key: option.key,
+                avatar: option.icon != null
+                    ? Icon(option.icon, size: 15)
+                    : null,
+                label: Text(option.label, overflow: TextOverflow.ellipsis),
+                tooltip: option.tooltip,
+                selected: option.selected,
+                onSelected: (_) {
+                  option.onSelected();
+                  _menu.close();
+                },
+              ),
+          ],
+        ),
       ],
       builder: (context, menu, _) {
         final trigger = InkWell(

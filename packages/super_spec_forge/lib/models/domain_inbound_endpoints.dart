@@ -192,6 +192,7 @@ class EndpointDetails {
     this.messageName = '',
     this.contentType = '',
     this.correlationId = '',
+    this.graphqlEndpoint = '',
     this.requestSource = defaultRequestSource,
     this.responsesSource = defaultResponsesSource,
     Map<String, EndpointPropertyMeta> requestPropertyMeta = const {},
@@ -228,6 +229,15 @@ class EndpointDetails {
   static const String defaultAsyncResponsesSource =
       'reply:\n  status: string!\ndlq:\n  error: string!\n';
 
+  /// Chemin HTTP/WS par défaut d'un endpoint GraphQL.
+  static const String defaultGraphQlEndpoint = '/graphql';
+
+  /// Gabarit YAML par défaut de la requête GraphQL (`headers` + `arguments`).
+  static const String defaultGraphQlRequestSource = 'headers:\narguments:\n';
+
+  /// Gabarit YAML par défaut de la réponse GraphQL (`data` + `errors`).
+  static const String defaultGraphQlResponsesSource = 'data:\nerrors:\n';
+
   /// Détails par défaut d'un nouvel endpoint REST.
   static final defaults = EndpointDetails();
 
@@ -237,6 +247,14 @@ class EndpointDetails {
     contentType: 'application/json',
     requestSource: defaultAsyncRequestSource,
     responsesSource: defaultAsyncResponsesSource,
+  );
+
+  /// Détails par défaut d'une nouvelle opération GraphQL.
+  static final graphqlDefaults = EndpointDetails(
+    graphqlEndpoint: defaultGraphQlEndpoint,
+    contentType: 'application/json',
+    requestSource: defaultGraphQlRequestSource,
+    responsesSource: defaultGraphQlResponsesSource,
   );
 
   /// Résumé court de la route (`summary` OpenAPI).
@@ -275,11 +293,21 @@ class EndpointDetails {
   /// Localisation AsyncAPI de l'identifiant de corrélation (ex. `$message.header#/correlationId`).
   final String correlationId;
 
-  /// Source YAML DSL de la requête (`path`, `query`, `header`, `cookie`, `body`)
-  /// ou du message AsyncAPI (`parameters`, `headers`, `payload`).
+  /// Chemin HTTP/WS du serveur GraphQL (ex. `/graphql`, `/api/v2/graphql`).
+  final String graphqlEndpoint;
+
+  /// Chemin GraphQL effectif (`/graphql` si [graphqlEndpoint] est vide).
+  String get effectiveGraphQlEndpoint => graphqlEndpoint.trim().isEmpty
+      ? defaultGraphQlEndpoint
+      : graphqlEndpoint.trim();
+
+  /// Source YAML DSL de la requête (`path`, `query`, `header`, `cookie`, `body`),
+  /// du message AsyncAPI (`parameters`, `headers`, `payload`) ou de l'opération
+  /// GraphQL (`headers`, `arguments`).
   final String requestSource;
 
-  /// Source YAML DSL des réponses par code HTTP (`200`, `400`, `404`…).
+  /// Source YAML DSL des réponses par code HTTP (`200`, `400`, `404`…),
+  /// AsyncAPI (`reply`, `dlq`) ou GraphQL (`data`, `errors`).
   final String responsesSource;
 
   /// Métadonnées UI des propriétés Request, indexées par chemin `JsonNode.path`.
@@ -332,6 +360,7 @@ class EndpointDetails {
     String? messageName,
     String? contentType,
     String? correlationId,
+    String? graphqlEndpoint,
     String? requestSource,
     String? responsesSource,
     Map<String, EndpointPropertyMeta>? requestPropertyMeta,
@@ -354,6 +383,7 @@ class EndpointDetails {
     messageName: messageName ?? this.messageName,
     contentType: contentType ?? this.contentType,
     correlationId: correlationId ?? this.correlationId,
+    graphqlEndpoint: graphqlEndpoint ?? this.graphqlEndpoint,
     requestSource: requestSource ?? this.requestSource,
     responsesSource: responsesSource ?? this.responsesSource,
     requestPropertyMeta: requestPropertyMeta ?? this.requestPropertyMeta,
@@ -379,6 +409,7 @@ class EndpointDetails {
     if (messageName.isNotEmpty) 'messageName': messageName,
     if (contentType.isNotEmpty) 'contentType': contentType,
     if (correlationId.isNotEmpty) 'correlationId': correlationId,
+    if (graphqlEndpoint.isNotEmpty) 'graphqlEndpoint': graphqlEndpoint,
     'requestSource': requestSource,
     'responsesSource': responsesSource,
     if (requestPropertyMeta.isNotEmpty)
@@ -426,6 +457,7 @@ class EndpointDetails {
       messageName: raw['messageName'] as String? ?? '',
       contentType: raw['contentType'] as String? ?? '',
       correlationId: raw['correlationId'] as String? ?? '',
+      graphqlEndpoint: raw['graphqlEndpoint'] as String? ?? '',
       requestSource: raw['requestSource'] as String? ?? defaultRequestSource,
       responsesSource:
           raw['responsesSource'] as String? ?? defaultResponsesSource,
@@ -467,6 +499,7 @@ class EndpointDetails {
           other.messageName == messageName &&
           other.contentType == contentType &&
           other.correlationId == correlationId &&
+          other.graphqlEndpoint == graphqlEndpoint &&
           other.requestSource == requestSource &&
           other.responsesSource == responsesSource &&
           mapEquals(other.requestPropertyMeta, requestPropertyMeta) &&
@@ -491,6 +524,7 @@ class EndpointDetails {
     messageName,
     contentType,
     correlationId,
+    graphqlEndpoint,
     requestSource,
     responsesSource,
     Object.hashAllUnordered([
@@ -547,10 +581,18 @@ class DomainInboundEndpoints {
     'RECEIVE',
   ];
 
-  /// Toutes les méthodes/opérations prises en charge (REST + AsyncAPI).
+  /// Opérations GraphQL reconnues dans les points d'entrée entrants.
+  static const List<String> graphqlMethods = <String>[
+    'QUERY',
+    'MUTATION',
+    'SUBSCRIPTION',
+  ];
+
+  /// Toutes les méthodes/opérations prises en charge (REST + AsyncAPI + GraphQL).
   static const List<String> allMethods = <String>[
     ...httpMethods,
     ...asyncMethods,
+    ...graphqlMethods,
   ];
 
   /// Protocoles broker proposés pour les canaux AsyncAPI.
@@ -585,11 +627,13 @@ class DomainInboundEndpoints {
     'basicAuth',
   ];
 
-  /// Document initial vierge prêt à recevoir des routes REST et canaux AsyncAPI.
+  /// Document initial vierge prêt à recevoir des routes REST, GraphQL et canaux AsyncAPI.
   static final DomainInboundEndpoints empty = parse(
-    '# Exemple REST & AsyncAPI :\n'
+    '# Exemple REST, GraphQL & AsyncAPI :\n'
     '# rest:\n'
     '#   GET /root/price/{sku:uuid}?currency:string!&limit:int=20:\n'
+    '# graphql:\n'
+    '#   QUERY companyById:\n'
     '# events:\n'
     '#   SUBSCRIBE orders.{orderId:uuid}.created:\n'
     'rest:\n',
@@ -648,18 +692,146 @@ class DomainInboundEndpoints {
       node.properties['protocol'] == 'asyncapi' ||
       asyncMethods.contains(methodOf(node));
 
-  /// Gabarit YAML `Request` (REST) ou `Message` (AsyncAPI) pré-rempli avec les
-  /// paramètres extraits de [rawUrl].
+  /// Retourne `true` si [node] est une opération GraphQL entrante
+  /// (`QUERY`, `MUTATION`, `SUBSCRIPTION`).
+  static bool isGraphQlEndpoint(JsonNode node) =>
+      node.properties['protocol'] == 'graphql' ||
+      graphqlMethods.contains(methodOf(node));
+
+  /// Retourne `true` si [node] est un endpoint HTTP REST (ni AsyncAPI ni GraphQL).
+  static bool isRestEndpoint(JsonNode node) =>
+      isEndpoint(node) && !isAsyncEndpoint(node) && !isGraphQlEndpoint(node);
+
+  /// Nom d'opération GraphQL (ex. `companyById`) ou chemin URL normalisé.
+  static String operationNameOf(JsonNode node) => pathOf(node).trim();
+
+  /// Retourne `true` si [node] est une déclaration de type SDL partagé
+  /// (`interface`, `input`, `type ... implements ...`) en racine du document.
+  static bool isSchemaType(JsonNode node) =>
+      node.type == Yaml2JsonSchemasParser.objectType &&
+      (node.properties.containsKey('kind') ||
+          node.properties.containsKey('implements'));
+
+  /// Analyse la signature inline d'une opération GraphQL (`QUERY nom(a:id!): Type?`).
+  static ParsedGraphQlOperation? parsedGraphQlOperationOf(JsonNode node) {
+    if (!isGraphQlEndpoint(node)) return null;
+    final returns = node.properties['returns'] as String?;
+    try {
+      return Yaml2JsonSchemasParser.parseGraphQlOperation(
+        node.name,
+        returnType: returns,
+      );
+    } on FormatException {
+      return ParsedGraphQlOperation(
+        method: methodOf(node),
+        name: operationNameOf(node),
+        arguments: const <ParsedUrlParam>[],
+        returnType: returns,
+      );
+    }
+  }
+
+  /// Synchronise la section `arguments:` d'une source `requestSource` GraphQL
+  /// avec les arguments déclarés dans la signature inline `QUERY nom(...)`.
+  static String syncGraphQlRequestSource(
+    String currentSource,
+    List<ParsedUrlParam> nextArgs, {
+    List<ParsedUrlParam> prevArgs = const <ParsedUrlParam>[],
+  }) {
+    if (nextArgs.isEmpty && prevArgs.isEmpty) return currentSource;
+    final normalized = currentSource.replaceAll('\r\n', '\n');
+    final hadTrailingNewline = normalized.isEmpty || normalized.endsWith('\n');
+    final lines = normalized.isEmpty
+        ? EndpointDetails.defaultGraphQlRequestSource.trimRight().split('\n')
+        : (normalized.endsWith('\n')
+              ? normalized.substring(0, normalized.length - 1).split('\n')
+              : normalized.split('\n'));
+
+    _syncRequestSection(
+      lines,
+      sectionName: 'arguments',
+      nextParams: nextArgs,
+      prevParams: prevArgs,
+      insertAfterSection: 'headers',
+    );
+
+    final joined = lines.join('\n');
+    return hadTrailingNewline ? '$joined\n' : joined;
+  }
+
+  /// Synchronise la section `data:` d'une source `responsesSource` GraphQL
+  /// avec le type de retour inline (`QUERY nom(...): ReturnType`).
+  static String syncGraphQlResponsesSource(
+    String currentSource,
+    String? nextReturnType, {
+    String? prevReturnType,
+  }) {
+    final next = nextReturnType?.trim() ?? '';
+    final prev = prevReturnType?.trim() ?? '';
+    if (next.isEmpty && prev.isEmpty) return currentSource;
+
+    final normalized = currentSource.replaceAll('\r\n', '\n');
+    final hadTrailingNewline = normalized.isEmpty || normalized.endsWith('\n');
+    final lines = normalized.isEmpty
+        ? EndpointDetails.defaultGraphQlResponsesSource.trimRight().split('\n')
+        : (normalized.endsWith('\n')
+              ? normalized.substring(0, normalized.length - 1).split('\n')
+              : normalized.split('\n'));
+
+    final dataHeaderPattern = RegExp(r'^data\s*:(.*)$');
+    final dataIdx = lines.indexWhere(dataHeaderPattern.hasMatch);
+
+    if (next.isNotEmpty) {
+      if (dataIdx < 0) {
+        lines.insert(0, 'data: $next');
+      } else {
+        final match = dataHeaderPattern.firstMatch(lines[dataIdx])!;
+        final rawRest = match[1]!.trim();
+        final currentScalar = rawRest.startsWith('#') ? '' : rawRest;
+        final sectionEnd = _sectionEndIndex(lines, dataIdx);
+        var hasNestedChildren = false;
+        for (var i = dataIdx + 1; i < sectionEnd; i++) {
+          final l = lines[i].trim();
+          if (l.isNotEmpty && !l.startsWith('#')) {
+            hasNestedChildren = true;
+            break;
+          }
+        }
+        if (!hasNestedChildren &&
+            (currentScalar.isEmpty ||
+                prev != next ||
+                currentScalar == prev)) {
+          lines[dataIdx] = 'data: $next';
+        }
+      }
+    } else if (prev.isNotEmpty && dataIdx >= 0) {
+      final match = dataHeaderPattern.firstMatch(lines[dataIdx])!;
+      final currentScalar = match[1]!.trim();
+      if (currentScalar == prev) {
+        lines[dataIdx] = 'data:';
+      }
+    }
+
+    final joined = lines.join('\n');
+    return hadTrailingNewline ? '$joined\n' : joined;
+  }
+
+  /// Gabarit YAML `Request` (REST), `Message` (AsyncAPI) ou `Arguments & Headers`
+  /// (GraphQL) pré-rempli avec les paramètres extraits de [rawUrl].
   static String defaultRequestSourceForUrl(
     String rawUrl, {
     bool isAsync = false,
-  }) => syncRequestSourceWithUrl(
-    isAsync
-        ? EndpointDetails.defaultAsyncRequestSource
-        : EndpointDetails.defaultRequestSource,
-    rawUrl,
-    isAsync: isAsync,
-  );
+    bool isGraphQl = false,
+  }) {
+    if (isGraphQl) return EndpointDetails.defaultGraphQlRequestSource;
+    return syncRequestSourceWithUrl(
+      isAsync
+          ? EndpointDetails.defaultAsyncRequestSource
+          : EndpointDetails.defaultRequestSource,
+      rawUrl,
+      isAsync: isAsync,
+    );
+  }
 
   /// Synchronise les sections `path:`/`query:` (REST) ou `parameters:` (AsyncAPI)
   /// d'une source YAML avec les paramètres déclarés dans [rawUrl].
@@ -829,12 +1001,24 @@ class DomainInboundEndpoints {
     return i;
   }
 
+  /// Déclarations de types SDL partagés (`interface`, `input`, `type ... implements ...`)
+  /// présentes en racine du document.
+  List<JsonNode> get schemaTypes => [
+    for (final root in roots)
+      if (isSchemaType(root)) root,
+  ];
+
+  /// Noms des types SDL partagés déclarés en racine du document.
+  Set<String> get schemaTypeNames => {
+    for (final node in schemaTypes) node.name,
+  };
+
   /// Liste à plat de tous les nœuds endpoint (racines ou dans des rubriques).
   List<JsonNode> get endpoints => [
     for (final root in roots)
       if (isEndpoint(root))
         root
-      else
+      else if (!isSchemaType(root))
         for (final child in root.children)
           if (isEndpoint(child)) child,
   ];
@@ -848,13 +1032,14 @@ class DomainInboundEndpoints {
     return null;
   }
 
-  /// Détails effectifs d'un endpoint (ou valeurs par défaut REST / AsyncAPI).
+  /// Détails effectifs d'un endpoint (ou valeurs par défaut REST / AsyncAPI / GraphQL).
   EndpointDetails detailsFor(String id) {
     final stored = details[id];
     if (stored != null) return stored;
     final node = endpointById(id);
-    if (node != null && isAsyncEndpoint(node)) {
-      return EndpointDetails.asyncDefaults;
+    if (node != null) {
+      if (isAsyncEndpoint(node)) return EndpointDetails.asyncDefaults;
+      if (isGraphQlEndpoint(node)) return EndpointDetails.graphqlDefaults;
     }
     return EndpointDetails.defaults;
   }
@@ -879,6 +1064,10 @@ class DomainInboundEndpoints {
     final previousPathsById = <String, String>{
       for (final ep in endpoints) ep.id: pathOf(ep),
     };
+    final previousGraphQlOpsById = <String, ParsedGraphQlOperation>{
+      for (final ep in endpoints)
+        if (isGraphQlEndpoint(ep)) ep.id: ?parsedGraphQlOperationOf(ep),
+    };
     final model = JsonModel(
       name: 'endpoints',
       json: null,
@@ -892,6 +1081,7 @@ class DomainInboundEndpoints {
     if (trimmedService != null && trimmedService.isNotEmpty) {
       final enriched = Map<String, EndpointDetails>.of(baseDetails);
       for (final root in model.nodes) {
+        if (isSchemaType(root)) continue;
         final candidates = isEndpoint(root) ? <JsonNode>[root] : root.children;
         for (final ep in candidates) {
           if (isEndpoint(ep) &&
@@ -899,7 +1089,9 @@ class DomainInboundEndpoints {
               !enriched.containsKey(ep.id)) {
             final base = isAsyncEndpoint(ep)
                 ? EndpointDetails.asyncDefaults
-                : EndpointDetails.defaults;
+                : (isGraphQlEndpoint(ep)
+                      ? EndpointDetails.graphqlDefaults
+                      : EndpointDetails.defaults);
             enriched[ep.id] = base.copyWith(serviceId: trimmedService);
           }
         }
@@ -912,6 +1104,7 @@ class DomainInboundEndpoints {
       model.removedNodes,
       effectiveDetails,
       previousPathsById: previousPathsById,
+      previousGraphQlOpsById: previousGraphQlOpsById,
       chatMessages: chatMessages,
     );
   }
@@ -985,7 +1178,7 @@ class DomainInboundEndpoints {
         'Modifiez la méthode de ${live.path} directement dans le DSL.',
       );
     }
-    final newKey = '$nextMethod ${pathOf(live)}';
+    final newKey = live.name.replaceFirst(RegExp(r'^[A-Za-z]+'), nextMethod);
     final nextSource = source.replaceRange(
       keyScalar.span.start.offset,
       keyScalar.span.end.offset,
@@ -1004,6 +1197,7 @@ class DomainInboundEndpoints {
     List<JsonNode> removed,
     Map<String, EndpointDetails> details, {
     Map<String, String> previousPathsById = const {},
+    Map<String, ParsedGraphQlOperation> previousGraphQlOpsById = const {},
     List<SpecChatMessage> chatMessages = const <SpecChatMessage>[],
   }) {
     void validateEndpointMethod(JsonNode ep) {
@@ -1011,8 +1205,9 @@ class DomainInboundEndpoints {
       if (!allMethods.contains(method)) {
         throw FormatException(
           '${ep.path} : opération « $method » non autorisée dans les points '
-          'd’entrée entrants (utilisez GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS '
-          'ou SUBSCRIBE/RECEIVE pour un message entrant).',
+          'd’entrée entrants (utilisez GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS, '
+          'QUERY/MUTATION/SUBSCRIPTION pour GraphQL ou SUBSCRIBE/RECEIVE pour '
+          'un message entrant).',
         );
       }
     }
@@ -1022,17 +1217,20 @@ class DomainInboundEndpoints {
         validateEndpointMethod(root);
         continue;
       }
+      if (isSchemaType(root)) {
+        continue;
+      }
       if ((root.type != Yaml2JsonSchemasParser.objectType &&
               root.type != 'null') ||
           root.properties.isNotEmpty) {
         throw FormatException(
-          '${root.name} : rubrique ou endpoint (ex. GET /chemin) attendu.',
+          '${root.name} : rubrique ou endpoint (ex. GET /chemin, QUERY nom) attendu.',
         );
       }
       for (final child in root.children) {
         if (!isEndpoint(child)) {
           throw FormatException(
-            '${child.path} : endpoint attendu (ex. GET /chemin, POST /chemin…).',
+            '${child.path} : endpoint attendu (ex. GET /chemin, QUERY nom, SUBSCRIBE canal…).',
           );
         }
         validateEndpointMethod(child);
@@ -1045,13 +1243,43 @@ class DomainInboundEndpoints {
     };
 
     // Synchronise automatiquement les paramètres URL ({param:type}, :param, ?query)
-    // dans la section path:/query: (REST) ou parameters: (AsyncAPI) de requestSource.
+    // dans la section path:/query: (REST) ou parameters: (AsyncAPI) de requestSource,
+    // ainsi que les signatures GraphQL inline dans arguments:/data:.
     for (final node in _walk(roots)) {
       if (!isEndpoint(node)) continue;
       final isAsync = isAsyncEndpoint(node);
+      final isGraphQl = isGraphQlEndpoint(node);
+      final existing = nextDetails[node.id];
+      if (isGraphQl) {
+        final base = existing ?? EndpointDetails.graphqlDefaults;
+        final nextOp = parsedGraphQlOperationOf(node);
+        final prevOp = previousGraphQlOpsById[node.id];
+        var syncedRequest = base.requestSource;
+        var syncedResponses = base.responsesSource;
+        if (nextOp != null) {
+          syncedRequest = syncGraphQlRequestSource(
+            syncedRequest,
+            nextOp.arguments,
+            prevArgs: prevOp?.arguments ?? const <ParsedUrlParam>[],
+          );
+          syncedResponses = syncGraphQlResponsesSource(
+            syncedResponses,
+            nextOp.returnType,
+            prevReturnType: prevOp?.returnType,
+          );
+        }
+        if (existing == null ||
+            syncedRequest != base.requestSource ||
+            syncedResponses != base.responsesSource) {
+          nextDetails[node.id] = base.copyWith(
+            requestSource: syncedRequest,
+            responsesSource: syncedResponses,
+          );
+        }
+        continue;
+      }
       final rawUrl = pathOf(node);
       final prevRawUrl = previousPathsById[node.id];
-      final existing = nextDetails[node.id];
       final base =
           existing ??
           (isAsync ? EndpointDetails.asyncDefaults : EndpointDetails.defaults);

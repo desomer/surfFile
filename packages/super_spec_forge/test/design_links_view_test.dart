@@ -206,16 +206,23 @@ void main() {
       final sections = DesignLinksView.buildDefaultSections(
         domainCatalog: catalog,
         uxSpec: uxSpec,
-        activeProjectName: 'Atlas',
       );
       expect(sections.map((s) => s.title).toList(), <String>[
         'Pour l’urbaniste & architecte',
         'Conventions & Gouvernance Glossaire',
-        'Pour le concepteur backend — Atlas',
-        'Pour le concepteur frontend — Atlas',
-        'Pour le concepteur BFF — Atlas',
+        'Pour le concepteur backend',
+        'Pour le concepteur frontend',
+        'Pour le concepteur BFF',
         'Reverse Design',
       ]);
+      expect(sections[2].domainSelector, isNotNull);
+      expect(sections[2].domainSelector!.selectedDomain.id, 'dom_sales');
+      expect(sections[2].domainSelector!.selectedDomain.name, 'Ventes');
+      expect(sections[0].domainSelector, isNull);
+      expect(sections[1].domainSelector, isNull);
+      expect(sections[3].domainSelector, isNull);
+      expect(sections[4].domainSelector, isNull);
+      expect(sections[5].domainSelector, isNull);
       expect(sections[0].showSeparatorAfter, isFalse);
       expect(sections[1].showSeparatorAfter, isTrue);
       final byId = <String, DesignLinkItem>{
@@ -421,14 +428,14 @@ void main() {
           ),
         );
         expect(
-          find.text('Pour le concepteur backend — OmniApp'),
+          find.text('Pour le concepteur backend'),
           findsOneWidget,
         );
         expect(
-          find.text('Pour le concepteur frontend — OmniApp'),
+          find.text('Pour le concepteur frontend'),
           findsOneWidget,
         );
-        expect(find.text('Pour le concepteur BFF — OmniApp'), findsOneWidget);
+        expect(find.text('Pour le concepteur BFF'), findsOneWidget);
 
         // Sous-titre dynamique alimenté par l'UxSpec du projet actif.
         expect(
@@ -606,25 +613,6 @@ void main() {
               ),
             ),
           );
-      final projectGamma =
-          SpecForgeProject.fromIdea(
-            id: 'proj_gamma',
-            name: 'Gamma',
-            idea: 'Logistique entrepôt',
-          ).copyWith(
-            eventStorming: EventStormingSpec(
-              documents: <EventStormDocument>[
-                EventStormDocument(
-                  id: 'es_shipping',
-                  meta: const EventStormMeta(
-                    domain: 'Logistique',
-                    boundedContext: 'shipping',
-                    date: '2026-12-01',
-                  ),
-                ),
-              ],
-            ),
-          );
 
       var salesContracts = DomainContracts.parse(
         'models:\n'
@@ -753,133 +741,134 @@ void main() {
               for (final item in s.items) item.id: item,
           };
 
-      // 1. Projet Alpha : impacte uniquement dom_sales (via specOrigin)
-      //    même si activeDesignDomainId pointe vers dom_shipping.
-      final alphaItems = indexById(
-        DesignLinksView.buildDefaultSections(
-          domainCatalog: catalog,
-          activeProject: projectAlpha,
-          activeDesignDomainId: 'dom_shipping',
-        ),
+      // 1. activeDesignDomainId='dom_sales' : les 3 sections concepteurs
+      //    affichent uniquement les métriques de dom_sales.
+      final salesSections = DesignLinksView.buildDefaultSections(
+        domainCatalog: catalog,
+        activeProject: projectAlpha,
+        activeDesignDomainId: 'dom_sales',
       );
+      final salesItems = indexById(salesSections);
       // Section globale urbaniste = tout le workspace (2 domaines, 3 apps).
       expect(
-        alphaItems['domain_management']!.subtitle,
+        salesItems['domain_management']!.subtitle,
         '2 domaine(s) applicatif(s) · 0 env. · 3 app.',
       );
       expect(
-        alphaItems['systems_services']!.subtitle,
+        salesItems['systems_services']!.subtitle,
         '3 applicatif(s) recensé(s)',
       );
       // Sections concepteurs = uniquement dom_sales.
       expect(
-        alphaItems['models_contracts']!.subtitle,
+        salesSections[2].domainSelector!.selectedDomain.id,
+        'dom_sales',
+      );
+      expect(
+        salesItems['models_contracts']!.subtitle,
         '2 modèle(s) & contrat(s)',
       );
       expect(
-        alphaItems['value_objects']!.subtitle,
+        salesItems['value_objects']!.subtitle,
         '1 domaine applicatif · 1 partagé(s)',
       );
       expect(
-        alphaItems['usecase_orchestration']!.subtitle,
+        salesItems['usecase_orchestration']!.subtitle,
         '1 cas d’usage défini(s)',
       );
-      expect(alphaItems['outbound_mapping']!.subtitle, '0 appel(s) sortant(s)');
+      expect(salesItems['outbound_mapping']!.subtitle, '0 appel(s) sortant(s)');
       expect(
-        alphaItems['inbound_entry_points']!.subtitle,
+        salesItems['inbound_entry_points']!.subtitle,
         '0 endpoint(s) défini(s)',
       );
       expect(
-        alphaItems['front_presentation']!.subtitle,
+        salesItems['front_presentation']!.subtitle,
         '1 écran(s) conçu(s) · 4 états',
       );
       expect(
-        alphaItems['bff_contracts']!.subtitle,
+        salesItems['bff_contracts']!.subtitle,
         '1 BFF · ViewModels & RFC 7807',
       );
 
-      // 2. Projet Beta : aucun domaine impacté et aucun activeDesignDomainId ->
-      //    ne fuit pas les données de dom_sales / dom_shipping, affiche 0
-      //    explicitement et laisse transparaître son propre UxForgeSpec.
-      final betaItems = indexById(
+      // 2. Sans activeDesignDomainId explicite : repli sur le premier domaine
+      //    du catalogue (dom_sales), identique au fil d'Ariane Design.
+      final defaultDomainSections = DesignLinksView.buildDefaultSections(
+        domainCatalog: catalog,
+        activeProject: projectBeta,
+      );
+      expect(
+        defaultDomainSections[2].domainSelector!.selectedDomain.id,
+        'dom_sales',
+      );
+      expect(
+        indexById(defaultDomainSections)['models_contracts']!.subtitle,
+        '2 modèle(s) & contrat(s)',
+      );
+
+      // 3. Catalogue vide avec projet actif : aucun sélecteur de domaine,
+      //    compteurs explicites à 0 et sous-titres UX du projet actif.
+      final emptyCatalogItems = indexById(
         DesignLinksView.buildDefaultSections(
-          domainCatalog: catalog,
+          domainCatalog: DomainCatalog(),
           activeProject: projectBeta,
         ),
       );
       expect(
-        betaItems['domain_management']!.subtitle,
-        '2 domaine(s) applicatif(s) · 0 env. · 3 app.',
-      );
-      expect(
-        betaItems['models_contracts']!.subtitle,
+        emptyCatalogItems['models_contracts']!.subtitle,
         '0 modèle(s) & contrat(s)',
       );
       expect(
-        betaItems['value_objects']!.subtitle,
-        '0 domaine applicatif · 1 partagé(s)',
+        emptyCatalogItems['outbound_mapping']!.subtitle,
+        '0 appel(s) sortant(s)',
       );
-      expect(betaItems['outbound_mapping']!.subtitle, '0 appel(s) sortant(s)');
       expect(
-        betaItems['usecase_orchestration']!.subtitle,
+        emptyCatalogItems['usecase_orchestration']!.subtitle,
         '0 cas d’usage · 0 saga(s)',
       );
       expect(
-        betaItems['inbound_entry_points']!.subtitle,
+        emptyCatalogItems['inbound_entry_points']!.subtitle,
         '0 endpoint(s) défini(s)',
       );
       expect(
-        betaItems['front_presentation']!.subtitle,
+        emptyCatalogItems['front_presentation']!.subtitle,
         '1 écran(s) UX · Formulaires & 4 états',
       );
       expect(
-        betaItems['front_navigation']!.subtitle,
+        emptyCatalogItems['front_navigation']!.subtitle,
         '1 route(s) · Barre supérieure',
       );
-      expect(betaItems['bff_contracts']!.subtitle, '0 BFF · 1 écran(s) cibles');
+      expect(
+        emptyCatalogItems['bff_contracts']!.subtitle,
+        '0 BFF · 1 écran(s) cibles',
+      );
 
-      // 3. Projet Beta sans domaine impacté mais avec activeDesignDomainId='dom_shipping' :
-      //    repli sur dom_shipping.
-      final betaFallbackItems = indexById(
-        DesignLinksView.buildDefaultSections(
-          domainCatalog: catalog,
-          activeProject: projectBeta,
-          activeDesignDomainId: 'dom_shipping',
-        ),
+      // 4. activeDesignDomainId='dom_shipping' : filtre sur dom_shipping,
+      //    indépendamment du projet actif.
+      final shippingSections = DesignLinksView.buildDefaultSections(
+        domainCatalog: catalog,
+        activeProject: projectAlpha,
+        activeDesignDomainId: 'dom_shipping',
+      );
+      final shippingItems = indexById(shippingSections);
+      expect(
+        shippingSections[2].domainSelector!.selectedDomain.id,
+        'dom_shipping',
       );
       expect(
-        betaFallbackItems['models_contracts']!.subtitle,
+        shippingItems['models_contracts']!.subtitle,
         '1 modèle(s) & contrat(s)',
       );
       expect(
-        betaFallbackItems['value_objects']!.subtitle,
+        shippingItems['value_objects']!.subtitle,
         '2 domaine applicatif · 1 partagé(s)',
       );
       expect(
-        betaFallbackItems['bff_downstream']!.subtitle,
+        shippingItems['bff_downstream']!.subtitle,
         '1 cible(s) · ACL & résilience',
-      );
-
-      // 4. Projet Gamma : impacte dom_shipping via Event Storming.
-      final gammaItems = indexById(
-        DesignLinksView.buildDefaultSections(
-          domainCatalog: catalog,
-          activeProject: projectGamma,
-          activeDesignDomainId: 'dom_sales',
-        ),
-      );
-      expect(
-        gammaItems['models_contracts']!.subtitle,
-        '1 modèle(s) & contrat(s)',
-      );
-      expect(
-        gammaItems['value_objects']!.subtitle,
-        '2 domaine applicatif · 1 partagé(s)',
       );
     });
 
     testWidgets(
-      'SpecForgeShell > Design met à jour la 2e ligne de métriques selon le projet sélectionné',
+      'SpecForgeShell > Design : le sélecteur de domaine actif dans les en-têtes change le domaine et met à jour les compteurs',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(1400, 950));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -897,41 +886,15 @@ void main() {
           name: 'ProjetA',
           autoKickoff: false,
         );
-        final projA = controller.project!;
 
-        await controller.createProjectFromIdea(
-          idea: 'Portail RH',
-          name: 'ProjetB',
-          autoKickoff: false,
-        );
-        final projB = controller.project!;
-
-        var salesContracts = DomainContracts.parse(
+        final salesContracts = DomainContracts.parse(
           'models:\n'
           '  Order: model\n',
         );
-        final orderEntry = salesContracts.groups
-            .expand((g) => g.children)
-            .single;
-        salesContracts = salesContracts.patch(
-          salesContracts.source,
-          <String, ContractDetails>{
-            ...salesContracts.details,
-            orderEntry.id: ContractDetails(
-              title: 'Commande',
-              specOrigin: SpecOriginBaseline(
-                projectId: projA.id,
-                projectName: projA.name,
-                specObjectId: 'obj_order',
-                promotedAt: DateTime.utc(2026, 12, 1),
-                baseSpecObject: BusinessObjectSpec(
-                  id: 'obj_order',
-                  name: 'Commande',
-                  technicalName: 'Order',
-                ),
-              ),
-            ),
-          },
+        final billingContracts = DomainContracts.parse(
+          'models:\n'
+          '  Invoice: model\n'
+          '  CreditNote: model\n',
         );
         await controller.updateDomainCatalog(
           DomainCatalog(
@@ -949,11 +912,15 @@ void main() {
                   ),
                 ],
               ),
+              FunctionalDomain(
+                id: 'dom_billing',
+                domainCode: 'billing',
+                name: 'Facturation',
+                contracts: billingContracts,
+              ),
             ],
           ),
         );
-
-        await controller.openProject(projA.id);
 
         await tester.pumpWidget(
           SuperSpecForgeApp(controller: controller, restoreLastProject: false),
@@ -963,29 +930,58 @@ void main() {
         await tester.tap(find.text('Design'));
         await tester.pumpAndSettle();
 
-        // ProjetA est sélectionné : affiche les métriques de dom_sales.
+        // Par défaut, le 1er domaine (Ventes) est actif sur le sélecteur unique
+        // de la section backend (sans doublon sur frontend / BFF).
+        final backendSelector = find.byKey(
+          const ValueKey('design-section-domain-selector-backend_designer'),
+        );
+        expect(backendSelector, findsOneWidget);
         expect(
-          find.text('Pour le concepteur backend — ProjetA'),
+          find.descendant(of: backendSelector, matching: find.text('Ventes')),
           findsOneWidget,
+        );
+        expect(
+          find.byKey(
+            const ValueKey('design-section-domain-selector-frontend_designer'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.byKey(
+            const ValueKey('design-section-domain-selector-bff_designer'),
+          ),
+          findsNothing,
         );
         expect(find.text('1 modèle(s) & contrat(s)'), findsOneWidget);
         expect(find.text('1 Value Object(s)'), findsOneWidget);
         expect(find.text('0 appel(s) sortant(s)'), findsOneWidget);
 
-        // Changement vers ProjetB (aucun domaine lié) : les compteurs passent à 0.
-        await controller.openProject(projB.id);
+        // Changement vers Facturation via le menu déroulant de la section backend.
+        await tester.tap(backendSelector);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(
+            const ValueKey(
+              'design-section-domain-option-backend_designer-dom_billing',
+            ),
+          ),
+        );
         await tester.pumpAndSettle();
 
+        expect(controller.activeDesignDomainId, 'dom_billing');
         expect(
-          find.text('Pour le concepteur backend — ProjetB'),
+          find.descendant(
+            of: backendSelector,
+            matching: find.text('Facturation'),
+          ),
           findsOneWidget,
         );
-        expect(find.text('0 modèle(s) & contrat(s)'), findsOneWidget);
+        expect(find.text('2 modèle(s) & contrat(s)'), findsOneWidget);
         expect(find.text('0 Value Object(s)'), findsOneWidget);
         expect(find.text('0 cas d’usage · 0 saga(s)'), findsOneWidget);
-        // La section globale conserve 1 domaine applicatif.
+        // La section globale conserve les 2 domaines applicatifs.
         expect(
-          find.text('1 domaine(s) applicatif(s) · 0 env. · 0 app.'),
+          find.text('2 domaine(s) applicatif(s) · 0 env. · 0 app.'),
           findsOneWidget,
         );
       },
@@ -1030,6 +1026,17 @@ void main() {
           activeFeatureId: 'feat_booking',
         );
         await controller.updateProject(updatedProject);
+        await controller.updateDomainCatalog(
+          DomainCatalog(
+            domains: const <FunctionalDomain>[
+              FunctionalDomain(
+                id: 'dom_mobility',
+                domainCode: 'mobility',
+                name: 'Référentiel mobilité',
+              ),
+            ],
+          ),
+        );
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
@@ -1166,30 +1173,52 @@ void main() {
         );
         expect(enterpriseText.textSpan, isNull);
 
-        // 2. Menu Design : sections Concepteur Backend / Frontend / BFF en couleur Seed.
+        // 2. Menu Design : sélecteur unique de domaine actif sur Backend en couleur Seed.
         await tester.tap(find.text('Design'));
         await tester.pumpAndSettle();
 
         for (final entry in const <String, String>{
-          'backend_designer': 'Pour le concepteur backend — ',
-          'frontend_designer': 'Pour le concepteur frontend — ',
-          'bff_designer': 'Pour le concepteur BFF — ',
+          'backend_designer': 'Pour le concepteur backend',
+          'frontend_designer': 'Pour le concepteur frontend',
+          'bff_designer': 'Pour le concepteur BFF',
         }.entries) {
           final header = find.byKey(
             ValueKey('design-section-header-${entry.key}'),
           );
-          final text = tester.widget<Text>(
-            find.descendant(
-              of: header,
-              matching: find.text('${entry.value}MobilityHub'),
-            ),
+          expect(
+            find.descendant(of: header, matching: find.text(entry.value)),
+            findsOneWidget,
           );
-          final children = (text.textSpan! as TextSpan).children!;
-          expect(children, hasLength(2));
-          expect((children[0] as TextSpan).text, entry.value);
-          expect((children[1] as TextSpan).text, 'MobilityHub');
-          expect((children[1] as TextSpan).style?.color, expectedPrimary);
         }
+        final backendSelector = find.byKey(
+          const ValueKey('design-section-domain-selector-backend_designer'),
+        );
+        expect(backendSelector, findsOneWidget);
+        expect(
+          find.descendant(
+            of: backendSelector,
+            matching: find.text('Référentiel mobilité'),
+          ),
+          findsOneWidget,
+        );
+        final material = tester.widget<Material>(
+          find
+              .ancestor(of: backendSelector, matching: find.byType(Material))
+              .first,
+        );
+        expect(material.color, expectedPrimary);
+        expect(
+          find.byKey(
+            const ValueKey('design-section-domain-selector-frontend_designer'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.byKey(
+            const ValueKey('design-section-domain-selector-bff_designer'),
+          ),
+          findsNothing,
+        );
       },
     );
 

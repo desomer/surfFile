@@ -242,7 +242,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     final newTx = oldCenterViewport.dx - nextRect.center.dx * targetScale;
     final newTy = oldCenterViewport.dy - nextRect.center.dy * targetScale;
     widget.transformationController.value =
-        Matrix4.diagonal3Values(targetScale, targetScale, 1.0)
+        Matrix4.diagonal3Values(targetScale, targetScale, targetScale)
           ..setTranslationRaw(newTx, newTy, 0.0);
   }
 
@@ -266,7 +266,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     final newTx = viewportAnchor.dx - nextScene.dx * targetScale;
     final newTy = viewportAnchor.dy - nextScene.dy * targetScale;
     widget.transformationController.value =
-        Matrix4.diagonal3Values(targetScale, targetScale, 1.0)
+        Matrix4.diagonal3Values(targetScale, targetScale, targetScale)
           ..setTranslationRaw(newTx, newTy, 0.0);
   }
 
@@ -408,7 +408,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     final newTx = focalViewport.dx - focalScene.dx * nextScale;
     final newTy = focalViewport.dy - focalScene.dy * nextScale;
     widget.transformationController.value =
-        Matrix4.diagonal3Values(nextScale, nextScale, 1.0)
+        Matrix4.diagonal3Values(nextScale, nextScale, nextScale)
           ..setTranslationRaw(newTx, newTy, 0.0);
   }
 

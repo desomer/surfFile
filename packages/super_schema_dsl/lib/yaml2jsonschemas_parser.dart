@@ -20,6 +20,8 @@
 /// | sous-objet YAML              | type `object`, un enfant par champ         |
 /// | `when field == value:`       | type `when`, champs conditionnels enfants |
 /// | `METHOD /path:`              | type `endpoint`, `properties.method`, `properties.path` |
+/// | `QUERY name(a:id!): Type?`   | type `endpoint` GraphQL (`protocol: graphql`, `args`, `returns`) |
+/// | `interface Node:` / `input X:` / `type A implements Node:` | `properties.kind`, `properties.implements` |
 ///
 /// Un bloc `when` appartient à un objet et référence un champ du même objet.
 /// `properties.condition` contient `field`, `operator` (`==`) et `value`
@@ -54,6 +56,7 @@ class Yaml2JsonSchemasParser {
     'decimal',
     'bool',
     'boolean',
+    'id',
     'uuid',
     'email',
     'url',
@@ -95,6 +98,10 @@ class Yaml2JsonSchemasParser {
     'method',
     'path',
     'protocol',
+    'args',
+    'returns',
+    'kind',
+    'implements',
   };
 
   static final _endpointPattern = RegExp(
@@ -104,6 +111,13 @@ class Yaml2JsonSchemasParser {
   static final _asyncEndpointPattern = RegExp(
     r'^(SUBSCRIBE|PUBLISH|RECEIVE|SEND)\s+([^\s]+)$',
     caseSensitive: false,
+  );
+  static final _graphqlEndpointPattern = RegExp(
+    r'^(QUERY|MUTATION|SUBSCRIPTION)\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?$',
+    caseSensitive: false,
+  );
+  static final _typedDefinitionPattern = RegExp(
+    r'^(?:(interface|input|type)\s+)?([A-Za-z_][\w-]*)(?:\s+implements\s+([A-Za-z_][\w-]*(?:\s*[,&]\s*[A-Za-z_][\w-]*)*))?$',
   );
   static final _whenPrefix = RegExp(r'^when(?:\s|$)');
   static final _whenPattern = RegExp(r'^when\s+([A-Za-z_][\w-]*)\s*==\s*(.+)$');
@@ -184,10 +198,22 @@ class Yaml2JsonSchemasParser {
     for (final key in document.keys) {
       final trimmed = key.trim();
       if (_endpointPattern.hasMatch(trimmed) ||
-          _asyncEndpointPattern.hasMatch(trimmed)) {
+          _asyncEndpointPattern.hasMatch(trimmed) ||
+          _graphqlEndpointPattern.hasMatch(trimmed)) {
         continue;
       }
-      final name = _key(key, key).name;
+      final typedHeader = _parseTypedDefinitionHeader(trimmed);
+      final String name;
+      if (typedHeader != null) {
+        if (typedHeader.kind == 'input' && typedHeader.implements.isNotEmpty) {
+          throw FormatException(
+            '$key : un type input ne peut pas implémenter d’interface.',
+          );
+        }
+        name = typedHeader.name;
+      } else {
+        name = _key(key, key).name;
+      }
       if (primitives.contains(name) ||
           compositions.contains(name) ||
           {objectType, unionType, enumType, whenType, endpointType}.contains(name)) {
@@ -202,6 +228,18 @@ class Yaml2JsonSchemasParser {
     for (final node in _walk(nodes)) {
       if (!_isKnown(node.type)) {
         throw FormatException('${node.path} : type inconnu « ${node.type} ».');
+      }
+      final impls = node.properties['implements'];
+      if (impls is List) {
+        for (final iface in impls) {
+          final ifaceName = '$iface';
+          if (!_definitions.contains(ifaceName) &&
+              !_externalTypes.contains(ifaceName)) {
+            throw FormatException(
+              '${node.path} : interface inconnue « $ifaceName ».',
+            );
+          }
+        }
       }
       if (node.type == whenType) {
         final condition = node.properties['condition'];
@@ -274,11 +312,44 @@ class Yaml2JsonSchemasParser {
     if (parent == null || parent.type == objectType) {
       final restMatch = _endpointPattern.firstMatch(trimmedKey);
       if (restMatch != null) {
-        return _endpoint(trimmedKey, restMatch, value, parent, isAsync: false);
+        return _endpoint(trimmedKey, restMatch, value, parent);
       }
       final asyncMatch = _asyncEndpointPattern.firstMatch(trimmedKey);
       if (asyncMatch != null) {
-        return _endpoint(trimmedKey, asyncMatch, value, parent, isAsync: true);
+        return _endpoint(
+          trimmedKey,
+          asyncMatch,
+          value,
+          parent,
+          protocol: 'asyncapi',
+        );
+      }
+      final graphqlMatch = _graphqlEndpointPattern.firstMatch(trimmedKey);
+      if (graphqlMatch != null) {
+        return _graphqlEndpoint(trimmedKey, graphqlMatch, value, parent);
+      }
+    }
+    if (parent == null) {
+      final typedHeader = _parseTypedDefinitionHeader(trimmedKey);
+      if (typedHeader != null) {
+        final mapValue = (value is Map<String, Object?>)
+            ? value
+            : (value == null ? const <String, Object?>{} : null);
+        if (mapValue == null) {
+          throw FormatException(
+            '$trimmedKey : une définition ${typedHeader.kind ?? 'type'} attend un objet de champs.',
+          );
+        }
+        final node = _object(typedHeader.name, mapValue, null);
+        if (typedHeader.kind != null) {
+          node.properties['kind'] = typedHeader.kind;
+        }
+        if (typedHeader.implements.isNotEmpty) {
+          node.properties['implements'] = List<String>.of(
+            typedHeader.implements,
+          );
+        }
+        return node;
       }
     }
     final key = _key(rawKey, _location(parent, rawKey));
@@ -289,12 +360,103 @@ class Yaml2JsonSchemasParser {
     return node;
   }
 
+  static ({String? kind, String name, List<String> implements})?
+  _parseTypedDefinitionHeader(String trimmedKey) {
+    final match = _typedDefinitionPattern.firstMatch(trimmedKey);
+    if (match == null) return null;
+    final kind = match[1];
+    final implRaw = match[3];
+    if (kind == null && implRaw == null) return null;
+    final name = match[2]!;
+    final impls = <String>[];
+    if (implRaw != null && implRaw.trim().isNotEmpty) {
+      final seen = <String>{};
+      for (final raw in implRaw.split(RegExp(r'\s*[,&]\s*'))) {
+        final item = raw.trim();
+        if (item.isNotEmpty && seen.add(item)) {
+          impls.add(item);
+        }
+      }
+    }
+    return (kind: kind, name: name, implements: impls);
+  }
+
+  JsonNode _graphqlEndpoint(
+    String name,
+    Match match,
+    Object? value,
+    JsonNode? parent,
+  ) {
+    final method = match[1]!.toUpperCase();
+    final opName = match[2]!;
+    final rawArgs = match[3];
+
+    final Map<String, Object?> mapValue;
+    String? returnType;
+    if (value is Map<String, Object?>) {
+      mapValue = value;
+    } else if (value == null) {
+      mapValue = const <String, Object?>{};
+    } else if (value is String) {
+      mapValue = const <String, Object?>{};
+      final trimmedReturn = value.trim();
+      if (trimmedReturn.isNotEmpty) {
+        _validateReturnTypeSyntax(trimmedReturn, name);
+        returnType = trimmedReturn;
+      }
+    } else {
+      throw FormatException(
+        '$name : une opération GraphQL attend un objet de sections ou un type de retour.',
+      );
+    }
+
+    final parsedArgs = rawArgs == null
+        ? const <ParsedUrlParam>[]
+        : _parseGraphQlArgs(rawArgs, name);
+
+    final node = _object(name, mapValue, parent, type: endpointType);
+    node.properties['method'] = method;
+    node.properties['path'] = opName;
+    node.properties['protocol'] = 'graphql';
+    if (parsedArgs.isNotEmpty) {
+      node.properties['args'] = [
+        for (final arg in parsedArgs)
+          <String, Object?>{'name': arg.name, 'type': arg.typeExpression},
+      ];
+    }
+    if (returnType != null) {
+      node.properties['returns'] = returnType;
+    }
+    return node;
+  }
+
+  static void _validateReturnTypeSyntax(String returnType, String where) {
+    var expr = returnType.trim();
+    while (expr.endsWith('!') || expr.endsWith('?')) {
+      expr = expr.substring(0, expr.length - 1).trimRight();
+    }
+    final parts = _split(expr, '|');
+    if (parts.isEmpty || parts.any((part) => part.isEmpty)) {
+      throw FormatException(
+        '$where : type de retour GraphQL invalide « $returnType ».',
+      );
+    }
+    for (final part in parts) {
+      if (part == 'null' && parts.length > 1) continue;
+      if (!_termPattern.hasMatch(part)) {
+        throw FormatException(
+          '$where : type de retour GraphQL invalide « $returnType ».',
+        );
+      }
+    }
+  }
+
   JsonNode _endpoint(
     String name,
     Match match,
     Object? value,
     JsonNode? parent, {
-    required bool isAsync,
+    String? protocol,
   }) {
     final method = match[1]!.toUpperCase();
     final path = match[2]!;
@@ -309,8 +471,8 @@ class Yaml2JsonSchemasParser {
     final node = _object(name, mapValue, parent, type: endpointType);
     node.properties['method'] = method;
     node.properties['path'] = path;
-    if (isAsync) {
-      node.properties['protocol'] = 'asyncapi';
+    if (protocol != null) {
+      node.properties['protocol'] = protocol;
     }
     return node;
   }
@@ -763,6 +925,124 @@ class Yaml2JsonSchemasParser {
     if (double.tryParse(literal) != null) return 'number';
     return 'string';
   }
+
+  /// Analyse une signature d'opération GraphQL DSL
+  /// (ex. `QUERY companyById(id:id!, includeArchived:bool=false)` avec retour
+  /// optionnel `Company?`) et extrait le verbe, le nom, les arguments typés
+  /// ainsi que le type de retour.
+  static ParsedGraphQlOperation parseGraphQlOperation(
+    String rawHeader, {
+    String? returnType,
+  }) {
+    final trimmed = rawHeader.trim();
+    final match = _graphqlEndpointPattern.firstMatch(trimmed);
+    if (match == null) {
+      throw FormatException('Opération GraphQL invalide « $rawHeader ».');
+    }
+    final method = match[1]!.toUpperCase();
+    final name = match[2]!;
+    final rawArgs = match[3];
+    final args = rawArgs == null
+        ? const <ParsedUrlParam>[]
+        : _parseGraphQlArgs(rawArgs, trimmed);
+    final trimmedReturn = returnType?.trim();
+    if (trimmedReturn != null && trimmedReturn.isNotEmpty) {
+      _validateReturnTypeSyntax(trimmedReturn, trimmed);
+    }
+    return ParsedGraphQlOperation(
+      method: method,
+      name: name,
+      arguments: List<ParsedUrlParam>.unmodifiable(args),
+      returnType:
+          (trimmedReturn == null || trimmedReturn.isEmpty) ? null : trimmedReturn,
+    );
+  }
+
+  static List<ParsedUrlParam> _parseGraphQlArgs(String rawArgs, String where) {
+    final trimmed = rawArgs.trim();
+    if (trimmed.isEmpty) return const <ParsedUrlParam>[];
+    final args = <ParsedUrlParam>[];
+    final seen = <String>{};
+    for (final rawPart in _split(trimmed, ',')) {
+      final segment = rawPart.trim();
+      if (segment.isEmpty) continue;
+      final match = _queryParamPattern.firstMatch(segment);
+      if (match == null) {
+        throw FormatException('$where : argument GraphQL invalide « $segment ».');
+      }
+      final name = match[1]!;
+      final keyArray = match[2] != null;
+      final keyModifiers = match[3] ?? '';
+      final explicitType = match[4]?.trim();
+      final defaultVal = match[5]?.trim();
+
+      String typeBase;
+      final bool hasExplicitType;
+      if (explicitType != null && explicitType.isNotEmpty) {
+        typeBase = explicitType;
+        hasExplicitType = true;
+      } else if (defaultVal != null && defaultVal.isNotEmpty) {
+        typeBase = _inferQueryDefaultType(defaultVal);
+        hasExplicitType = true;
+      } else {
+        typeBase = 'string';
+        hasExplicitType = keyArray || keyModifiers.isNotEmpty;
+      }
+
+      var trailingModifiers = '';
+      while (typeBase.endsWith('!') || typeBase.endsWith('?')) {
+        trailingModifiers = typeBase[typeBase.length - 1] + trailingModifiers;
+        typeBase = typeBase.substring(0, typeBase.length - 1).trimRight();
+      }
+      final effectiveModifiers =
+          trailingModifiers.isNotEmpty ? trailingModifiers : keyModifiers;
+
+      final buffer = StringBuffer(typeBase);
+      if (keyArray && !typeBase.contains('[]')) {
+        buffer.write('[]');
+      }
+      if (effectiveModifiers.isNotEmpty) {
+        buffer.write(effectiveModifiers);
+      }
+      if (defaultVal != null && defaultVal.isNotEmpty) {
+        buffer.write(' = $defaultVal');
+      }
+
+      if (seen.add(name)) {
+        args.add(
+          ParsedUrlParam(
+            name: name,
+            typeExpression: buffer.toString(),
+            hasExplicitType: hasExplicitType,
+          ),
+        );
+      }
+    }
+    return args;
+  }
+}
+
+/// Résultat d'analyse d'une signature d'opération GraphQL DSL.
+class ParsedGraphQlOperation {
+  /// Crée un résultat d'analyse d'opération GraphQL.
+  const ParsedGraphQlOperation({
+    required this.method,
+    required this.name,
+    required this.arguments,
+    this.returnType,
+  });
+
+  /// Verbe GraphQL (`QUERY`, `MUTATION` ou `SUBSCRIPTION`).
+  final String method;
+
+  /// Nom d'opération GraphQL (ex. `companyById`).
+  final String name;
+
+  /// Arguments extraits de la signature `(a:id!, b:bool=false)`.
+  final List<ParsedUrlParam> arguments;
+
+  /// Expression DSL du type de retour (ex. `Company?`, `Company | NotFoundError`).
+  final String? returnType;
 }
 
 /// Paramètre extrait d'une URL d'endpoint (`path` ou `query`).

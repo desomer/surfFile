@@ -25,7 +25,7 @@ BuildHexaPromptSpec buildDomainInboundImplementationPrompt({
       const PromptEvolutionDecision.none(),
 }) {
   const summary =
-      'Points d’entrée entrants (contrôleurs HTTP/REST, DTOs d’entrée/sortie, consumers, guards) orchestrant les Use Cases du domaine.';
+      'Points d’entrée entrants (contrôleurs HTTP/REST, resolvers GraphQL, DTOs d’entrée/sortie, consumers, guards) orchestrant les Use Cases du domaine.';
   final title = '${domain.name} — Inbound (Implémentation)';
 
   final header = PromptYamlHeaderBuilder.buildFencedYamlHeader(
@@ -224,7 +224,7 @@ String _formatImplementationBody({
     ..writeln()
     ..writeln('## 1. Mission & Périmètre Inbound')
     ..writeln(
-      'Implémente les **adaptateurs entrants (`Driving Adapters`)** du domaine **`${domain.domainCode}`** (**${domain.name}**) : contrôleurs REST/HTTP, DTOs de validation aux bordures, consumers d’événements et guards.',
+      'Implémente les **adaptateurs entrants (`Driving Adapters`)** du domaine **`${domain.domainCode}`** (**${domain.name}**) : contrôleurs REST/HTTP, resolvers GraphQL (`Query`/`Mutation`/`Subscription`), DTOs de validation aux bordures, consumers d’événements et guards.',
     )
     ..writeln(
       '- Délègue systématiquement l’exécution aux ports entrants (`Driving Ports`) des Use Cases sans jamais contenir de logique métier.',

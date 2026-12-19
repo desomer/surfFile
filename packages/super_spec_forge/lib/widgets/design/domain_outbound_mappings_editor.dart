@@ -16,6 +16,8 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_outbound_mappings.dart';
+import '../../models/reverse_spec_moderation.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
 import 'domain_inbound_endpoints_editor.dart'
@@ -82,6 +84,9 @@ class DomainOutboundMappingsEditor extends StatefulWidget {
     this.selectedServiceId,
     this.initialSearchQuery,
     this.initialProtocolFilter,
+    this.moderationRegistry,
+    this.onModerateArtifact,
+    this.onDismissArtifact,
     super.key,
   });
 
@@ -102,6 +107,20 @@ class DomainOutboundMappingsEditor extends StatefulWidget {
 
   /// Filtre de protocole initial (`'all'`, `'rest'` ou `'asyncapi'`).
   final String? initialProtocolFilter;
+
+  /// Registre optionnel de modération Reverse Spec / Reverse Design.
+  final ReverseSpecModerationRegistry? moderationRegistry;
+
+  /// Callback de modération d'un appel sortant par son `node.id`.
+  final Future<void> Function(
+    String artifactId,
+    ReverseSpecModerationStatus status, {
+    String? reviewerNote,
+  })?
+  onModerateArtifact;
+
+  /// Callback retirant une entrée de modération par son `node.id`.
+  final ValueChanged<String>? onDismissArtifact;
 
   /// Domaine fonctionnel propriétaire (pour résoudre modèles & ports).
   final FunctionalDomain domain;
@@ -138,6 +157,7 @@ class _DomainOutboundMappingsEditorState
   final _error = JsonTextBinding(repositoryId: _repo, path: 'error');
   final _byPath = <String, _OutboundTreeRow>{};
   int _visibleCallsCount = 0;
+  int _treeRevision = 0;
 
   String _protocolFilter = 'all';
   String? _methodFilter;
@@ -220,8 +240,10 @@ class _DomainOutboundMappingsEditorState
     if (!detail.matchesService(widget.selectedServiceId)) return false;
 
     final isAsync = DomainOutboundMappings.isAsyncCall(node);
-    if (_protocolFilter == 'rest' && isAsync) return false;
+    final isGraphQl = DomainOutboundMappings.isGraphQlCall(node);
+    if (_protocolFilter == 'rest' && (isAsync || isGraphQl)) return false;
     if (_protocolFilter == 'asyncapi' && !isAsync) return false;
+    if (_protocolFilter == 'graphql' && !isGraphQl) return false;
 
     final method = DomainOutboundMappings.methodOf(node);
     if (_methodFilter != null && method != _methodFilter) return false;
@@ -243,6 +265,7 @@ class _DomainOutboundMappingsEditorState
     if (detail.title.toLowerCase().contains(query)) return true;
     if (detail.messageName.toLowerCase().contains(query)) return true;
     if (detail.asyncProtocol.toLowerCase().contains(query)) return true;
+    if (detail.graphqlEndpoint.toLowerCase().contains(query)) return true;
     if (detail.portSignature.toLowerCase().contains(query)) return true;
     if ((_modelShortName(detail.requestDomainEntryId) ?? '')
         .toLowerCase()
@@ -344,6 +367,7 @@ class _DomainOutboundMappingsEditorState
     final rows = <Map<String, Object?>>[];
     var rootIdx = 0;
     for (final root in widget.document.roots) {
+      if (DomainOutboundMappings.isSchemaType(root)) continue;
       if (DomainOutboundMappings.isCall(root)) {
         final row = buildCallRow(root, 'nodes[$rootIdx]');
         if (row != null) {
@@ -380,7 +404,7 @@ class _DomainOutboundMappingsEditorState
   }
 
   static String _normalizeProtocolFilter(String? raw) => switch (raw) {
-    'rest' || 'asyncapi' => raw!,
+    'rest' || 'asyncapi' || 'graphql' => raw!,
     _ => 'all',
   };
 
@@ -413,11 +437,15 @@ class _DomainOutboundMappingsEditorState
       _protocolFilter = _normalizeProtocolFilter(widget.initialProtocolFilter);
       _searchCtrl.text = widget.initialSearchQuery?.trim() ?? '';
     }
+    if (oldWidget.moderationRegistry != widget.moderationRegistry) {
+      _treeRevision++;
+    }
     if (oldWidget.document != widget.document ||
         oldWidget.catalog != widget.catalog ||
         oldWidget.domain != widget.domain ||
         oldWidget.selectedServiceId != widget.selectedServiceId ||
         initialFiltersChanged) {
+      _treeRevision++;
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
       if (oldWidget.document.source != widget.document.source) {
         unawaited(_syncExternalSource(widget.document.source));
@@ -739,7 +767,10 @@ class _DomainOutboundMappingsEditorState
     final asyncTotal = allCalls
         .where(DomainOutboundMappings.isAsyncCall)
         .length;
-    final restTotal = allCalls.length - asyncTotal;
+    final graphqlTotal = allCalls
+        .where(DomainOutboundMappings.isGraphQlCall)
+        .length;
+    final restTotal = allCalls.length - asyncTotal - graphqlTotal;
     final services = _availableServices;
     final activeFilterService = services
         .where((s) => s.id == _serviceFilterId)
@@ -822,6 +853,17 @@ class _DomainOutboundMappingsEditorState
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             onSelected: (_) {
               _protocolFilter = 'asyncapi';
+              _refreshTree();
+            },
+          ),
+          ChoiceChip(
+            key: const ValueKey('outbound-filter-protocol-graphql'),
+            label: Text('GraphQL ($graphqlTotal)'),
+            selected: _protocolFilter == 'graphql',
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            onSelected: (_) {
+              _protocolFilter = 'graphql';
               _refreshTree();
             },
           ),
@@ -1077,6 +1119,7 @@ class _DomainOutboundMappingsEditorState
                 child: SuperTreeView(
                   id: 'domain-outbound-mappings-tree',
                   treeController: _treeController,
+                  renderToken: _treeRevision,
                   config: SuperTreeViewConfig(
                     binding: JsonTextBinding(
                       repositoryId: _repo,
@@ -1210,9 +1253,12 @@ class _DomainOutboundMappingsEditorState
         final node = row.node!;
         final method = DomainOutboundMappings.methodOf(node);
         final isAsync = DomainOutboundMappings.isAsyncCall(node);
+        final isGraphQl = DomainOutboundMappings.isGraphQlCall(node);
         final choices = isAsync
             ? DomainOutboundMappings.asyncMethods
-            : DomainOutboundMappings.httpMethods;
+            : (isGraphQl
+                  ? DomainOutboundMappings.graphqlMethods
+                  : DomainOutboundMappings.httpMethods);
         final routePath = DomainOutboundMappings.openApiPathOf(node);
         final detail = widget.document.detailsFor(node.id);
         return Row(
@@ -1351,6 +1397,33 @@ class _DomainOutboundMappingsEditorState
                       : null,
                 ),
               ),
+              if (widget.moderationRegistry != null)
+                Builder(
+                  builder: (context) {
+                    final modEntry = widget.moderationRegistry!.entryFor(
+                      ReverseSpecArtifactKind.outboundCall,
+                      node.id,
+                    );
+                    if (modEntry == null) return const SizedBox.shrink();
+                    return ReverseSpecModerationBadge(
+                      key: ValueKey('outbound-moderation-badge-${node.id}'),
+                      entry: modEntry,
+                      showOrigin: false,
+                      showQuickApprove: true,
+                      onModerate: widget.onModerateArtifact == null
+                          ? null
+                          : (status, {reviewerNote}) => widget
+                                .onModerateArtifact!(
+                                  node.id,
+                                  status,
+                                  reviewerNote: reviewerNote,
+                                ),
+                      onDismiss: widget.onDismissArtifact == null
+                          ? null
+                          : () => widget.onDismissArtifact!(node.id),
+                    );
+                  },
+                ),
               if (svc != null)
                 _PillBadge(
                   label: svc.name,
@@ -1499,8 +1572,10 @@ class _OutboundQuickMetaDialog extends StatefulWidget {
 class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
   final _form = GlobalKey<FormState>();
   late final bool _isAsync = DomainOutboundMappings.isAsyncCall(widget.node);
+  late final bool _isGraphQl = DomainOutboundMappings.isGraphQlCall(widget.node);
   late String _method = DomainOutboundMappings.methodOf(widget.node);
   late String _title = widget.details.title;
+  late String _graphqlEndpoint = widget.details.effectiveGraphQlEndpoint;
   late String? _ownerServiceId =
       widget.backendServices.any((s) => s.id == widget.details.serviceId)
       ? widget.details.serviceId
@@ -1518,7 +1593,9 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
   Widget build(BuildContext context) {
     final choices = _isAsync
         ? DomainOutboundMappings.asyncMethods
-        : DomainOutboundMappings.httpMethods;
+        : (_isGraphQl
+              ? DomainOutboundMappings.graphqlMethods
+              : DomainOutboundMappings.httpMethods);
     return AlertDialog(
       title: Text(widget.node.name),
       content: SizedBox(
@@ -1537,7 +1614,9 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
                   decoration: InputDecoration(
                     labelText: _isAsync
                         ? 'Opération AsyncAPI sortante'
-                        : 'Méthode HTTP',
+                        : (_isGraphQl
+                              ? 'Opération GraphQL sortante'
+                              : 'Méthode HTTP'),
                   ),
                   items: [
                     for (final m in choices)
@@ -1550,6 +1629,14 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
                     if (v != null) _method = v;
                   },
                 ),
+                if (_isGraphQl)
+                  TextFormField(
+                    initialValue: _graphqlEndpoint,
+                    decoration: const InputDecoration(
+                      labelText: 'Chemin endpoint GraphQL (ex. /graphql)',
+                    ),
+                    onChanged: (v) => _graphqlEndpoint = v.trim(),
+                  ),
                 if (widget.backendServices.isNotEmpty)
                   DropdownButtonFormField<String?>(
                     key: const ValueKey('outbound-meta-owner-service-dropdown'),
@@ -1680,6 +1767,7 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
                     _ownerServiceId == null,
                 outboundPortName: _portName,
                 outboundPortMethod: _portMethod,
+                graphqlEndpoint: _isGraphQl ? _graphqlEndpoint : '',
                 version: _version,
                 deprecated: _deprecated,
                 states: _states,

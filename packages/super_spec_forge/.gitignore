@@ -48,3 +48,10 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# SuperSpecForge derived local state & SQLite search index
+.local/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+

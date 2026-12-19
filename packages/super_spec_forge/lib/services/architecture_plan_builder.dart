@@ -32,29 +32,53 @@ class ArchitecturePlanBuilder {
   static ArchitecturePlanGraph build(
     DomainCatalog catalog, {
     PlanGroupingMode groupingMode = PlanGroupingMode.byCapability,
+    ArchitecturePlanFilter? filter,
     String? filterDomainId,
     CapabilityStrategicType? filterStrategicType,
     String searchQuery = '',
     bool hideEmptyContainers = false,
   }) {
+    final baseFilter = filter ?? ArchitecturePlanFilter.empty;
+    final effectiveFilter = baseFilter.copyWith(
+      domainIds: filterDomainId != null && filterDomainId.isNotEmpty
+          ? <String>{...baseFilter.domainIds, filterDomainId}
+          : null,
+      strategicTypes: filterStrategicType != null
+          ? <CapabilityStrategicType>{
+              ...baseFilter.strategicTypes,
+              filterStrategicType,
+            }
+          : null,
+      searchQuery: searchQuery.isNotEmpty ? searchQuery : null,
+    );
+    final effectiveDomainIds = <String>{
+      for (final id in effectiveFilter.domainIds)
+        if (id.isNotEmpty) id,
+    };
+    final hasScopeRestriction =
+        effectiveDomainIds.isNotEmpty ||
+        effectiveFilter.boundedContextIds.any((id) => id.isNotEmpty);
+
     final registry = _PlanBuildRegistry(catalog: catalog);
 
     final children = <PlanNode>[];
     switch (groupingMode) {
       case PlanGroupingMode.byDomain:
-        children.addAll(_buildByDomain(registry, filterDomainId: filterDomainId));
+        children.addAll(
+          _buildByDomain(registry, filterDomainIds: effectiveDomainIds),
+        );
       case PlanGroupingMode.byCapability:
         children.addAll(
-          _buildByCapability(registry, filterDomainId: filterDomainId),
+          _buildByCapability(registry, filterDomainIds: effectiveDomainIds),
         );
       case PlanGroupingMode.byProduct:
         children.addAll(
-          _buildByProduct(registry, filterDomainId: filterDomainId),
+          _buildByProduct(registry, filterDomainIds: effectiveDomainIds),
         );
     }
 
     // Shared Kernel (Value Objects transverses)
-    if (catalog.sharedValueObjects.isNotEmpty) {
+    if (catalog.sharedValueObjects.isNotEmpty && !hasScopeRestriction) {
       final voNodes = <PlanNode>[
         for (final vo in catalog.sharedValueObjects)
           _buildValueObjectNode(
@@ -82,8 +106,20 @@ class ArchitecturePlanBuilder {
       );
     }
 
-    // Acteurs C4 (au niveau Entreprise)
+    // Acteurs C4 (au niveau Entreprise ; filtrés si portée domaine/BC restreinte)
     for (final actor in catalog.c4Architecture.actors) {
+      if (hasScopeRestriction) {
+        final touchesPlaced = catalog.c4Architecture.relations.any((rel) {
+          final otherId = rel.sourceId == actor.id
+              ? rel.targetId
+              : (rel.targetId == actor.id ? rel.sourceId : null);
+          if (otherId == null) return false;
+          return registry.c4NodeIds.containsKey(otherId) ||
+              registry.c4ComponentNodeIds.containsKey(otherId) ||
+              registry.bcNodeIds.containsKey(otherId);
+        });
+        if (!touchesPlaced) continue;
+      }
       final actorId = 'plan_actor_${actor.id}';
       registry.actorNodeIds[actor.id] = actorId;
       children.add(
@@ -104,30 +140,32 @@ class ArchitecturePlanBuilder {
     }
 
     // Conteneurs C4 sans domaine ni BC identifié
-    final orphanC4 = catalog.c4Architecture.containers
-        .where((c) => !registry.placedC4ContainerIds.contains(c.id))
-        .toList();
-    if (orphanC4.isNotEmpty) {
-      children.add(
-        PlanNode(
-          id: 'plan_c4_transverse',
-          kind: PlanNodeKind.domain,
-          title: 'Infrastructure & C4 transverse',
-          subtitle: '${orphanC4.length} conteneur(s) C4',
-          depth: 1,
-          isVirtual: true,
-          designTarget: PlanDesignTarget.contextMap,
-          children: [
-            for (final c4 in orphanC4)
-              _buildC4ContainerNode(
-                registry: registry,
-                c4: c4,
-                idPrefix: 'plan_c4_transverse',
-                depth: 2,
-              ),
-          ],
-        ),
-      );
+    if (!hasScopeRestriction) {
+      final orphanC4 = catalog.c4Architecture.containers
+          .where((c) => !registry.placedC4ContainerIds.contains(c.id))
+          .toList();
+      if (orphanC4.isNotEmpty) {
+        children.add(
+          PlanNode(
+            id: 'plan_c4_transverse',
+            kind: PlanNodeKind.domain,
+            title: 'Infrastructure & C4 transverse',
+            subtitle: '${orphanC4.length} conteneur(s) C4',
+            depth: 1,
+            isVirtual: true,
+            designTarget: PlanDesignTarget.contextMap,
+            children: [
+              for (final c4 in orphanC4)
+                _buildC4ContainerNode(
+                  registry: registry,
+                  c4: c4,
+                  idPrefix: 'plan_c4_transverse',
+                  depth: 2,
+                ),
+            ],
+          ),
+        );
+      }
     }
 
     var root = PlanNode(
@@ -144,34 +182,64 @@ class ArchitecturePlanBuilder {
       children: children,
     );
 
-    final trimmedQuery = searchQuery.trim().toLowerCase();
-    if (filterStrategicType != null ||
-        trimmedQuery.isNotEmpty ||
-        hideEmptyContainers) {
+    final allEdges = _buildEdges(registry);
+    var edges = _filterEdges(allEdges, effectiveFilter);
+    final matchingEdgeEndpoints = effectiveFilter.hasEdgeFilter
+        ? <String>{
+            for (final e in edges) ...<String>[e.sourceNodeId, e.targetNodeId],
+          }
+        : const <String>{};
+
+    final needsTreeFilter =
+        effectiveFilter.hasSearch ||
+        effectiveFilter.boundedContextIds.any((id) => id.isNotEmpty) ||
+        effectiveFilter.strategicTypes.isNotEmpty ||
+        effectiveFilter.ownerTeams.any((t) => t.trim().isNotEmpty) ||
+        effectiveFilter.maturities.isNotEmpty ||
+        effectiveFilter.systemKinds.isNotEmpty ||
+        effectiveFilter.c4ContainerKinds.isNotEmpty ||
+        effectiveFilter.nodeKinds.isNotEmpty ||
+        effectiveFilter.unlinkedOnly ||
+        effectiveFilter.hasEdgeFilter ||
+        hideEmptyContainers;
+
+    if (needsTreeFilter) {
       root = _filterTree(
         root,
-        strategicType: filterStrategicType,
-        query: trimmedQuery,
+        filter: effectiveFilter,
+        matchingEdgeEndpoints: matchingEdgeEndpoints,
         hideEmptyContainers: hideEmptyContainers,
       );
     }
 
-    final edges = _buildEdges(registry);
-    final flows = _buildFlows(registry);
+    final survivingIds = _collectNodeIds(root);
+    edges = edges
+        .where(
+          (e) =>
+              survivingIds.contains(e.sourceNodeId) &&
+              survivingIds.contains(e.targetNodeId),
+        )
+        .toList();
+
+    var flows = _buildFlows(registry);
+    if (effectiveFilter.hasAnyFilter || hideEmptyContainers) {
+      flows = flows
+          .where((f) => f.steps.any((s) => survivingIds.contains(s.nodeId)))
+          .toList();
+    }
 
     return ArchitecturePlanGraph(root: root, edges: edges, flows: flows);
   }
 
   static List<PlanNode> _buildByDomain(
     _PlanBuildRegistry registry, {
-    String? filterDomainId,
+    Set<String> filterDomainIds = const <String>{},
   }) {
     final catalog = registry.catalog;
     final out = <PlanNode>[];
     for (final domain in catalog.domains) {
-      if (filterDomainId != null &&
-          filterDomainId.isNotEmpty &&
-          domain.id != filterDomainId) {
+      if (filterDomainIds.isNotEmpty &&
+          !filterDomainIds.contains(domain.id)) {
         continue;
       }
       final domainNodeId = 'plan_dom_${domain.id}';
@@ -268,7 +336,7 @@ class ArchitecturePlanBuilder {
 
   static List<PlanNode> _buildByCapability(
     _PlanBuildRegistry registry, {
-    String? filterDomainId,
+    Set<String> filterDomainIds = const <String>{},
   }) {
     final catalog = registry.catalog;
     final out = <PlanNode>[];
@@ -304,7 +372,7 @@ class ArchitecturePlanBuilder {
             fn: fn,
             idPrefix: nodeId,
             depth: depth + 1,
-            filterDomainId: filterDomainId,
+            filterDomainIds: filterDomainIds,
             placedBcIds: placedBcIds,
           ),
         );
@@ -325,7 +393,7 @@ class ArchitecturePlanBuilder {
             prod: prod,
             idPrefix: nodeId,
             depth: depth + 1,
-            filterDomainId: filterDomainId,
+            filterDomainIds: filterDomainIds,
             placedBcIds: placedBcIds,
           ),
         );
@@ -335,9 +403,8 @@ class ArchitecturePlanBuilder {
         if (placedBcIds.contains(bcId)) continue;
         final bc = catalog.boundedContextById(bcId);
         if (bc == null) continue;
-        if (filterDomainId != null &&
-            filterDomainId.isNotEmpty &&
-            bc.domainId != filterDomainId) {
+        if (filterDomainIds.isNotEmpty &&
+            !filterDomainIds.contains(bc.domainId)) {
           continue;
         }
         final domain = catalog.domains
@@ -374,18 +441,39 @@ class ArchitecturePlanBuilder {
         domainId: cap.linkedDomainIds.firstOrNull,
         badges: <String>[cap.strategicType.label, cap.maturity.shortLabel],
         designTarget: PlanDesignTarget.contextMap,
+        isUnlinked: capChildren.isEmpty && cap.linkedBoundedContextIds.isEmpty,
         children: capChildren,
       );
     }
 
+    bool capMatchesDomains(EnterpriseCapability cap, Set<String> domainIds) {
+      if (cap.linkedDomainIds.any(domainIds.contains)) return true;
+      if (cap.linkedBoundedContextIds.any(
+        (id) => domainIds.contains(catalog.boundedContextById(id)?.domainId),
+      )) {
+        return true;
+      }
+      for (final sub in childrenByParent[cap.id] ?? const <EnterpriseCapability>[]) {
+        if (capMatchesDomains(sub, domainIds)) return true;
+      }
+      for (final fn in catalog.businessFunctions) {
+        if (fn.capabilityId == cap.id &&
+            (fn.linkedDomainIds.any(domainIds.contains) ||
+                fn.linkedBoundedContextIds.any(
+                  (id) => domainIds.contains(
+                    catalog.boundedContextById(id)?.domainId,
+                  ),
+                ))) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     for (final rootCap in roots) {
-      if (filterDomainId != null && filterDomainId.isNotEmpty) {
-        final matchesDomain =
-            rootCap.linkedDomainIds.contains(filterDomainId) ||
-            rootCap.linkedBoundedContextIds.any(
-              (id) => catalog.boundedContextById(id)?.domainId == filterDomainId,
-            );
-        if (!matchesDomain) continue;
+      if (filterDomainIds.isNotEmpty &&
+          !capMatchesDomains(rootCap, filterDomainIds)) {
+        continue;
       }
       out.add(buildCapNode(rootCap, 'plan_capmap', 1));
     }
@@ -395,9 +483,8 @@ class ArchitecturePlanBuilder {
         .where(
           (bc) =>
               !placedBcIds.contains(bc.id) &&
-              (filterDomainId == null ||
-                  filterDomainId.isEmpty ||
-                  bc.domainId == filterDomainId),
+              (filterDomainIds.isEmpty ||
+                  filterDomainIds.contains(bc.domainId)),
         )
         .toList();
     if (unmappedBcs.isNotEmpty) {
@@ -435,7 +522,7 @@ class ArchitecturePlanBuilder {
 
     // Fallback si aucune capability ni BC : basculer sur les domaines pour ne rien masquer
     if (out.isEmpty && catalog.domains.isNotEmpty) {
-      return _buildByDomain(registry, filterDomainId: filterDomainId);
+      return _buildByDomain(registry, filterDomainIds: filterDomainIds);
     }
 
     return out;
@@ -443,7 +530,7 @@ class ArchitecturePlanBuilder {
 
   static List<PlanNode> _buildByProduct(
     _PlanBuildRegistry registry, {
-    String? filterDomainId,
+    Set<String> filterDomainIds = const <String>{},
   }) {
     final catalog = registry.catalog;
     final out = <PlanNode>[];
@@ -451,10 +538,9 @@ class ArchitecturePlanBuilder {
     final placedProductIds = <String>{};
 
     for (final fn in catalog.businessFunctions) {
-      if (filterDomainId != null &&
-          filterDomainId.isNotEmpty &&
+      if (filterDomainIds.isNotEmpty &&
           fn.linkedDomainIds.isNotEmpty &&
-          !fn.linkedDomainIds.contains(filterDomainId)) {
+          !fn.linkedDomainIds.any(filterDomainIds.contains)) {
         continue;
       }
       final fnNode = _buildBusinessFunctionNode(
@@ -462,7 +548,7 @@ class ArchitecturePlanBuilder {
         fn: fn,
         idPrefix: 'plan_prodview',
         depth: 1,
-        filterDomainId: filterDomainId,
+        filterDomainIds: filterDomainIds,
         placedBcIds: placedBcIds,
         placedProductIds: placedProductIds,
       );
@@ -472,10 +558,9 @@ class ArchitecturePlanBuilder {
     // Produits sans fonction métier parente
     for (final prod in catalog.products) {
       if (placedProductIds.contains(prod.id)) continue;
-      if (filterDomainId != null &&
-          filterDomainId.isNotEmpty &&
+      if (filterDomainIds.isNotEmpty &&
           prod.linkedDomainIds.isNotEmpty &&
-          !prod.linkedDomainIds.contains(filterDomainId)) {
+          !prod.linkedDomainIds.any(filterDomainIds.contains)) {
         continue;
       }
       placedProductIds.add(prod.id);
@@ -485,7 +570,7 @@ class ArchitecturePlanBuilder {
           prod: prod,
           idPrefix: 'plan_prodview',
           depth: 1,
-          filterDomainId: filterDomainId,
+          filterDomainIds: filterDomainIds,
           placedBcIds: placedBcIds,
         ),
       );
@@ -496,9 +581,8 @@ class ArchitecturePlanBuilder {
         .where(
           (bc) =>
               !placedBcIds.contains(bc.id) &&
-              (filterDomainId == null ||
-                  filterDomainId.isEmpty ||
-                  bc.domainId == filterDomainId),
+              (filterDomainIds.isEmpty ||
+                  filterDomainIds.contains(bc.domainId)),
         )
         .toList();
     if (unmappedBcs.isNotEmpty) {
@@ -535,7 +619,7 @@ class ArchitecturePlanBuilder {
     }
 
     if (out.isEmpty && catalog.domains.isNotEmpty) {
-      return _buildByDomain(registry, filterDomainId: filterDomainId);
+      return _buildByDomain(registry, filterDomainIds: filterDomainIds);
     }
 
     return out;
@@ -546,7 +630,7 @@ class ArchitecturePlanBuilder {
     required BusinessFunctionSpec fn,
     required String idPrefix,
     required int depth,
-    required String? filterDomainId,
+    required Set<String> filterDomainIds,
     required Set<String> placedBcIds,
     Set<String>? placedProductIds,
   }) {
@@ -566,7 +650,7 @@ class ArchitecturePlanBuilder {
           prod: prod,
           idPrefix: fnNodeId,
           depth: depth + 1,
-          filterDomainId: filterDomainId,
+          filterDomainIds: filterDomainIds,
           placedBcIds: placedBcIds,
           localBcIds: localBcIds,
         ),
@@ -577,9 +661,8 @@ class ArchitecturePlanBuilder {
       if (localBcIds.contains(bcId)) continue;
       final bc = catalog.boundedContextById(bcId);
       if (bc == null) continue;
-      if (filterDomainId != null &&
-          filterDomainId.isNotEmpty &&
-          bc.domainId != filterDomainId) {
+      if (filterDomainIds.isNotEmpty &&
+          !filterDomainIds.contains(bc.domainId)) {
         continue;
       }
       final domain = catalog.domains
@@ -617,6 +700,7 @@ class ArchitecturePlanBuilder {
         if (fnProducts.isNotEmpty) '${fnProducts.length} prod.',
       ],
       designTarget: PlanDesignTarget.contextMap,
+      isUnlinked: children.isEmpty && fn.linkedBoundedContextIds.isEmpty,
       children: children,
     );
   }
@@ -626,7 +710,7 @@ class ArchitecturePlanBuilder {
     required ProductSpec prod,
     required String idPrefix,
     required int depth,
-    required String? filterDomainId,
+    required Set<String> filterDomainIds,
     required Set<String> placedBcIds,
     Set<String>? localBcIds,
   }) {
@@ -638,9 +722,8 @@ class ArchitecturePlanBuilder {
     for (final bcId in prod.linkedBoundedContextIds) {
       final bc = catalog.boundedContextById(bcId);
       if (bc == null) continue;
-      if (filterDomainId != null &&
-          filterDomainId.isNotEmpty &&
-          bc.domainId != filterDomainId) {
+      if (filterDomainIds.isNotEmpty &&
+          !filterDomainIds.contains(bc.domainId)) {
         continue;
       }
       final domain = catalog.domains
@@ -666,9 +749,8 @@ class ArchitecturePlanBuilder {
       if (placedSysInProd.contains(sysId)) continue;
       final svc = catalog.serviceById(sysId);
       if (svc == null) continue;
-      if (filterDomainId != null &&
-          filterDomainId.isNotEmpty &&
-          svc.domainId != filterDomainId) {
+      if (filterDomainIds.isNotEmpty &&
+          !filterDomainIds.contains(svc.domainId)) {
         continue;
       }
       final domain = catalog.domains
@@ -709,6 +791,10 @@ class ArchitecturePlanBuilder {
         prod.maturity.shortLabel,
       ],
       designTarget: PlanDesignTarget.contextMap,
+      isUnlinked:
+          children.isEmpty &&
+          prod.linkedBoundedContextIds.isEmpty &&
+          prod.linkedSystemIds.isEmpty,
       children: children,
     );
   }
@@ -736,6 +822,7 @@ class ArchitecturePlanBuilder {
       domainId: cap.linkedDomainIds.firstOrNull,
       badges: <String>[cap.strategicType.label, cap.maturity.shortLabel],
       designTarget: PlanDesignTarget.contextMap,
+      isUnlinked: subs.isEmpty && cap.linkedBoundedContextIds.isEmpty,
       children: [
         for (final sub in subs)
           PlanNode(
@@ -750,6 +837,7 @@ class ArchitecturePlanBuilder {
             maturity: sub.maturity,
             ownerTeam: sub.ownerTeam,
             designTarget: PlanDesignTarget.contextMap,
+            isUnlinked: sub.linkedBoundedContextIds.isEmpty,
           ),
       ],
     );
@@ -919,6 +1007,7 @@ class ArchitecturePlanBuilder {
           ? const <String>[]
           : <String>[for (final name in capabilityNames) 'Capability : $name'],
       designTarget: PlanDesignTarget.contextMap,
+      isUnlinked: bc.systemIds.isEmpty,
       children: bcChildren,
     );
   }
@@ -1139,6 +1228,8 @@ class ArchitecturePlanBuilder {
           : (linkedC4?.description ?? ''),
       depth: depth,
       protocolOrTech: tech,
+      systemKind: service.kind,
+      c4ContainerKind: linkedC4?.kind,
       domainId: domain.id,
       boundedContextId: parentBc?.id,
       serviceId: service.id,
@@ -1148,6 +1239,7 @@ class ArchitecturePlanBuilder {
         if (service.vendor.isNotEmpty) service.vendor,
       ],
       designTarget: PlanDesignTarget.systemsServices,
+      isUnlinked: parentBc == null && !service.kind.isExternal,
       children: appChildren,
     );
   }
@@ -1181,10 +1273,14 @@ class ArchitecturePlanBuilder {
       description: c4.description,
       depth: depth,
       protocolOrTech: c4.technology,
+      c4ContainerKind: c4.kind,
       domainId: domainId,
       boundedContextId: boundedContextId,
       badges: <String>[c4.kind.shortLabel, 'C4'],
       designTarget: PlanDesignTarget.contextMap,
+      isUnlinked:
+          (c4.boundedContextId == null || c4.boundedContextId!.isEmpty) &&
+          !c4.kind.isExternal,
       children: compChildren,
     );
   }
@@ -1340,9 +1436,10 @@ class ArchitecturePlanBuilder {
     String? serviceId,
   }) {
     final isAsync = DomainInboundEndpoints.isAsyncEndpoint(endpoint);
+    final isGraphQl = DomainInboundEndpoints.isGraphQlEndpoint(endpoint);
     final proto = isAsync
         ? (details.asyncProtocol.isNotEmpty ? details.asyncProtocol : 'AsyncAPI')
-        : 'REST';
+        : (isGraphQl ? 'GraphQL' : 'REST');
     return PlanNode(
       id: '${idPrefix}_in_${endpoint.id}',
       kind: PlanNodeKind.serviceApi,
@@ -1374,9 +1471,10 @@ class ArchitecturePlanBuilder {
     String? serviceId,
   }) {
     final isAsync = DomainOutboundMappings.isAsyncCall(callNode);
+    final isGraphQl = DomainOutboundMappings.isGraphQlCall(callNode);
     final proto = isAsync
         ? (details.asyncProtocol.isNotEmpty ? details.asyncProtocol : 'Async')
-        : 'Outbound';
+        : (isGraphQl ? 'GraphQL' : 'Outbound');
     return PlanNode(
       id: '${idPrefix}_out_${callNode.id}',
       kind: PlanNodeKind.serviceApi,
@@ -1598,6 +1696,8 @@ class ArchitecturePlanBuilder {
           kind: PlanEdgeKind.dddRelation,
           label: '${rel.relationType.shortCode} · ${rel.dependencyMode.shortLabel}',
           protocol: rel.protocol,
+          relationType: rel.relationType,
+          dependencyMode: rel.dependencyMode,
           isAsync: rel.dependencyMode == ContextDependencyMode.asyncEvent,
           isSymmetric: rel.relationType.isSymmetric,
           criticality: rel.criticality,
@@ -1630,6 +1730,7 @@ class ArchitecturePlanBuilder {
               ? dep.contractOrEvent
               : dep.mode.shortLabel,
           protocol: dep.protocol,
+          dependencyMode: dep.mode,
           isAsync: dep.mode == ContextDependencyMode.asyncEvent,
           criticality: dep.criticality,
           description: dep.description,
@@ -1657,6 +1758,9 @@ class ArchitecturePlanBuilder {
           kind: PlanEdgeKind.c4Flow,
           label: rel.label,
           protocol: rel.technology,
+          dependencyMode: rel.isAsync
+              ? ContextDependencyMode.asyncEvent
+              : ContextDependencyMode.syncApi,
           isAsync: rel.isAsync,
         ),
       );
@@ -1875,19 +1979,78 @@ class ArchitecturePlanBuilder {
     return flows;
   }
 
+  static List<PlanEdge> _filterEdges(
+    List<PlanEdge> edges,
+    ArchitecturePlanFilter filter,
+  ) {
+    if (!filter.hasEdgeFilter) return edges;
+    return edges.where((edge) {
+      if (filter.relationTypes.isNotEmpty &&
+          (edge.relationType == null ||
+              !filter.relationTypes.contains(edge.relationType))) {
+        return false;
+      }
+      if (filter.dependencyModes.isNotEmpty &&
+          (edge.dependencyMode == null ||
+              !filter.dependencyModes.contains(edge.dependencyMode))) {
+        return false;
+      }
+      if (filter.criticalities.isNotEmpty &&
+          (edge.kind == PlanEdgeKind.c4Flow ||
+              !filter.criticalities.contains(edge.criticality))) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  static Set<String> _collectNodeIds(PlanNode root) {
+    final ids = <String>{};
+    void visit(PlanNode node) {
+      ids.add(node.id);
+      for (final child in node.children) {
+        visit(child);
+      }
+    }
+
+    visit(root);
+    return ids;
+  }
+
   static PlanNode _filterTree(
     PlanNode node, {
-    required CapabilityStrategicType? strategicType,
-    required String query,
+    required ArchitecturePlanFilter filter,
+    required Set<String> matchingEdgeEndpoints,
     required bool hideEmptyContainers,
   }) {
+    final query = filter.searchQuery.trim().toLowerCase();
+    final bcIdsFilter = <String>{
+      for (final id in filter.boundedContextIds)
+        if (id.isNotEmpty) id,
+    };
+    final teamNorms = <String>{
+      for (final t in filter.ownerTeams)
+        if (t.trim().isNotEmpty) t.trim().toLowerCase(),
+    };
     final filteredChildren = <PlanNode>[];
     for (final child in node.children) {
       final filtered = _filterTreeOrNull(
         child,
-        strategicType: strategicType,
+        filter: filter,
         query: query,
+        bcIdsFilter: bcIdsFilter,
+        teamNorms: teamNorms,
+        matchingEdgeEndpoints: matchingEdgeEndpoints,
         hideEmptyContainers: hideEmptyContainers,
+        inheritedBcMatch: false,
+        inheritedStrategicMatch: false,
+        inheritedTeamMatch: false,
+        inheritedMaturityMatch: false,
+        inheritedSystemKindMatch: false,
+        inheritedC4KindMatch: false,
+        inheritedNodeKindMatch: false,
+        inheritedEdgeMatch: false,
+        inheritedQueryMatch: false,
       );
       if (filtered != null) {
         filteredChildren.add(filtered);
@@ -1898,34 +2061,120 @@ class ArchitecturePlanBuilder {
 
   static PlanNode? _filterTreeOrNull(
     PlanNode node, {
-    required CapabilityStrategicType? strategicType,
+    required ArchitecturePlanFilter filter,
     required String query,
+    required Set<String> bcIdsFilter,
+    required Set<String> teamNorms,
+    required Set<String> matchingEdgeEndpoints,
     required bool hideEmptyContainers,
+    required bool inheritedBcMatch,
+    required bool inheritedStrategicMatch,
+    required bool inheritedTeamMatch,
+    required bool inheritedMaturityMatch,
+    required bool inheritedSystemKindMatch,
+    required bool inheritedC4KindMatch,
+    required bool inheritedNodeKindMatch,
+    required bool inheritedEdgeMatch,
+    required bool inheritedQueryMatch,
   }) {
+    final hasBcFilter = bcIdsFilter.isNotEmpty;
+    final bcMatch = !hasBcFilter
+        ? true
+        : (node.boundedContextId != null && node.boundedContextId!.isNotEmpty
+              ? bcIdsFilter.contains(node.boundedContextId)
+              : inheritedBcMatch);
+
+    final strategicMatch = filter.strategicTypes.isEmpty
+        ? true
+        : (node.strategicType != null
+              ? filter.strategicTypes.contains(node.strategicType)
+              : inheritedStrategicMatch);
+
+    final teamMatch = teamNorms.isEmpty
+        ? true
+        : (node.ownerTeam.trim().isNotEmpty
+              ? teamNorms.contains(node.ownerTeam.trim().toLowerCase())
+              : inheritedTeamMatch);
+
+    final maturityMatch = filter.maturities.isEmpty
+        ? true
+        : (node.maturity != null
+              ? filter.maturities.contains(node.maturity)
+              : inheritedMaturityMatch);
+
+    final systemKindMatch = filter.systemKinds.isEmpty
+        ? true
+        : (node.systemKind != null
+              ? filter.systemKinds.contains(node.systemKind)
+              : inheritedSystemKindMatch);
+
+    final c4KindMatch = filter.c4ContainerKinds.isEmpty
+        ? true
+        : (node.c4ContainerKind != null
+              ? filter.c4ContainerKinds.contains(node.c4ContainerKind)
+              : inheritedC4KindMatch);
+
+    final nodeKindMatch = filter.nodeKinds.isEmpty
+        ? true
+        : (filter.nodeKinds.contains(node.kind) || inheritedNodeKindMatch);
+
+    final unlinkedMatch = !filter.unlinkedOnly || node.isUnlinked;
+
+    final edgeMatch = !filter.hasEdgeFilter
+        ? true
+        : (matchingEdgeEndpoints.contains(node.id) || inheritedEdgeMatch);
+
+    final ownQueryMatch =
+        query.isEmpty ||
+        node.title.toLowerCase().contains(query) ||
+        node.code.toLowerCase().contains(query) ||
+        node.subtitle.toLowerCase().contains(query) ||
+        node.description.toLowerCase().contains(query) ||
+        node.ownerTeam.toLowerCase().contains(query) ||
+        node.protocolOrTech.toLowerCase().contains(query) ||
+        node.badges.any((b) => b.toLowerCase().contains(query));
+    final queryMatch = ownQueryMatch || inheritedQueryMatch;
+
     final filteredChildren = <PlanNode>[];
     for (final child in node.children) {
       final kept = _filterTreeOrNull(
         child,
-        strategicType: strategicType,
+        filter: filter,
         query: query,
+        bcIdsFilter: bcIdsFilter,
+        teamNorms: teamNorms,
+        matchingEdgeEndpoints: matchingEdgeEndpoints,
         hideEmptyContainers: hideEmptyContainers,
+        inheritedBcMatch: hasBcFilter && bcMatch,
+        inheritedStrategicMatch:
+            filter.strategicTypes.isNotEmpty && strategicMatch,
+        inheritedTeamMatch: teamNorms.isNotEmpty && teamMatch,
+        inheritedMaturityMatch: filter.maturities.isNotEmpty && maturityMatch,
+        inheritedSystemKindMatch:
+            filter.systemKinds.isNotEmpty && systemKindMatch,
+        inheritedC4KindMatch:
+            filter.c4ContainerKinds.isNotEmpty && c4KindMatch,
+        inheritedNodeKindMatch: filter.nodeKinds.isNotEmpty && nodeKindMatch,
+        inheritedEdgeMatch: filter.hasEdgeFilter && edgeMatch,
+        inheritedQueryMatch: query.isNotEmpty && queryMatch,
       );
       if (kept != null) {
         filteredChildren.add(kept);
       }
     }
 
-    final matchesStrategic =
-        strategicType == null || node.strategicType == strategicType;
-    final matchesQuery =
-        query.isEmpty ||
-        node.title.toLowerCase().contains(query) ||
-        node.code.toLowerCase().contains(query) ||
-        node.subtitle.toLowerCase().contains(query) ||
-        node.ownerTeam.toLowerCase().contains(query) ||
-        node.protocolOrTech.toLowerCase().contains(query);
+    final isSelfMatch =
+        bcMatch &&
+        strategicMatch &&
+        teamMatch &&
+        maturityMatch &&
+        systemKindMatch &&
+        c4KindMatch &&
+        nodeKindMatch &&
+        unlinkedMatch &&
+        edgeMatch &&
+        queryMatch;
 
-    final isSelfMatch = matchesStrategic && matchesQuery;
     if (hideEmptyContainers &&
         (node.kind == PlanNodeKind.domain ||
             node.kind == PlanNodeKind.capability ||
@@ -1961,6 +2210,8 @@ class ArchitecturePlanBuilder {
     maturity: node.maturity,
     ownerTeam: node.ownerTeam,
     protocolOrTech: node.protocolOrTech,
+    systemKind: node.systemKind,
+    c4ContainerKind: node.c4ContainerKind,
     badges: node.badges,
     attributes: node.attributes,
     domainId: node.domainId,
@@ -1968,6 +2219,7 @@ class ArchitecturePlanBuilder {
     serviceId: node.serviceId,
     designTarget: node.designTarget,
     isVirtual: node.isVirtual,
+    isUnlinked: node.isUnlinked,
     children: children,
   );
 }

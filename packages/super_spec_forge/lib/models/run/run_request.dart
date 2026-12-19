@@ -1611,6 +1611,7 @@ enum SpecForgeTaskTarget {
     if (hasAny([
       'openapi',
       'asyncapi',
+      'graphql',
       'swagger',
       'endpoint',
       'route rest',

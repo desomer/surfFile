@@ -360,6 +360,188 @@ dlq:
       expect(yaml, contains('OrderCreatedEvent'));
       expect(jsonDecode(EndpointAsyncApiExporter.toPrettyJson(asyncDoc)), isA<Map<String, Object?>>());
     });
+
+    test('supporte les opérations GraphQL (QUERY/MUTATION/SUBSCRIPTION), exporte GraphQL SDL et applique le patch IA', () {
+      final doc = DomainInboundEndpoints.parse('''
+graphql:
+  QUERY companyById:
+  MUTATION createCompany:
+  SUBSCRIPTION companyUpdated:
+''');
+      expect(doc.endpoints, hasLength(3));
+      final queryNode = doc.endpoints[0];
+      final mutationNode = doc.endpoints[1];
+      final subNode = doc.endpoints[2];
+
+      expect(DomainInboundEndpoints.isGraphQlEndpoint(queryNode), isTrue);
+      expect(DomainInboundEndpoints.isRestEndpoint(queryNode), isFalse);
+      expect(DomainInboundEndpoints.isAsyncEndpoint(queryNode), isFalse);
+      expect(DomainInboundEndpoints.methodOf(queryNode), 'QUERY');
+      expect(DomainInboundEndpoints.operationNameOf(queryNode), 'companyById');
+      expect(DomainInboundEndpoints.methodOf(mutationNode), 'MUTATION');
+      expect(DomainInboundEndpoints.methodOf(subNode), 'SUBSCRIPTION');
+
+      final defaultDetail = doc.detailsFor(queryNode.id);
+      expect(defaultDetail.effectiveGraphQlEndpoint, '/graphql');
+      expect(defaultDetail.requestSource, contains('headers:'));
+      expect(defaultDetail.requestSource, contains('arguments:'));
+      expect(defaultDetail.responsesSource, contains('data:'));
+      expect(defaultDetail.responsesSource, contains('errors:'));
+
+      final patched = InboundEndpointsAiAgent.applyPatch(doc, <String, Object?>{
+        'endpoints': <Object?>[
+          <String, Object?>{
+            'group': 'graphql',
+            'method': 'QUERY',
+            'path': '/companyById',
+            'graphqlEndpoint': '/api/graphql',
+            'title': 'Récupérer une entreprise par identifiant',
+            'requestSource':
+                'headers:\n  Authorization: string!\narguments:\n  id: uuid!\n  includeArchived: bool = false\n',
+            'responsesSource':
+                'data:\n  id: uuid!\n  name: string!\n  status: enum(active, closed)!\nerrors:\n  code: string!\n  message: string!\n',
+          },
+        ],
+      });
+
+      final updatedQuery = patched.document.endpoints.firstWhere(
+        (e) => DomainInboundEndpoints.operationNameOf(e) == 'companyById',
+      );
+      final updatedDetail = patched.document.detailsFor(updatedQuery.id);
+      expect(updatedDetail.graphqlEndpoint, '/api/graphql');
+
+      // Round-trip JSON
+      final restored = DomainInboundEndpoints.fromJson(
+        jsonDecode(jsonEncode(patched.document.toJson())),
+      );
+      expect(
+        restored.detailsFor(updatedQuery.id).graphqlEndpoint,
+        '/api/graphql',
+      );
+
+      // Export GraphQL SDL
+      final parser = Yaml2JsonSchemasParser();
+      final sdl = EndpointGraphQlExporter.buildOperationSdl(
+        endpoint: updatedQuery,
+        details: updatedDetail,
+        requestSections: parser.parse(updatedDetail.requestSource),
+        responseSections: parser.parse(updatedDetail.responsesSource),
+        domain: const FunctionalDomain(
+          id: 'dom_companies',
+          domainCode: 'companies',
+          name: 'Entreprises',
+        ),
+      );
+      expect(sdl, contains('scalar UUID'));
+      expect(sdl, contains('type Query {'));
+      expect(
+        sdl,
+        contains('companyById(id: UUID!, includeArchived: Boolean = false): CompanyByIdPayload!'),
+      );
+      expect(sdl, contains('type CompanyByIdPayload {'));
+      expect(sdl, contains('enum CompanyByIdPayloadStatus {'));
+      expect(sdl, contains('/api/graphql'));
+    });
+
+    test('synchronise les signatures GraphQL inline, exporte ID / union / interface / implements / input et préserve les args lors de edit()', () {
+      final doc = DomainInboundEndpoints.parse('''
+interface Node:
+  id: id!
+
+type Company implements Node:
+  id: id!
+  name: string!
+
+type NotFoundError:
+  message: string!
+
+input CreateCompanyInput:
+  name: string!
+
+graphql:
+  QUERY companyById(id:id!, includeArchived:bool=false): Company | NotFoundError
+  MUTATION createCompany(input:CreateCompanyInput!): Company!
+''');
+
+      expect(doc.endpoints, hasLength(2));
+      expect(doc.schemaTypes, hasLength(4));
+      expect(
+        doc.schemaTypeNames,
+        containsAll(['Node', 'Company', 'NotFoundError', 'CreateCompanyInput']),
+      );
+
+      final queryNode = doc.endpoints[0];
+      final mutationNode = doc.endpoints[1];
+      expect(DomainInboundEndpoints.operationNameOf(queryNode), 'companyById');
+
+      final queryDetail = doc.detailsFor(queryNode.id);
+      expect(queryDetail.requestSource, contains('id: id!'));
+      expect(queryDetail.requestSource, contains('includeArchived: bool = false'));
+      expect(queryDetail.responsesSource, contains('data: Company | NotFoundError'));
+
+      final mutDetail = doc.detailsFor(mutationNode.id);
+      expect(mutDetail.requestSource, contains('input: CreateCompanyInput!'));
+      expect(mutDetail.responsesSource, contains('data: Company!'));
+
+      // Patching signature updates arguments & return type while keeping IDs.
+      final patched = doc.patch('''
+interface Node:
+  id: id!
+
+type Company implements Node:
+  id: id!
+  name: string!
+
+type NotFoundError:
+  message: string!
+
+input CreateCompanyInput:
+  name: string!
+
+graphql:
+  QUERY companyById(id:id!): Company?
+  MUTATION createCompany(input:CreateCompanyInput!): Company!
+''');
+      final patchedQuery = patched.endpoints[0];
+      expect(patchedQuery.id, queryNode.id);
+      final patchedDetail = patched.detailsFor(patchedQuery.id);
+      expect(patchedDetail.requestSource, contains('id: id!'));
+      expect(patchedDetail.requestSource, isNot(contains('includeArchived')));
+      expect(patchedDetail.responsesSource, contains('data: Company?'));
+
+      // edit(method:) preserves inline argument list.
+      final edited = patched.edit(patchedQuery, method: 'SUBSCRIPTION');
+      expect(edited.source, contains('SUBSCRIPTION companyById(id:id!): Company?'));
+
+      // Export SDL consolidé avec sharedTypes.
+      final parser = Yaml2JsonSchemasParser(externalTypes: doc.schemaTypeNames);
+      final sdl = EndpointGraphQlExporter.buildConsolidatedSdl(
+        operations: [
+          for (final ep in doc.endpoints)
+            GraphQlOperationInput(
+              endpoint: ep,
+              details: doc.detailsFor(ep.id),
+              requestSections: parser.parse(doc.detailsFor(ep.id).requestSource),
+              responseSections: parser.parse(doc.detailsFor(ep.id).responsesSource),
+            ),
+        ],
+        sharedTypes: doc.schemaTypes,
+      );
+      expect(sdl, contains('interface Node {\n  id: ID!\n}'));
+      expect(sdl, contains('type Company implements Node {\n  id: ID!\n  name: String!\n}'));
+      expect(sdl, contains('input CreateCompanyInput {\n  name: String!\n}'));
+      expect(sdl, contains('union CompanyByIdResult = Company | NotFoundError'));
+      expect(
+        sdl,
+        contains('companyById(id: ID!, includeArchived: Boolean = false): CompanyByIdResult'),
+      );
+      expect(
+        sdl,
+        contains('createCompany(input: CreateCompanyInput!): Company!'),
+      );
+      expect(sdl, isNot(contains('CreateCompanyInputInput')));
+      expect(sdl, isNot(contains('scalar JSON')));
+    });
   });
 
   group('InboundEntryPointsView — liste DSL+TreeView et fiche détaillée', () {
@@ -1124,6 +1306,190 @@ companies_v2:
 
         expect(tester.takeException(), isNull);
         controller.dispose();
+      },
+    );
+
+    testWidgets(
+      'virtualise efficacement un catalogue volumineux de 65 endpoints (ouverture, scroll et filtrage)',
+      (tester) async {
+        tester.view.physicalSize = const Size(1600, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final buf = StringBuffer();
+        buf.writeln('customer_profiles:');
+        for (var i = 0; i < 34; i++) {
+          buf.writeln('  GET /v1/customer-profiles/route-$i:');
+        }
+        buf.writeln('convergence_sessions:');
+        for (var i = 0; i < 31; i++) {
+          buf.writeln('  POST /v1/convergence-sessions/route-$i:');
+        }
+        var doc = DomainInboundEndpoints.parse(buf.toString());
+        for (final ep in doc.endpoints) {
+          doc = doc.withDetails(
+            ep.id,
+            doc.detailsFor(ep.id).copyWith(
+              title: 'Opération ${DomainInboundEndpoints.pathOf(ep)}',
+              requestSource: '''
+header:
+  x-application-name: string!
+  x-updated-by: string?
+body:
+  reference: string!
+  status: string!
+  country: string!
+''',
+              responsesSource: '''
+200:
+  id: uuid!
+  payload: string!
+400:
+  error: string!
+409:
+  conflict: string!
+''',
+            ),
+          );
+        }
+
+        final catalog = DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_customers',
+              domainCode: 'customers',
+              name: 'Référentiel Clients & Identité',
+              inboundEndpoints: doc,
+            ),
+          ],
+        );
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        );
+        await controller.updateDomainCatalog(catalog);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: InboundEntryPointsView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Le TreeView utilise la virtualisation (shrinkWrap == false) et ne monte
+        // que les lignes visibles + cacheExtent, jamais les ~1000 nœuds du catalogue.
+        final treeFinder = find.byType(SuperTreeView);
+        final treeListView = tester.widget<ListView>(
+          find.descendant(of: treeFinder, matching: find.byType(ListView)),
+        );
+        expect(treeListView.shrinkWrap, isFalse);
+        expect(
+          tester
+              .widgetList(
+                find.descendant(
+                  of: treeFinder,
+                  matching: find.byType(IterableContent),
+                ),
+              )
+              .length,
+          lessThan(55),
+        );
+
+        // Filtrage rapide par texte vers une route précise (et retour à vide)
+        await tester.enterText(
+          find.byKey(const ValueKey('inbound-tree-search')),
+          'convergence-sessions/route-30',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('/v1/convergence-sessions/route-30'), findsOneWidget);
+        expect(find.text('/v1/customer-profiles/route-0'), findsNothing);
+
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-tree-reset-filters')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('/v1/customer-profiles/route-0'), findsOneWidget);
+
+        // Scroll jusqu'au bas du 1er groupe
+        await tester.drag(
+          find.descendant(of: treeFinder, matching: find.byType(ListView)),
+          const Offset(0, -1500),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('convergence_sessions'), findsOneWidget);
+
+        expect(tester.takeException(), isNull);
+        controller.dispose();
+      },
+    );
+
+    testWidgets(
+      'OpenSpecSddExporter et ApiContractNativeViewer rendent un SDL GraphQL avec interface, implements, input, union et ID',
+      (tester) async {
+        final inboundDoc = DomainInboundEndpoints.parse('''
+interface Node:
+  id: id!
+
+type Company implements Node:
+  id: id!
+  name: string!
+
+type NotFoundError:
+  message: string!
+
+input CreateCompanyInput:
+  name: string!
+
+graphql:
+  QUERY companyById(id:id!): Company | NotFoundError
+  MUTATION createCompany(input:CreateCompanyInput!): Company!
+''');
+        final domain = FunctionalDomain(
+          id: 'dom_gql',
+          domainCode: 'companies',
+          name: 'Entreprises',
+          inboundEndpoints: inboundDoc,
+        );
+        final catalog = DomainCatalog(domains: [domain]);
+        final bundle = OpenSpecSddExporter.buildBundle(
+          domain: domain,
+          catalog: catalog,
+          generatedAt: DateTime.utc(2026, 12, 18),
+        );
+        final gqlFile = bundle.files.firstWhere(
+          (f) => f.relativePath == 'specs/contracts/graphql/schema-companies.graphql',
+        );
+        expect(gqlFile.content, contains('interface Node {'));
+        expect(gqlFile.content, contains('type Company implements Node {'));
+        expect(gqlFile.content, contains('input CreateCompanyInput {'));
+        expect(gqlFile.content, contains('union CompanyByIdResult = Company | NotFoundError'));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ApiContractNativeViewer(
+                yamlSource: gqlFile.content,
+                fileLabel: gqlFile.title,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('api-contract-graphql-viewer')), findsOneWidget);
+        expect(find.textContaining('union CompanyByIdResult = Company | NotFoundError'), findsOneWidget);
+        expect(find.textContaining('type Company implements Node {'), findsOneWidget);
+        expect(find.textContaining('interface Node {'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

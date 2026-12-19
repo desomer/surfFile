@@ -65,13 +65,16 @@ ModerationCardStyle moderationCardDecoration(
 /// Pastille compacte cliquable signalant qu'un artefact provient d'un import
 /// Reverse Spec, Reverse Design ou d'un ajout/modification IA (`À modérer`,
 /// `Validé`, `Rejeté`), ouvrant un dialogue de modération et offrant en option
-/// une validation rapide en 1 clic ([showQuickApprove]).
+/// une validation rapide en 1 clic ([showQuickApprove]) et un retrait en 1 clic
+/// une fois validé ([onDismiss]).
 class ReverseSpecModerationBadge extends StatelessWidget {
   /// Crée le badge pour [entry]. Si [entry] vaut `null`, retourne un widget vide.
   const ReverseSpecModerationBadge({
     required this.entry,
     this.onModerate,
+    this.onDismiss,
     this.compact = true,
+    this.showOrigin = true,
     this.showQuickApprove = false,
     super.key,
   });
@@ -82,8 +85,15 @@ class ReverseSpecModerationBadge extends StatelessWidget {
   /// Callback de mise à jour du statut de modération.
   final ReverseSpecModerateCallback? onModerate;
 
+  /// Callback retirant cette entrée du registre de modération.
+  final VoidCallback? onDismiss;
+
   /// Mode compact adapté aux en-têtes de cartes et lignes de liste.
   final bool compact;
+
+  /// Affiche le préfixe d'origine (`Reverse`, `Reverse Design`, `IA`) dans le libellé.
+  /// Mettre à `false` dans les lignes d'arbres denses lorsque le bandeau affiche déjà l'origine.
+  final bool showOrigin;
 
   /// Affiche un bouton compact « ✓ » à côté du badge lorsque l'élément est en
   /// attente de modération afin de valider en 1 clic.
@@ -127,8 +137,11 @@ class ReverseSpecModerationBadge extends StatelessWidget {
                       Icons.rate_review_outlined,
                     )),
       ReverseSpecModerationStatus.approved => (
-        isDark ? const Color(0xFF1B3B2B) : const Color(0xFFE6F4EA),
-        isDark ? const Color(0xFF81C784) : const Color(0xFF137333),
+        (isDark ? const Color(0xFF81C784) : const Color(0xFF137333))
+            .withValues(alpha: isDark ? 0.10 : 0.08),
+        isDark
+            ? const Color(0xFF81C784).withValues(alpha: 0.85)
+            : const Color(0xFF137333).withValues(alpha: 0.85),
         Icons.verified_outlined,
       ),
       ReverseSpecModerationStatus.rejected => (
@@ -148,8 +161,9 @@ class ReverseSpecModerationBadge extends StatelessWidget {
             item.changeKind == ReverseSpecChangeKind.modified
         ? ' · ${item.changeKind.shortLabel}'
         : '';
-    final label =
-        '${item.origin.shortLabel}$changeTag · ${item.status.label}$assessTag';
+    final label = showOrigin
+        ? '${item.origin.shortLabel}$changeTag · ${item.status.label}$assessTag'
+        : '${item.status.label}$assessTag';
     final tooltipText = [
       '${item.origin.label} (${item.changeKind.label}) — ${item.status.description}',
       if (item.origin != ReverseSpecModerationOrigin.ai)
@@ -167,7 +181,12 @@ class ReverseSpecModerationBadge extends StatelessWidget {
         key: ValueKey('reverse-mod-badge-${item.compositeKey}'),
         onTap: onModerate == null
             ? null
-            : () => _openModerationDialog(context, item, onModerate!),
+            : () => _openModerationDialog(
+                context,
+                item,
+                onModerate!,
+                onDismiss: onDismiss,
+              ),
         borderRadius: BorderRadius.circular(8),
         child: Container(
           padding: EdgeInsets.symmetric(
@@ -177,18 +196,28 @@ class ReverseSpecModerationBadge extends StatelessWidget {
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: fg.withValues(alpha: 0.45)),
+            border: Border.all(
+              color: fg.withValues(
+                alpha: item.status == ReverseSpecModerationStatus.approved
+                    ? 0.28
+                    : 0.45,
+              ),
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon, size: compact ? 13 : 15, color: fg),
               const SizedBox(width: 4),
-              Text(
-                label,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: fg,
-                  fontWeight: FontWeight.w700,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: fg,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -201,7 +230,10 @@ class ReverseSpecModerationBadge extends StatelessWidget {
         showQuickApprove &&
         onModerate != null &&
         item.status == ReverseSpecModerationStatus.pendingReview;
-    if (!canQuickApprove) return pill;
+    final canQuickDismiss =
+        onDismiss != null &&
+        item.status == ReverseSpecModerationStatus.approved;
+    if (!canQuickApprove && !canQuickDismiss) return pill;
 
     final approveFg = isDark
         ? const Color(0xFF81C784)
@@ -213,32 +245,61 @@ class ReverseSpecModerationBadge extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        pill,
-        const SizedBox(width: 4),
-        Tooltip(
-          message: 'Valider rapidement cet élément',
-          child: InkWell(
-            key: ValueKey('reverse-mod-quick-approve-${item.compositeKey}'),
-            onTap: () => onModerate!(ReverseSpecModerationStatus.approved),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 5 : 7,
-                vertical: compact ? 3 : 5,
-              ),
-              decoration: BoxDecoration(
-                color: approveBg,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: approveFg.withValues(alpha: 0.45)),
-              ),
-              child: Icon(
-                Icons.check_rounded,
-                size: compact ? 13 : 15,
-                color: approveFg,
+        Flexible(child: pill),
+        if (canQuickApprove) ...[
+          const SizedBox(width: 4),
+          Tooltip(
+            message: 'Valider rapidement cet élément',
+            child: InkWell(
+              key: ValueKey('reverse-mod-quick-approve-${item.compositeKey}'),
+              onTap: () => onModerate!(ReverseSpecModerationStatus.approved),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 5 : 7,
+                  vertical: compact ? 3 : 5,
+                ),
+                decoration: BoxDecoration(
+                  color: approveBg,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: approveFg.withValues(alpha: 0.45)),
+                ),
+                child: Icon(
+                  Icons.check_rounded,
+                  size: compact ? 13 : 15,
+                  color: approveFg,
+                ),
               ),
             ),
           ),
-        ),
+        ],
+        if (canQuickDismiss) ...[
+          const SizedBox(width: 4),
+          Tooltip(
+            message: 'Retirer ce badge validé',
+            child: InkWell(
+              key: ValueKey('reverse-mod-quick-dismiss-${item.compositeKey}'),
+              onTap: onDismiss,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 4 : 6,
+                  vertical: compact ? 3 : 5,
+                ),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: fg.withValues(alpha: 0.28)),
+                ),
+                child: Icon(
+                  Icons.close_rounded,
+                  size: compact ? 13 : 15,
+                  color: fg,
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -246,24 +307,39 @@ class ReverseSpecModerationBadge extends StatelessWidget {
   static Future<void> _openModerationDialog(
     BuildContext context,
     ReverseSpecModerationEntry item,
-    ReverseSpecModerateCallback onModerate,
-  ) async {
+    ReverseSpecModerateCallback onModerate, {
+    VoidCallback? onDismiss,
+  }) async {
     final decision = await showDialog<
-      ({ReverseSpecModerationStatus status, String note})
+      ({
+        ReverseSpecModerationStatus status,
+        String note,
+        bool dismiss,
+      })
     >(
       context: context,
-      builder: (_) => _ReverseSpecModerationDialog(item: item),
+      builder: (_) => _ReverseSpecModerationDialog(
+        item: item,
+        canDismiss: onDismiss != null,
+      ),
     );
-    if (decision != null) {
-      await onModerate(decision.status, reviewerNote: decision.note);
+    if (decision == null) return;
+    if (decision.dismiss) {
+      onDismiss?.call();
+      return;
     }
+    await onModerate(decision.status, reviewerNote: decision.note);
   }
 }
 
 class _ReverseSpecModerationDialog extends StatefulWidget {
-  const _ReverseSpecModerationDialog({required this.item});
+  const _ReverseSpecModerationDialog({
+    required this.item,
+    this.canDismiss = false,
+  });
 
   final ReverseSpecModerationEntry item;
+  final bool canDismiss;
 
   @override
   State<_ReverseSpecModerationDialog> createState() =>
@@ -390,6 +466,17 @@ class _ReverseSpecModerationDialogState
         ),
       ),
       actions: [
+        if (widget.canDismiss)
+          TextButton.icon(
+            key: const ValueKey('reverse-mod-dismiss-btn'),
+            onPressed: () => Navigator.of(context).pop((
+              status: _selectedStatus,
+              note: _noteCtrl.text.trim(),
+              dismiss: true,
+            )),
+            icon: const Icon(Icons.visibility_off_outlined, size: 16),
+            label: const Text('Retirer le badge'),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Annuler'),
@@ -399,6 +486,7 @@ class _ReverseSpecModerationDialogState
           onPressed: () => Navigator.of(context).pop((
             status: _selectedStatus,
             note: _noteCtrl.text.trim(),
+            dismiss: false,
           )),
           child: const Text('Enregistrer'),
         ),
@@ -416,10 +504,12 @@ class ReverseSpecModerationBanner extends StatelessWidget {
     required this.registry,
     required this.kinds,
     required this.onApproveAll,
+    this.onClearApproved,
     this.onlyPendingFilter,
     this.onToggleOnlyPending,
     this.onOpenAuditReport,
     this.approveAllLabel = 'Tout valider',
+    this.clearApprovedLabel = 'Retirer les validés',
     this.extraAction,
     super.key,
   });
@@ -433,6 +523,9 @@ class ReverseSpecModerationBanner extends StatelessWidget {
   /// Callback validant en lot tous les éléments en attente de [kinds].
   final VoidCallback? onApproveAll;
 
+  /// Callback retirant du registre les éléments déjà validés (`approved`) de [kinds].
+  final VoidCallback? onClearApproved;
+
   /// État optionnel du filtre « À modérer uniquement ».
   final bool? onlyPendingFilter;
 
@@ -444,6 +537,9 @@ class ReverseSpecModerationBanner extends StatelessWidget {
 
   /// Libellé du bouton de validation en lot.
   final String approveAllLabel;
+
+  /// Libellé du bouton de retrait des éléments validés.
+  final String clearApprovedLabel;
 
   /// Widget d'action secondaire optionnel (ex. validation globale multi-étapes).
   final Widget? extraAction;
@@ -563,6 +659,21 @@ class ReverseSpecModerationBanner extends StatelessWidget {
                   icon: const Icon(Icons.done_all_rounded, size: 16),
                   label: Text(approveAllLabel),
                 ),
+              if (approved > 0 && onClearApproved != null)
+                if (pending == 0 && rejected == 0)
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('reverse-mod-clear-approved'),
+                    onPressed: onClearApproved,
+                    icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                    label: Text(clearApprovedLabel),
+                  )
+                else
+                  OutlinedButton.icon(
+                    key: const ValueKey('reverse-mod-clear-approved'),
+                    onPressed: onClearApproved,
+                    icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                    label: Text(clearApprovedLabel),
+                  ),
               ?extraAction,
             ],
           ),

@@ -1488,10 +1488,25 @@ class ReverseSpecBusinessRule {
   /// Désérialise depuis JSON.
   factory ReverseSpecBusinessRule.fromJson(Object? raw) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
-    final title = _str(map['title']);
-    final id = _str(map['id']).isEmpty
-        ? 'rg_${title.hashCode.abs()}'
-        : _str(map['id']);
+    final rawId = _str(map['id']);
+    final code = _str(map['code']).isEmpty ? 'RG' : _str(map['code']);
+    final description = _str(map['description']);
+    final trigger = _str(map['trigger']);
+    final condition = _str(map['condition']);
+    final effect = _str(map['effect']);
+    final errorMessage = _str(map['errorMessage']);
+
+    final title = _resolveTitle(
+      map: map,
+      id: rawId,
+      code: code,
+      description: description,
+      trigger: trigger,
+      condition: condition,
+      effect: effect,
+      errorMessage: errorMessage,
+    );
+    final id = rawId.isEmpty ? 'rg_${title.hashCode.abs()}' : rawId;
     final formattedExamples = <String>[];
     final rawExamples = map['examples'];
     if (rawExamples is List) {
@@ -1520,16 +1535,16 @@ class ReverseSpecBusinessRule {
     ];
     return ReverseSpecBusinessRule(
       id: id,
-      code: _str(map['code']).isEmpty ? 'RG' : _str(map['code']),
-      title: title.isEmpty ? id : title,
+      code: code,
+      title: title,
       level: _str(map['level']).isEmpty ? 'micro' : _str(map['level']),
       parentRuleId: _str(map['parentRuleId']),
       category: _str(map['category']).isEmpty ? 'validation' : _str(map['category']),
-      description: _str(map['description']),
-      trigger: _str(map['trigger']),
-      condition: _str(map['condition']),
-      effect: _str(map['effect']),
-      errorMessage: _str(map['errorMessage']),
+      description: description,
+      trigger: trigger,
+      condition: condition,
+      effect: effect,
+      errorMessage: errorMessage,
       enforcement: _str(map['enforcement']),
       targetObjectIds: _strList(map['targetObjectIds']),
       targetAttributes: _strList(map['targetAttributes']),
@@ -1541,6 +1556,99 @@ class ReverseSpecBusinessRule {
           : _str(map['assessment']),
       evidenceIds: _strList(map['evidenceIds']),
     );
+  }
+
+  static final RegExp _slugLikePattern = RegExp(r'^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+$');
+
+  static bool _isTechnicalSlugOrId(
+    String value, {
+    required String id,
+    required String code,
+  }) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return true;
+    final lower = trimmed.toLowerCase();
+    if (id.isNotEmpty && lower == id.trim().toLowerCase()) return true;
+    if (code.isNotEmpty && lower == code.trim().toLowerCase()) return true;
+    if (!trimmed.contains(' ') && _slugLikePattern.hasMatch(trimmed)) {
+      return true;
+    }
+    return false;
+  }
+
+  static String _summarizeSentenceToTitle(String rawText) {
+    final normalized = rawText.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (normalized.isEmpty) return '';
+    // Prendre la première phrase si elle comporte au moins 3 mots.
+    final sentenceMatch = RegExp(r'^(.+?)(?:[.!?](?:\s|$)|$)').firstMatch(
+      normalized,
+    );
+    var candidate = (sentenceMatch?.group(1) ?? normalized).trim();
+    var words = candidate.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (words.length < 3 && normalized.length > candidate.length) {
+      words = normalized.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    }
+    const maxWords = 20;
+    const maxChars = 150;
+    var truncated = false;
+    if (words.length > maxWords) {
+      words = words.take(maxWords).toList();
+      truncated = true;
+    }
+    candidate = words.join(' ').replaceFirst(RegExp(r'[,;:\s]+$'), '');
+    if (candidate.length > maxChars) {
+      final cut = candidate.substring(0, maxChars);
+      final lastSpace = cut.lastIndexOf(' ');
+      candidate = (lastSpace > 20 ? cut.substring(0, lastSpace) : cut).trim();
+      truncated = true;
+    }
+    if (truncated && !candidate.endsWith('…')) {
+      candidate = '$candidate…';
+    }
+    return candidate;
+  }
+
+  static String _resolveTitle({
+    required Map<Object?, Object?> map,
+    required String id,
+    required String code,
+    required String description,
+    required String trigger,
+    required String condition,
+    required String effect,
+    required String errorMessage,
+  }) {
+    for (final key in const <String>[
+      'title',
+      'name',
+      'label',
+      'statement',
+      'rule',
+      'summary',
+    ]) {
+      final candidate = _str(map[key]);
+      if (!_isTechnicalSlugOrId(candidate, id: id, code: code)) {
+        return candidate;
+      }
+    }
+
+    for (final prose in <String>[
+      description,
+      if (trigger.isNotEmpty && effect.isNotEmpty) '$trigger : $effect',
+      if (condition.isNotEmpty && effect.isNotEmpty) 'Si $condition : $effect',
+      effect,
+      condition,
+      trigger,
+      errorMessage,
+    ]) {
+      final summarized = _summarizeSentenceToTitle(prose);
+      if (!_isTechnicalSlugOrId(summarized, id: id, code: code)) {
+        return summarized;
+      }
+    }
+
+    if (id.isNotEmpty) return id;
+    return code.isNotEmpty ? code : 'Règle de gestion';
   }
 }
 

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_spec_forge/ai/context_map_ai.dart';
 import 'package:super_spec_forge/ai/spec_ai_service.dart';
 import 'package:super_spec_forge/models/architecture_decision_record.dart';
 import 'package:super_spec_forge/models/business_object_model_preferences.dart';
@@ -1968,6 +1969,66 @@ google_pub_sub:
     );
 
     test(
+      'DomainCatalogStore persiste et recharge reverseSpecModeration sur disque (domains/reverse_spec_moderation.json)',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('ctx_map_mod_disk_');
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+
+        final store = DomainCatalogStore(tempDir);
+        final catalog = DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'dom_1', domainCode: 'sales', name: 'Ventes'),
+          ],
+          boundedContexts: [
+            BoundedContext(
+              id: 'bc_1',
+              domainId: 'dom_1',
+              code: 'orders',
+              name: 'Commandes',
+            ),
+          ],
+          reverseSpecModeration: ReverseSpecModerationRegistry.fromEntries([
+            ReverseSpecModerationEntry(
+              artifactKind: ReverseSpecArtifactKind.boundedContext,
+              artifactId: 'bc_1',
+              status: ReverseSpecModerationStatus.pendingReview,
+              origin: ReverseSpecModerationOrigin.ai,
+              changeKind: ReverseSpecChangeKind.modified,
+              assessment: ReverseSpecAssessment.inferred,
+              sourceContext: 'IA · Bounded Contexts',
+              reviewerNote: 'À vérifier avec le Tech Lead',
+            ),
+          ]),
+        );
+
+        await store.save(catalog);
+        expect(store.reverseSpecModerationFile.existsSync(), isTrue);
+
+        final reloaded = await DomainCatalogStore(tempDir).load();
+        final entry = reloaded.reverseSpecModeration.entryFor(
+          ReverseSpecArtifactKind.boundedContext,
+          'bc_1',
+        );
+        expect(entry, isNotNull);
+        expect(entry!.status, ReverseSpecModerationStatus.pendingReview);
+        expect(entry.origin, ReverseSpecModerationOrigin.ai);
+        expect(entry.changeKind, ReverseSpecChangeKind.modified);
+        expect(entry.sourceContext, 'IA · Bounded Contexts');
+        expect(entry.reviewerNote, 'À vérifier avec le Tech Lead');
+
+        // Suppression du fichier lorsque le registre redevient vide
+        await store.save(
+          reloaded.copyWith(
+            reverseSpecModeration: ReverseSpecModerationRegistry.empty,
+          ),
+        );
+        expect(store.reverseSpecModerationFile.existsSync(), isFalse);
+      },
+    );
+
+    test(
       'ReverseSpecDesignImporter marque dépendances/C4/modifications et ReverseDesignBackendImporter + sync propage origin reverseDesign',
       () {
         // 1. Reverse Spec : dépendances, acteurs C4, flux C4 et enrichissement d'un BC existant déjà validé
@@ -2365,6 +2426,128 @@ google_pub_sub:
           findsNothing,
         );
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      'ContextMapAiAgent.applyPatch supporte mergeSystems, upsertSystems et removeSystemIds avec remapping complet',
+      () {
+        final initial = DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'dom-oms', domainCode: 'oms', name: 'OMS'),
+          ],
+          microservices: [
+            Microservice(
+              id: 'sys-pubsub',
+              domainId: 'dom-oms',
+              serviceCode: 'google-pubsub',
+              name: 'Google Pub/Sub',
+              kind: DomainSystemKind.externalApp,
+              capabilities: [
+                SystemCapability(
+                  id: 'cap-1',
+                  code: 'publish-events',
+                  name: 'Publier des événements',
+                ),
+              ],
+            ),
+            Microservice(
+              id: 'svc_ext_gcppubsub_dup',
+              domainId: 'dom-oms',
+              serviceCode: 'gcppubsub',
+              name: 'GcpPubSub',
+              kind: DomainSystemKind.externalApp,
+              capabilities: [
+                SystemCapability(
+                  id: 'cap-2',
+                  code: 'dlq-replay',
+                  name: 'Rejouer DLQ',
+                ),
+              ],
+            ),
+            const Microservice(
+              id: 'svc_orphan',
+              domainId: 'dom-oms',
+              serviceCode: 'orphan-tool',
+              name: 'Orphan Tool',
+              kind: DomainSystemKind.openSourceTool,
+            ),
+          ],
+          boundedContexts: [
+            BoundedContext(
+              id: 'bc_oms',
+              domainId: 'dom-oms',
+              code: 'oms',
+              name: 'Commandes OMS',
+              systemIds: ['svc_ext_gcppubsub_dup'],
+            ),
+          ],
+          contextDependencies: const [
+            ContextDependency(
+              id: 'dep_dup',
+              sourceContextId: 'bc_oms',
+              targetSystemId: 'svc_ext_gcppubsub_dup',
+              mode: ContextDependencyMode.asyncEvent,
+              contractOrEvent: 'PUBLISH sales.events',
+            ),
+          ],
+          c4Architecture: C4ArchitectureSpec(
+            containers: [
+              C4ContainerNode(
+                id: 'c4-pubsub',
+                name: 'Google Pub/Sub',
+                kind: C4ContainerKind.messageBroker,
+                linkedMicroserviceId: 'svc_ext_gcppubsub_dup',
+              ),
+            ],
+          ),
+        );
+
+        final res = ContextMapAiAgent.applyPatch(
+          initial,
+          patch: <String, Object?>{
+            'mergeSystems': <Object?>[
+              <String, Object?>{
+                'sourceSystemId': 'svc_ext_gcppubsub_dup',
+                'targetSystemId': 'sys-pubsub',
+              },
+            ],
+            'upsertSystems': <Object?>[
+              <String, Object?>{
+                'id': 'svc_oms_api',
+                'domainId': 'dom-oms',
+                'serviceCode': 'oms-api',
+                'name': 'OMS API',
+                'kind': 'monolith',
+              },
+            ],
+            'removeSystemIds': <Object?>['svc_orphan'],
+          },
+        );
+
+        expect(res.systemsChanged, 3);
+        expect(res.catalog.microservices.map((m) => m.id).toSet(), {
+          'sys-pubsub',
+          'svc_oms_api',
+        });
+        // Capabilities fusionnées sur le système canonique
+        final pubsub = res.catalog.microservices.firstWhere(
+          (m) => m.id == 'sys-pubsub',
+        );
+        expect(pubsub.capabilities.map((c) => c.code), contains('dlq-replay'));
+        // Références remappées sur sys-pubsub
+        expect(
+          res.catalog.boundedContexts.single.systemIds,
+          ['sys-pubsub'],
+        );
+        expect(
+          res.catalog.contextDependencies.single.targetSystemId,
+          'sys-pubsub',
+        );
+        expect(
+          res.catalog.c4Architecture.containers.single.linkedMicroserviceId,
+          'sys-pubsub',
+        );
       },
     );
   });

@@ -248,4 +248,55 @@ void main() {
       expect(find.textContaining('Facturation SEPA'), findsWidgets);
     },
   );
+
+  test(
+    'SpecForgeController bascule automatiquement sur SQLite :memory: pour une sous-classe mémoire de SpecProjectStore',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'spec_forge_inmem_auto_',
+      );
+      addTearDown(() async {
+        if (tempDir.existsSync()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final fakeStoreDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}memory_fake_store',
+      );
+      final memoryController = SpecForgeController(
+        store: _FakeMemorySpecProjectStore(fakeStoreDir),
+      );
+      addTearDown(memoryController.dispose);
+      expect(memoryController.useInMemorySearchIndex, isTrue);
+      expect(memoryController.enableAutoSearchIndex, isFalse);
+
+      // L'accès au service SQLite ne doit rien créer sur disque.
+      expect(memoryController.searchIndexService.isReady, isTrue);
+      expect(fakeStoreDir.existsSync(), isFalse);
+
+      // Un SpecProjectStore standard continue d'utiliser le fichier sur disque.
+      final diskController = SpecForgeController(
+        store: SpecProjectStore(tempDir),
+      );
+      addTearDown(diskController.dispose);
+      expect(diskController.useInMemorySearchIndex, isFalse);
+      expect(diskController.enableAutoSearchIndex, isTrue);
+
+      // Les overrides explicites restent respectés.
+      final forcedDiskController = SpecForgeController(
+        store: _FakeMemorySpecProjectStore(fakeStoreDir),
+        useInMemorySearchIndex: false,
+        enableAutoSearchIndex: true,
+      );
+      addTearDown(forcedDiskController.dispose);
+      expect(forcedDiskController.useInMemorySearchIndex, isFalse);
+      expect(forcedDiskController.enableAutoSearchIndex, isTrue);
+    },
+  );
 }
+
+class _FakeMemorySpecProjectStore extends SpecProjectStore {
+  _FakeMemorySpecProjectStore(super.rootDirectory);
+}
+
