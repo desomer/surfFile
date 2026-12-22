@@ -15,7 +15,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -24,6 +23,7 @@ import '../../models/json_text_binding.dart';
 import '../../models/providers/data_provider.dart';
 import '../../models/providers/http_provider_config.dart';
 import '../../models/providers/provider_template.dart';
+import '../platform/platform_io.dart';
 import 'data_provider_http_transport.dart';
 
 /// Préfixe obligatoire des variables d'environnement lisibles par

@@ -3,7 +3,7 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
+import 'package:super_container_layout/services/platform/platform_io.dart';
 
 import 'package:highlight/languages/javascript.dart' as js_lang;
 import 'package:material_ui/material_ui.dart';

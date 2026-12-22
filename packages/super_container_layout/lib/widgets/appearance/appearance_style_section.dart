@@ -11,7 +11,7 @@ import 'package:super_container_layout/theme/appearance_slot.dart';
 import 'package:super_container_layout/theme/container_style.dart';
 import 'package:super_container_layout/theme/neon_style.dart';
 import 'package:super_container_layout/services/window/window_transparency.dart';
-import 'package:flutter_acrylic/flutter_acrylic.dart' show WindowEffect;
+import 'package:flutter_acrylic/window_effect.dart' show WindowEffect;
 import '../editing/history/editor_history.dart';
 import '../../theme/appearance.dart';
 import 'appearance_scope.dart';

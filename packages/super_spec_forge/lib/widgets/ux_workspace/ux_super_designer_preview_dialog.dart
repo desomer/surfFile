@@ -174,6 +174,7 @@ class _UxSuperDesignerPreviewDialogState
   UxSuperDesignerPreviewSession? _session;
   bool _loading = true;
   bool _closing = false;
+  bool _fullscreen = false;
   String? _error;
   int _mountGeneration = 0;
 
@@ -408,12 +409,15 @@ class _UxSuperDesignerPreviewDialogState
 
     return Dialog(
       key: const ValueKey('ux-super-designer-preview-dialog'),
-      insetPadding: const EdgeInsets.all(20),
+      insetPadding: _fullscreen ? EdgeInsets.zero : const EdgeInsets.all(20),
+      constraints: _fullscreen ? const BoxConstraints() : null,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
+      shape: _fullscreen
+          ? const RoundedRectangleBorder()
+          : RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: colors.outlineVariant),
+            ),
       child: SizedBox.expand(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -633,6 +637,22 @@ class _UxSuperDesignerPreviewDialogState
                 onPressed: _closing ? null : _closeDialog,
                 icon: const Icon(Icons.close_rounded, size: 16),
                 label: const Text('Fermer'),
+              ),
+              IconButton.outlined(
+                key: const ValueKey('ux-preview-fullscreen-btn'),
+                tooltip: _fullscreen
+                    ? 'Quitter le plein écran'
+                    : 'Plein écran',
+                visualDensity: VisualDensity.compact,
+                onPressed: _closing
+                    ? null
+                    : () => setState(() => _fullscreen = !_fullscreen),
+                icon: Icon(
+                  _fullscreen
+                      ? Icons.fullscreen_exit_rounded
+                      : Icons.fullscreen_rounded,
+                  size: 18,
+                ),
               ),
             ],
           ),

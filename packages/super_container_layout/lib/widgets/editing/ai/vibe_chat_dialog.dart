@@ -10540,168 +10540,283 @@ $response
                   ),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  IconButton(
-                    key: const ValueKey('vibe-chat-attach'),
-                    tooltip: 'Joindre un fichier (image ou texte)',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _isBusy ? null : _attachFromPicker,
-                    icon: const Icon(Icons.attach_file),
-                  ),
-                  IconButton(
-                    key: const ValueKey('vibe-chat-paste-attachment'),
-                    tooltip: 'Coller une image, un fichier ou du texte du presse-papiers',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _isBusy ? null : _attachFromClipboard,
-                    icon: const Icon(Icons.content_paste),
-                  ),
-                  if (annotations != null) ...[
-                    IconButton(
-                      key: const ValueKey('vibe-chat-capture-page'),
-                      tooltip: 'Joindre la page annotée',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: _isBusy || annotations.isCapturing ||
-                              !annotations.hasSurface
-                          ? null
-                          : () => _attachAnnotatedPage(annotations),
-                      icon: _capturingPage
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.add_photo_alternate_outlined),
-                    ),
-                    PopupMenuButton<String>(
-                      key: const ValueKey('vibe-chat-annotation-actions'),
-                      tooltip: 'Dessins · Alt + glisser gauche sur la page',
-                      enabled: !_isBusy && !annotations.isCapturing &&
-                          annotations.hasAnnotations,
-                      icon: const Icon(Icons.draw_outlined),
-                      onSelected: (action) {
-                        if (action == 'undo') {
-                          annotations.undo();
-                        } else if (action == 'clear') {
-                          annotations.clear();
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(
-                          value: 'undo',
-                          child: Text('Annuler le dernier trait'),
-                        ),
-                        PopupMenuItem(
-                          value: 'clear',
-                          child: Text('Effacer les dessins'),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Focus(
-                      onKeyEvent: _handleInputKeyEvent,
-                      skipTraversal: true,
-                      child: TextField(
-                        key: const ValueKey('vibe-chat-input'),
-                        controller: _input,
-                        focusNode: _inputFocusNode,
-                        minLines: 1,
-                        maxLines: 4,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: (_) => _send(),
-                        decoration: InputDecoration(
-                          hintText: _speechState == VibeSpeechState.listening
-                              ? 'Écoute en cours… (parlez puis faites une pause)'
-                              : _speechState == VibeSpeechState.transcribing
-                              ? 'Transcription en cours…'
-                              : _reproduceExactMode
-                              ? 'Décris ou joins un .md / capture à reproduire à l’identique…'
-                              : _planMode
-                              ? 'Décris l’écran ou les changements à planifier par lots…'
-                              : _visibleOnlyMode
-                              ? 'Décris les ajouts ou retouches sur l’onglet et le scroll visibles…'
-                              : 'Décris l’écran souhaité…',
-                          border: const OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    key: const ValueKey('vibe-chat-mic'),
-                    isSelected: _speechSession != null,
-                    tooltip: _speechState == VibeSpeechState.listening
-                        ? 'Arrêter la dictée (arrêt auto après silence)'
-                        : _speechState == VibeSpeechState.transcribing
-                        ? 'Transcription vocale en cours…'
-                        : 'Dicter au microphone',
-                    visualDensity: VisualDensity.compact,
-                    style: _speechState == VibeSpeechState.listening
-                        ? IconButton.styleFrom(
-                            backgroundColor: scheme.errorContainer,
-                            foregroundColor: scheme.onErrorContainer,
-                          )
-                        : null,
-                    onPressed:
-                        _isBusy || _speechState == VibeSpeechState.transcribing
-                        ? null
-                        : _toggleSpeechDictation,
-                    icon: _speechState == VibeSpeechState.transcribing
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(
-                            _speechState == VibeSpeechState.listening
-                                ? Icons.stop_circle_outlined
-                                : Icons.mic_none_outlined,
-                          ),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    key: const ValueKey('vibe-chat-ask-more'),
-                    tooltip: _reproduceExactMode
-                        ? 'Questions désactivées en mode « Reproduire à l’identique »'
-                        : '+ de questions (poser 2 à 4 questions ciblées avant de générer)',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _isBusy || _reproduceExactMode
-                        ? null
-                        : _requestMoreQuestionsFromChat,
-                    icon: const Icon(Icons.add_comment_outlined),
-                  ),
-                  const SizedBox(width: 4),
-                  _sending || _executingPlan
-                      ? IconButton.filled(
-                          key: const ValueKey('vibe-chat-cancel'),
-                          tooltip: _executingPlan
-                              ? 'Annuler l’appel IA et arrêter le plan'
-                              : 'Annuler l’appel IA en cours',
-                          style: IconButton.styleFrom(
-                            backgroundColor: scheme.errorContainer,
-                            foregroundColor: scheme.onErrorContainer,
-                          ),
-                          onPressed: _cancelActiveAiCall,
-                          icon: const Icon(Icons.stop_rounded),
-                        )
-                      : IconButton.filled(
-                          key: const ValueKey('vibe-chat-send'),
-                          tooltip: _planMode
-                              ? 'Analyser et préparer le plan par lots'
-                              : 'Générer et appliquer',
-                          onPressed: _capturingPage ? null : _send,
-                          icon: const Icon(Icons.send),
-                        ),
-                ],
-              ),
-            ),
+            _buildInputComposer(context, annotations),
           ],
         ),
       ),
+    );
+  }
+
+  /// Barre de saisie du chat IA : passe automatiquement les boutons d'action en
+  /// 1 ou 2 colonnes lorsque le panneau est réduit ou étroit afin de maximiser
+  /// la largeur du champ texte.
+  Widget _buildInputComposer(
+    BuildContext context,
+    EditorPageAnnotationsController? annotations,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compactColumns = !_expanded || constraints.maxWidth < 560;
+        final compactConstraints = compactColumns
+            ? const BoxConstraints.tightFor(width: 32, height: 32)
+            : null;
+        final compactPadding = compactColumns ? EdgeInsets.zero : null;
+        final compactIconSize = compactColumns ? 20.0 : null;
+        final compactStyle = compactColumns
+            ? IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                minimumSize: const Size(32, 32),
+                fixedSize: const Size(32, 32),
+                padding: EdgeInsets.zero,
+              )
+            : null;
+
+        final attachButton = IconButton(
+          key: const ValueKey('vibe-chat-attach'),
+          tooltip: 'Joindre un fichier (image ou texte)',
+          visualDensity: VisualDensity.compact,
+          constraints: compactConstraints,
+          padding: compactPadding,
+          iconSize: compactIconSize,
+          style: compactStyle,
+          onPressed: _isBusy ? null : _attachFromPicker,
+          icon: const Icon(Icons.attach_file),
+        );
+        final pasteButton = IconButton(
+          key: const ValueKey('vibe-chat-paste-attachment'),
+          tooltip:
+              'Coller une image, un fichier ou du texte du presse-papiers',
+          visualDensity: VisualDensity.compact,
+          constraints: compactConstraints,
+          padding: compactPadding,
+          iconSize: compactIconSize,
+          style: compactStyle,
+          onPressed: _isBusy ? null : _attachFromClipboard,
+          icon: const Icon(Icons.content_paste),
+        );
+        final captureButton = annotations == null
+            ? null
+            : IconButton(
+                key: const ValueKey('vibe-chat-capture-page'),
+                tooltip: 'Joindre la page annotée',
+                visualDensity: VisualDensity.compact,
+                constraints: compactConstraints,
+                padding: compactPadding,
+                iconSize: compactIconSize,
+                style: compactStyle,
+                onPressed:
+                    _isBusy ||
+                        annotations.isCapturing ||
+                        !annotations.hasSurface
+                    ? null
+                    : () => _attachAnnotatedPage(annotations),
+                icon: _capturingPage
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.add_photo_alternate_outlined),
+              );
+        final annotationActionsButton = annotations == null
+            ? null
+            : PopupMenuButton<String>(
+                key: const ValueKey('vibe-chat-annotation-actions'),
+                tooltip: 'Dessins · Alt + glisser gauche sur la page',
+                enabled:
+                    !_isBusy &&
+                    !annotations.isCapturing &&
+                    annotations.hasAnnotations,
+                padding: compactColumns
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.all(8.0),
+                iconSize: compactIconSize,
+                constraints: compactConstraints,
+                style: compactStyle,
+                icon: const Icon(Icons.draw_outlined),
+                onSelected: (action) {
+                  if (action == 'undo') {
+                    annotations.undo();
+                  } else if (action == 'clear') {
+                    annotations.clear();
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'undo',
+                    child: Text('Annuler le dernier trait'),
+                  ),
+                  PopupMenuItem(
+                    value: 'clear',
+                    child: Text('Effacer les dessins'),
+                  ),
+                ],
+              );
+
+        final inputField = Expanded(
+          child: Focus(
+            onKeyEvent: _handleInputKeyEvent,
+            skipTraversal: true,
+            child: TextField(
+              key: const ValueKey('vibe-chat-input'),
+              controller: _input,
+              focusNode: _inputFocusNode,
+              minLines: compactColumns ? 2 : 1,
+              maxLines: 4,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _send(),
+              decoration: InputDecoration(
+                hintText: _speechState == VibeSpeechState.listening
+                    ? 'Écoute en cours… (parlez puis faites une pause)'
+                    : _speechState == VibeSpeechState.transcribing
+                    ? 'Transcription en cours…'
+                    : _reproduceExactMode
+                    ? 'Décris ou joins un .md / capture à reproduire à l’identique…'
+                    : _planMode
+                    ? 'Décris l’écran ou les changements à planifier par lots…'
+                    : _visibleOnlyMode
+                    ? 'Décris les ajouts ou retouches sur l’onglet et le scroll visibles…'
+                    : 'Décris l’écran souhaité…',
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ),
+        );
+
+        final micButton = IconButton(
+          key: const ValueKey('vibe-chat-mic'),
+          isSelected: _speechSession != null,
+          tooltip: _speechState == VibeSpeechState.listening
+              ? 'Arrêter la dictée (arrêt auto après silence)'
+              : _speechState == VibeSpeechState.transcribing
+              ? 'Transcription vocale en cours…'
+              : 'Dicter au microphone',
+          visualDensity: VisualDensity.compact,
+          constraints: compactConstraints,
+          padding: compactPadding,
+          iconSize: compactIconSize,
+          style: _speechState == VibeSpeechState.listening
+              ? IconButton.styleFrom(
+                  backgroundColor: scheme.errorContainer,
+                  foregroundColor: scheme.onErrorContainer,
+                  tapTargetSize: compactColumns
+                      ? MaterialTapTargetSize.shrinkWrap
+                      : null,
+                  minimumSize: compactColumns ? const Size(32, 32) : null,
+                  fixedSize: compactColumns ? const Size(32, 32) : null,
+                  padding: compactColumns ? EdgeInsets.zero : null,
+                )
+              : compactStyle,
+          onPressed: _isBusy || _speechState == VibeSpeechState.transcribing
+              ? null
+              : _toggleSpeechDictation,
+          icon: _speechState == VibeSpeechState.transcribing
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(
+                  _speechState == VibeSpeechState.listening
+                      ? Icons.stop_circle_outlined
+                      : Icons.mic_none_outlined,
+                ),
+        );
+
+        final askMoreButton = IconButton(
+          key: const ValueKey('vibe-chat-ask-more'),
+          tooltip: _reproduceExactMode
+              ? 'Questions désactivées en mode « Reproduire à l’identique »'
+              : '+ de questions (poser 2 à 4 questions ciblées avant de générer)',
+          visualDensity: VisualDensity.compact,
+          constraints: compactConstraints,
+          padding: compactPadding,
+          iconSize: compactIconSize,
+          style: compactStyle,
+          onPressed: _isBusy || _reproduceExactMode
+              ? null
+              : _requestMoreQuestionsFromChat,
+          icon: const Icon(Icons.add_comment_outlined),
+        );
+
+        final sendOrCancelButton = _sending || _executingPlan
+            ? IconButton.filled(
+                key: const ValueKey('vibe-chat-cancel'),
+                tooltip: _executingPlan
+                    ? 'Annuler l’appel IA et arrêter le plan'
+                    : 'Annuler l’appel IA en cours',
+                style: IconButton.styleFrom(
+                  backgroundColor: scheme.errorContainer,
+                  foregroundColor: scheme.onErrorContainer,
+                ),
+                onPressed: _cancelActiveAiCall,
+                icon: const Icon(Icons.stop_rounded),
+              )
+            : IconButton.filled(
+                key: const ValueKey('vibe-chat-send'),
+                tooltip: _planMode
+                    ? 'Analyser et préparer le plan par lots'
+                    : 'Générer et appliquer',
+                onPressed: _capturingPage ? null : _send,
+                icon: const Icon(Icons.send),
+              );
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: compactColumns
+                ? [
+                    if (captureButton != null &&
+                        annotationActionsButton != null)
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [attachButton, pasteButton],
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [captureButton, annotationActionsButton],
+                          ),
+                        ],
+                      )
+                    else
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [attachButton, pasteButton],
+                      ),
+                    const SizedBox(width: 6),
+                    inputField,
+                    const SizedBox(width: 6),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [micButton, askMoreButton],
+                    ),
+                    const SizedBox(width: 4),
+                    sendOrCancelButton,
+                  ]
+                : [
+                    attachButton,
+                    pasteButton,
+                    if (captureButton != null &&
+                        annotationActionsButton != null) ...[
+                      captureButton,
+                      annotationActionsButton,
+                    ],
+                    const SizedBox(width: 4),
+                    inputField,
+                    const SizedBox(width: 4),
+                    micButton,
+                    const SizedBox(width: 4),
+                    askMoreButton,
+                    const SizedBox(width: 4),
+                    sendOrCancelButton,
+                  ],
+          ),
+        );
+      },
     );
   }
 }

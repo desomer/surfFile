@@ -7,7 +7,7 @@ library;
 import 'dart:ui' show Color;
 
 import 'package:flutter/foundation.dart';
-import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_container_layout/super_container_layout_runtime.dart';
 
 /// Enregistre le codec `'chart'` et les alias de syntaxe courte (`Chart`, `Graph`, `SuperChart`)
 /// dans le catalogue du moteur `super_container_layout`.

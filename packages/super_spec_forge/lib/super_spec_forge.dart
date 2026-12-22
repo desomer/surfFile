@@ -244,6 +244,7 @@ export 'services/user_story_slicing_engine.dart';
 export 'services/ux_coherence_analyzer.dart';
 export 'services/ux_project_aggregator.dart';
 export 'services/ux_super_designer_preview_service.dart';
+export 'services/ux_web_preview_server.dart';
 export 'services/value_object_primitive_detector.dart';
 export 'widgets/audit/project_audit_ai_chat_pane.dart';
 export 'widgets/audit/project_audit_view.dart';

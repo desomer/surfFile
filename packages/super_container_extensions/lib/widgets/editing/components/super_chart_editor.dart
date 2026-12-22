@@ -8,10 +8,10 @@
 /// * les axes, la grille, les bornes min/max, la légende, les infobulles et la sélection synchronisée.
 library;
 
-import 'dart:io';
+import 'package:super_container_layout/services/platform/platform_io.dart';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_container_layout/super_container_layout_runtime.dart';
 
 import '../../../models/super_chart_config.dart';
 

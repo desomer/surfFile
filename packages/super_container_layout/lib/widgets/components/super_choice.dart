@@ -6,7 +6,9 @@
 /// au mode édition comme au mode lecture.
 library;
 
-import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:super_container_layout/services/platform/platform_io.dart';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
@@ -312,6 +314,7 @@ class _SuperChoiceState extends State<SuperChoice> {
     bool showBorder = false,
   }) {
     final scheme = Theme.of(context).colorScheme;
+    final hasLabel = widget.config.label.isNotEmpty;
     final hasCustomBorder =
         showBorder ||
         choice.borderColor != null ||
@@ -327,12 +330,42 @@ class _SuperChoiceState extends State<SuperChoice> {
             choice.radius,
           )
         : InputBorder.none;
+    final EdgeInsetsGeometry contentPadding;
+    if (hasCustomBorder && hasLabel) {
+      // Reserve enough vertical space inside outlined borders so the floating
+      // label (centered on the top border line) never collides with the child
+      // control, even under Desktop compact VisualDensity.
+      final decTheme = Theme.of(context).inputDecorationTheme;
+      final baseLabelSize =
+          decTheme.floatingLabelStyle?.fontSize ??
+          decTheme.labelStyle?.fontSize ??
+          Theme.of(context).textTheme.titleMedium?.fontSize ??
+          16.0;
+      final scaledLabelSize = MediaQuery.textScalerOf(
+        context,
+      ).scale(baseLabelSize);
+      final halfFloatingHeight = scaledLabelSize * 0.75 * 0.5;
+      final extraBorder = math.max(0.0, (choice.borderWidth ?? 1.0) - 1.0);
+      final verticalPadding = math.max(
+        14.0,
+        halfFloatingHeight + 8.0 + extraBorder,
+      );
+      contentPadding = EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: verticalPadding,
+      );
+    } else if (hasCustomBorder || fillColor != null) {
+      contentPadding = const EdgeInsets.symmetric(horizontal: 12, vertical: 8);
+    } else {
+      contentPadding = EdgeInsets.zero;
+    }
     return InputDecoration(
-      labelText: widget.config.label.isEmpty ? null : widget.config.label,
+      labelText: hasLabel ? widget.config.label : null,
       helperText: choice.helperText.isEmpty ? null : choice.helperText,
       errorText: errorText,
       enabled: enabled,
       isDense: choice.dense ?? true,
+      visualDensity: VisualDensity.standard,
       filled: fillColor != null,
       fillColor: fillColor,
       border: border,
@@ -347,9 +380,7 @@ class _SuperChoiceState extends State<SuperChoice> {
       errorBorder: hasCustomBorder
           ? _buildBorder(scheme.error, choice.borderWidth, choice.radius)
           : InputBorder.none,
-      contentPadding: hasCustomBorder || fillColor != null
-          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
-          : EdgeInsets.zero,
+      contentPadding: contentPadding,
     );
   }
 

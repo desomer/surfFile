@@ -2,7 +2,7 @@
 /// Partagée par les états de surface et les info-bulles des composants.
 library;
 
-import 'dart:io';
+import 'package:super_container_layout/services/platform/platform_io.dart';
 
 import 'package:flutter/foundation.dart';
 

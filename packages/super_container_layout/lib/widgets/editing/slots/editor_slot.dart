@@ -55,7 +55,7 @@ import '../../components/super_table.dart';
 import '../../components/super_tree_view.dart';
 import '../addition/contextual_add.dart';
 import '../addition/insertion_plan.dart';
-import '../ai/vibe_chat_dialog.dart';
+import '../ai/vibe_chat_bridge.dart';
 import '../ai/vibe_work_highlight.dart';
 import '../behaviors/component_behavior_editor.dart';
 import 'editable_surface.dart';

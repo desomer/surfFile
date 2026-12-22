@@ -1,0 +1,28 @@
+name: super_designer_web
+description: Lecteur Web/WASM en lecture seule (en mémoire) des applications conçues avec SuperDesigner et SuperSpecForge.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.5
+  flutter: ">=3.47.6"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  go_router: ^18.0.2
+  http: ^1.7.0
+  material_ui: ^1.5.0
+  super_container_extensions:
+    path: ../super_container_extensions
+  super_container_layout:
+    path: ../super_container_layout
+  web: ^1.1.2
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

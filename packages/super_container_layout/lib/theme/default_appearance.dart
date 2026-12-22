@@ -4,7 +4,7 @@
 /// d'éléments et le fondu de bord de défilement, sans dépendance métier.
 library;
 
-import 'package:flutter_acrylic/flutter_acrylic.dart' show WindowEffect;
+import 'package:flutter_acrylic/window_effect.dart' show WindowEffect;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/component_behavior.dart';

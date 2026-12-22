@@ -12,12 +12,50 @@ import '../models/feature_object_sync_baseline.dart';
 import '../models/glossary_governance.dart';
 import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
+import '../models/spec_initiative.dart';
 import '../models/ux/ux_forge_spec.dart';
 import '../services/glossary_governance_analyzer.dart';
 import 'design/design_domain_breadcrumb.dart';
 import 'quote_illustrations.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_tooltip.dart';
+
+/// Action secondaire compacte affichée dans le coin supérieur droit d'une carte
+/// [DesignLinkItem] (par ex. le bouton de bascule « Synchro »).
+@immutable
+class DesignLinkCornerAction {
+  /// Crée une action de coin pour une carte [DesignLinkItem].
+  const DesignLinkCornerAction({
+    required this.label,
+    required this.icon,
+    this.isActive = false,
+    this.isEnabled = true,
+    this.tooltip,
+    this.buttonKey,
+    this.onTap,
+  });
+
+  /// Libellé court affiché dans la pilule (ex. `Synchro`).
+  final String label;
+
+  /// Icône affichée à gauche de [label].
+  final IconData icon;
+
+  /// Indique si l'état basculé est actif (met en valeur la pilule).
+  final bool isActive;
+
+  /// Indique si le bouton est cliquable.
+  final bool isEnabled;
+
+  /// Info-bulle optionnelle propre à ce bouton.
+  final String? tooltip;
+
+  /// Clé de widget optionnelle pour les tests.
+  final Key? buttonKey;
+
+  /// Callback déclenché lors du clic sur ce bouton sans activer la carte parente.
+  final VoidCallback? onTap;
+}
 
 /// Élément de lien affiché sous forme de carte arrondie dans [DesignLinksView].
 @immutable
@@ -30,6 +68,7 @@ class DesignLinkItem {
     this.subtitle,
     this.highlightSubtitle = false,
     this.tooltip,
+    this.cornerAction,
     this.isComingSoon = false,
     this.isDisabled = false,
     this.roles = const <SpecForgeRole>{},
@@ -56,6 +95,9 @@ class DesignLinkItem {
 
   /// Info-bulle optionnelle au survol.
   final String? tooltip;
+
+  /// Action secondaire optionnelle affichée dans le coin supérieur droit de la carte.
+  final DesignLinkCornerAction? cornerAction;
 
   /// Indique si la fonctionnalité est encore à venir (carte affichée grisée).
   final bool isComingSoon;
@@ -106,6 +148,27 @@ class DesignLinkSectionDomainSelector {
   final ValueChanged<FunctionalDomain>? onDomainSelected;
 }
 
+/// Configuration du sélecteur de feature (`FEAT`) affiché dans l'en-tête
+/// d'une [DesignLinkSection] (ex. « Spécifications » dans `SpecLinksView`).
+@immutable
+class DesignLinkSectionFeatureSelector {
+  /// Crée un sélecteur de feature pour un en-tête de section.
+  const DesignLinkSectionFeatureSelector({
+    required this.features,
+    required this.selectedFeature,
+    this.onFeatureSelected,
+  });
+
+  /// Features disponibles dans le projet actif.
+  final List<SpecFeatureSpec> features;
+
+  /// Feature actuellement active.
+  final SpecFeatureSpec selectedFeature;
+
+  /// Callback invoqué lors du choix d'une autre feature dans le menu.
+  final ValueChanged<SpecFeatureSpec>? onFeatureSelected;
+}
+
 /// Section repliable regroupant plusieurs [DesignLinkItem].
 @immutable
 class DesignLinkSection {
@@ -115,6 +178,8 @@ class DesignLinkSection {
     required this.title,
     this.titleAccent,
     this.domainSelector,
+    this.featureSelector,
+    this.showFrame = false,
     required this.items,
     this.showSeparatorAfter = false,
     this.roles = const <SpecForgeRole>{},
@@ -136,6 +201,12 @@ class DesignLinkSection {
 
   /// Sélecteur optionnel du domaine applicatif actif affiché à côté de [title].
   final DesignLinkSectionDomainSelector? domainSelector;
+
+  /// Sélecteur optionnel de la feature (`FEAT`) active affiché à côté de [title].
+  final DesignLinkSectionFeatureSelector? featureSelector;
+
+  /// Entoure la section d'un léger cadre gris pour la distinguer visuellement.
+  final bool showFrame;
 
   /// Cartes de liens appartenant à cette section.
   final List<DesignLinkItem> items;
@@ -1414,6 +1485,8 @@ class _DesignLinksViewState extends State<DesignLinksView> {
             title: section.title,
             titleAccent: section.titleAccent,
             domainSelector: section.domainSelector,
+            featureSelector: section.featureSelector,
+            showFrame: section.showFrame,
             items: primaryItems,
             showSeparatorAfter: section.showSeparatorAfter,
             roles: section.roles,
@@ -1431,6 +1504,8 @@ class _DesignLinksViewState extends State<DesignLinksView> {
             title: section.title,
             titleAccent: section.titleAccent,
             domainSelector: section.domainSelector,
+            featureSelector: section.featureSelector,
+            showFrame: section.showFrame,
             items: secondaryItems,
             roles: section.roles,
             minRoleLevel: section.minRoleLevel,
@@ -1607,6 +1682,25 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                                 height: 26,
                               ),
                             ],
+                            if (otherSections[i].featureSelector != null) ...[
+                              const SizedBox(width: 8),
+                              SpecFeatureSelectorPill(
+                                triggerKey: ValueKey(
+                                  '${widget.keyPrefix}-other-section-feature-selector-${otherSections[i].id}',
+                                ),
+                                optionKeyPrefix:
+                                    '${widget.keyPrefix}-other-section-feature-option-${otherSections[i].id}',
+                                features:
+                                    otherSections[i].featureSelector!.features,
+                                selectedFeature: otherSections[i]
+                                    .featureSelector!
+                                    .selectedFeature,
+                                onFeatureSelected: otherSections[i]
+                                    .featureSelector!
+                                    .onFeatureSelected,
+                                height: 26,
+                              ),
+                            ],
                           ],
                         ),
                         const SizedBox(height: 10),
@@ -1692,6 +1786,8 @@ class _DesignLinksViewState extends State<DesignLinksView> {
       color: colors.onSurface,
     );
     final selector = section.domainSelector;
+    final featureSelector = section.featureSelector;
+    final hasSelector = selector != null || featureSelector != null;
 
     Widget buildExpertBadge() => Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -1720,7 +1816,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
       ),
     );
 
-    final Widget header = selector == null
+    final Widget header = !hasSelector
         ? InkWell(
             key: ValueKey('${widget.keyPrefix}-section-header-${section.id}'),
             onTap: () => _toggleSection(section.id),
@@ -1762,17 +1858,32 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              DesignDomainSelectorPill(
-                triggerKey: ValueKey(
-                  '${widget.keyPrefix}-section-domain-selector-${section.id}',
+              if (selector != null) ...[
+                const SizedBox(width: 10),
+                DesignDomainSelectorPill(
+                  triggerKey: ValueKey(
+                    '${widget.keyPrefix}-section-domain-selector-${section.id}',
+                  ),
+                  optionKeyPrefix:
+                      '${widget.keyPrefix}-section-domain-option-${section.id}',
+                  domains: selector.domains,
+                  selectedDomain: selector.selectedDomain,
+                  onDomainSelected: selector.onDomainSelected,
                 ),
-                optionKeyPrefix:
-                    '${widget.keyPrefix}-section-domain-option-${section.id}',
-                domains: selector.domains,
-                selectedDomain: selector.selectedDomain,
-                onDomainSelected: selector.onDomainSelected,
-              ),
+              ],
+              if (featureSelector != null) ...[
+                const SizedBox(width: 10),
+                SpecFeatureSelectorPill(
+                  triggerKey: ValueKey(
+                    '${widget.keyPrefix}-section-feature-selector-${section.id}',
+                  ),
+                  optionKeyPrefix:
+                      '${widget.keyPrefix}-section-feature-option-${section.id}',
+                  features: featureSelector.features,
+                  selectedFeature: featureSelector.selectedFeature,
+                  onFeatureSelected: featureSelector.onFeatureSelected,
+                ),
+              ],
               if (prism.infoLevel.isExpert) ...[
                 const SizedBox(width: 8),
                 buildExpertBadge(),
@@ -1792,7 +1903,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
             ],
           );
 
-    return Column(
+    final sectionContent = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         header,
@@ -1821,6 +1932,28 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                 ),
         ),
       ],
+    );
+
+    if (!section.showFrame) {
+      return sectionContent;
+    }
+
+    final isDark = theme.brightness == Brightness.dark;
+    return Container(
+      key: ValueKey('${widget.keyPrefix}-section-frame-${section.id}'),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(
+          alpha: isDark ? 0.22 : 0.28,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(
+            alpha: isDark ? 0.55 : 0.65,
+          ),
+        ),
+      ),
+      child: sectionContent,
     );
   }
 }
@@ -1924,6 +2057,100 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
         ? '${widget.item.id} · Tous rôles'
         : '${widget.item.id} · ${effectiveRoles.map((r) => r.shortLabel).join('/')}';
 
+    final cornerAction = widget.item.cornerAction;
+
+    final cardContent = Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        key: ValueKey('${widget.keyPrefix}-link-${widget.item.id}'),
+        borderRadius: BorderRadius.circular(18),
+        onTap: isDisabled ? null : widget.onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Icon(widget.item.icon, size: 24, color: iconColor),
+              const SizedBox(width: 12),
+              Expanded(
+                child: !showSubtitle && !isExpert
+                    ? Text(
+                        widget.item.label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                          height: 1.25,
+                          color: labelColor,
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.item.label,
+                              maxLines: isExpert ? 1 : 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                                height: 1.25,
+                                color: labelColor,
+                              ),
+                            ),
+                            if (showSubtitle) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                widget.item.subtitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontSize: 11.5,
+                                  height: 1.25,
+                                  fontWeight: widget.item.highlightSubtitle
+                                      ? FontWeight.w600
+                                      : null,
+                                  color: subtitleColor,
+                                ),
+                              ),
+                            ],
+                            if (isExpert) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                expertMeta,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10,
+                                  color: colors.onSurfaceVariant.withValues(
+                                    alpha: 0.8,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 8),
+              Padding(
+                padding: EdgeInsets.only(top: cornerAction != null ? 14 : 0),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 22,
+                  color: chevronColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
     final card = MouseRegion(
       cursor: isMuted
           ? SystemMouseCursors.basic
@@ -1954,91 +2181,18 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                   ),
                 ],
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            key: ValueKey('${widget.keyPrefix}-link-${widget.item.id}'),
-            borderRadius: BorderRadius.circular(18),
-            onTap: isDisabled ? null : widget.onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
+        child: cornerAction == null
+            ? cardContent
+            : Stack(
                 children: [
-                  Icon(widget.item.icon, size: 24, color: iconColor),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: !showSubtitle && !isExpert
-                        ? Text(
-                            widget.item.label,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13.5,
-                              height: 1.25,
-                              color: labelColor,
-                            ),
-                          )
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                widget.item.label,
-                                maxLines: isExpert ? 1 : 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13.5,
-                                  height: 1.25,
-                                  color: labelColor,
-                                ),
-                              ),
-                              if (showSubtitle) ...[
-                                const SizedBox(height: 3),
-                                Text(
-                                  widget.item.subtitle!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontSize: 11.5,
-                                    height: 1.25,
-                                    fontWeight: widget.item.highlightSubtitle
-                                        ? FontWeight.w600
-                                        : null,
-                                    color: subtitleColor,
-                                  ),
-                                ),
-                              ],
-                              if (isExpert) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  expertMeta,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontFamily: 'monospace',
-                                    fontSize: 10,
-                                    color: colors.onSurfaceVariant.withValues(
-                                      alpha: 0.8,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 22,
-                    color: chevronColor,
+                  Positioned.fill(child: cardContent),
+                  Positioned(
+                    top: 5,
+                    right: 7,
+                    child: _DesignLinkCornerActionPill(action: cornerAction),
                   ),
                 ],
               ),
-            ),
-          ),
-        ),
       ),
     );
 
@@ -2055,6 +2209,74 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
       );
     }
     return card;
+  }
+}
+
+class _DesignLinkCornerActionPill extends StatelessWidget {
+  const _DesignLinkCornerActionPill({required this.action});
+
+  final DesignLinkCornerAction action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final enabled = action.isEnabled && action.onTap != null;
+    final active = action.isActive;
+
+    final bgColor = !enabled
+        ? colors.surfaceContainerHighest.withValues(alpha: 0.45)
+        : active
+        ? colors.primaryContainer
+        : (isDark
+              ? colors.surfaceContainerHighest.withValues(alpha: 0.9)
+              : colors.surfaceContainerHigh);
+    final fgColor = !enabled
+        ? colors.onSurface.withValues(alpha: 0.35)
+        : active
+        ? colors.onPrimaryContainer
+        : colors.onSurfaceVariant;
+    final borderColor = !enabled
+        ? colors.outlineVariant.withValues(alpha: 0.4)
+        : active
+        ? colors.primary.withValues(alpha: 0.7)
+        : colors.outlineVariant;
+
+    final pill = Material(
+      color: bgColor,
+      shape: StadiumBorder(side: BorderSide(color: borderColor, width: 1)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: action.buttonKey,
+        onTap: enabled ? action.onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(action.icon, size: 11, color: fgColor),
+              const SizedBox(width: 4),
+              Text(
+                action.label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  height: 1.15,
+                  color: fgColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final tooltip = action.tooltip;
+    if (tooltip != null && tooltip.isNotEmpty) {
+      return Tooltip(message: tooltip, child: pill);
+    }
+    return pill;
   }
 }
 

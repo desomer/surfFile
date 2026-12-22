@@ -8,12 +8,12 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate' show Isolate;
 import 'dart:math';
 
 import '../../models/json_numbers.dart';
 import '../../theme/appearance.dart';
+import '../platform/compute_isolate.dart';
+import '../platform/platform_io.dart';
 import 'appearance_store.dart';
 
 Map<String, dynamic> _decodeFileAppearanceInIsolate(String text) {
@@ -32,11 +32,13 @@ _decodeAndNormalizeFileAppearanceInIsolate(String encoded) {
 }
 
 Future<Map<String, dynamic>> _runDecodeFileAppearanceInIsolate(String text) =>
-    Isolate.run(() => _decodeFileAppearanceInIsolate(text));
+    runInBackgroundIsolate(() => _decodeFileAppearanceInIsolate(text));
 
 Future<({Map<String, dynamic> raw, String normalized})>
 _runDecodeAndNormalizeFileAppearanceInIsolate(String encoded) =>
-    Isolate.run(() => _decodeAndNormalizeFileAppearanceInIsolate(encoded));
+    runInBackgroundIsolate(
+      () => _decodeAndNormalizeFileAppearanceInIsolate(encoded),
+    );
 
 /// Magasin d'apparence persistant le document JSON dans un [File] local.
 class FileAppearanceStore extends AppearanceStore {

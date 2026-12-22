@@ -598,6 +598,6 @@ extension _EditorSlotExportExtension on EditorSlotState {
 
   Future<void> _openAiWithScope() async {
     if (!mounted) return;
-    await VibeChatDialog.showScoped(context, aiScope);
+    await showScopedVibeChat(context, aiScope);
   }
 }

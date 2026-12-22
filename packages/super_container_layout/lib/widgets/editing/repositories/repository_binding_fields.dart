@@ -1,7 +1,7 @@
 /// Champs de formulaire réutilisables pour configurer un [JsonTextBinding].
 library;
 
-import 'dart:io';
+import 'package:super_container_layout/services/platform/platform_io.dart';
 
 import 'package:material_ui/material_ui.dart';
 

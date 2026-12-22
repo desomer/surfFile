@@ -6,7 +6,7 @@
 /// de sévérité ([BehaviorMessageSeverity]) et une durée d'affichage configurable.
 library;
 
-import 'dart:io' show FileSystemException;
+import 'package:super_container_layout/services/platform/platform_io.dart' show FileSystemException;
 
 import 'package:material_ui/material_ui.dart';
 

@@ -6,7 +6,6 @@ library;
 
 import 'dart:async' show Timer, unawaited;
 import 'dart:convert';
-import 'dart:isolate' show Isolate;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/json_numbers.dart';
 import '../../theme/appearance.dart';
 import '../pages/editor_page_graph.dart';
+import '../platform/compute_isolate.dart';
 import 'appearance_codec.dart';
 import 'paged_file_appearance_store.dart';
 
@@ -37,15 +37,15 @@ _decodeAndNormalizeJsonMapInIsolate(String encoded) {
 }
 
 Future<Map<String, dynamic>> _runDecodeJsonMapInIsolate(String text) =>
-    Isolate.run(() => _decodeJsonMapInIsolate(text));
+    runInBackgroundIsolate(() => _decodeJsonMapInIsolate(text));
 
 Future<String> _runNormalizeAndEncodeJsonMapInIsolate(
   Map<String, Object?> rawJson,
-) => Isolate.run(() => _normalizeAndEncodeJsonMapInIsolate(rawJson));
+) => runInBackgroundIsolate(() => _normalizeAndEncodeJsonMapInIsolate(rawJson));
 
 Future<({Map<String, dynamic> raw, String normalized})>
 _runDecodeAndNormalizeJsonMapInIsolate(String encoded) =>
-    Isolate.run(() => _decodeAndNormalizeJsonMapInIsolate(encoded));
+    runInBackgroundIsolate(() => _decodeAndNormalizeJsonMapInIsolate(encoded));
 
 /// Service de lecture et d'écriture persistante du document d'apparence dans `SharedPreferences`.
 class AppearanceStore {

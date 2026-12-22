@@ -6,8 +6,6 @@ library;
 
 import 'dart:convert';
 import 'dart:async';
-import 'dart:io';
-import 'dart:isolate' show Isolate;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -20,6 +18,8 @@ import '../datasources/datasource_registry.dart';
 import '../datasources/super_backend_datasource_bridge.dart';
 import '../diagnostics/debug_entry.dart';
 import '../inspection/vibe_debug_capture.dart';
+import '../platform/compute_isolate.dart';
+import '../platform/platform_io.dart';
 import '../providers/data_provider_registry.dart';
 import '../providers/json_definition_folder.dart';
 import 'calculated_attribute.dart';
@@ -292,17 +292,33 @@ class JsonRepositoryStore extends ChangeNotifier {
     this.directory, {
     this.isolateThresholdBytes = defaultIsolateThresholdBytes,
     this.jsEvaluator,
+    this.isInMemoryOnly = false,
   });
+
+  /// Crée un store purement en mémoire (sans accès disque ni `super_backend`),
+  /// adapté au lecteur Web/WASM en lecture seule et aux tests sans système de fichiers.
+  factory JsonRepositoryStore.inMemory({
+    int isolateThresholdBytes = defaultIsolateThresholdBytes,
+    JsCalculatedEvaluator? jsEvaluator,
+  }) => JsonRepositoryStore(
+    Directory('/memory/repositories'),
+    isolateThresholdBytes: isolateThresholdBytes,
+    jsEvaluator: jsEvaluator,
+    isInMemoryOnly: true,
+  );
 
   /// Taille minimale (en caractères UTF-16) à partir de laquelle le store
   /// déporte le décodage/encodage JSON asynchrone dans un `Isolate`.
   static const int defaultIsolateThresholdBytes = 32 * 1024;
 
   factory JsonRepositoryStore.defaultStore() {
+    if (kIsWeb) {
+      return JsonRepositoryStore.inMemory();
+    }
     final home =
         Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
     if (home == null || home.isEmpty) {
-      throw FileSystemException('Dossier utilisateur introuvable.');
+      throw const FileSystemException('Dossier utilisateur introuvable.');
     }
     return JsonRepositoryStore(
       Directory(
@@ -315,6 +331,9 @@ class JsonRepositoryStore extends ChangeNotifier {
   final Directory directory;
   final int isolateThresholdBytes;
   final JsCalculatedEvaluator? jsEvaluator;
+
+  /// Indique que ce store fonctionne strictement en mémoire (sans disque ni SQLite).
+  final bool isInMemoryOnly;
   final errors = ValueNotifier<String?>(null);
 
   /// Dernier rapport d'erreur typé émis sur ce store (catégorie, sévérité, composant).
@@ -336,10 +355,11 @@ class JsonRepositoryStore extends ChangeNotifier {
   /// Indique si une instance [SuperBackend] est déjà active en mémoire ou si
   /// sa base SQLite `<directory>/super_backend.db` existe sur le disque.
   bool get hasSuperBackendData =>
-      _superBackend != null ||
-      File(
-        '${directory.path}${Platform.pathSeparator}super_backend.db',
-      ).existsSync();
+      !isInMemoryOnly &&
+      (_superBackend != null ||
+          File(
+            '${directory.path}${Platform.pathSeparator}super_backend.db',
+          ).existsSync());
 
   /// Remplace l'instance [SuperBackend] locale de ce store (par exemple en
   /// mémoire pour les tests) et réinstalle son transport HTTP sur [providers].
@@ -381,7 +401,9 @@ class JsonRepositoryStore extends ChangeNotifier {
     if (_providers == null) {
       final created = DataProviderRegistry(this);
       _providers = created;
-      superBackendBridge.installHttpTransport();
+      if (!isInMemoryOnly && !kIsWeb) {
+        superBackendBridge.installHttpTransport();
+      }
     }
     _datasources ??= DatasourceRegistry(this, _providers!);
   }
@@ -1153,7 +1175,7 @@ class JsonRepositoryStore extends ChangeNotifier {
 
   Future<Object?> _decodeAsync(String text) =>
       text.length >= isolateThresholdBytes
-      ? Isolate.run(() => _decodeRepositoryJsonInIsolate(text))
+      ? runInBackgroundIsolate(() => _decodeRepositoryJsonInIsolate(text))
       : Future<Object?>.value(_decode(text));
 
   Future<String> _encodeAsync(Object? document) {
@@ -1161,7 +1183,9 @@ class JsonRepositoryStore extends ChangeNotifier {
         ? 1
         : (isolateThresholdBytes ~/ 128).clamp(16, 512);
     if (_exceedsNodeLimit(document, nodeLimit)) {
-      return Isolate.run(() => _encodeRepositoryJsonInIsolate(document));
+      return runInBackgroundIsolate(
+        () => _encodeRepositoryJsonInIsolate(document),
+      );
     }
     return Future<String>.value(_encode(document));
   }
@@ -1204,6 +1228,7 @@ class JsonRepositoryStore extends ChangeNotifier {
   /// Précharge en mémoire le catalogue et les documents JSON des repositories
   /// existants afin de permettre un binding synchrone dès le premier frame.
   Future<void> preload() async {
+    if (isInMemoryOnly) return;
     try {
       await ensureCalculatedAttributesLoaded();
       await ensureSchemasLoaded();
@@ -1223,7 +1248,10 @@ class JsonRepositoryStore extends ChangeNotifier {
 
   /// Charge les définitions JavaScript persistées dans `calculated/<id>.json`.
   Future<void> ensureCalculatedAttributesLoaded() {
-    if (_allCalculatedLoaded) return Future.value();
+    if (isInMemoryOnly || _allCalculatedLoaded) {
+      _allCalculatedLoaded = true;
+      return Future.value();
+    }
     final inFlight = _loadingAllCalculated;
     if (inFlight != null) return inFlight;
     final future = _calculatedFolder
@@ -1303,7 +1331,10 @@ class JsonRepositoryStore extends ChangeNotifier {
 
   /// Charge les JSON Schemas persistés dans `schemas/<id>.json`.
   Future<void> ensureSchemasLoaded() {
-    if (_allSchemasLoaded) return Future.value();
+    if (isInMemoryOnly || _allSchemasLoaded) {
+      _allSchemasLoaded = true;
+      return Future.value();
+    }
     final inFlight = _loadingAllSchemas;
     if (inFlight != null) return inFlight;
     final future = _schemasFolder

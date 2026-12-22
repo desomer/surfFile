@@ -9554,6 +9554,164 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'compact/reduced mode arranges input buttons in 1 or 2 columns to widen the text field',
+    (tester) async {
+      final appearance = ValueNotifier(Appearance());
+      addTearDown(appearance.dispose);
+
+      // 1. Mode réduit (expanded: false, largeur 440 px) avec annotations :
+      //    - gauche : 2 colonnes × 2 lignes (attach+paste / capture+draw)
+      //    - droite : 1 colonne × 2 lignes (mic / ask-more) + bouton envoi
+      final annotations = EditorPageAnnotationsController();
+      addTearDown(annotations.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DefaultAssetBundle(
+              bundle: _GuideBundle(),
+              child: EditorPageAnnotationsScope(
+                controller: annotations,
+                child: Center(
+                  child: SizedBox(
+                    width: 440,
+                    height: 600,
+                    child: VibeChatDialog(
+                      controller: appearance,
+                      codec: const AppearanceCodec(),
+                      expanded: false,
+                      onClose: () {},
+                      onDrag: (_) {},
+                      generate: (_) async => '{"message":"ok","vibe":null}',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final attachCompact = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-attach')),
+      );
+      final pasteCompact = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-paste-attachment')),
+      );
+      final captureCompact = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-capture-page')),
+      );
+      final drawCompact = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-annotation-actions')),
+      );
+      final micCompact = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-mic')),
+      );
+      final askMoreCompact = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-ask-more')),
+      );
+      final inputCompact = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-input')),
+      );
+
+      expect(pasteCompact.left, greaterThanOrEqualTo(attachCompact.right - 1));
+      expect((pasteCompact.top - attachCompact.top).abs(), lessThanOrEqualTo(2));
+      expect(captureCompact.top, greaterThanOrEqualTo(attachCompact.bottom - 1));
+      expect((drawCompact.top - captureCompact.top).abs(), lessThanOrEqualTo(2));
+      expect(askMoreCompact.top, greaterThanOrEqualTo(micCompact.bottom - 1));
+      expect((askMoreCompact.left - micCompact.left).abs(), lessThanOrEqualTo(2));
+      expect(inputCompact.width, greaterThanOrEqualTo(220));
+      expect(tester.takeException(), isNull);
+
+      // 2. Mode réduit sans annotations : 1 colonne à gauche (attach / paste) et 1 à droite (mic / ask-more).
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DefaultAssetBundle(
+              bundle: _GuideBundle(),
+              child: Center(
+                child: SizedBox(
+                  width: 440,
+                  height: 600,
+                  child: VibeChatDialog(
+                    controller: appearance,
+                    codec: const AppearanceCodec(),
+                    expanded: false,
+                    onClose: () {},
+                    onDrag: (_) {},
+                    generate: (_) async => '{"message":"ok","vibe":null}',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final attachNoAnnot = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-attach')),
+      );
+      final pasteNoAnnot = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-paste-attachment')),
+      );
+      final inputNoAnnot = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-input')),
+      );
+      expect(pasteNoAnnot.top, greaterThanOrEqualTo(attachNoAnnot.bottom - 1));
+      expect((pasteNoAnnot.left - attachNoAnnot.left).abs(), lessThanOrEqualTo(2));
+      expect(inputNoAnnot.width, greaterThan(inputCompact.width));
+      expect(tester.takeException(), isNull);
+
+      // 3. Mode étendu (expanded: true, largeur 800 px) : tous les boutons restent sur une seule ligne.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DefaultAssetBundle(
+              bundle: _GuideBundle(),
+              child: EditorPageAnnotationsScope(
+                controller: annotations,
+                child: Center(
+                  child: SizedBox(
+                    width: 800,
+                    height: 600,
+                    child: VibeChatDialog(
+                      controller: appearance,
+                      codec: const AppearanceCodec(),
+                      expanded: true,
+                      onClose: () {},
+                      onDrag: (_) {},
+                      generate: (_) async => '{"message":"ok","vibe":null}',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final attachWide = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-attach')),
+      );
+      final captureWide = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-capture-page')),
+      );
+      final micWide = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-mic')),
+      );
+      final askMoreWide = tester.getRect(
+        find.byKey(const ValueKey('vibe-chat-ask-more')),
+      );
+      expect((captureWide.top - attachWide.top).abs(), lessThanOrEqualTo(8));
+      expect((askMoreWide.top - micWide.top).abs(), lessThanOrEqualTo(8));
+      expect(askMoreWide.left, greaterThanOrEqualTo(micWide.right - 1));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _RecordingVibeSoundPlayer extends VibeTaskSoundPlayer {

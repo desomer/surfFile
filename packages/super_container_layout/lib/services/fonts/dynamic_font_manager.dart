@@ -9,11 +9,10 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb;
 import 'package:flutter/services.dart' show FontLoader;
 
 import '../../ai/design_md_parser.dart';
@@ -24,6 +23,7 @@ import '../../models/super_indicator_config.dart';
 import '../../models/super_separator_config.dart';
 import '../../models/super_value_config.dart';
 import '../../theme/appearance.dart';
+import '../platform/platform_io.dart';
 import '../repositories/json_repository_store.dart';
 import 'design_md_font_extractor.dart';
 import 'dynamic_font_models.dart';
@@ -74,6 +74,7 @@ class DynamicFontManager extends ChangeNotifier {
 
   /// Résout le dossier utilisateur par défaut `~/.super_container_layout/fonts`.
   static Directory? tryDefaultCacheDirectory() {
+    if (kIsWeb) return null;
     final home =
         Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
     if (home == null || home.trim().isEmpty) return null;

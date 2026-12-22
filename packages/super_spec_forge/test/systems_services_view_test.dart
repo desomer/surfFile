@@ -962,8 +962,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text(
-          'Spécifications — Atlas Facturation › FEAT-01 · Feature initiale',
+        find.text('Spécifications — Atlas Facturation'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(
+            const ValueKey('spec-section-feature-selector-spec_specification'),
+          ),
+          matching: find.text('FEAT-01 · Feature initiale'),
         ),
         findsOneWidget,
       );
@@ -1061,7 +1068,16 @@ void main() {
 
       expect(controller.project?.id, 'proj_crm');
       expect(
-        find.text('Spécifications — Orion CRM › FEAT-01 · Feature initiale'),
+        find.text('Spécifications — Orion CRM'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(
+            const ValueKey('spec-section-feature-selector-spec_specification'),
+          ),
+          matching: find.text('FEAT-01 · Feature initiale'),
+        ),
         findsOneWidget,
       );
     },

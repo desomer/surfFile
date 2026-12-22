@@ -1018,11 +1018,11 @@ class SpecForgeProject {
       cahierDesCharges: SpecCahierDesCharges.fromJson(raw['cahierDesCharges']),
       eventStorming: EventStormingSpec.fromJson(raw['eventStorming']),
       impactAnalysis: ImpactAnalysisSpec.fromJson(raw['impactAnalysis']),
-      businessObjects: [
+      businessObjects: BusinessObjectSpec.normalizeList([
         if (raw['businessObjects'] is List)
           for (final item in raw['businessObjects'] as List)
             BusinessObjectSpec.fromJson(item),
-      ],
+      ]),
       objectSyncBaselines: SpecFeatureSpec.parseObjectSyncBaselines(
         raw['objectSyncBaselines'],
       ),

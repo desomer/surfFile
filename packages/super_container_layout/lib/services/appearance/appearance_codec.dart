@@ -6,7 +6,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:flutter_acrylic/flutter_acrylic.dart' show WindowEffect;
+import 'package:flutter_acrylic/window_effect.dart' show WindowEffect;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/models/component_behavior.dart';
 import 'package:super_container_layout/models/component_usage.dart';

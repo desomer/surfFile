@@ -8,6 +8,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:super_schema_dsl/super_schema_dsl.dart';
+
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
 import '../models/domain_catalog.dart';
@@ -196,6 +198,12 @@ abstract final class ReverseDesignBackendBundleLoader {
     Map<String, Object?>? outboundMap;
     Map<String, Object?>? orchestrationMap;
     Map<String, Object?>? inboundMap;
+    var indexPath = indexFileName;
+    var voPath = valueObjectsFileName;
+    var contractsPath = modelsContractsFileName;
+    var outboundPath = outboundMappingFileName;
+    var orchestrationPath = useCasesOrchestrationFileName;
+    var inboundPath = inboundEndpointsFileName;
 
     for (final entry in decodedByPath.entries) {
       final lower = entry.key.toLowerCase();
@@ -206,54 +214,82 @@ abstract final class ReverseDesignBackendBundleLoader {
           lower == indexFileName ||
           lower.endsWith('/$indexFileName') ||
           map.containsKey('audit')) {
-        indexMap ??= map;
+        if (indexMap == null) {
+          indexMap = map;
+          indexPath = entry.key;
+        }
       }
       if (fmt.contains('value_objects') ||
           lower.endsWith(valueObjectsFileName) ||
           map.containsKey('valueObjects')) {
-        voMap ??= map;
+        if (voMap == null) {
+          voMap = map;
+          voPath = entry.key;
+        }
       }
       if (fmt.contains('models_contracts') ||
           lower.endsWith(modelsContractsFileName) ||
           map.containsKey('contracts')) {
-        contractsMap ??= map;
+        if (contractsMap == null) {
+          contractsMap = map;
+          contractsPath = entry.key;
+        }
       }
       if (fmt.contains('outbound_mapping') ||
           lower.endsWith(outboundMappingFileName) ||
           map.containsKey('calls') ||
           map.containsKey('outboundCalls')) {
-        outboundMap ??= map;
+        if (outboundMap == null) {
+          outboundMap = map;
+          outboundPath = entry.key;
+        }
       }
       if (fmt.contains('usecases_orchestration') ||
           lower.endsWith(useCasesOrchestrationFileName) ||
           map.containsKey('useCases') ||
           map.containsKey('sagas') ||
           map.containsKey('orchestration')) {
-        orchestrationMap ??= map;
+        if (orchestrationMap == null) {
+          orchestrationMap = map;
+          orchestrationPath = entry.key;
+        }
       }
       if (fmt.contains('inbound_endpoints') ||
           lower.endsWith(inboundEndpointsFileName) ||
           map.containsKey('endpoints') ||
           map.containsKey('inboundEndpoints')) {
-        inboundMap ??= map;
+        if (inboundMap == null) {
+          inboundMap = map;
+          inboundPath = entry.key;
+        }
       }
     }
 
     // Permet aussi au manifeste de résoudre des noms personnalisés.
     final manifest = indexMap?['manifest'];
     if (manifest is Map) {
-      Map<String, Object?>? byManifestKey(String key) {
+      Map<String, Object?>? byManifestKey(
+        String key,
+        void Function(String path) setPath,
+      ) {
         final rel = _normalizeRelPath(_str(manifest[key]));
-        return rel.isEmpty ? null : decodedByPath[rel];
+        if (rel.isEmpty) return null;
+        final found = decodedByPath[rel];
+        if (found != null) setPath(rel);
+        return found;
       }
 
-      voMap ??= byManifestKey('valueObjectsFile');
-      contractsMap ??= byManifestKey('modelsContractsFile');
-      outboundMap ??= byManifestKey('outboundMappingFile');
-      orchestrationMap ??= byManifestKey('useCasesOrchestrationFile');
-      inboundMap ??= byManifestKey('inboundEndpointsFile');
+      voMap ??= byManifestKey('valueObjectsFile', (p) => voPath = p);
+      contractsMap ??= byManifestKey('modelsContractsFile', (p) => contractsPath = p);
+      outboundMap ??= byManifestKey('outboundMappingFile', (p) => outboundPath = p);
+      orchestrationMap ??= byManifestKey(
+        'useCasesOrchestrationFile',
+        (p) => orchestrationPath = p,
+      );
+      inboundMap ??= byManifestKey('inboundEndpointsFile', (p) => inboundPath = p);
     }
 
+    final validationIssues = <ReverseDesignValidationIssue>[];
     final audit = _parseAuditMeta(indexMap?['audit']);
     final services = _parseServices(indexMap?['services'], warnings);
     final evidenceById = _parseEvidenceIndex(indexMap?['evidence']);
@@ -271,6 +307,8 @@ abstract final class ReverseDesignBackendBundleLoader {
       contractsMap,
       warnings,
       evidenceById: evidenceById,
+      fileLabel: contractsPath,
+      validationIssues: validationIssues,
     );
     final outboundCalls = _parseOutboundCalls(
       outboundMap,
@@ -288,6 +326,28 @@ abstract final class ReverseDesignBackendBundleLoader {
       evidenceById: evidenceById,
     );
 
+    _collectBundleValidationIssues(
+      decodedByPath: decodedByPath,
+      indexMap: indexMap,
+      indexPath: indexPath,
+      voMap: voMap,
+      voPath: voPath,
+      contractsMap: contractsMap,
+      contractsPath: contractsPath,
+      outboundMap: outboundMap,
+      outboundPath: outboundPath,
+      orchestrationMap: orchestrationMap,
+      orchestrationPath: orchestrationPath,
+      inboundMap: inboundMap,
+      inboundPath: inboundPath,
+      valueObjects: valueObjects,
+      contracts: contracts,
+      outboundCalls: outboundCalls,
+      orchestration: parsedOrchestration.spec,
+      inboundEndpoints: inboundEndpoints,
+      issues: validationIssues,
+    );
+
     final bundle = ReverseDesignBackendBundle(
       sourceLocation: sourceLocation,
       audit: audit,
@@ -301,6 +361,7 @@ abstract final class ReverseDesignBackendBundleLoader {
       inboundEndpoints: inboundEndpoints,
       openQuestions: openQuestions,
       warnings: warnings,
+      validationReport: ReverseDesignValidationReport(issues: validationIssues),
     );
 
     if (bundle.isEmpty && indexMap == null) {
@@ -536,6 +597,8 @@ abstract final class ReverseDesignBackendBundleLoader {
     Map<String, Object?>? map,
     List<String> warnings, {
     Map<String, String> evidenceById = const <String, String>{},
+    String fileLabel = modelsContractsFileName,
+    List<ReverseDesignValidationIssue>? validationIssues,
   }) {
     if (map == null) return const <ReverseDesignBackendContractEntry>[];
     final rawList = map['contracts'] ?? map['models'];
@@ -635,6 +698,9 @@ abstract final class ReverseDesignBackendBundleLoader {
                 ),
         ];
 
+        final rawExtends = _str(item['extendsObjectId']).isNotEmpty
+            ? _str(item['extendsObjectId'])
+            : _str(item['extends']);
         final baseDescription = _str(item['description']);
         final polyHints = <String>[
           if (_str(item['extends']).isNotEmpty)
@@ -660,10 +726,13 @@ abstract final class ReverseDesignBackendBundleLoader {
             if (hint.isNotEmpty && !baseDescription.contains(hint)) hint,
         ].join('\n');
 
-        final obj = BusinessObjectSpec(
+        final normWarnings = <String>[];
+        final normErrors = <String>[];
+        final rawObj = BusinessObjectSpec(
           id: 'obj_${technicalName.toLowerCase()}',
           name: title,
           technicalName: technicalName,
+          extendsObjectId: rawExtends.isEmpty ? null : rawExtends,
           description: effectiveDescription,
           aggregateRoot:
               item['isAggregateRoot'] == true ||
@@ -673,6 +742,31 @@ abstract final class ReverseDesignBackendBundleLoader {
           relations: relations,
           lifecycleStates: lifecycleStates,
         );
+        final obj = rawObj.normalizedRelations(
+          warnings: normWarnings,
+          errors: normErrors,
+        );
+        for (final w in normWarnings) {
+          warnings.add(w);
+          validationIssues?.add(
+            ReverseDesignValidationIssue(
+              severity: ReverseDesignValidationSeverity.warning,
+              category: ReverseDesignValidationCategory.contractNormalization,
+              path: '$fileLabel#/contracts[$i]/relations',
+              message: w,
+            ),
+          );
+        }
+        for (final err in normErrors) {
+          validationIssues?.add(
+            ReverseDesignValidationIssue(
+              severity: ReverseDesignValidationSeverity.error,
+              category: ReverseDesignValidationCategory.duplicate,
+              path: '$fileLabel#/contracts[$i]/relations',
+              message: err,
+            ),
+          );
+        }
         obj.validate();
 
         HexagonalDomainLayerSpec? domainLayer;
@@ -1663,6 +1757,1069 @@ abstract final class ReverseDesignBackendBundleLoader {
       code = code.substring(0, 64).replaceAll(RegExp(r'-+$'), '');
     }
     return code;
+  }
+
+  static const Set<String> _supportedSchemaVersions = <String>{'1.0'};
+
+  static const Set<String> _indexRootKeys = <String>{
+    'format',
+    'schemaVersion',
+    'audit',
+    'manifest',
+    'services',
+    'coverage',
+    'openQuestions',
+    'evidence',
+    'valueObjects',
+    'contracts',
+    'models',
+    'calls',
+    'outboundCalls',
+    'orchestration',
+    'useCases',
+    'sagas',
+    'cartography',
+    'endpoints',
+    'inboundEndpoints',
+  };
+  static const Set<String> _manifestKeys = <String>{
+    'valueObjectsFile',
+    'modelsContractsFile',
+    'outboundMappingFile',
+    'useCasesOrchestrationFile',
+    'inboundEndpointsFile',
+    'counts',
+  };
+  static const Set<String> _manifestCountKeys = <String>{
+    'valueObjects',
+    'contracts',
+    'outboundCalls',
+    'useCases',
+    'sagas',
+    'inboundEndpoints',
+  };
+  static const Set<String> _voRootKeys = <String>{
+    'format',
+    'schemaVersion',
+    'valueObjects',
+  };
+  static const Set<String> _voItemKeys = <String>{
+    'id',
+    'scope',
+    'technicalName',
+    'name',
+    'displayName',
+    'description',
+    'category',
+    'version',
+    'kind',
+    'primitiveType',
+    'enumValues',
+    'schemaConstraints',
+    'normalizationRules',
+    'constraints',
+    'validationRules',
+    'fields',
+    'crossFieldRules',
+    'examples',
+    'assessment',
+    'evidenceRefs',
+    'evidenceIds',
+  };
+  static const Set<String> _contractsRootKeys = <String>{
+    'format',
+    'schemaVersion',
+    'contracts',
+    'models',
+  };
+  static const Set<String> _contractItemKeys = <String>{
+    'group',
+    'contractType',
+    'technicalName',
+    'title',
+    'name',
+    'displayName',
+    'version',
+    'description',
+    'isAggregateRoot',
+    'aggregateRoot',
+    'extends',
+    'extendsObjectId',
+    'discriminatorValue',
+    'discriminator',
+    'lifecycleStates',
+    'attributes',
+    'relations',
+    'businessRules',
+    'domainLayer',
+    'assessment',
+    'evidenceRefs',
+    'evidenceIds',
+  };
+  static const Set<String> _attributeKeys = <String>{
+    'id',
+    'name',
+    'type',
+    'required',
+    'nullable',
+    'unique',
+    'isArray',
+    'array',
+    'estimatedMaxRows',
+    'defaultValue',
+    'default',
+    'enumValues',
+    'referenceObject',
+    'referenceObjectId',
+    'refTarget',
+    'valueObject',
+    'valueObjectId',
+    'voRef',
+    'description',
+    'constraints',
+    'schemaConstraints',
+    'children',
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'minLength',
+    'maxLength',
+    'pattern',
+    'format',
+    'minItems',
+    'maxItems',
+    'uniqueItems',
+    'const',
+    'examples',
+    'title',
+  };
+  static const Set<String> _relationKeys = <String>{
+    'id',
+    'name',
+    'targetObject',
+    'targetObjectId',
+    'cardinality',
+    'description',
+    'inverseName',
+    'required',
+  };
+  static const Set<String> _outboundRootKeys = <String>{
+    'format',
+    'schemaVersion',
+    'calls',
+    'outboundCalls',
+  };
+  static const Set<String> _outboundCallKeys = <String>{
+    'group',
+    'method',
+    'path',
+    'graphqlEndpoint',
+    'title',
+    'operationId',
+    'description',
+    'version',
+    'tags',
+    'targetService',
+    'outboundPortName',
+    'outboundPortMethod',
+    'requestDomainModel',
+    'responseDomainModel',
+    'asyncProtocol',
+    'messageName',
+    'contentType',
+    'correlationId',
+    'requestSource',
+    'responsesSource',
+    'requestMappings',
+    'responseMappings',
+    'errorMappings',
+    'resilience',
+    'assessment',
+    'evidenceRefs',
+    'evidenceIds',
+  };
+  static const Set<String> _orchestrationRootKeys = <String>{
+    'format',
+    'schemaVersion',
+    'orchestration',
+    'cartography',
+    'useCases',
+    'sagas',
+  };
+  static const Set<String> _cartographyKeys = <String>{
+    'id',
+    'boundedContext',
+    'description',
+    'useCaseCodes',
+    'useCaseIds',
+    'sagaCodes',
+    'sagaIds',
+    'notes',
+  };
+  static const Set<String> _useCaseKeys = <String>{
+    'id',
+    'code',
+    'name',
+    'title',
+    'version',
+    'boundedContext',
+    'cqrsType',
+    'targetAggregate',
+    'businessGoal',
+    'triggerInputs',
+    'businessRules',
+    'inboundPort',
+    'outboundPorts',
+    'emittedEvents',
+    'detailedProcess',
+    'outputs',
+    'possibleErrors',
+    'scenarios',
+    'acceptanceCriteria',
+    'nonGoals',
+    'concurrencyAndIdempotency',
+    'linkedSpecRefs',
+    'assessment',
+    'evidenceRefs',
+    'evidenceIds',
+  };
+  static const Set<String> _sagaKeys = <String>{
+    'id',
+    'code',
+    'name',
+    'title',
+    'version',
+    'boundedContexts',
+    'boundedContext',
+    'coordinationMode',
+    'triggerEventOrCommand',
+    'correlationKey',
+    'failureRecoveryStrategy',
+    'mermaidDiagram',
+    'compensationMatrix',
+    'assessment',
+    'evidenceRefs',
+    'evidenceIds',
+  };
+  static const Set<String> _inboundRootKeys = <String>{
+    'format',
+    'schemaVersion',
+    'endpoints',
+    'inboundEndpoints',
+  };
+  static const Set<String> _inboundEndpointKeys = <String>{
+    'group',
+    'method',
+    'path',
+    'graphqlEndpoint',
+    'title',
+    'name',
+    'operationId',
+    'description',
+    'summary',
+    'version',
+    'deprecated',
+    'security',
+    'tags',
+    'asyncProtocol',
+    'messageName',
+    'contentType',
+    'correlationId',
+    'requestSource',
+    'responsesSource',
+    'requestPropertyMeta',
+    'responsePropertyMeta',
+    'assessment',
+    'evidenceRefs',
+    'evidenceIds',
+  };
+
+  static void _checkUnknownKeys(
+    Map<dynamic, dynamic> map, {
+    required Set<String> allowed,
+    required String path,
+    required List<ReverseDesignValidationIssue> issues,
+  }) {
+    for (final rawKey in map.keys) {
+      final key = '$rawKey';
+      if (!allowed.contains(key)) {
+        issues.add(
+          ReverseDesignValidationIssue(
+            severity: ReverseDesignValidationSeverity.error,
+            category: ReverseDesignValidationCategory.unknownKey,
+            path: '$path/$key',
+            message: 'Clé inconnue « $key ».',
+          ),
+        );
+      }
+    }
+  }
+
+  static void _collectBundleValidationIssues({
+    required Map<String, Map<String, Object?>> decodedByPath,
+    required Map<String, Object?>? indexMap,
+    required String indexPath,
+    required Map<String, Object?>? voMap,
+    required String voPath,
+    required Map<String, Object?>? contractsMap,
+    required String contractsPath,
+    required Map<String, Object?>? outboundMap,
+    required String outboundPath,
+    required Map<String, Object?>? orchestrationMap,
+    required String orchestrationPath,
+    required Map<String, Object?>? inboundMap,
+    required String inboundPath,
+    required List<ReverseDesignBackendValueObjectEntry> valueObjects,
+    required List<ReverseDesignBackendContractEntry> contracts,
+    required List<ReverseDesignBackendOutboundCallEntry> outboundCalls,
+    required UseCaseOrchestrationSpec orchestration,
+    required List<ReverseDesignBackendInboundEndpointEntry> inboundEndpoints,
+    required List<ReverseDesignValidationIssue> issues,
+  }) {
+    // 1. Contrôle `schemaVersion` sur tous les fichiers chargés.
+    for (final entry in decodedByPath.entries) {
+      final ver = _str(entry.value['schemaVersion']);
+      if (ver.isEmpty) {
+        issues.add(
+          ReverseDesignValidationIssue(
+            severity: ReverseDesignValidationSeverity.error,
+            category: ReverseDesignValidationCategory.schemaVersion,
+            path: '${entry.key}#/schemaVersion',
+            message: 'Champ "schemaVersion" manquant (attendu : "1.0").',
+          ),
+        );
+      } else if (!_supportedSchemaVersions.contains(ver)) {
+        issues.add(
+          ReverseDesignValidationIssue(
+            severity: ReverseDesignValidationSeverity.error,
+            category: ReverseDesignValidationCategory.schemaVersion,
+            path: '${entry.key}#/schemaVersion',
+            message:
+                'Version de schéma non supportée « $ver » (attendu : "1.0").',
+          ),
+        );
+      }
+    }
+
+    // 2. Contrôle des clés inconnues + compteurs du `manifest`.
+    if (indexMap != null) {
+      _checkUnknownKeys(
+        indexMap,
+        allowed: _indexRootKeys,
+        path: '$indexPath#',
+        issues: issues,
+      );
+      final manifest = indexMap['manifest'];
+      if (manifest is Map) {
+        _checkUnknownKeys(
+          manifest,
+          allowed: _manifestKeys,
+          path: '$indexPath#/manifest',
+          issues: issues,
+        );
+        final counts = manifest['counts'];
+        if (counts is Map) {
+          _checkUnknownKeys(
+            counts,
+            allowed: _manifestCountKeys,
+            path: '$indexPath#/manifest/counts',
+            issues: issues,
+          );
+          final orchSource = orchestrationMap?['orchestration'] is Map
+              ? orchestrationMap!['orchestration']! as Map
+              : orchestrationMap;
+          final actualByKey = <String, int?>{
+            'valueObjects': voMap != null && voMap['valueObjects'] is List
+                ? (voMap['valueObjects']! as List).length
+                : (voMap != null ? 0 : null),
+            'contracts': contractsMap != null
+                ? ((contractsMap['contracts'] ?? contractsMap['models'])
+                          as List?)
+                      ?.length ??
+                    0
+                : null,
+            'outboundCalls': outboundMap != null
+                ? ((outboundMap['calls'] ?? outboundMap['outboundCalls'])
+                          as List?)
+                      ?.length ??
+                    0
+                : null,
+            'useCases': orchSource != null
+                ? (orchSource['useCases'] as List?)?.length ?? 0
+                : null,
+            'sagas': orchSource != null
+                ? (orchSource['sagas'] as List?)?.length ?? 0
+                : null,
+            'inboundEndpoints': inboundMap != null
+                ? ((inboundMap['endpoints'] ?? inboundMap['inboundEndpoints'])
+                          as List?)
+                      ?.length ??
+                    0
+                : null,
+          };
+          for (final countKey in _manifestCountKeys) {
+            if (!counts.containsKey(countKey)) continue;
+            final declared = counts[countKey];
+            if (declared is! int || declared < 0) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.error,
+                  category: ReverseDesignValidationCategory.manifestCount,
+                  path: '$indexPath#/manifest/counts/$countKey',
+                  message:
+                      'Compteur manifest.$countKey invalide (« $declared », entier >= 0 attendu).',
+                ),
+              );
+              continue;
+            }
+            final actual = actualByKey[countKey];
+            if (actual != null && declared != actual) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.error,
+                  category: ReverseDesignValidationCategory.manifestCount,
+                  path: '$indexPath#/manifest/counts/$countKey',
+                  message:
+                      'Compteur manifest.$countKey = $declared différent du nombre réel ($actual).',
+                ),
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // Index des noms connus pour la validation des références.
+    final voTechLower = <String>{
+      for (final vo in valueObjects) vo.spec.technicalName.toLowerCase(),
+    };
+    final contractTechLower = <String>{
+      for (final c in contracts) c.technicalName.toLowerCase(),
+    };
+    final ucCodesLower = <String>{
+      for (final uc in orchestration.useCases)
+        if (uc.code.trim().isNotEmpty) uc.code.trim().toLowerCase(),
+    };
+    final sagaCodesLower = <String>{
+      for (final s in orchestration.sagas)
+        if (s.code.trim().isNotEmpty) s.code.trim().toLowerCase(),
+    };
+
+    // 3. Value Objects : clés inconnues, doublons, références internes.
+    if (voMap != null) {
+      if (!identical(voMap, indexMap)) {
+        _checkUnknownKeys(
+          voMap,
+          allowed: _voRootKeys,
+          path: '$voPath#',
+          issues: issues,
+        );
+      }
+      final rawVos = voMap['valueObjects'];
+      if (rawVos is List) {
+        final seenVoNames = <String>{};
+        for (var i = 0; i < rawVos.length; i++) {
+          final rawVo = rawVos[i];
+          if (rawVo is! Map) continue;
+          _checkUnknownKeys(
+            rawVo,
+            allowed: _voItemKeys,
+            path: '$voPath#/valueObjects[$i]',
+            issues: issues,
+          );
+          final tech = _str(rawVo['technicalName']);
+          if (tech.isNotEmpty && !seenVoNames.add(tech.toLowerCase())) {
+            issues.add(
+              ReverseDesignValidationIssue(
+                severity: ReverseDesignValidationSeverity.error,
+                category: ReverseDesignValidationCategory.duplicate,
+                path: '$voPath#/valueObjects[$i]/technicalName',
+                message: 'Value Object dupliqué « $tech ».',
+              ),
+            );
+          }
+          final rawFields = rawVo['fields'];
+          if (rawFields is List) {
+            final seenFieldNames = <String>{};
+            for (var j = 0; j < rawFields.length; j++) {
+              final rawField = rawFields[j];
+              if (rawField is! Map) continue;
+              _checkUnknownKeys(
+                rawField,
+                allowed: _attributeKeys,
+                path: '$voPath#/valueObjects[$i]/fields[$j]',
+                issues: issues,
+              );
+              final fieldName = _str(rawField['name']);
+              if (fieldName.isNotEmpty &&
+                  !seenFieldNames.add(fieldName.toLowerCase())) {
+                issues.add(
+                  ReverseDesignValidationIssue(
+                    severity: ReverseDesignValidationSeverity.error,
+                    category: ReverseDesignValidationCategory.duplicate,
+                    path: '$voPath#/valueObjects[$i]/fields[$j]/name',
+                    message:
+                        'Champ dupliqué « $fieldName » dans le Value Object « ${tech.isEmpty ? '#${i + 1}' : tech} ».',
+                  ),
+                );
+              }
+              final voRef = _firstNonEmpty(
+                Map<String, Object?>.from(rawField),
+                const <String>['valueObject', 'valueObjectId', 'voRef'],
+              );
+              if (voRef.isNotEmpty && !voTechLower.contains(voRef.toLowerCase())) {
+                issues.add(
+                  ReverseDesignValidationIssue(
+                    severity: ReverseDesignValidationSeverity.warning,
+                    category: ReverseDesignValidationCategory.reference,
+                    path: '$voPath#/valueObjects[$i]/fields[$j]/valueObject',
+                    message: 'Value Object référencé introuvable « $voRef ».',
+                    unresolvedTargetName: voRef,
+                    referenceKind: 'valueObject',
+                  ),
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Modèles & Contrats : clés inconnues, doublons (attributs/enfants/relations),
+    // héritage circulaire et références.
+    void validateAttributeTree({
+      required List<dynamic> rawAttrs,
+      required String parentPath,
+      required String ownerLabel,
+    }) {
+      final seenNames = <String>{};
+      for (var j = 0; j < rawAttrs.length; j++) {
+        final rawAttr = rawAttrs[j];
+        if (rawAttr is! Map) continue;
+        final attrPath = '$parentPath[$j]';
+        _checkUnknownKeys(
+          rawAttr,
+          allowed: _attributeKeys,
+          path: attrPath,
+          issues: issues,
+        );
+        final attrName = _str(rawAttr['name']);
+        if (attrName.isNotEmpty && !seenNames.add(attrName.toLowerCase())) {
+          issues.add(
+            ReverseDesignValidationIssue(
+              severity: ReverseDesignValidationSeverity.error,
+              category: ReverseDesignValidationCategory.duplicate,
+              path: '$attrPath/name',
+              message:
+                  'Attribut dupliqué « $attrName » dans « $ownerLabel ».',
+            ),
+          );
+        }
+        final attrMap = Map<String, Object?>.from(rawAttr);
+        final typeNorm = _str(rawAttr['type']).toLowerCase();
+        final refTarget = _firstNonEmpty(attrMap, const <String>[
+          'referenceObject',
+          'referenceObjectId',
+          'refTarget',
+        ]);
+        if ((typeNorm == 'ref' || typeNorm == 'reference') &&
+            refTarget.isNotEmpty &&
+            !contractTechLower.contains(refTarget.toLowerCase())) {
+          issues.add(
+            ReverseDesignValidationIssue(
+              severity: ReverseDesignValidationSeverity.warning,
+              category: ReverseDesignValidationCategory.reference,
+              path: '$attrPath/referenceObject',
+              message:
+                  'Contrat référencé introuvable « $refTarget » depuis « $ownerLabel.$attrName ».',
+              unresolvedTargetName: refTarget,
+              referenceKind: 'contract',
+            ),
+          );
+        }
+        final voRef = _firstNonEmpty(attrMap, const <String>[
+          'valueObject',
+          'valueObjectId',
+          'voRef',
+        ]);
+        if ((typeNorm == 'vo' ||
+                typeNorm == 'valueobject' ||
+                typeNorm == 'value_object' ||
+                typeNorm == 'value-object') &&
+            voRef.isNotEmpty &&
+            !voTechLower.contains(voRef.toLowerCase())) {
+          issues.add(
+            ReverseDesignValidationIssue(
+              severity: ReverseDesignValidationSeverity.warning,
+              category: ReverseDesignValidationCategory.reference,
+              path: '$attrPath/valueObject',
+              message:
+                  'Value Object référencé introuvable « $voRef » depuis « $ownerLabel.$attrName ».',
+              unresolvedTargetName: voRef,
+              referenceKind: 'valueObject',
+            ),
+          );
+        }
+        final rawChildren = rawAttr['children'];
+        if (rawChildren is List) {
+          validateAttributeTree(
+            rawAttrs: rawChildren,
+            parentPath: '$attrPath/children',
+            ownerLabel: '$ownerLabel.$attrName',
+          );
+        }
+      }
+    }
+
+    if (contractsMap != null) {
+      if (!identical(contractsMap, indexMap)) {
+        _checkUnknownKeys(
+          contractsMap,
+          allowed: _contractsRootKeys,
+          path: '$contractsPath#',
+          issues: issues,
+        );
+      }
+      final rawContracts = contractsMap['contracts'] ?? contractsMap['models'];
+      if (rawContracts is List) {
+        final seenContractTech = <String>{};
+        final extendsByTechLower =
+            <String, ({int index, String tech, String parent})>{};
+
+        for (var i = 0; i < rawContracts.length; i++) {
+          final rawContract = rawContracts[i];
+          if (rawContract is! Map) continue;
+          final cPath = '$contractsPath#/contracts[$i]';
+          _checkUnknownKeys(
+            rawContract,
+            allowed: _contractItemKeys,
+            path: cPath,
+            issues: issues,
+          );
+          final tech = _str(rawContract['technicalName']);
+          final ownerLabel = tech.isEmpty ? '#${i + 1}' : tech;
+          if (tech.isNotEmpty && !seenContractTech.add(tech.toLowerCase())) {
+            issues.add(
+              ReverseDesignValidationIssue(
+                severity: ReverseDesignValidationSeverity.error,
+                category: ReverseDesignValidationCategory.duplicate,
+                path: '$cPath/technicalName',
+                message: 'Contrat dupliqué « $tech ».',
+              ),
+            );
+          }
+
+          final rawExt = _str(rawContract['extendsObjectId']).isNotEmpty
+              ? _str(rawContract['extendsObjectId'])
+              : _str(rawContract['extends']);
+          if (tech.isNotEmpty && rawExt.isNotEmpty) {
+            extendsByTechLower.putIfAbsent(
+              tech.toLowerCase(),
+              () => (index: i, tech: tech, parent: rawExt),
+            );
+            if (!contractTechLower.contains(rawExt.toLowerCase())) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.warning,
+                  category: ReverseDesignValidationCategory.reference,
+                  path: '$cPath/extends',
+                  message:
+                      'Contrat parent « $rawExt » introuvable pour « $ownerLabel ».',
+                  unresolvedTargetName: rawExt,
+                  referenceKind: 'contract',
+                ),
+              );
+            }
+          }
+
+          final rawAttrs = rawContract['attributes'];
+          if (rawAttrs is List) {
+            validateAttributeTree(
+              rawAttrs: rawAttrs,
+              parentPath: '$cPath/attributes',
+              ownerLabel: ownerLabel,
+            );
+          }
+
+          final rawRels = rawContract['relations'];
+          if (rawRels is List) {
+            final seenRelNames = <String>{};
+            for (var j = 0; j < rawRels.length; j++) {
+              final rawRel = rawRels[j];
+              if (rawRel is! Map) continue;
+              final relPath = '$cPath/relations[$j]';
+              _checkUnknownKeys(
+                rawRel,
+                allowed: _relationKeys,
+                path: relPath,
+                issues: issues,
+              );
+              final relName = _str(rawRel['name']);
+              if (relName.isNotEmpty && !seenRelNames.add(relName.toLowerCase())) {
+                issues.add(
+                  ReverseDesignValidationIssue(
+                    severity: ReverseDesignValidationSeverity.error,
+                    category: ReverseDesignValidationCategory.duplicate,
+                    path: '$relPath/name',
+                    message:
+                        'Relation dupliquée « $relName » dans « $ownerLabel ».',
+                  ),
+                );
+              }
+              final targetObj = _str(
+                rawRel['targetObject'] ?? rawRel['targetObjectId'],
+              );
+              if (targetObj.isNotEmpty &&
+                  !contractTechLower.contains(targetObj.toLowerCase())) {
+                issues.add(
+                  ReverseDesignValidationIssue(
+                    severity: ReverseDesignValidationSeverity.warning,
+                    category: ReverseDesignValidationCategory.reference,
+                    path: '$relPath/targetObject',
+                    message:
+                        'Contrat cible « $targetObj » introuvable pour la relation « $ownerLabel.$relName ».',
+                    unresolvedTargetName: targetObj,
+                    referenceKind: 'contract',
+                  ),
+                );
+              }
+            }
+          }
+        }
+
+        // Détection des cycles d'héritage `extends`.
+        for (final entry in extendsByTechLower.entries) {
+          final visited = <String>{entry.key};
+          final chain = <String>[entry.value.tech];
+          var cur = entry.value.parent.toLowerCase();
+          while (extendsByTechLower.containsKey(cur)) {
+            final next = extendsByTechLower[cur]!;
+            chain.add(next.tech);
+            if (!visited.add(cur)) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.error,
+                  category: ReverseDesignValidationCategory.circularInheritance,
+                  path:
+                      '$contractsPath#/contracts[${entry.value.index}]/extends',
+                  message:
+                      'Héritage circulaire détecté : ${chain.join(' -> ')}.',
+                ),
+              );
+              break;
+            }
+            cur = next.parent.toLowerCase();
+          }
+        }
+      }
+    }
+
+    final dslExternalTypes = <String>{
+      for (final vo in valueObjects) vo.spec.technicalName,
+      for (final c in contracts) c.technicalName,
+    };
+
+    void checkDslSource({
+      required String source,
+      required String path,
+    }) {
+      if (source.trim().isEmpty) return;
+      try {
+        Yaml2JsonSchemasParser(externalTypes: dslExternalTypes).parse(source);
+      } on FormatException catch (e) {
+        final unknownTypeMatch = RegExp(
+          r'type inconnu « ([^»]+) »',
+        ).firstMatch(e.message);
+        if (unknownTypeMatch != null) {
+          final target = unknownTypeMatch.group(1)!;
+          issues.add(
+            ReverseDesignValidationIssue(
+              severity: ReverseDesignValidationSeverity.warning,
+              category: ReverseDesignValidationCategory.reference,
+              path: path,
+              message: e.message,
+              unresolvedTargetName: target,
+              referenceKind: 'contractOrValueObject',
+            ),
+          );
+        } else {
+          issues.add(
+            ReverseDesignValidationIssue(
+              severity: ReverseDesignValidationSeverity.error,
+              category: ReverseDesignValidationCategory.syntax,
+              path: path,
+              message: e.message,
+            ),
+          );
+        }
+      }
+    }
+
+    // 5. Outbound Mapping : clés inconnues, références modèles et DSL.
+    if (outboundMap != null) {
+      if (!identical(outboundMap, indexMap)) {
+        _checkUnknownKeys(
+          outboundMap,
+          allowed: _outboundRootKeys,
+          path: '$outboundPath#',
+          issues: issues,
+        );
+      }
+      final rawCalls = outboundMap['calls'] ?? outboundMap['outboundCalls'];
+      if (rawCalls is List) {
+        for (var i = 0; i < rawCalls.length; i++) {
+          final rawCall = rawCalls[i];
+          if (rawCall is! Map) continue;
+          final cPath = '$outboundPath#/calls[$i]';
+          _checkUnknownKeys(
+            rawCall,
+            allowed: _outboundCallKeys,
+            path: cPath,
+            issues: issues,
+          );
+          final reqModel = _str(rawCall['requestDomainModel']);
+          if (reqModel.isNotEmpty &&
+              !contractTechLower.contains(reqModel.toLowerCase()) &&
+              !voTechLower.contains(reqModel.toLowerCase())) {
+            issues.add(
+              ReverseDesignValidationIssue(
+                severity: ReverseDesignValidationSeverity.warning,
+                category: ReverseDesignValidationCategory.reference,
+                path: '$cPath/requestDomainModel',
+                message: 'Modèle domaine requête introuvable « $reqModel ».',
+                unresolvedTargetName: reqModel,
+                referenceKind: 'contractOrValueObject',
+              ),
+            );
+          }
+          final resModel = _str(rawCall['responseDomainModel']);
+          if (resModel.isNotEmpty &&
+              !contractTechLower.contains(resModel.toLowerCase()) &&
+              !voTechLower.contains(resModel.toLowerCase())) {
+            issues.add(
+              ReverseDesignValidationIssue(
+                severity: ReverseDesignValidationSeverity.warning,
+                category: ReverseDesignValidationCategory.reference,
+                path: '$cPath/responseDomainModel',
+                message: 'Modèle domaine réponse introuvable « $resModel ».',
+                unresolvedTargetName: resModel,
+                referenceKind: 'contractOrValueObject',
+              ),
+            );
+          }
+          checkDslSource(
+            source: _str(rawCall['requestSource']),
+            path: '$cPath/requestSource',
+          );
+          checkDslSource(
+            source: _str(rawCall['responsesSource']),
+            path: '$cPath/responsesSource',
+          );
+        }
+      }
+    }
+
+    // 6. Use Cases & Orchestration : clés inconnues, doublons et références.
+    if (orchestrationMap != null) {
+      if (!identical(orchestrationMap, indexMap)) {
+        _checkUnknownKeys(
+          orchestrationMap,
+          allowed: _orchestrationRootKeys,
+          path: '$orchestrationPath#',
+          issues: issues,
+        );
+      }
+      final source = orchestrationMap['orchestration'] is Map
+          ? orchestrationMap['orchestration']! as Map
+          : orchestrationMap;
+      final rawCarto = source['cartography'];
+      if (rawCarto is List) {
+        for (var i = 0; i < rawCarto.length; i++) {
+          final item = rawCarto[i];
+          if (item is! Map) continue;
+          final cPath = '$orchestrationPath#/cartography[$i]';
+          _checkUnknownKeys(
+            item,
+            allowed: _cartographyKeys,
+            path: cPath,
+            issues: issues,
+          );
+          for (final code in _stringList(item['useCaseCodes'] ?? item['useCaseIds'])) {
+            if (!ucCodesLower.contains(code.toLowerCase())) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.warning,
+                  category: ReverseDesignValidationCategory.reference,
+                  path: '$cPath/useCaseCodes',
+                  message: 'Use Case référencé introuvable « $code ».',
+                  unresolvedTargetName: code,
+                  referenceKind: 'useCase',
+                ),
+              );
+            }
+          }
+          for (final code in _stringList(item['sagaCodes'] ?? item['sagaIds'])) {
+            if (!sagaCodesLower.contains(code.toLowerCase())) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.warning,
+                  category: ReverseDesignValidationCategory.reference,
+                  path: '$cPath/sagaCodes',
+                  message: 'Saga référencée introuvable « $code ».',
+                  unresolvedTargetName: code,
+                  referenceKind: 'saga',
+                ),
+              );
+            }
+          }
+        }
+      }
+      final rawUcs = source['useCases'];
+      if (rawUcs is List) {
+        final seenUcCodes = <String>{};
+        final seenUcNames = <String>{};
+        for (var i = 0; i < rawUcs.length; i++) {
+          final item = rawUcs[i];
+          if (item is! Map) continue;
+          final uPath = '$orchestrationPath#/useCases[$i]';
+          _checkUnknownKeys(
+            item,
+            allowed: _useCaseKeys,
+            path: uPath,
+            issues: issues,
+          );
+          final code = _str(item['code']);
+          final name = _str(item['name']);
+          if (code.isNotEmpty && !seenUcCodes.add(code.toLowerCase())) {
+            issues.add(
+              ReverseDesignValidationIssue(
+                severity: ReverseDesignValidationSeverity.error,
+                category: ReverseDesignValidationCategory.duplicate,
+                path: '$uPath/code',
+                message: 'Code Use Case dupliqué « $code ».',
+              ),
+            );
+          }
+          if (name.isNotEmpty && !seenUcNames.add(name.toLowerCase())) {
+            issues.add(
+              ReverseDesignValidationIssue(
+                severity: ReverseDesignValidationSeverity.error,
+                category: ReverseDesignValidationCategory.duplicate,
+                path: '$uPath/name',
+                message: 'Nom Use Case dupliqué « $name ».',
+              ),
+            );
+          }
+          final targetAgg = _str(item['targetAggregate']);
+          if (targetAgg.isNotEmpty &&
+              !contractTechLower.contains(targetAgg.toLowerCase())) {
+            issues.add(
+              ReverseDesignValidationIssue(
+                severity: ReverseDesignValidationSeverity.warning,
+                category: ReverseDesignValidationCategory.reference,
+                path: '$uPath/targetAggregate',
+                message: 'Agrégat cible introuvable « $targetAgg ».',
+                unresolvedTargetName: targetAgg,
+                referenceKind: 'contract',
+              ),
+            );
+          }
+        }
+      }
+      final rawSagas = source['sagas'];
+      if (rawSagas is List) {
+        final seenSagaCodes = <String>{};
+        final seenSagaNames = <String>{};
+        for (var i = 0; i < rawSagas.length; i++) {
+          final item = rawSagas[i];
+          if (item is! Map) continue;
+          final sPath = '$orchestrationPath#/sagas[$i]';
+          _checkUnknownKeys(
+            item,
+            allowed: _sagaKeys,
+            path: sPath,
+            issues: issues,
+          );
+          final code = _str(item['code']);
+          final name = _str(item['name']);
+          if (code.isNotEmpty && !seenSagaCodes.add(code.toLowerCase())) {
+            issues.add(
+              ReverseDesignValidationIssue(
+                severity: ReverseDesignValidationSeverity.error,
+                category: ReverseDesignValidationCategory.duplicate,
+                path: '$sPath/code',
+                message: 'Code Saga dupliqué « $code ».',
+              ),
+            );
+          }
+          if (name.isNotEmpty && !seenSagaNames.add(name.toLowerCase())) {
+            issues.add(
+              ReverseDesignValidationIssue(
+                severity: ReverseDesignValidationSeverity.error,
+                category: ReverseDesignValidationCategory.duplicate,
+                path: '$sPath/name',
+                message: 'Nom Saga dupliqué « $name ».',
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    // 7. Inbound Endpoints : clés inconnues, doublons `(method, path)` et DSL.
+    if (inboundMap != null) {
+      if (!identical(inboundMap, indexMap)) {
+        _checkUnknownKeys(
+          inboundMap,
+          allowed: _inboundRootKeys,
+          path: '$inboundPath#',
+          issues: issues,
+        );
+      }
+      final rawEps = inboundMap['endpoints'] ?? inboundMap['inboundEndpoints'];
+      if (rawEps is List) {
+        final seenSigs = <String>{};
+        for (var i = 0; i < rawEps.length; i++) {
+          final item = rawEps[i];
+          if (item is! Map) continue;
+          final ePath = '$inboundPath#/endpoints[$i]';
+          _checkUnknownKeys(
+            item,
+            allowed: _inboundEndpointKeys,
+            path: ePath,
+            issues: issues,
+          );
+          final method = _str(item['method']).toUpperCase();
+          final rawEpPath = _str(item['path']);
+          if (method.isNotEmpty && rawEpPath.isNotEmpty) {
+            final openApiPath = Yaml2JsonSchemasParser.parseEndpointUrl(
+              rawEpPath,
+            ).openApiPath;
+            final sig = '$method $openApiPath';
+            if (!seenSigs.add(sig)) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.error,
+                  category: ReverseDesignValidationCategory.duplicate,
+                  path: ePath,
+                  message: 'Endpoint entrant dupliqué « $sig ».',
+                ),
+              );
+            }
+          }
+          checkDslSource(
+            source: _str(item['requestSource']),
+            path: '$ePath/requestSource',
+          );
+          checkDslSource(
+            source: _str(item['responsesSource']),
+            path: '$ePath/responsesSource',
+          );
+        }
+      }
+    }
   }
 
   static String _str(Object? v) => v == null ? '' : '$v'.trim();

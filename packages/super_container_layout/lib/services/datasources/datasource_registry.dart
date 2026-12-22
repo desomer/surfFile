@@ -29,7 +29,6 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -38,6 +37,7 @@ import '../../models/datasources/datasource_state.dart';
 import '../../models/json_text_binding.dart';
 import '../../models/providers/data_provider.dart';
 import '../../theme/appearance.dart';
+import '../platform/platform_io.dart';
 import '../providers/data_provider_registry.dart';
 import '../providers/json_definition_folder.dart';
 import '../repositories/json_list_scope.dart';

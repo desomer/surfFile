@@ -4,7 +4,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter_acrylic/flutter_acrylic.dart' show WindowEffect;
+import 'package:flutter_acrylic/window_effect.dart' show WindowEffect;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../services/window/window_transparency.dart';

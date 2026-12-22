@@ -164,6 +164,7 @@ class ContractEntryView extends StatefulWidget {
     this.pasteClipboardMedia,
     this.schemaViewerSurfaceBuilder,
     this.schemaBrowserLauncher,
+    this.repositoryPreviewBuilder,
     super.key,
   });
 
@@ -197,6 +198,17 @@ class ContractEntryView extends StatefulWidget {
   /// Lanceur navigateur optionnel pour l'ouverture du `.html` généré (tests).
   final SpecMarkdownBrowserLauncher? schemaBrowserLauncher;
 
+  /// Surcharge optionnelle du calcul d'aperçu Repository (utilisée en test pour
+  /// vérifier la résilience de l'onglet « Repository » face à un schéma invalide).
+  @visibleForTesting
+  final ({
+    String alias,
+    Map<String, Object?> schema,
+    Map<String, Object?> seed,
+  })
+  Function(SpecForgeProject project, BusinessObjectSpec object)?
+  repositoryPreviewBuilder;
+
   @override
   State<ContractEntryView> createState() => _ContractEntryViewState();
 }
@@ -222,7 +234,22 @@ class _ContractEntryViewState extends State<ContractEntryView> {
   DomainContracts? _syncedDocument;
   String? _syncedEntryId;
   int _syncedVoHash = 0;
+  Object? _syncedModelPreferences;
   late _ModelSnapshot _model;
+  ({
+    SuperDesignerExportBundle? bundle,
+    String? error,
+    String title,
+    String filenameStem,
+    String exportDomainSlug,
+  })
+  _repositoryPreview = (
+    bundle: null,
+    error: null,
+    title: '',
+    filenameStem: '',
+    exportDomainSlug: '',
+  );
 
   List<ResolvedValueObject> get _resolvedValueObjects =>
       widget.controller.domainCatalog.resolvedValueObjectsForDomain(
@@ -356,11 +383,13 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     }
     final voSpecs = _valueObjectSpecs;
     final voHash = Object.hashAll(voSpecs);
+    final modelPrefs = widget.controller.modelPreferences;
     if (!forceYaml &&
         identical(document, _syncedDocument) &&
         !entryChanged &&
         filter == _syncedFilter &&
-        voHash == _syncedVoHash) {
+        voHash == _syncedVoHash &&
+        modelPrefs == _syncedModelPreferences) {
       if (!_samePath(_focusPath, _syncedFocus)) {
         _syncedFocus = _focusPath;
         if (_registered) _highlightSelection();
@@ -372,6 +401,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     _syncedFilter = filter;
     _syncedFocus = _focusPath;
     _syncedVoHash = voHash;
+    _syncedModelPreferences = modelPrefs;
 
     // Même projet temporaire que l'agent IA : l'objet et, comme cibles des
     // références, les autres entrées du domaine.
@@ -436,6 +466,13 @@ class _ContractEntryViewState extends State<ContractEntryView> {
       index(node, 'nodes[$i]');
     }
     _model = (project: project, object: object, targets: targets, error: error);
+    _repositoryPreview = _computeRepositoryPreview(
+      document: document,
+      entry: entry,
+      project: project,
+      object: object,
+      resolvedVos: _resolvedValueObjects,
+    );
 
     if (!_yamlDirty || forceYaml || entryChanged) {
       _yamlText = SpecSchemaDslBridge.toSingleObjectYamlLight(
@@ -1421,57 +1458,161 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     );
   }
 
-  SpecForgeProject _domainResolutionProject() {
-    final document = widget.document;
-    final entry = widget.entry;
+  SpecForgeProject _domainResolutionProject({
+    required DomainContracts document,
+    required JsonNode entry,
+    required SpecForgeProject baseProject,
+    required BusinessObjectSpec object,
+  }) {
     final others = <BusinessObjectSpec>[
       for (final MapEntry(key: id, value: technicalName)
           in document.referenceTargetsOf(entry).entries)
         if (document.entryById(id) case final otherEntry?)
           document.objectFor(otherEntry).copyWith(technicalName: technicalName),
     ];
-    return _model.project.copyWith(
-      businessObjects: <BusinessObjectSpec>[_model.object, ...others],
+    return baseProject.copyWith(
+      businessObjects: <BusinessObjectSpec>[object, ...others],
       businessObjectModelPreferences: widget.controller.modelPreferences,
     );
   }
 
-  Widget _buildRepositoryTab() {
-    final object = _model.object;
-    final resolutionProject = _domainResolutionProject();
-    final resolvedVos = _resolvedValueObjects;
-    final voSpecs = [for (final item in resolvedVos) item.spec];
-    final voScopes = {for (final item in resolvedVos) item.spec.id: item.scope};
-    final preview = SpecSuperDesignerExporter.buildRepositoryPreview(
-      resolutionProject,
-      object,
-      modelPreferencesOverride: widget.controller.modelPreferences,
-      valueObjects: voSpecs,
-      valueObjectScopes: voScopes,
-    );
-    final yamlLight = SpecSchemaDslBridge.toSingleObjectYamlLight(
-      resolutionProject,
-      object,
-      valueObjects: voSpecs,
-    );
-    final bundle = SuperDesignerExportBundle(
-      yamlLightSchema: yamlLight,
-      repositoriesJsonSchemas: Map<String, Map<String, Object?>>.unmodifiable(
-        <String, Map<String, Object?>>{preview.alias: preview.schema},
-      ),
-      repositoriesSeedData: Map<String, Map<String, Object?>>.unmodifiable(
-        <String, Map<String, Object?>>{preview.alias: preview.seed},
-      ),
-    );
+  ({
+    SuperDesignerExportBundle? bundle,
+    String? error,
+    String title,
+    String filenameStem,
+    String exportDomainSlug,
+  })
+  _computeRepositoryPreview({
+    required DomainContracts document,
+    required JsonNode entry,
+    required SpecForgeProject project,
+    required BusinessObjectSpec object,
+    required List<ResolvedValueObject> resolvedVos,
+  }) {
     final safeDomain = _safeFileSlug(widget.domainId);
     final safeTech = _safeFileSlug(object.technicalName);
+    final title = 'JSON Schema & Seed — ${object.name}';
+    final filenameStem = '${safeDomain}_${safeTech}_repository_schema';
+    try {
+      final resolutionProject = _domainResolutionProject(
+        document: document,
+        entry: entry,
+        baseProject: project,
+        object: object,
+      );
+      final voSpecs = [for (final item in resolvedVos) item.spec];
+      final voScopes = {for (final item in resolvedVos) item.spec.id: item.scope};
+      final preview = widget.repositoryPreviewBuilder != null
+          ? widget.repositoryPreviewBuilder!(resolutionProject, object)
+          : SpecSuperDesignerExporter.buildRepositoryPreview(
+              resolutionProject,
+              object,
+              modelPreferencesOverride: widget.controller.modelPreferences,
+              valueObjects: voSpecs,
+              valueObjectScopes: voScopes,
+            );
+      JsonSchemaValidator.validateSchemaDefinition(preview.schema);
+      final yamlLight = SpecSchemaDslBridge.toSingleObjectYamlLight(
+        resolutionProject,
+        object,
+        valueObjects: voSpecs,
+      );
+      final bundle = SuperDesignerExportBundle(
+        yamlLightSchema: yamlLight,
+        repositoriesJsonSchemas: Map<String, Map<String, Object?>>.unmodifiable(
+          <String, Map<String, Object?>>{preview.alias: preview.schema},
+        ),
+        repositoriesSeedData: Map<String, Map<String, Object?>>.unmodifiable(
+          <String, Map<String, Object?>>{preview.alias: preview.seed},
+        ),
+      );
+      return (
+        bundle: bundle,
+        error: null,
+        title: title,
+        filenameStem: filenameStem,
+        exportDomainSlug: safeDomain,
+      );
+    } on Object catch (e) {
+      final message = e is FormatException ? e.message : e.toString();
+      return (
+        bundle: null,
+        error: message,
+        title: title,
+        filenameStem: filenameStem,
+        exportDomainSlug: safeDomain,
+      );
+    }
+  }
+
+  Widget _buildRepositoryTab() {
+    final preview = _repositoryPreview;
+    if (preview.error != null || preview.bundle == null) {
+      final theme = Theme.of(context);
+      final colors = theme.colorScheme;
+      return Center(
+        key: const ValueKey('contract-model-schema-error'),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Card(
+              elevation: 0,
+              color: colors.errorContainer.withValues(alpha: 0.35),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: colors.error.withValues(alpha: 0.45)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 10,
+                  children: [
+                    Row(
+                      spacing: 10,
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          color: colors.error,
+                          size: 24,
+                        ),
+                        Expanded(
+                          child: Text(
+                            'Impossible de générer le schéma Repository',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: colors.onErrorContainer,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    SelectableText(
+                      preview.error ??
+                          'Le schéma généré pour ce modèle est invalide.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.onErrorContainer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return SpecJsonSchemaViewerView(
       key: const ValueKey('contract-model-schema-viewer'),
-      bundle: bundle,
-      title: 'JSON Schema & Seed — ${object.name}',
-      filenameStem: '${safeDomain}_${safeTech}_repository_schema',
+      bundle: preview.bundle!,
+      title: preview.title,
+      filenameStem: preview.filenameStem,
       exportDirectory: Directory(
-        '${widget.controller.store.rootDirectory.path}${Platform.pathSeparator}exports${Platform.pathSeparator}domains${Platform.pathSeparator}$safeDomain',
+        '${widget.controller.store.rootDirectory.path}${Platform.pathSeparator}exports${Platform.pathSeparator}domains${Platform.pathSeparator}${preview.exportDomainSlug}',
       ),
       openInBrowser: widget.schemaBrowserLauncher,
       htmlSurfaceBuilder: widget.schemaViewerSurfaceBuilder,

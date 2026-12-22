@@ -6,7 +6,7 @@
 library;
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_container_layout/super_container_layout_runtime.dart';
 
 import '../../models/super_chart_config.dart';
 import '../../models/super_code_config.dart';

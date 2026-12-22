@@ -5,7 +5,7 @@
 /// avant l'exécution d'une [BehaviorAction] dans [BehaviorDispatcher].
 library;
 
-import 'dart:io' show FileSystemException;
+import 'package:super_container_layout/services/platform/platform_io.dart' show FileSystemException;
 
 import 'package:material_ui/material_ui.dart';
 

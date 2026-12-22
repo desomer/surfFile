@@ -8,8 +8,9 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
+
+import 'google_fonts_http.dart';
 
 /// Réponse HTTP binaire minimale utilisée par [GoogleFontsDownloader].
 typedef FontHttpResponse = ({int statusCode, Uint8List bytes});
@@ -295,23 +296,11 @@ class GoogleFontsDownloader {
     if (injected != null) {
       return injected(uri, headers: headers);
     }
-    final client = HttpClient()..connectionTimeout = requestTimeout;
-    try {
-      final request = await client.getUrl(uri).timeout(requestTimeout);
-      headers?.forEach(request.headers.set);
-      final response = await request.close().timeout(requestTimeout);
-      final builder = BytesBuilder(copy: false);
-      var total = 0;
-      await for (final chunk in response.timeout(requestTimeout)) {
-        total += chunk.length;
-        if (total > maxFontFileBytes) {
-          throw const FormatException('Réponse HTTP trop volumineuse.');
-        }
-        builder.add(chunk);
-      }
-      return (statusCode: response.statusCode, bytes: builder.takeBytes());
-    } finally {
-      client.close(force: true);
-    }
+    return defaultFontHttpGet(
+      uri,
+      headers: headers,
+      timeout: requestTimeout,
+      maxBytes: maxFontFileBytes,
+    );
   }
 }

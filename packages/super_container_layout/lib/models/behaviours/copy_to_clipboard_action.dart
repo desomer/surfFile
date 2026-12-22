@@ -8,7 +8,7 @@
 /// - liaison réactive JSON ([binding]) via [JsonListScope.resolveSelected].
 library;
 
-import 'dart:io' show FileSystemException;
+import 'package:super_container_layout/services/platform/platform_io.dart' show FileSystemException;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';

@@ -27,7 +27,7 @@ export 'json_extract/extract_detection.dart'
         detectRecurringBlockGroups;
 
 import 'dart:convert';
-import 'dart:io';
+import 'package:super_container_layout/services/platform/platform_io.dart';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';

@@ -198,6 +198,43 @@ Si ton environnement ne supporte pas les sous-agents, exécute ces rôles séque
   - AsyncAPI Inbound `responsesSource` utilise `reply:`, `dlq:`.
   - AsyncAPI Outbound `responsesSource` utilise `ack:`, `dlq:`.
 
+### Règles d'unicité et de fidélité (bloquantes)
+
+STRUCTURE
+- Un nom = une seule propriété. Dans un contrat, aucun nom ne figure à la fois dans
+  `attributes` et `relations`, ni deux fois dans la même liste (y compris `children` et `fields`).
+- Champ réellement présent dans la classe → `attributes` (`type: "ref"` + `referenceObject`,
+  `isArray` si liste). Ne crée PAS de relation équivalente.
+- `relations` = uniquement les liens sans attribut `ref` : référence logique par identifiant
+  ou héritage. Toujours `required: false`.
+- Héritage : avec `extends`, ne déclare que les champs ajoutés ou modifiés, jamais les champs hérités.
+- DSL : un tableau racine s'écrit `200: Type[]!` ou `body: Type[]!`.
+- Base de données : à décrire dans `persistencePolicy`, jamais dans `outbound-mapping.json`.
+- Règle absente de `specBusinessRules` : code `RG-<CONTEXTE>-NNN`, sans réutiliser un code existant.
+
+FIDÉLITÉ AU CODE
+- Format ou enum d'un paramètre : seulement si un validateur le contrôle vraiment. Sinon, type
+  simple et écart noté dans `constraints`.
+- Valeur dite « constante » : vérifie qu'aucune condition ne la fait varier (ternaire, option).
+- `possibleErrors` : suis chaque appel jusqu'au client ou repository. Liste les erreurs renvoyées,
+  et signale celles qui sont ignorées ou seulement journalisées.
+- Règle de gestion : vérifie séparément la création et la modification.
+- Bibliothèque absente du dépôt : `assessment: "inferred"` + question ouverte.
+
+EXHAUSTIVITÉ
+- Compte dans le code les routes, cas d'usage, appels sortants, DTO et enums, puis compare aux JSON.
+  Tout écart est corrigé ou justifié dans `coverage`.
+- Code mort : exclu des contrats, mais listé dans `coverage`.
+- `openQuestions` : fusionne les doublons et trie par gravité (sécurité, perte de données,
+  métier, documentation).
+
+VÉRIFICATION AVANT DE CONCLURE
+1. Contrôle par script : JSON valide, noms uniques, `required` sans doublon, références résolues,
+   preuves existantes, compteurs exacts.
+2. Relecture indépendante des JSON face au code, par des sous-agents qui n'ont pas écrit les fichiers.
+3. Chaque écart est confirmé dans le code, corrigé, puis le script est relancé.
+Le compte-rendu indique ce qui n'a pas été vérifié.
+
 ---
 
 ## Contrats JSON exacts des 6 fichiers à créer
@@ -392,11 +429,11 @@ Règles pour `value-objects.json` :
       ],
       "relations": [
         {
-          "name": "lines",
-          "targetObject": "OrderLine",
-          "cardinality": "1:N",
-          "required": true,
-          "description": "Composition des lignes de la commande"
+          "name": "customer",
+          "targetObject": "Customer",
+          "cardinality": "0:1",
+          "required": false,
+          "description": "Référence logique via customerId"
         }
       ],
       "businessRules": [

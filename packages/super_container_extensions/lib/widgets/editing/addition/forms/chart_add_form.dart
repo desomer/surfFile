@@ -2,7 +2,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_container_layout/super_container_layout_runtime.dart';
 
 import '../../../../models/super_chart_config.dart';
 import '../../components/super_chart_editor.dart';

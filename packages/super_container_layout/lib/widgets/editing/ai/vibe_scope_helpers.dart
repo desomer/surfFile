@@ -18,7 +18,7 @@ import '../../../models/super_tab_config.dart';
 import '../../../models/super_table_config.dart';
 import '../../../models/super_tree_view_config.dart';
 import '../../../services/appearance/appearance_codec.dart';
-import '../../../services/inspection/vibe_app_inspector.dart'
+import '../../../services/inspection/vibe_viewport_snapshot.dart'
     show VibeVisibleTabState, VibeVisibleViewportSnapshot;
 import '../../../theme/appearance.dart';
 import '../slots/editor_context_menu.dart';

@@ -706,6 +706,149 @@ abstract final class ReverseDesignBackendImporter {
     );
   }
 
+  /// Valide un [bundle] avant enregistrement dans [existing] selon [options].
+  ///
+  /// Collecte en une seule passe toutes les erreurs localisées par leur chemin
+  /// (`schemaVersion`, doublons, références non résolues lorsque
+  /// [strictReferences] vaut `true`, héritage circulaire, clés inconnues et
+  /// compteurs du `manifest`) sans s'arrêter à la première anomalie.
+  static ReverseDesignValidationReport validateForImport({
+    required DomainCatalog existing,
+    required ReverseDesignBackendBundle bundle,
+    required ReverseDesignBackendImportOptions options,
+    bool strictReferences = true,
+  }) {
+    final requestedDomainId = options.targetDomainId?.trim();
+    final targetDomain =
+        (requestedDomainId != null && requestedDomainId.isNotEmpty)
+        ? existing.domains.where((d) => d.id == requestedDomainId).firstOrNull
+        : null;
+
+    final knownContractsLower = <String>{
+      for (final c in bundle.contracts) c.technicalName.toLowerCase(),
+      if (targetDomain?.contracts != null)
+        for (final group in targetDomain!.contracts!.groups)
+          for (final entry in group.children)
+            DomainContracts.technicalNameOf(entry).toLowerCase(),
+    };
+    final knownVosLower = <String>{
+      for (final vo in bundle.valueObjects) vo.spec.technicalName.toLowerCase(),
+      for (final vo in existing.sharedValueObjects)
+        vo.technicalName.toLowerCase(),
+      if (targetDomain != null)
+        for (final vo in targetDomain.valueObjects)
+          vo.technicalName.toLowerCase(),
+    };
+    final knownUcCodesLower = <String>{
+      for (final uc in bundle.orchestration.useCases)
+        if (uc.code.trim().isNotEmpty) uc.code.trim().toLowerCase(),
+      if (targetDomain?.useCaseOrchestration != null)
+        for (final uc in targetDomain!.useCaseOrchestration!.useCases)
+          if (uc.code.trim().isNotEmpty) uc.code.trim().toLowerCase(),
+    };
+    final knownSagaCodesLower = <String>{
+      for (final s in bundle.orchestration.sagas)
+        if (s.code.trim().isNotEmpty) s.code.trim().toLowerCase(),
+      if (targetDomain?.useCaseOrchestration != null)
+        for (final s in targetDomain!.useCaseOrchestration!.sagas)
+          if (s.code.trim().isNotEmpty) s.code.trim().toLowerCase(),
+    };
+
+    bool isResolvedReference(ReverseDesignValidationIssue issue) {
+      final target = issue.unresolvedTargetName?.trim().toLowerCase() ?? '';
+      if (target.isEmpty) return true;
+      return switch (issue.referenceKind) {
+        'contract' => knownContractsLower.contains(target),
+        'valueObject' => knownVosLower.contains(target),
+        'contractOrValueObject' =>
+          knownContractsLower.contains(target) ||
+              knownVosLower.contains(target),
+        'useCase' => knownUcCodesLower.contains(target),
+        'saga' => knownSagaCodesLower.contains(target),
+        _ => false,
+      };
+    }
+
+    final issues = <ReverseDesignValidationIssue>[];
+    for (final issue in bundle.validationReport.issues) {
+      if (issue.category == ReverseDesignValidationCategory.reference) {
+        if (isResolvedReference(issue)) continue;
+        issues.add(
+          strictReferences
+              ? issue.copyWith(severity: ReverseDesignValidationSeverity.error)
+              : issue,
+        );
+      } else {
+        issues.add(issue);
+      }
+    }
+
+    // Vérifier aussi les cycles d'héritage qui traverseraient des contrats déjà présents dans le domaine cible.
+    if (targetDomain?.contracts != null && bundle.contracts.isNotEmpty) {
+      final extendsByTech = <String, String>{};
+      final existingContracts = targetDomain!.contracts!;
+      for (final group in existingContracts.groups) {
+        for (final node in group.children) {
+          final obj = existingContracts.objectFor(node);
+          final ext = obj.extendsObjectId?.trim();
+          if (ext != null && ext.isNotEmpty) {
+            final resolvedExtNode = existingContracts.entryById(ext);
+            final extTech = resolvedExtNode != null
+                ? DomainContracts.technicalNameOf(resolvedExtNode)
+                : ext;
+            extendsByTech[DomainContracts.technicalNameOf(node).toLowerCase()] =
+                extTech.toLowerCase();
+          }
+        }
+      }
+      for (var i = 0; i < bundle.contracts.length; i++) {
+        final c = bundle.contracts[i];
+        final ext = c.object.extendsObjectId?.trim();
+        if (ext != null && ext.isNotEmpty) {
+          extendsByTech[c.technicalName.toLowerCase()] = ext.toLowerCase();
+        } else {
+          extendsByTech.remove(c.technicalName.toLowerCase());
+        }
+      }
+      for (var i = 0; i < bundle.contracts.length; i++) {
+        final c = bundle.contracts[i];
+        final start = c.technicalName.toLowerCase();
+        final ext = extendsByTech[start];
+        if (ext == null) continue;
+        final visited = <String>{start};
+        final chain = <String>[c.technicalName];
+        var cur = ext;
+        while (extendsByTech.containsKey(cur)) {
+          chain.add(cur);
+          if (!visited.add(cur)) {
+            final path = 'models-contracts.json#/contracts[$i]/extends';
+            final alreadyReported = issues.any(
+              (e) =>
+                  e.category ==
+                      ReverseDesignValidationCategory.circularInheritance &&
+                  e.path == path,
+            );
+            if (!alreadyReported) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.error,
+                  category: ReverseDesignValidationCategory.circularInheritance,
+                  path: path,
+                  message:
+                      'Héritage circulaire détecté avec le domaine cible : ${chain.join(' -> ')}.',
+                ),
+              );
+            }
+            break;
+          }
+          cur = extendsByTech[cur]!;
+        }
+      }
+    }
+
+    return ReverseDesignValidationReport(issues: issues);
+  }
+
   /// Fusionne [bundle] dans [existing] selon [options], dans l'ordre exact des
   /// dépendances entre les 5 assistants backend :
   /// Services détectés → Value Objects → Modèles & Contrats → Cas d'usage &
@@ -716,7 +859,20 @@ abstract final class ReverseDesignBackendImporter {
     required ReverseDesignBackendImportOptions options,
     SpecForgeProject? referenceSpecProject,
     DateTime? now,
+    bool validateBeforeSave = true,
+    bool strictReferences = false,
   }) {
+    if (validateBeforeSave) {
+      final validationReport = validateForImport(
+        existing: existing,
+        bundle: bundle,
+        options: options,
+        strictReferences: strictReferences,
+      );
+      if (validationReport.hasErrors) {
+        throw FormatException(validationReport.formatAllErrors());
+      }
+    }
     final timestamp = (now ?? DateTime.now()).toUtc();
     final warnings = <String>[...bundle.warnings];
     final strategy = options.effectiveConflictStrategy;
@@ -1156,10 +1312,16 @@ abstract final class ReverseDesignBackendImporter {
                   rel.targetObjectId,
             ),
         ];
+        final rawExtends = entry.object.extendsObjectId?.trim() ?? '';
+        final resolvedExtends = rawExtends.isEmpty
+            ? null
+            : (contractIdByTechLower[rawExtends.toLowerCase()] ?? rawExtends);
         final incomingObject = entry.object.copyWith(
           id: node.id,
           name: entry.title,
           technicalName: DomainContracts.technicalNameOf(node),
+          extendsObjectId: resolvedExtends,
+          clearExtendsObjectId: resolvedExtends == null,
           attributes: resolvedAttrs,
           relations: resolvedRelations,
         );
@@ -1937,18 +2099,9 @@ abstract final class ReverseDesignBackendImporter {
       for (final a in incoming.attributes)
         if (existingAttrNames.add(a.name.toLowerCase())) a,
     ];
-    final existingRelKeys = {
-      for (final r in existing.relations)
-        '${r.name.toLowerCase()}|${r.targetObjectId.toLowerCase()}',
-    };
-    final mergedRels = <BusinessRelation>[
-      ...existing.relations,
-      for (final r in incoming.relations)
-        if (existingRelKeys.add(
-          '${r.name.toLowerCase()}|${r.targetObjectId.toLowerCase()}',
-        ))
-          r,
-    ];
+    // Au réimport par technicalName, remplacer les relations par celles du
+    // nouveau fichier afin de supprimer les anciennes relations obsolètes.
+    final mergedRels = incoming.relations;
     final existingStates = {
       for (final s in existing.lifecycleStates) s.name.trim().toLowerCase(),
     };
@@ -1961,6 +2114,7 @@ abstract final class ReverseDesignBackendImporter {
       description: existing.description.trim().isEmpty
           ? incoming.description
           : existing.description,
+      extendsObjectId: incoming.extendsObjectId ?? existing.extendsObjectId,
       attributes: mergedAttrs,
       relations: mergedRels,
       lifecycleStates: mergedStates,

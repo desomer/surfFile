@@ -1,0 +1,9 @@
+{
+  "name": "SuperDesigner Web Preview",
+  "short_name": "SuperDesigner",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#111318",
+  "theme_color": "#111318",
+  "description": "Aperçu Web WASM en lecture seule SuperDesigner."
+}

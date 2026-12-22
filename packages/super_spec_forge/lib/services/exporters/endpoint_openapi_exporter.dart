@@ -6,10 +6,13 @@ import 'dart:convert';
 
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
+import '../../models/business_object_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_inbound_endpoints.dart';
+import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
+import 'spec_super_designer_exporter.dart';
 
 /// Construit la spécification OpenAPI 3.0.3 d'un endpoint à partir de ses
 /// schémas DSL `Request` / `Responses`, de ses métadonnées et des contrats
@@ -242,20 +245,40 @@ abstract final class EndpointOpenApiExporter {
         }
         if (matchedEntry != null) {
           final obj = contracts.objectFor(matchedEntry);
+          final contractObjects = <BusinessObjectSpec>[
+            for (final group in contracts.groups)
+              for (final child in group.children) contracts.objectFor(child),
+          ];
+          final effectiveAttrs =
+              SpecSuperDesignerExporter.resolveEffectiveAttributes(
+                SpecForgeProject(
+                  id: 'openapi_tmp',
+                  name: domain?.name ?? 'API',
+                  initialIdea: '',
+                  createdAt: DateTime.fromMillisecondsSinceEpoch(0),
+                  updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
+                  businessObjects: contractObjects,
+                ),
+                obj,
+              );
           final props = <String, Object?>{};
-          final required = <String>[];
-          for (final attr in obj.attributes) {
+          final required = <String>{};
+          for (final attr in effectiveAttrs) {
             props[attr.name] = <String, Object?>{
               'type': _openApiTypeForDslKeyword(attr.type.dslKeyword),
               if (attr.description.isNotEmpty) 'description': attr.description,
             };
-            if (attr.required) required.add(attr.name);
+            if (attr.required) {
+              required.add(attr.name);
+            } else {
+              required.remove(attr.name);
+            }
           }
           schemas[refName] = <String, Object?>{
             'type': 'object',
             if (obj.description.isNotEmpty) 'description': obj.description,
             if (props.isNotEmpty) 'properties': props,
-            if (required.isNotEmpty) 'required': required,
+            if (required.isNotEmpty) 'required': required.toList(growable: false),
           };
           continue;
         }

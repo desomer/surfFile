@@ -291,5 +291,90 @@ void main() {
 
       expect(latestDoc['selectedTags'], ['t1', 't2']);
     });
+
+    testWidgets(
+      'keeps label clear above child control under Windows compact density',
+      (tester) async {
+        const label = 'Créneau souhaité';
+        final cases = <(ChoiceVariant, double?, Finder)>[
+          (ChoiceVariant.segmented, 12.0, find.byType(SegmentedButton<String>)),
+          (ChoiceVariant.segmented, null, find.byType(SegmentedButton<String>)),
+          (ChoiceVariant.dropdown, null, find.byType(DropdownButton<String>)),
+          (
+            ChoiceVariant.filterChip,
+            12.0,
+            find.byKey(const ValueKey('super-choice-chip-fr')),
+          ),
+          (ChoiceVariant.searchAnchor, null, find.text('France')),
+        ];
+
+        for (final (variant, radius, childFinder) in cases) {
+          for (final textScale in [1.0, 1.5]) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: ThemeData(
+                  useMaterial3: true,
+                  platform: TargetPlatform.windows,
+                ),
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    textScaler: TextScaler.linear(textScale),
+                  ),
+                  child: Scaffold(
+                    body: Center(
+                      child: SizedBox(
+                        width: 420,
+                        child: SuperValue(
+                          id: 'choice-label-${variant.name}-$radius-$textScale',
+                          config: SuperValueConfig(
+                            mode: SuperValueMode.input,
+                            kind: SuperValueKind.choice,
+                            label: label,
+                            initialText: 'fr',
+                            choice: SuperChoiceConfig(
+                              variant: variant,
+                              radius: radius,
+                              options: sampleOptions,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            final decBox = tester.renderObject<RenderBox>(
+              find.byType(InputDecorator),
+            );
+            final labelBox = tester.renderObject<RenderBox>(find.text(label));
+            final childBox = tester.renderObject<RenderBox>(childFinder);
+            final labelTop = labelBox.localToGlobal(Offset.zero).dy;
+            final labelBottom = labelTop + labelBox.size.height * 0.75;
+            final childTop = childBox.localToGlobal(Offset.zero).dy;
+            final decTop = decBox.localToGlobal(Offset.zero).dy;
+
+            expect(
+              childTop - labelBottom,
+              greaterThanOrEqualTo(3.5),
+              reason:
+                  'Label overlaps child for ${variant.name} (radius=$radius, scale=$textScale)',
+            );
+            if (radius == null &&
+                variant != ChoiceVariant.dropdown &&
+                variant != ChoiceVariant.searchAnchor) {
+              expect(
+                labelTop,
+                greaterThanOrEqualTo(decTop),
+                reason:
+                    'Borderless label extends above InputDecorator for ${variant.name}',
+              );
+            }
+          }
+        }
+      },
+    );
   });
 }

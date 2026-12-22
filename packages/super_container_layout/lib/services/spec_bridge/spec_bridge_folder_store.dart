@@ -9,7 +9,7 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
+import 'package:super_container_layout/services/platform/platform_io.dart';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show immutable;

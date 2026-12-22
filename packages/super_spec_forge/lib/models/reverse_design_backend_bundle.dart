@@ -17,6 +17,141 @@ import 'reverse_spec_moderation.dart';
 import 'usecase_orchestration_spec.dart';
 import 'value_object_spec.dart';
 
+/// Gravité d'un diagnostic issu de la validation d'un bundle Reverse Design.
+enum ReverseDesignValidationSeverity {
+  /// Erreur bloquante devant empêcher l'enregistrement.
+  error,
+
+  /// Avertissement non bloquant (ex. relation redondante fusionnée).
+  warning,
+}
+
+/// Catégorie d'un contrôle effectué avant enregistrement d'un bundle Reverse Design.
+enum ReverseDesignValidationCategory {
+  /// Version de schéma (`schemaVersion`) manquante ou non supportée.
+  schemaVersion,
+
+  /// Doublon d'identifiant, de nom d'attribut/relation ou collision de cibles.
+  duplicate,
+
+  /// Référence non résolue vers un contrat, un Value Object, un UC ou une Saga.
+  reference,
+
+  /// Cycle dans la chaîne d'héritage (`extends`).
+  circularInheritance,
+
+  /// Clé JSON inconnue dans un fichier ou un objet du bundle.
+  unknownKey,
+
+  /// Écart entre les compteurs déclarés dans `manifest.counts` et le contenu réel.
+  manifestCount,
+
+  /// Normalisation automatique appliquée à un contrat (ex. relation redondante).
+  contractNormalization,
+
+  /// Erreur de syntaxe DSL ou de structure JSON.
+  syntax,
+}
+
+/// Diagnostic unitaire localisé par son chemin JSON dans un bundle Reverse Design.
+@immutable
+class ReverseDesignValidationIssue {
+  /// Crée un diagnostic de validation.
+  const ReverseDesignValidationIssue({
+    required this.severity,
+    required this.category,
+    required this.path,
+    required this.message,
+    this.unresolvedTargetName,
+    this.referenceKind,
+  });
+
+  /// Gravité (`error` ou `warning`).
+  final ReverseDesignValidationSeverity severity;
+
+  /// Catégorie du contrôle.
+  final ReverseDesignValidationCategory category;
+
+  /// Chemin JSON précis de l'anomalie (ex. `models-contracts.json#/contracts[0]/relations[1]`).
+  final String path;
+
+  /// Message explicatif destiné à l'utilisateur.
+  final String message;
+
+  /// Nom technique ciblé lorsque [category] vaut [ReverseDesignValidationCategory.reference].
+  final String? unresolvedTargetName;
+
+  /// Nature de la référence (`contract`, `valueObject`, `contractOrValueObject`, `useCase`, `saga`).
+  final String? referenceKind;
+
+  /// Indique si ce diagnostic est bloquant.
+  bool get isError => severity == ReverseDesignValidationSeverity.error;
+
+  /// Copie modifiée.
+  ReverseDesignValidationIssue copyWith({
+    ReverseDesignValidationSeverity? severity,
+  }) => ReverseDesignValidationIssue(
+    severity: severity ?? this.severity,
+    category: category,
+    path: path,
+    message: message,
+    unresolvedTargetName: unresolvedTargetName,
+    referenceKind: referenceKind,
+  );
+
+  /// Représentation texte incluant le chemin.
+  String format() => '[$path] $message';
+}
+
+/// Rapport consolidé de validation d'un [ReverseDesignBackendBundle].
+@immutable
+class ReverseDesignValidationReport {
+  /// Crée un rapport de validation immuable.
+  ReverseDesignValidationReport({
+    List<ReverseDesignValidationIssue> issues =
+        const <ReverseDesignValidationIssue>[],
+  }) : issues = List<ReverseDesignValidationIssue>.unmodifiable(issues);
+
+  /// Rapport vide sans anomalie.
+  static final ReverseDesignValidationReport empty =
+      ReverseDesignValidationReport();
+
+  /// Ensemble des diagnostics collectés (erreurs et avertissements).
+  final List<ReverseDesignValidationIssue> issues;
+
+  /// Diagnostics bloquants uniquement.
+  List<ReverseDesignValidationIssue> get errors => List.unmodifiable([
+    for (final issue in issues)
+      if (issue.isError) issue,
+  ]);
+
+  /// Avertissements non bloquants uniquement.
+  List<ReverseDesignValidationIssue> get warnings => List.unmodifiable([
+    for (final issue in issues)
+      if (!issue.isError) issue,
+  ]);
+
+  /// Vrai si au moins une erreur bloquante a été relevée.
+  bool get hasErrors => issues.any((i) => i.isError);
+
+  /// Vrai si aucune erreur bloquante n'a été relevée.
+  bool get isValid => !hasErrors;
+
+  /// Fusionne deux rapports de validation en conservant tous les diagnostics.
+  ReverseDesignValidationReport merge(ReverseDesignValidationReport other) {
+    if (other.issues.isEmpty) return this;
+    if (issues.isEmpty) return other;
+    return ReverseDesignValidationReport(
+      issues: <ReverseDesignValidationIssue>[...issues, ...other.issues],
+    );
+  }
+
+  /// Formate toutes les erreurs bloquantes avec leur chemin en une seule chaîne.
+  String formatAllErrors() => [
+    for (final err in errors) err.format(),
+  ].join('\n');
+}
+
 /// Métadonnées de provenance (`assessment` + `evidenceRefs`) extraites par
 /// l'audit Reverse Design pour un artefact (ex. Use Case CQRS ou Saga).
 @immutable
@@ -352,6 +487,7 @@ class ReverseDesignBackendBundle {
     List<ReverseDesignBackendOpenQuestion> openQuestions =
         const <ReverseDesignBackendOpenQuestion>[],
     List<String> warnings = const <String>[],
+    ReverseDesignValidationReport? validationReport,
   }) : services = List<ReverseDesignBackendServiceInfo>.unmodifiable(services),
        valueObjects = List<ReverseDesignBackendValueObjectEntry>.unmodifiable(
          valueObjects,
@@ -378,7 +514,8 @@ class ReverseDesignBackendBundle {
        openQuestions = List<ReverseDesignBackendOpenQuestion>.unmodifiable(
          openQuestions,
        ),
-       warnings = List<String>.unmodifiable(warnings);
+       warnings = List<String>.unmodifiable(warnings),
+       validationReport = validationReport ?? ReverseDesignValidationReport.empty;
 
   /// Chemin du dossier ou libellé de provenance des fichiers JSON.
   final String sourceLocation;
@@ -415,6 +552,9 @@ class ReverseDesignBackendBundle {
 
   /// Avertissements non bloquants émis au chargement.
   final List<String> warnings;
+
+  /// Rapport complet de validation (erreurs bloquantes et avertissements localisés).
+  final ReverseDesignValidationReport validationReport;
 
   /// Nombre de Value Objects Shared Kernel.
   int get sharedValueObjectsCount =>

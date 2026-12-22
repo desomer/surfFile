@@ -1054,31 +1054,64 @@ void main() {
           brightness: Brightness.light,
         ).primary;
 
-        // 1. Menu Spec : section Spécifications (projet + feature) en couleur Seed.
+        // 1. Menu Spec : section Spécifications encadrée (projet en couleur Seed)
+        // + sélecteur déroulant de FEAT actif (style DesignDomainSelectorPill).
+        final specFrame = find.byKey(
+          const ValueKey('spec-section-frame-spec_specification'),
+        );
+        expect(specFrame, findsOneWidget);
+        final specFrameBox = tester.widget<Container>(specFrame).decoration
+            as BoxDecoration?;
+        expect(specFrameBox, isNotNull);
+        expect(specFrameBox!.border, isNotNull);
+        expect(specFrameBox.color, isNotNull);
+
         final specHeader = find.byKey(
           const ValueKey('spec-section-header-spec_specification'),
+        );
+        expect(
+          find.descendant(of: specFrame, matching: specHeader),
+          findsOneWidget,
         );
         final specHeaderText = tester.widget<Text>(
           find.descendant(
             of: specHeader,
-            matching: find.text(
-              'Spécifications — MobilityHub › FEAT-02 · Réservation bornes',
-            ),
+            matching: find.text('Spécifications — MobilityHub'),
           ),
         );
-        final specSpans = specHeaderText.textSpan!
-            .toPlainText();
-        expect(
-          specSpans,
-          'Spécifications — MobilityHub › FEAT-02 · Réservation bornes',
-        );
+        final specSpans = specHeaderText.textSpan!.toPlainText();
+        expect(specSpans, 'Spécifications — MobilityHub');
         final specChildren = (specHeaderText.textSpan! as TextSpan).children!;
         expect(specChildren, hasLength(2));
         expect((specChildren[0] as TextSpan).text, 'Spécifications — ');
         expect((specChildren[0] as TextSpan).style, isNull);
         final specAccentSpan = specChildren[1] as TextSpan;
-        expect(specAccentSpan.text, 'MobilityHub › FEAT-02 · Réservation bornes');
+        expect(specAccentSpan.text, 'MobilityHub');
         expect(specAccentSpan.style?.color, expectedPrimary);
+
+        final specFeatSelector = find.byKey(
+          const ValueKey('spec-section-feature-selector-spec_specification'),
+        );
+        expect(
+          find.descendant(of: specFrame, matching: specFeatSelector),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: specFeatSelector,
+            matching: find.text('FEAT-02 · Réservation bornes'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: specFrame,
+            matching: find.byKey(
+              const ValueKey('spec-section-header-spec_estimation'),
+            ),
+          ),
+          findsNothing,
+        );
 
         // Sous-titre projet › feature de la carte Wizard de spécification en couleur Seed.
         final wizardSubtitle = tester.widget<Text>(

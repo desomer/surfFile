@@ -18,14 +18,14 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
+import 'package:super_container_layout/services/platform/platform_io.dart';
 import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton, kTouchSlop;
 import 'package:material_ui/material_ui.dart';
-import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_container_layout/super_container_layout_runtime.dart';
 
 import '../../extensions_registry.dart';
 import '../../models/super_chart_config.dart';

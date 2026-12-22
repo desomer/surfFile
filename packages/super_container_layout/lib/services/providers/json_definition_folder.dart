@@ -10,8 +10,9 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
+
+import '../platform/platform_io.dart';
 
 /// Taille maximale d'un fichier de définition.
 const jsonDefinitionMaxFileBytes = 256 * 1024;

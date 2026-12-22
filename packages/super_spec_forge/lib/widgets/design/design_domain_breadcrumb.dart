@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/domain_catalog.dart';
+import '../../models/spec_initiative.dart';
 import '../build/build_application_selector.dart'
     show iconForDomainSystemKind;
 
@@ -139,7 +140,7 @@ class DesignBreadcrumbSegment {
 
 /// Pilule déroulante réutilisable permettant d'afficher et de sélectionner le
 /// domaine applicatif actif (même menu de `ChoiceChip` que [DesignDomainBreadcrumbBar]).
-class DesignDomainSelectorPill extends StatefulWidget {
+class DesignDomainSelectorPill extends StatelessWidget {
   /// Crée une pilule de sélection du domaine applicatif actif.
   const DesignDomainSelectorPill({
     required this.domains,
@@ -170,28 +171,131 @@ class DesignDomainSelectorPill extends StatefulWidget {
   final double height;
 
   @override
-  State<DesignDomainSelectorPill> createState() =>
-      _DesignDomainSelectorPillState();
+  Widget build(BuildContext context) => _HeaderChipSelectorPill<FunctionalDomain>(
+    items: domains,
+    selectedItem: selectedDomain,
+    onItemSelected: onDomainSelected,
+    icon: Icons.domain_rounded,
+    emptyLabel: 'Aucun domaine applicatif',
+    tooltip: 'Choisir un domaine applicatif',
+    itemId: (domain) => domain.id,
+    itemLabel: (domain) => domain.name,
+    itemTooltip: (domain) => '${domain.name} · ${domain.domainCode}',
+    triggerKey: triggerKey,
+    optionKeyPrefix: optionKeyPrefix,
+    height: height,
+    maxLabelWidth: 220,
+  );
 }
 
-class _DesignDomainSelectorPillState extends State<DesignDomainSelectorPill> {
+/// Pilule déroulante réutilisable permettant d'afficher et de sélectionner la
+/// feature (`FEAT`) active d'un projet avec le même style que
+/// [DesignDomainSelectorPill].
+class SpecFeatureSelectorPill extends StatelessWidget {
+  /// Crée une pilule de sélection de la feature active.
+  const SpecFeatureSelectorPill({
+    required this.features,
+    required this.selectedFeature,
+    this.onFeatureSelected,
+    this.triggerKey,
+    this.optionKeyPrefix = 'spec-feature-option',
+    this.height = 30,
+    super.key,
+  });
+
+  /// Features disponibles dans le projet actif.
+  final List<SpecFeatureSpec> features;
+
+  /// Feature actuellement active, ou `null` si aucune.
+  final SpecFeatureSpec? selectedFeature;
+
+  /// Callback déclenché lorsqu'une autre feature est choisie dans le menu.
+  final ValueChanged<SpecFeatureSpec>? onFeatureSelected;
+
+  /// Clé optionnelle appliquée au déclencheur cliquable.
+  final Key? triggerKey;
+
+  /// Préfixe de clé appliqué aux `ChoiceChip` du menu déroulant.
+  final String optionKeyPrefix;
+
+  /// Hauteur de la pilule.
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => _HeaderChipSelectorPill<SpecFeatureSpec>(
+    items: features,
+    selectedItem: selectedFeature,
+    onItemSelected: onFeatureSelected,
+    icon: Icons.account_tree_rounded,
+    emptyLabel: 'Aucune FEAT',
+    tooltip: 'Choisir la FEAT active',
+    itemId: (feature) => feature.id,
+    itemLabel: (feature) => feature.displayLabel,
+    itemTooltip: (feature) => feature.description.trim().isNotEmpty
+        ? '${feature.displayLabel} · ${feature.description.trim()}'
+        : feature.displayLabel,
+    triggerKey: triggerKey,
+    optionKeyPrefix: optionKeyPrefix,
+    height: height,
+    maxLabelWidth: 260,
+  );
+}
+
+class _HeaderChipSelectorPill<T> extends StatefulWidget {
+  const _HeaderChipSelectorPill({
+    required this.items,
+    required this.selectedItem,
+    required this.onItemSelected,
+    required this.icon,
+    required this.emptyLabel,
+    required this.tooltip,
+    required this.itemId,
+    required this.itemLabel,
+    required this.itemTooltip,
+    required this.optionKeyPrefix,
+    required this.height,
+    required this.maxLabelWidth,
+    this.triggerKey,
+  });
+
+  final List<T> items;
+  final T? selectedItem;
+  final ValueChanged<T>? onItemSelected;
+  final IconData icon;
+  final String emptyLabel;
+  final String tooltip;
+  final String Function(T item) itemId;
+  final String Function(T item) itemLabel;
+  final String Function(T item) itemTooltip;
+  final Key? triggerKey;
+  final String optionKeyPrefix;
+  final double height;
+  final double maxLabelWidth;
+
+  @override
+  State<_HeaderChipSelectorPill<T>> createState() =>
+      _HeaderChipSelectorPillState<T>();
+}
+
+class _HeaderChipSelectorPillState<T>
+    extends State<_HeaderChipSelectorPill<T>> {
   final MenuController _menu = MenuController();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final selected = widget.selectedDomain;
-    final domains = widget.domains;
+    final selected = widget.selectedItem;
+    final items = widget.items;
     final canOpen =
         selected != null &&
-        domains.isNotEmpty &&
-        widget.onDomainSelected != null;
+        items.isNotEmpty &&
+        widget.onItemSelected != null;
 
-    final domainBg = selected == null
+    final pillBg = selected == null
         ? colors.surfaceContainerHighest
         : colors.primary;
-    final domainFg = selected == null
+    final pillFg = selected == null
         ? colors.onSurfaceVariant
         : colors.onPrimary;
 
@@ -199,7 +303,7 @@ class _DesignDomainSelectorPillState extends State<DesignDomainSelectorPill> {
     final maxMenuHeight = _breadcrumbMenuMaxHeight(context);
 
     Widget buildPill(VoidCallback? onTap) => Material(
-      color: domainBg,
+      color: pillBg,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(6),
         side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.65)),
@@ -210,8 +314,8 @@ class _DesignDomainSelectorPillState extends State<DesignDomainSelectorPill> {
         mouseCursor: onTap == null
             ? SystemMouseCursors.basic
             : SystemMouseCursors.click,
-        hoverColor: domainFg.withValues(alpha: 0.10),
-        splashColor: domainFg.withValues(alpha: 0.16),
+        hoverColor: pillFg.withValues(alpha: 0.10),
+        splashColor: pillFg.withValues(alpha: 0.16),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -221,13 +325,15 @@ class _DesignDomainSelectorPillState extends State<DesignDomainSelectorPill> {
               mainAxisSize: MainAxisSize.min,
               spacing: 6,
               children: [
-                Icon(Icons.domain_rounded, size: 16, color: domainFg),
+                Icon(widget.icon, size: 16, color: pillFg),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 220),
+                  constraints: BoxConstraints(maxWidth: widget.maxLabelWidth),
                   child: Text(
-                    selected?.name ?? 'Aucun domaine applicatif',
+                    selected != null
+                        ? widget.itemLabel(selected)
+                        : widget.emptyLabel,
                     style: theme.textTheme.labelLarge?.copyWith(
-                      color: domainFg,
+                      color: pillFg,
                       fontWeight: FontWeight.w600,
                       fontSize: 13,
                     ),
@@ -239,7 +345,7 @@ class _DesignDomainSelectorPillState extends State<DesignDomainSelectorPill> {
                   Icon(
                     Icons.arrow_drop_down_rounded,
                     size: 18,
-                    color: domainFg,
+                    color: pillFg,
                   ),
               ],
             ),
@@ -252,6 +358,8 @@ class _DesignDomainSelectorPillState extends State<DesignDomainSelectorPill> {
       return buildPill(null);
     }
 
+    final selectedId = widget.itemId(selected);
+
     return MenuAnchor(
       controller: _menu,
       style: _breadcrumbChipMenuStyle(maxMenuWidth, maxMenuHeight),
@@ -259,17 +367,17 @@ class _DesignDomainSelectorPillState extends State<DesignDomainSelectorPill> {
         _BreadcrumbChipMenuPanel(
           maxWidth: maxMenuWidth,
           children: [
-            for (final domain in domains)
+            for (final item in items)
               ChoiceChip(
-                key: ValueKey('${widget.optionKeyPrefix}-${domain.id}'),
+                key: ValueKey('${widget.optionKeyPrefix}-${widget.itemId(item)}'),
                 label: Text(
-                  domain.name,
+                  widget.itemLabel(item),
                   overflow: TextOverflow.ellipsis,
                 ),
-                tooltip: '${domain.name} · ${domain.domainCode}',
-                selected: domain.id == selected.id,
+                tooltip: widget.itemTooltip(item),
+                selected: widget.itemId(item) == selectedId,
                 onSelected: (_) {
-                  widget.onDomainSelected!(domain);
+                  widget.onItemSelected!(item);
                   _menu.close();
                 },
               ),
@@ -277,7 +385,7 @@ class _DesignDomainSelectorPillState extends State<DesignDomainSelectorPill> {
         ),
       ],
       builder: (context, menu, _) => Tooltip(
-        message: 'Choisir un domaine applicatif',
+        message: widget.tooltip,
         child: buildPill(() => menu.isOpen ? menu.close() : menu.open()),
       ),
     );

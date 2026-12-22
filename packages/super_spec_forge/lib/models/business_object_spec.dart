@@ -111,6 +111,12 @@ enum BusinessRelationCardinality {
   static BusinessRelationCardinality fromJson(Object? raw) {
     if (raw is String) {
       final norm = raw.trim().toLowerCase();
+      if (norm == '0:1' || norm == '0..1' || norm == '1..1') {
+        return BusinessRelationCardinality.oneToOne;
+      }
+      if (norm == '0:n' || norm == '0:*' || norm == '1:*' || norm == '0..n') {
+        return BusinessRelationCardinality.oneToMany;
+      }
       for (final value in BusinessRelationCardinality.values) {
         if (value.name.toLowerCase() == norm ||
             value.symbol.toLowerCase() == norm) {
@@ -781,6 +787,7 @@ class BusinessObjectSpec {
     required this.name,
     String? technicalName,
     String? repositoryAlias,
+    String? extendsObjectId,
     this.description = '',
     this.aggregateRoot = true,
     List<BusinessAttribute> attributes = const <BusinessAttribute>[],
@@ -794,6 +801,10 @@ class BusinessObjectSpec {
        repositoryAlias = (repositoryAlias == null || repositoryAlias.trim().isEmpty)
            ? null
            : repositoryAlias.trim(),
+       extendsObjectId =
+           (extendsObjectId == null || extendsObjectId.trim().isEmpty)
+           ? null
+           : extendsObjectId.trim(),
        attributes = List<BusinessAttribute>.unmodifiable(attributes),
        relations = List<BusinessRelation>.unmodifiable(relations),
        lifecycleStates = List<LifecycleState>.unmodifiable(lifecycleStates),
@@ -820,6 +831,9 @@ class BusinessObjectSpec {
   ///
   /// Lorsque `null`, l'alias est dérivé automatiquement de [technicalName].
   final String? repositoryAlias;
+
+  /// Identifiant ou `technicalName` du modèle parent hérité (`extends`), s'il existe.
+  final String? extendsObjectId;
 
   /// Description du rôle métier de l'entité.
   final String description;
@@ -907,6 +921,8 @@ class BusinessObjectSpec {
     String? technicalName,
     String? repositoryAlias,
     bool clearRepositoryAlias = false,
+    String? extendsObjectId,
+    bool clearExtendsObjectId = false,
     String? description,
     bool? aggregateRoot,
     List<BusinessAttribute>? attributes,
@@ -920,6 +936,9 @@ class BusinessObjectSpec {
     repositoryAlias: clearRepositoryAlias
         ? null
         : (repositoryAlias ?? this.repositoryAlias),
+    extendsObjectId: clearExtendsObjectId
+        ? null
+        : (extendsObjectId ?? this.extendsObjectId),
     description: description ?? this.description,
     aggregateRoot: aggregateRoot ?? this.aggregateRoot,
     attributes: attributes ?? this.attributes,
@@ -928,12 +947,107 @@ class BusinessObjectSpec {
     lifecycleTransitions: lifecycleTransitions ?? this.lifecycleTransitions,
   );
 
+  /// Normalise cet objet en dédoublonnant toute relation portant le même nom
+  /// qu'un attribut existant :
+  /// - Si l'attribut est une `reference` vers la même cible, la relation
+  ///   redondante est supprimée et un avertissement est consigné dans [warnings].
+  /// - Si les cibles diffèrent (ou si l'attribut n'est pas une `reference`),
+  ///   une erreur est consignée dans [errors] ; lorsque
+  ///   [removeConflictingRelations] vaut `true` (nettoyage d'un projet existant),
+  ///   la relation en conflit est également retirée afin de préserver la validité
+  ///   des schémas générés.
+  BusinessObjectSpec normalizedRelations({
+    String Function(String targetIdOrName)? resolveTarget,
+    List<String>? warnings,
+    List<String>? errors,
+    bool removeConflictingRelations = false,
+  }) {
+    if (relations.isEmpty) return this;
+    final attrByName = <String, BusinessAttribute>{
+      for (final a in attributes) a.name.toLowerCase(): a,
+    };
+    String canonicalTarget(String raw) {
+      final resolved = (resolveTarget?.call(raw) ?? raw).trim().toLowerCase();
+      if (resolved.startsWith('obj_') && resolved.length > 4) {
+        return resolved.substring(4);
+      }
+      return resolved;
+    }
+
+    final seenRelNames = <String>{};
+    final nextRelations = <BusinessRelation>[];
+    var changed = false;
+    for (final rel in relations) {
+      final key = rel.name.toLowerCase();
+      if (!seenRelNames.add(key)) {
+        warnings?.add(
+          '$technicalName.${rel.name} : Relation dupliquée ignorée',
+        );
+        changed = true;
+        continue;
+      }
+      final attr = attrByName[key];
+      if (attr == null) {
+        nextRelations.add(rel);
+        continue;
+      }
+      final sameTarget =
+          attr.type == BusinessAttributeType.reference &&
+          attr.referenceObjectId.trim().isNotEmpty &&
+          canonicalTarget(attr.referenceObjectId) ==
+              canonicalTarget(rel.targetObjectId);
+      if (sameTarget) {
+        warnings?.add(
+          '$technicalName.${rel.name} : Relation redondante fusionnée avec l\'attribut',
+        );
+        changed = true;
+        continue;
+      }
+      errors?.add(
+        '$technicalName.${rel.name} : Attribut et relation du même nom, mais de cibles différentes',
+      );
+      if (removeConflictingRelations) {
+        changed = true;
+      } else {
+        nextRelations.add(rel);
+      }
+    }
+    return changed ? copyWith(relations: nextRelations) : this;
+  }
+
+  /// Normalise une liste d'objets métiers en résolvant les cibles entre eux
+  /// et en supprimant toute relation redondante portant le même nom qu'un
+  /// attribut `reference`.
+  static List<BusinessObjectSpec> normalizeList(
+    List<BusinessObjectSpec> objects,
+  ) {
+    if (objects.isEmpty) return objects;
+    final techByKey = <String, String>{};
+    for (final obj in objects) {
+      final techLower = obj.technicalName.trim().toLowerCase();
+      if (techLower.isEmpty) continue;
+      techByKey[obj.id.toLowerCase()] = techLower;
+      techByKey[techLower] = techLower;
+      techByKey['obj_$techLower'] = techLower;
+    }
+    String resolveTarget(String raw) {
+      final key = raw.trim().toLowerCase();
+      return techByKey[key] ?? key;
+    }
+
+    return [
+      for (final obj in objects)
+        obj.normalizedRelations(resolveTarget: resolveTarget),
+    ];
+  }
+
   /// Sérialise l'objet métier en JSON.
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
     'name': name,
     'technicalName': technicalName,
     if (repositoryAlias != null) 'repositoryAlias': repositoryAlias,
+    if (extendsObjectId != null) 'extendsObjectId': extendsObjectId,
     'description': description,
     'aggregateRoot': aggregateRoot,
     'attributes': [for (final a in attributes) a.toJson()],
@@ -956,6 +1070,8 @@ class BusinessObjectSpec {
       name: name.isEmpty ? 'Objet' : name,
       technicalName: (raw['technicalName'] as String?)?.trim(),
       repositoryAlias: (raw['repositoryAlias'] as String?)?.trim(),
+      extendsObjectId: ((raw['extendsObjectId'] ?? raw['extends']) as String?)
+          ?.trim(),
       description: (raw['description'] as String?)?.trim() ?? '',
       aggregateRoot: raw['aggregateRoot'] is bool
           ? raw['aggregateRoot'] as bool
@@ -993,6 +1109,7 @@ class BusinessObjectSpec {
           other.name == name &&
           other.technicalName == technicalName &&
           other.repositoryAlias == repositoryAlias &&
+          other.extendsObjectId == extendsObjectId &&
           other.description == description &&
           other.aggregateRoot == aggregateRoot &&
           listEquals(other.attributes, attributes) &&
@@ -1006,6 +1123,7 @@ class BusinessObjectSpec {
     name,
     technicalName,
     repositoryAlias,
+    extendsObjectId,
     description,
     aggregateRoot,
     Object.hashAll(attributes),

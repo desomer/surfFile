@@ -247,9 +247,18 @@ abstract final class BusinessObjectExamplesBuilder {
     required ModelLocaleProfile localeProfile,
     required List<ValueObjectSpec> valueObjects,
   }) {
+    final effectiveAttrs = SpecSuperDesignerExporter.resolveEffectiveAttributes(
+      project,
+      obj,
+    );
+    final effectiveRels = SpecSuperDesignerExporter.resolveEffectiveRelations(
+      project,
+      obj,
+      excludedAttributeNames: {for (final a in effectiveAttrs) a.name},
+    );
     final record = <String, Object?>{};
-    for (var attrIdx = 0; attrIdx < obj.attributes.length; attrIdx++) {
-      final attr = obj.attributes[attrIdx];
+    for (var attrIdx = 0; attrIdx < effectiveAttrs.length; attrIdx++) {
+      final attr = effectiveAttrs[attrIdx];
       if (attr.isArray) {
         record[attr.name] = _buildArrayValue(
           attr,
@@ -277,7 +286,8 @@ abstract final class BusinessObjectExamplesBuilder {
       }
     }
 
-    for (final rel in obj.relations) {
+    for (final rel in effectiveRels) {
+      if (record.containsKey(rel.name)) continue;
       final target = project.findBusinessObject(rel.targetObjectId);
       final isList =
           rel.cardinality == BusinessRelationCardinality.oneToMany ||

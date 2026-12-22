@@ -1,7 +1,7 @@
 /// Configurateur d'assistant d'ajout ([chartAddConfigurator]) pour un composant [SuperChart].
 library;
 
-import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_container_layout/super_container_layout_runtime.dart';
 
 import '../../../extensions_registry.dart';
 import '../../../models/super_chart_config.dart';

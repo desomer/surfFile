@@ -9,12 +9,12 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
+import 'package:super_container_layout/services/platform/platform_io.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     as flutter_localizations;
-import 'package:flutter_acrylic/flutter_acrylic.dart' show WindowEffect;
+import 'package:flutter_acrylic/window_effect.dart' show WindowEffect;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -56,7 +56,7 @@ import 'widgets/surfaces/neon_surface.dart';
 import 'widgets/surfaces/styled_surface.dart';
 import 'widgets/editing/overlay/editor_viewport_preview.dart';
 import 'widgets/editing/overlay/editor_page_annotations.dart';
-import 'widgets/editing/overlay/style_edit_banner.dart';
+import 'widgets/editing/overlay/style_edit_banner_bridge.dart';
 import 'widgets/editing/slots/editor_slot.dart';
 import 'widgets/appearance/appearance_scope.dart';
 import 'widgets/appearance/dynamic_font_scope.dart';
@@ -85,6 +85,7 @@ class SuperApp extends StatefulWidget {
     this.manageWindowEffects = true,
     this.initialLocation,
     this.enablePageAnnotations = false,
+    this.readOnly = false,
   });
 
   final GoRouter router;
@@ -123,6 +124,10 @@ class SuperApp extends StatefulWidget {
 
   /// Active le dessin temporaire Alt + clic gauche et sa capture dans le chat F1.
   final bool enablePageAnnotations;
+
+  /// Active le mode lecteur strictement en lecture seule : désactive la bannière
+  /// d'édition, le chat IA, tous les raccourcis clavier `Fx` et les annotations.
+  final bool readOnly;
 
   /// Application-owned event bus; this widget never closes it.
   final SuperEventBus? eventBus;
@@ -481,7 +486,7 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
   }
 
   void _updateWindow() {
-    if (!widget.manageWindowEffects) return;
+    if (!widget.manageWindowEffects || widget.readOnly) return;
     final value = _appearance.value;
     final dark = switch (value.mode) {
       ThemeMode.light => false,
@@ -686,57 +691,63 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => SuperAppScope(
-    app: widget,
-    appearanceToolbarPosition: _appearanceToolbarPosition,
-    child: AppStateMachineScope(
-      runtime: _stateMachineRuntime,
-      guardCoordinator: _routeGuardCoordinator,
-      child: BehaviorRuntimeStateScope(
-        controller: _behaviorRuntimeState,
-        child: DynamicFontScope(
-        manager: _fontManager,
-        child: JsonRepositoryScope(
+  Widget build(BuildContext context) {
+    Widget body = EditorHistoryScope(
+      controller: _editorHistory,
+      child: EditorViewportPreviewScope(
+        controller: _viewportPreview,
+        child: StyleEditScope(
+          controller: _styleEditMode,
+          child: ValueListenableBuilder<Appearance>(
+            valueListenable: _appearance,
+            builder: (context, value, _) => _buildApp(value),
+          ),
+        ),
+      ),
+    );
+    if (!widget.readOnly) {
+      body = LayoutResetShortcut(
+        onReset: _resetLayouts,
+        child: FloatingRepositoryShortcut(
+          navigatorKey: widget.router.routerDelegate.navigatorKey,
           store: _repositories,
-          child: _wrapOptionalSpecBridgeScope(
-            AppearanceServicesScope(
-              codec: _appearance.store.codec,
-            child: AppearanceScope(
-              controller: _appearance,
-              child: LayoutResetShortcut(
-                onReset: _resetLayouts,
-                child: FloatingRepositoryShortcut(
-                  navigatorKey: widget.router.routerDelegate.navigatorKey,
-                  store: _repositories,
-                  appearance: _appearance,
-                  registry: widget.registry,
-                  child: EditorHistoryShortcut(
-                    editMode: _styleEditMode,
-                    history: _editorHistory,
-                    child: EditorHistoryScope(
-                      controller: _editorHistory,
-                      child: EditorViewportPreviewScope(
-                      controller: _viewportPreview,
-                      child: StyleEditScope(
-                        controller: _styleEditMode,
-                        child: ValueListenableBuilder<Appearance>(
-                          valueListenable: _appearance,
-                          builder: (context, value, _) => _buildApp(value),
-                        ),
-                      ),
-                    ),
+          appearance: _appearance,
+          registry: widget.registry,
+          child: EditorHistoryShortcut(
+            editMode: _styleEditMode,
+            history: _editorHistory,
+            child: body,
+          ),
+        ),
+      );
+    }
+    return SuperAppScope(
+      app: widget,
+      appearanceToolbarPosition: _appearanceToolbarPosition,
+      child: AppStateMachineScope(
+        runtime: _stateMachineRuntime,
+        guardCoordinator: _routeGuardCoordinator,
+        child: BehaviorRuntimeStateScope(
+          controller: _behaviorRuntimeState,
+          child: DynamicFontScope(
+            manager: _fontManager,
+            child: JsonRepositoryScope(
+              store: _repositories,
+              child: _wrapOptionalSpecBridgeScope(
+                AppearanceServicesScope(
+                  codec: _appearance.store.codec,
+                  child: AppearanceScope(
+                    controller: _appearance,
+                    child: body,
                   ),
                 ),
               ),
             ),
           ),
-          ),
-          ),
         ),
       ),
-      ),
-    ),
-  );
+    );
+  }
 
   Widget _buildApp(Appearance value) {
     final router = widget.router;
@@ -756,7 +767,7 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
       theme: _withHitTestablePages(value.theme(Brightness.light)),
       darkTheme: _withHitTestablePages(value.theme(Brightness.dark)),
       builder: (context, child) => MaterialCompatibilityBridge(
-        child: widget.enablePageAnnotations
+        child: (widget.enablePageAnnotations && !widget.readOnly)
             ? EditorPageAnnotationsScope(
                 controller: _pageAnnotations,
                 child: Builder(
@@ -781,7 +792,7 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
         breakpoint: previewBp,
         breakpointsConfig: value.responsiveLayout.breakpoints,
         onReset: () => _viewportPreview.value = null,
-        child: widget.enablePageAnnotations
+        child: (widget.enablePageAnnotations && !widget.readOnly)
             ? EditorPageAnnotationSurface(
                 controller: _pageAnnotations,
                 child: _buildBackground(context, content!, value),
@@ -819,14 +830,14 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
   ) => Stack(
     children: [
       Positioned.fill(
-        child: widget.enablePageAnnotations
+        child: (widget.enablePageAnnotations && !widget.readOnly)
             ? child
             : _buildBackground(context, child, value),
       ),
-      if (!_loading && _loadError == null)
+      if (!widget.readOnly && !_loading && _loadError == null)
         Positioned.fill(
           child: RepaintBoundary(
-            child: StyleEditBanner(
+            child: buildPlatformStyleEditBanner(
               navigatorKey: navigatorKey,
               initialAlignment: widget.editorBannerAlignment,
               customDesignGuide: widget.customDesignGuide,

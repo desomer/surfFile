@@ -30,6 +30,11 @@ class SpecLinksView extends StatelessWidget {
     this.recentProjectsCount = 0,
     this.companyGlossaryTermsCount = 0,
     this.enterpriseRateCardProfilesCount = 0,
+    this.webPreviewUri,
+    this.isWebPreviewLoading = false,
+    this.isWebPreviewLiveSyncEnabled = false,
+    this.onToggleWebPreviewLiveSync,
+    this.onFeatureSelected,
     this.onLinkTap,
     this.onOpenLandingPage,
     super.key,
@@ -47,6 +52,18 @@ class SpecLinksView extends StatelessWidget {
   /// Catalogue de domaines Design optionnel utilisé pour le contrôle de dérive dans l'audit projet.
   final DomainCatalog? domainCatalog;
 
+  /// URL locale active du mini-serveur Web WASM (`http://127.0.0.1:<port>/`), si démarré.
+  final Uri? webPreviewUri;
+
+  /// Vrai pendant la préparation du bundle ou le démarrage du serveur Web local.
+  final bool isWebPreviewLoading;
+
+  /// Vrai lorsque la synchronisation temps réel avec `SuperDesigner` est active.
+  final bool isWebPreviewLiveSyncEnabled;
+
+  /// Callback déclenché lors du clic sur le bouton « Synchro » de la carte navigateur.
+  final VoidCallback? onToggleWebPreviewLiveSync;
+
   /// Libellés partagés par les cartes et le titre de la page ouverte.
   static const projectsLabel = 'Nouveau projet / évolution';
   static const projectSearchLabel = 'Recherche de projet / évolution';
@@ -61,23 +78,20 @@ class SpecLinksView extends StatelessWidget {
   static const projectAuditLabel = 'Revue & Audit projet / évolution';
   static const siImpactLabel = 'Impact sur le SI';
   static const costWizardLabel = 'Estimation de coût IT';
+  static const browserPreviewLabel = 'Voir l’application dans votre navigateur';
   static const userStoryWizardLabel = 'Wizard User Stories';
   static const promoteToDesignLabel = 'Promouvoir les objets métier';
   static const reverseSpecLabel = 'Reverse spec';
 
-  /// Construit la portion mise en avant (projet et feature active) du titre
-  /// de la section « Spécifications ».
+  /// Construit la portion mise en avant (nom du projet) du titre de la section
+  /// « Spécifications ».
   static String? buildSpecificationSectionAccent(SpecForgeProject? project) {
     if (project == null) return null;
     final projectName = project.name.trim();
-    final featureLabel = project.activeFeature.displayLabel.trim();
-    if (projectName.isEmpty && featureLabel.isEmpty) return null;
-    if (featureLabel.isEmpty) return projectName;
-    if (projectName.isEmpty) return featureLabel;
-    return '$projectName › $featureLabel';
+    return projectName.isEmpty ? null : projectName;
   }
 
-  /// Construit le titre de la section « Spécifications » selon [project] et sa feature active.
+  /// Construit le titre de la section « Spécifications » selon [project].
   static String buildSpecificationSectionTitle(SpecForgeProject? project) {
     final accent = buildSpecificationSectionAccent(project);
     if (accent == null) return 'Spécifications';
@@ -132,6 +146,10 @@ class SpecLinksView extends StatelessWidget {
 
   /// Nombre de profils présents dans la grille tarifaire TJM d'entreprise.
   final int enterpriseRateCardProfilesCount;
+
+  /// Callback déclenché lors de la sélection d'une autre feature (`FEAT`) dans
+  /// l'en-tête de la section « Spécifications ».
+  final ValueChanged<SpecFeatureSpec>? onFeatureSelected;
 
   /// Callback déclenché lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
@@ -354,6 +372,14 @@ class SpecLinksView extends StatelessWidget {
         id: 'spec_specification',
         title: buildSpecificationSectionTitle(project),
         titleAccent: buildSpecificationSectionAccent(project),
+        showFrame: true,
+        featureSelector: project == null
+            ? null
+            : DesignLinkSectionFeatureSelector(
+                features: project.allFeatures,
+                selectedFeature: project.activeFeature,
+                onFeatureSelected: onFeatureSelected,
+              ),
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'initiatives',
@@ -509,6 +535,45 @@ class SpecLinksView extends StatelessWidget {
             subtitle: 'Préparer un audit métier du dépôt',
             tooltip:
                 'Préparer et copier un prompt d’audit métier en lecture seule d’un dépôt source',
+          ),
+          DesignLinkItem(
+            id: 'browser_preview',
+            label: browserPreviewLabel,
+            icon: Icons.open_in_browser_rounded,
+            isDisabled: project == null || isWebPreviewLoading,
+            subtitle: project == null
+                ? 'Ouvrez d’abord un projet / évolution'
+                : isWebPreviewLoading
+                ? 'Démarrage du serveur local…'
+                : webPreviewUri != null
+                ? (isWebPreviewLiveSyncEnabled
+                      ? 'Synchro temps réel · ${webPreviewUri!.origin}'
+                      : 'Serveur local · ${webPreviewUri!.origin}')
+                : (isWebPreviewLiveSyncEnabled
+                      ? 'Synchro temps réel activée'
+                      : 'Aperçu Web WASM local (lecture seule)'),
+            highlightSubtitle:
+                (webPreviewUri != null || isWebPreviewLiveSyncEnabled) &&
+                !isWebPreviewLoading,
+            tooltip: project != null
+                ? 'Servir et ouvrir l’application SuperDesigner de « ${project.name} » dans votre navigateur sur localhost (lecture seule, en mémoire)'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+            cornerAction: DesignLinkCornerAction(
+              label: 'Synchro',
+              icon: Icons.sync_rounded,
+              isActive: isWebPreviewLiveSyncEnabled,
+              isEnabled: project != null && !isWebPreviewLoading,
+              buttonKey: const ValueKey('spec-link-browser_preview-sync-btn'),
+              tooltip: isWebPreviewLiveSyncEnabled
+                  ? 'Synchronisation temps réel active avec SuperDesigner (cliquer pour désactiver)'
+                  : 'Activer la synchronisation temps réel des modifications faites dans SuperDesigner',
+              onTap: onToggleWebPreviewLiveSync,
+            ),
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+              SpecForgeRole.dev,
+            },
           ),
         ],
       ),

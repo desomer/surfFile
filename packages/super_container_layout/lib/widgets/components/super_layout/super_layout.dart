@@ -2,7 +2,7 @@
 library;
 
 import 'dart:async' show Timer, unawaited;
-import 'dart:io' show FileSystemException;
+import 'package:super_container_layout/services/platform/platform_io.dart' show FileSystemException;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart'

@@ -10,14 +10,14 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate' show Isolate;
 import 'dart:math';
 
 import '../../models/json_numbers.dart';
 import '../../models/registry.dart';
 import '../../theme/appearance.dart';
 import '../pages/editor_page_graph.dart';
+import '../platform/compute_isolate.dart';
+import '../platform/platform_io.dart';
 import 'appearance_codec.dart';
 import 'file_appearance_store.dart';
 
@@ -40,15 +40,15 @@ _decodeAndNormalizePagedMapInIsolate(String encoded) {
 }
 
 Future<Map<String, dynamic>> _runDecodePagedJsonMapInIsolate(String text) =>
-    Isolate.run(() => _decodePagedJsonMapInIsolate(text));
+    runInBackgroundIsolate(() => _decodePagedJsonMapInIsolate(text));
 
 Future<String> _runNormalizeAndEncodePagedMapInIsolate(
   Map<String, Object?> rawJson,
-) => Isolate.run(() => _normalizeAndEncodePagedMapInIsolate(rawJson));
+) => runInBackgroundIsolate(() => _normalizeAndEncodePagedMapInIsolate(rawJson));
 
 Future<({Map<String, dynamic> raw, String normalized})>
 _runDecodeAndNormalizePagedMapInIsolate(String encoded) =>
-    Isolate.run(() => _decodeAndNormalizePagedMapInIsolate(encoded));
+    runInBackgroundIsolate(() => _decodeAndNormalizePagedMapInIsolate(encoded));
 
 /// Magasin d'apparence persistant l'état global dans [file] (`appearance.json`)
 /// et chaque page du catalogue dans un fichier individuel sous [pagesDirectory] (`pages/<pageId>.json`).

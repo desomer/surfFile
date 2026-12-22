@@ -22,7 +22,6 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -31,6 +30,7 @@ import '../../models/providers/data_provider.dart';
 import '../../models/providers/http_provider_config.dart';
 import '../../models/providers/provider_template.dart';
 import '../../theme/appearance.dart';
+import '../platform/platform_io.dart';
 import '../repositories/json_repository_store.dart';
 import 'data_provider_http_transport.dart';
 import 'http_data_provider.dart';

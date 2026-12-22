@@ -1312,13 +1312,22 @@ void main() {
       final headerFinder = find.byKey(
         const ValueKey('spec-section-header-spec_specification'),
       );
+      final featSelectorFinder = find.byKey(
+        const ValueKey('spec-section-feature-selector-spec_specification'),
+      );
       expect(headerFinder, findsOneWidget);
+      expect(featSelectorFinder, findsOneWidget);
       expect(
         find.descendant(
           of: headerFinder,
-          matching: find.text(
-            'Spécifications — MobilityHub › FEAT-01 · Parc véhicules',
-          ),
+          matching: find.text('Spécifications — MobilityHub'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: featSelectorFinder,
+          matching: find.text('FEAT-01 · Parc véhicules'),
         ),
         findsOneWidget,
       );
@@ -1328,10 +1337,39 @@ void main() {
 
       expect(
         find.descendant(
-          of: headerFinder,
-          matching: find.text(
-            'Spécifications — MobilityHub › FEAT-02 · Réservation bornes',
+          of: featSelectorFinder,
+          matching: find.text('FEAT-02 · Réservation bornes'),
+        ),
+        findsOneWidget,
+      );
+
+      // Changement de FEAT directement depuis la pilule déroulante de l'en-tête.
+      await tester.tap(featSelectorFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          ValueKey(
+            'spec-section-feature-option-spec_specification-${project.initiatives.single.features.first.id}',
           ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.project!.activeFeatureId,
+        project.initiatives.single.features.first.id,
+      );
+      expect(
+        find.descendant(
+          of: featSelectorFinder,
+          matching: find.text('FEAT-01 · Parc véhicules'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('spec-link-wizard')),
+          matching: find.text('MobilityHub › FEAT-01 · Parc véhicules'),
         ),
         findsOneWidget,
       );

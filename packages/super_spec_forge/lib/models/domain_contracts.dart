@@ -682,14 +682,31 @@ class DomainContracts {
                 SpecChatMessage.fromJson(message),
             ])
           : const <SpecChatMessage>[];
+      final restoredGroups = _restore(nodes, null, {});
+      final techLowerByTarget = <String, String>{};
+      for (final group in restoredGroups) {
+        for (final child in group.children) {
+          final techLower = technicalNameOf(child).toLowerCase();
+          techLowerByTarget[child.id.toLowerCase()] = techLower;
+          techLowerByTarget[techLower] = techLower;
+          techLowerByTarget['obj_$techLower'] = techLower;
+        }
+      }
+      String resolveTarget(String rawTarget) {
+        final key = rawTarget.trim().toLowerCase();
+        return techLowerByTarget[key] ?? key;
+      }
+
       return DomainContracts._(
         source,
-        _restore(nodes, null, {}),
+        restoredGroups,
         _restore(raw['removed'] ?? const [], null, null),
         details,
         objects: {
           for (final MapEntry(:key, :value) in rawObjects.entries)
-            '$key': BusinessObjectSpec.fromJson(value),
+            '$key': BusinessObjectSpec.fromJson(value).normalizedRelations(
+              resolveTarget: resolveTarget,
+            ),
         },
         chats: {
           for (final MapEntry(:key, :value) in rawChats.entries)

@@ -583,6 +583,116 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
     }
   }
 
+  ReverseDesignBackendImportOptions _buildImportOptions({
+    String? targetServiceIdOverride,
+  }) => ReverseDesignBackendImportOptions(
+    targetDomainId: _createNewDomain ? null : _targetDomainId,
+    newDomainName: _newDomainNameController.text.trim(),
+    newDomainCode: _newDomainCodeController.text.trim(),
+    targetServiceId: _createNewDomain
+        ? null
+        : (targetServiceIdOverride ?? _targetServiceId),
+    importValueObjects: _importValueObjects,
+    importModelsContracts: _importModelsContracts,
+    importOutboundMappings: _importOutboundMappings,
+    importUseCaseOrchestration: _importUseCaseOrchestration,
+    importInboundEndpoints: _importInboundEndpoints,
+    conflictStrategy: _conflictStrategy,
+    importDetectedServices:
+        _importDetectedServices && (_bundle?.services.isNotEmpty ?? false),
+    syncOutboundDependencies:
+        _syncOutboundDependencies &&
+        (_bundle?.outboundCalls.isNotEmpty ?? false),
+    linkSpecOriginBaselines: _linkSpecOriginBaselines,
+  );
+
+  Future<void> _copyValidationErrors(
+    List<ReverseDesignValidationIssue> errors,
+  ) async {
+    if (errors.isEmpty) return;
+    final payload = [
+      'Erreurs bloquantes de validation (${errors.length}) :',
+      for (var i = 0; i < errors.length; i++) '${i + 1}. ${errors[i].format()}',
+    ].join('\n');
+    try {
+      await Clipboard.setData(ClipboardData(text: payload));
+      if (!mounted) return;
+      setState(() {
+        _feedbackIsError = false;
+        _feedback =
+            '${errors.length} erreur(s) copiée(s) dans le presse-papiers.';
+      });
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _feedbackIsError = true;
+        _feedback = 'Copie impossible : ${error.message ?? error.code}';
+      });
+    }
+  }
+
+  Widget _buildValidationErrorsCard(
+    ThemeData theme,
+    ColorScheme colors,
+    List<ReverseDesignValidationIssue> errors,
+  ) => Container(
+    key: const ValueKey('reverse-design-backend-validation-errors'),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: colors.errorContainer.withValues(alpha: 0.45),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: colors.error.withValues(alpha: 0.55)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.error_outline_rounded, size: 18, color: colors.error),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Validation avant enregistrement : ${errors.length} erreur(s) bloquante(s)',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: colors.onErrorContainer,
+                ),
+              ),
+            ),
+            TextButton.icon(
+              key: const ValueKey('rev-be-copy-validation-errors'),
+              onPressed: () => _copyValidationErrors(errors),
+              icon: const Icon(Icons.copy_all_rounded, size: 15),
+              label: const Text('Copier'),
+            ),
+          ],
+        ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 260),
+          child: SingleChildScrollView(
+            child: SelectionArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  for (var i = 0; i < errors.length; i++)
+                    Text(
+                      '${i + 1}. ${errors[i].format()}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onErrorContainer,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
   Future<void> _executeImport() async {
     final controller = widget.controller;
     final bundle = _bundle;
@@ -597,30 +707,28 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
       return;
     }
 
+    final options = _buildImportOptions();
+    final validation = ReverseDesignBackendImporter.validateForImport(
+      existing: controller.domainCatalog,
+      bundle: bundle,
+      options: options,
+      strictReferences: true,
+    );
+    if (validation.hasErrors) {
+      setState(() {
+        _feedbackIsError = true;
+        _feedback =
+            'Validation échouée : ${validation.errors.length} erreur(s) bloquante(s) à corriger avant enregistrement.';
+      });
+      return;
+    }
+
     setState(() {
       _importing = true;
       _feedback = null;
       _feedbackIsError = false;
     });
     try {
-      final options = ReverseDesignBackendImportOptions(
-        targetDomainId: _createNewDomain ? null : _targetDomainId,
-        newDomainName: _newDomainNameController.text.trim(),
-        newDomainCode: _newDomainCodeController.text.trim(),
-        targetServiceId: _createNewDomain ? null : _targetServiceId,
-        importValueObjects: _importValueObjects,
-        importModelsContracts: _importModelsContracts,
-        importOutboundMappings: _importOutboundMappings,
-        importUseCaseOrchestration: _importUseCaseOrchestration,
-        importInboundEndpoints: _importInboundEndpoints,
-        conflictStrategy: _conflictStrategy,
-        importDetectedServices:
-            _importDetectedServices && bundle.services.isNotEmpty,
-        syncOutboundDependencies:
-            _syncOutboundDependencies && bundle.outboundCalls.isNotEmpty,
-        linkSpecOriginBaselines: _linkSpecOriginBaselines,
-      );
-
       final result = ReverseDesignBackendImporter.mergeIntoCatalog(
         existing: controller.domainCatalog,
         bundle: bundle,
@@ -628,6 +736,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
         referenceSpecProject: _linkSpecOriginBaselines
             ? controller.project
             : null,
+        strictReferences: true,
       );
 
       await controller.updateDomainCatalog(result.catalog);
@@ -1130,6 +1239,12 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
               ],
             ),
           ),
+          if (bundle.validationReport.hasErrors)
+            _buildValidationErrorsCard(
+              theme,
+              colors,
+              bundle.validationReport.errors,
+            ),
           if (bundle.warnings.isNotEmpty)
             Container(
               padding: const EdgeInsets.all(12),
@@ -1411,10 +1526,25 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
                 : null,
           );
 
+    final validationReport = _bundle == null
+        ? null
+        : ReverseDesignBackendImporter.validateForImport(
+            existing: _catalog,
+            bundle: _bundle!,
+            options: _buildImportOptions(targetServiceIdOverride: validServiceId),
+            strictReferences: true,
+          );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
       children: [
+        if (validationReport != null && validationReport.hasErrors)
+          _buildValidationErrorsCard(
+            theme,
+            colors,
+            validationReport.errors,
+          ),
         const Text(
           'Choisissez le domaine applicatif Design à pré-remplir avec les artefacts '
           'sélectionnés (ou créez un nouveau domaine), puis lancez l’import.',
@@ -1727,17 +1857,19 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
           onChanged: (v) => setState(() => _openWizardAfterImport = v),
         ),
         if (_lastImportResult != null) ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: colors.primaryContainer.withValues(alpha: 0.35),
+          Material(
+            color: colors.primaryContainer.withValues(alpha: 0.35),
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.primary.withValues(alpha: 0.45)),
+              side: BorderSide(color: colors.primary.withValues(alpha: 0.45)),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 10,
-              children: [
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 10,
+                children: [
                 Text(
                   'Import terminé dans « ${_lastImportResult!.domainName} » — '
                   '${_lastImportResult!.stats.formatCompactSummary()}',
@@ -1809,6 +1941,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
                     ],
                   ),
               ],
+            ),
             ),
           ),
         ],

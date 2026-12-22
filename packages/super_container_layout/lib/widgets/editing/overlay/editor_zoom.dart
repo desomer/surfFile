@@ -18,7 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../appearance/appearance_scope.dart';
 import '../../components/super_layout/layout_selection.dart';
 import '../addition/insertion_plan.dart';
-import '../ai/vibe_chat_dialog.dart';
+import '../ai/vibe_chat_bridge.dart';
 import '../slots/editor_slot.dart';
 import 'editor_lasso.dart';
 import 'editor_page_annotations.dart';
@@ -268,11 +268,10 @@ class _EditorZoomState extends State<EditorZoom>
     final scope = _lassoController.commitAndReset();
     if (scope != null && mounted && (_editMode?.value ?? false)) {
       unawaited(
-        VibeChatDialog.showScoped(
+        showScopedVibeChat(
           context,
           scope,
-          speedMode: VibeAiSpeedMode.ultraFast,
-          questioningLevel: VibeQuestioningLevel.none,
+          ultraFastNoQuestions: true,
         ),
       );
     }

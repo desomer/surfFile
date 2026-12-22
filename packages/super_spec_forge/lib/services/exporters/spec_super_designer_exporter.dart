@@ -81,11 +81,17 @@ abstract final class SpecSuperDesignerExporter {
       ..writeln();
 
     for (final obj in project.businessObjects) {
+      final effectiveAttrs = resolveEffectiveAttributes(project, obj);
+      final effectiveRels = resolveEffectiveRelations(
+        project,
+        obj,
+        excludedAttributeNames: {for (final a in effectiveAttrs) a.name},
+      );
       buf.writeln('${obj.technicalName}:');
-      if (obj.attributes.isEmpty && obj.relations.isEmpty) {
+      if (effectiveAttrs.isEmpty && effectiveRels.isEmpty) {
         buf.writeln('  id: uuid!');
       } else {
-        for (final attr in obj.attributes) {
+        for (final attr in effectiveAttrs) {
           _writeDslAttribute(
             buf,
             project,
@@ -94,7 +100,7 @@ abstract final class SpecSuperDesignerExporter {
             valueObjects: valueObjects,
           );
         }
-        for (final rel in obj.relations) {
+        for (final rel in effectiveRels) {
           final target = project.findBusinessObject(rel.targetObjectId);
           final targetType =
               target?.technicalName ?? _toPascal(rel.targetObjectId);
@@ -121,11 +127,17 @@ abstract final class SpecSuperDesignerExporter {
     final buf = StringBuffer()
       ..writeln('# Schéma généré par SuperSpecForge — ${obj.name}')
       ..writeln();
-    if (obj.attributes.isEmpty && obj.relations.isEmpty) {
+    final effectiveAttrs = resolveEffectiveAttributes(contextProject, obj);
+    final effectiveRels = resolveEffectiveRelations(
+      contextProject,
+      obj,
+      excludedAttributeNames: {for (final a in effectiveAttrs) a.name},
+    );
+    if (effectiveAttrs.isEmpty && effectiveRels.isEmpty) {
       buf.writeln('${obj.technicalName}: {}');
     } else {
       buf.writeln('${obj.technicalName}:');
-      for (final attr in obj.attributes) {
+      for (final attr in effectiveAttrs) {
         _writeDslAttribute(
           buf,
           contextProject,
@@ -134,7 +146,7 @@ abstract final class SpecSuperDesignerExporter {
           valueObjects: valueObjects,
         );
       }
-      for (final rel in obj.relations) {
+      for (final rel in effectiveRels) {
         final target = contextProject.findBusinessObject(rel.targetObjectId);
         final targetType =
             target?.technicalName ?? _toPascal(rel.targetObjectId);
@@ -821,7 +833,7 @@ abstract final class SpecSuperDesignerExporter {
     }
 
     final properties = <String, Object?>{};
-    final required = <String>[];
+    final required = <String>{};
     for (final field in vo.fields) {
       properties[field.name] = attributeToJsonSchema(
         field,
@@ -830,13 +842,17 @@ abstract final class SpecSuperDesignerExporter {
         valueObjectScopes: valueObjectScopes,
         visitedVoIds: visited,
       );
-      if (field.required) required.add(field.name);
+      if (field.required) {
+        required.add(field.name);
+      } else {
+        required.remove(field.name);
+      }
     }
     return <String, Object?>{
       'type': 'object',
       if (vo.description.isNotEmpty) 'description': vo.description,
       if (strictObjects) 'additionalProperties': false,
-      if (required.isNotEmpty) 'required': required,
+      if (required.isNotEmpty) 'required': required.toList(growable: false),
       'properties': properties,
       'x-value-object': vo.technicalName,
       if (effectiveScope != null) 'x-value-object-scope': effectiveScope.name,
@@ -856,6 +872,90 @@ abstract final class SpecSuperDesignerExporter {
             : (trimmed.toLowerCase() == 'false' ? false : trimmed),
       _ => trimmed,
     };
+  }
+
+  static final RegExp _legacyExtendsHintRegex = RegExp(
+    r'^\s*Hérite de\s*:\s*([A-Za-z_][A-Za-z0-9_-]*)\s*$',
+    multiLine: true,
+  );
+
+  static BusinessObjectSpec? _findParentObject(
+    SpecForgeProject project,
+    BusinessObjectSpec obj,
+  ) {
+    var ref = obj.extendsObjectId?.trim() ?? '';
+    if (ref.isEmpty && obj.description.isNotEmpty) {
+      final match = _legacyExtendsHintRegex.firstMatch(obj.description);
+      if (match != null) {
+        ref = match.group(1) ?? '';
+      }
+    }
+    if (ref.isEmpty) return null;
+    var parent = project.findBusinessObject(ref);
+    if (parent == null &&
+        ref.toLowerCase().startsWith('obj_') &&
+        ref.length > 4) {
+      parent = project.findBusinessObject(ref.substring(4));
+    }
+    return parent != null && parent.id != obj.id ? parent : null;
+  }
+
+  static List<BusinessObjectSpec> _inheritanceChain(
+    SpecForgeProject project,
+    BusinessObjectSpec obj,
+  ) {
+    final reverseChain = <BusinessObjectSpec>[obj];
+    final visited = <String>{obj.id};
+    var current = obj;
+    while (true) {
+      final parent = _findParentObject(project, current);
+      if (parent == null || !visited.add(parent.id)) {
+        break;
+      }
+      reverseChain.add(parent);
+      current = parent;
+    }
+    return reverseChain.reversed.toList(growable: false);
+  }
+
+  /// Retourne la liste fusionnée des attributs effectifs de [obj] en incluant
+  /// les champs hérités via `extendsObjectId` (du parent le plus haut vers
+  /// l'enfant). En cas de redéfinition de même nom, l'enfant l'emporte.
+  static List<BusinessAttribute> resolveEffectiveAttributes(
+    SpecForgeProject project,
+    BusinessObjectSpec obj,
+  ) {
+    final chain = _inheritanceChain(project, obj);
+    final fields = <String, BusinessAttribute>{};
+    for (final level in chain) {
+      for (final attr in level.attributes) {
+        fields[attr.name] = attr;
+      }
+    }
+    return List<BusinessAttribute>.unmodifiable(fields.values);
+  }
+
+  /// Retourne la liste fusionnée des relations effectives de [obj], en excluant
+  /// toute relation dont le nom correspond déjà à un attribut de
+  /// [excludedAttributeNames] (ou une relation technique d'héritage).
+  static List<BusinessRelation> resolveEffectiveRelations(
+    SpecForgeProject project,
+    BusinessObjectSpec obj, {
+    Set<String> excludedAttributeNames = const <String>{},
+  }) {
+    final chain = _inheritanceChain(project, obj);
+    final byName = <String, BusinessRelation>{};
+    for (final level in chain) {
+      for (final rel in level.relations) {
+        if (excludedAttributeNames.contains(rel.name)) continue;
+        if (level.extendsObjectId != null &&
+            rel.name.toLowerCase() == 'extends') {
+          continue;
+        }
+        byName[rel.name] = rel;
+      }
+    }
+    return List<BusinessRelation>.unmodifiable(byName.values);
   }
 
   /// Construit le sous-schéma JSON Schema Draft 2020-12 complet d'un [BusinessObjectSpec].
@@ -886,10 +986,16 @@ abstract final class SpecSuperDesignerExporter {
         const <String, ValueObjectScope>{},
     Map<String, String>? resolvedAliases,
   }) {
+    final effectiveAttributes = resolveEffectiveAttributes(project, obj);
+    final effectiveRelations = resolveEffectiveRelations(
+      project,
+      obj,
+      excludedAttributeNames: {for (final a in effectiveAttributes) a.name},
+    );
     final properties = <String, Object?>{};
-    final required = <String>[];
+    final required = <String>{};
 
-    for (final attr in obj.attributes) {
+    for (final attr in effectiveAttributes) {
       final attrSchema = attributeToJsonSchema(
         attr,
         strictObjects: strictObjects,
@@ -911,10 +1017,15 @@ abstract final class SpecSuperDesignerExporter {
         }
       }
       properties[attr.name] = attrSchema;
-      if (attr.required) required.add(attr.name);
+      if (attr.required) {
+        required.add(attr.name);
+      } else {
+        required.remove(attr.name);
+      }
     }
 
-    for (final rel in obj.relations) {
+    for (final rel in effectiveRelations) {
+      if (properties.containsKey(rel.name)) continue;
       final target = project.findBusinessObject(rel.targetObjectId);
       final isList =
           rel.cardinality == BusinessRelationCardinality.oneToMany ||
@@ -964,7 +1075,7 @@ abstract final class SpecSuperDesignerExporter {
       'type': 'object',
       if (obj.description.isNotEmpty) 'description': obj.description,
       if (strictObjects) 'additionalProperties': false,
-      if (required.isNotEmpty) 'required': required,
+      if (required.isNotEmpty) 'required': required.toList(growable: false),
       'properties': properties,
     };
   }
@@ -1035,25 +1146,31 @@ abstract final class SpecSuperDesignerExporter {
           'x-value-object': attr.valueObjectId,
       },
       BusinessAttributeType.object when attr.children.isNotEmpty =>
-        <String, Object?>{
-          'type': 'object',
-          if (strictObjects) 'additionalProperties': false,
-          if (attr.children.any((c) => c.required))
-            'required': [
-              for (final c in attr.children)
-                if (c.required) c.name,
-            ],
-          'properties': <String, Object?>{
-            for (final c in attr.children)
-              c.name: attributeToJsonSchema(
-                c,
-                strictObjects: strictObjects,
-                valueObjects: valueObjects,
-                valueObjectScopes: valueObjectScopes,
-                visitedVoIds: visitedVoIds,
-              ),
-          },
-        },
+        () {
+          final childProps = <String, Object?>{};
+          final childRequired = <String>{};
+          for (final c in attr.children) {
+            childProps[c.name] = attributeToJsonSchema(
+              c,
+              strictObjects: strictObjects,
+              valueObjects: valueObjects,
+              valueObjectScopes: valueObjectScopes,
+              visitedVoIds: visitedVoIds,
+            );
+            if (c.required) {
+              childRequired.add(c.name);
+            } else {
+              childRequired.remove(c.name);
+            }
+          }
+          return <String, Object?>{
+            'type': 'object',
+            if (strictObjects) 'additionalProperties': false,
+            if (childRequired.isNotEmpty)
+              'required': childRequired.toList(growable: false),
+            'properties': childProps,
+          };
+        }(),
       BusinessAttributeType.object => <String, Object?>{
         'type': 'object',
         if (strictObjects) 'additionalProperties': false,
@@ -1115,8 +1232,14 @@ abstract final class SpecSuperDesignerExporter {
     ModelLocaleProfile localeProfile = ModelLocaleProfile.frEur,
     List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
   }) {
+    final effectiveAttrs = resolveEffectiveAttributes(project, obj);
+    final effectiveRels = resolveEffectiveRelations(
+      project,
+      obj,
+      excludedAttributeNames: {for (final a in effectiveAttrs) a.name},
+    );
     final record = <String, Object?>{};
-    for (final attr in obj.attributes) {
+    for (final attr in effectiveAttrs) {
       if (attr.isArray) {
         record[attr.name] = _sampleArrayForAttribute(
           attr,
@@ -1131,7 +1254,8 @@ abstract final class SpecSuperDesignerExporter {
         );
       }
     }
-    for (final rel in obj.relations) {
+    for (final rel in effectiveRels) {
+      if (record.containsKey(rel.name)) continue;
       final target = project.findBusinessObject(rel.targetObjectId);
       final isList =
           rel.cardinality == BusinessRelationCardinality.oneToMany ||

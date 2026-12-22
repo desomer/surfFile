@@ -1,47 +1,33 @@
 /// Gestionnaire multi-plateforme de la transparence et des effets de fenêtre ([WindowTransparency]).
 ///
-/// Encapsule `flutter_acrylic` pour appliquer les effets natifs (`mica`, `acrylic`,
-/// `aero`, `transparent`, etc.) et l'opacité de fenêtre définis dans [Appearance].
+/// Encapsule `flutter_acrylic` sur VM/Desktop pour appliquer les effets natifs
+/// (`mica`, `acrylic`, `aero`, `transparent`, etc.) et reste neutre sur Web/WASM.
 library;
 
-import 'dart:io';
-
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_acrylic/flutter_acrylic.dart';
+import 'package:flutter_acrylic/window_effect.dart' show WindowEffect;
+
+import 'window_transparency_io.dart'
+    if (dart.library.js_interop) 'window_transparency_web.dart';
 
 /// Utilitaire statique appliquant l'effet de transparence et l'opacité de fenêtre via `flutter_acrylic`.
 class WindowTransparency {
   static const channel = MethodChannel('super_container_layout/window_transparency');
-  static Future<void>? _initialization;
 
   static Future<void> apply(
     double opacity, {
     WindowEffect effect = WindowEffect.transparent,
     bool dark = false,
-  }) async {
-    if (!Platform.isWindows) return;
-    _initialization ??= Window.initialize();
-    await _initialization;
-    await Window.setEffect(
-      effect: isSupported(effect) ? effect : WindowEffect.transparent,
-      color: Colors.transparent,
-      dark: dark,
-    );
-    await channel.invokeMethod<void>('setOpacity', {'opacity': opacity});
-  }
+  }) => applyPlatformWindowTransparency(
+    channel,
+    opacity,
+    effect: effect,
+    dark: dark,
+  );
 
   /// Effets de flutter_acrylic disponibles sur la plateforme courante.
-  static bool isSupported(WindowEffect effect) => switch (effect) {
-    WindowEffect.disabled ||
-    WindowEffect.solid ||
-    WindowEffect.transparent => Platform.isWindows || Platform.isLinux,
-    WindowEffect.aero ||
-    WindowEffect.acrylic ||
-    WindowEffect.mica ||
-    WindowEffect.tabbed => Platform.isWindows,
-    _ => Platform.isMacOS,
-  };
+  static bool isSupported(WindowEffect effect) =>
+      isPlatformWindowEffectSupported(effect);
 
   static String label(WindowEffect effect) => switch (effect) {
     WindowEffect.disabled => 'Désactivé (fond par défaut)',

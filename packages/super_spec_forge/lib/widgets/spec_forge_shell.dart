@@ -36,6 +36,7 @@ import '../services/spec_git_service.dart';
 import '../services/spec_mcp_server.dart';
 import '../services/spec_project_store.dart';
 import '../services/ui_scale_controller.dart';
+import '../services/ux_web_preview_server.dart';
 import 'audit/project_audit_view.dart';
 import 'build/build_design_items_view.dart';
 import 'build/build_front_nocode_view.dart';
@@ -151,6 +152,8 @@ class SpecForgeShell extends StatefulWidget {
     this.claudeCliClient,
     this.openAiApiKeyController,
     this.openAiClient,
+    this.webPreviewServer,
+    this.webPreviewBrowserLauncher,
     super.key,
   });
 
@@ -223,6 +226,12 @@ class SpecForgeShell extends StatefulWidget {
   /// Client REST OpenAI / compatible optionnel pour le test de connexion (tests).
   final OpenAiRestClient? openAiClient;
 
+  /// Mini-serveur HTTP local optionnel pour l'aperçu Web WASM dans le navigateur.
+  final UxWebPreviewServer? webPreviewServer;
+
+  /// Lanceur navigateur optionnel pour l'aperçu Web WASM (tests).
+  final Future<void> Function(Uri url)? webPreviewBrowserLauncher;
+
   @override
   State<SpecForgeShell> createState() => _SpecForgeShellState();
 }
@@ -235,6 +244,54 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   SpecForgePrismController? _ownedPrismController;
   SpecForgePageVisibilityController? _ownedPageVisibilityController;
   SpecMcpServerController? _ownedMcpServerController;
+  UxWebPreviewServer? _ownedWebPreviewServer;
+
+  UxWebPreviewServer get _effectiveWebPreviewServer =>
+      widget.webPreviewServer ??
+      (_ownedWebPreviewServer ??= UxWebPreviewServer());
+
+  Future<void> _openProjectInBrowser(SpecForgeProject project) async {
+    final server = _effectiveWebPreviewServer;
+    try {
+      final url = await server.startForProject(
+        workspaceRoot: widget.controller.store.rootDirectory,
+        project: project,
+        modelPreferences: widget.controller.modelPreferences,
+      );
+      final launcher =
+          widget.webPreviewBrowserLauncher ?? UxWebPreviewServer.openInBrowser;
+      await launcher(url);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Aperçu Web WASM ouvert sur $url (lecture seule en mémoire)',
+            ),
+            action: SnackBarAction(
+              label: 'Arrêter',
+              onPressed: () {
+                unawaited(server.stop());
+              },
+            ),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 6),
+          ),
+        );
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Impossible d’ouvrir l’aperçu Web : $error'),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 6),
+          ),
+        );
+    }
+  }
 
   SpecForgePrismController get _effectivePrismController =>
       widget.prismController ??
@@ -519,6 +576,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _ownedPrismController?.dispose();
     _ownedPageVisibilityController?.dispose();
     _ownedMcpServerController?.dispose();
+    _ownedWebPreviewServer?.dispose();
     _modelsNavController.dispose();
     _inboundNavController.dispose();
     _outboundNavController.dispose();
@@ -3062,19 +3120,40 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         },
       );
     }
-    return SpecLinksView(
-      key: const ValueKey('spec-forge-spec-menu-view'),
-      activeProject: project,
-      companyGlossary: widget.controller.companyGlossary,
-      modelPreferences: widget.controller.modelPreferences,
-      domainCatalog: widget.controller.domainCatalog,
-      recentProjectsCount: widget.controller.recentProjects.length,
-      companyGlossaryTermsCount: widget.controller.companyGlossary.terms.length,
-      enterpriseRateCardProfilesCount:
-          widget.controller.enterpriseRateCard.profiles.length,
-      onOpenLandingPage: () => setState(() => _showLandingPage = true),
-      onLinkTap: (item) {
-        if (item.id == 'projects' ||
+    return ListenableBuilder(
+      listenable: _effectiveWebPreviewServer,
+      builder: (context, _) => SpecLinksView(
+        key: const ValueKey('spec-forge-spec-menu-view'),
+        activeProject: project,
+        companyGlossary: widget.controller.companyGlossary,
+        modelPreferences: widget.controller.modelPreferences,
+        domainCatalog: widget.controller.domainCatalog,
+        recentProjectsCount: widget.controller.recentProjects.length,
+        companyGlossaryTermsCount:
+            widget.controller.companyGlossary.terms.length,
+        enterpriseRateCardProfilesCount:
+            widget.controller.enterpriseRateCard.profiles.length,
+        webPreviewUri: _effectiveWebPreviewServer.previewUri,
+        isWebPreviewLoading: _effectiveWebPreviewServer.isStarting,
+        isWebPreviewLiveSyncEnabled: _effectiveWebPreviewServer.isLiveSyncEnabled,
+        onToggleWebPreviewLiveSync: project == null
+            ? null
+            : () {
+                unawaited(_effectiveWebPreviewServer.toggleLiveSync());
+              },
+        onFeatureSelected: widget.controller.isSending
+            ? null
+            : (feature) {
+                unawaited(widget.controller.selectActiveFeature(feature.id));
+              },
+        onOpenLandingPage: () => setState(() => _showLandingPage = true),
+        onLinkTap: (item) {
+          if (item.id == 'browser_preview') {
+            if (project == null) return;
+            unawaited(_openProjectInBrowser(project));
+            return;
+          }
+          if (item.id == 'projects' ||
             item.id == 'project_search' ||
             item.id == 'company_glossary' ||
             item.id == 'enterprise_rates' ||
@@ -3172,19 +3251,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             });
             return;
           }
-          ScaffoldMessenger.maybeOf(context)
-            ?..hideCurrentSnackBar()
-            ..showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
+            ScaffoldMessenger.maybeOf(context)
+              ?..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
+                  ),
+                  behavior: SnackBarBehavior.floating,
+                  duration: Duration(seconds: 2),
                 ),
-                behavior: SnackBarBehavior.floating,
-                duration: Duration(seconds: 2),
-              ),
-            );
-        }
-      },
+              );
+          }
+        },
+      ),
     );
   }
 

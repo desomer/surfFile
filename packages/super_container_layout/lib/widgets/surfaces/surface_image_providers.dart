@@ -9,7 +9,6 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -17,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/platform/surface_network_fetch.dart';
 import '../../theme/container_fill.dart';
 
 /// Rendu de l'image de fond d'un [ContainerFill].
@@ -160,20 +160,6 @@ class SurfaceNetworkImage extends ImageProvider<NetworkImage>
     );
   }
 
-  static final HttpClient _sharedHttpClient = HttpClient()
-    ..autoUncompress = false;
-
-  static HttpClient get _httpClient {
-    HttpClient? client;
-    assert(() {
-      if (debugNetworkImageHttpClientProvider != null) {
-        client = debugNetworkImageHttpClientProvider!();
-      }
-      return true;
-    }());
-    return client ?? _sharedHttpClient;
-  }
-
   Future<ui.Codec> _loadAsync(
     SurfaceNetworkImage key,
     StreamController<ImageChunkEvent> chunkEvents, {
@@ -182,21 +168,9 @@ class SurfaceNetworkImage extends ImageProvider<NetworkImage>
     try {
       assert(key == this);
       final Uri resolved = Uri.base.resolve(key.url);
-      final HttpClientRequest request = await _httpClient.getUrl(resolved);
-      headers?.forEach((String name, String value) {
-        request.headers.add(name, value);
-      });
-      final HttpClientResponse response = await request.close();
-      if (response.statusCode != HttpStatus.ok) {
-        await response.drain<List<int>>(<int>[]);
-        throw NetworkImageLoadException(
-          statusCode: response.statusCode,
-          uri: resolved,
-        );
-      }
-
-      final Uint8List bytes = await consolidateHttpClientResponseBytes(
-        response,
+      final fetched = await fetchSurfaceNetworkImage(
+        resolved,
+        headers: headers,
         onBytesReceived: (int cumulative, int? total) {
           chunkEvents.add(
             ImageChunkEvent(
@@ -206,12 +180,8 @@ class SurfaceNetworkImage extends ImageProvider<NetworkImage>
           );
         },
       );
-      if (bytes.lengthInBytes == 0) {
-        throw Exception('NetworkImage is an empty file: $resolved');
-      }
-
-      final String? mimeType = response.headers.contentType?.mimeType
-          .toLowerCase();
+      final Uint8List bytes = fetched.bytes;
+      final String? mimeType = fetched.mimeType;
       final bool isSvg =
           (mimeType != null && mimeType.contains('svg')) ||
           _looksLikeSvgBytes(bytes) ||

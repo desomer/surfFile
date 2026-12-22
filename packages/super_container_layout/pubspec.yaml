@@ -24,6 +24,7 @@ dependencies:
   go_router: ^18.0.2
   google_generative_ai: ^0.4.7
   highlight: ^0.7.0
+  http: ^1.7.0
   intl: ^0.20.3
   material_ui: ^1.5.0
   shared_preferences: ^2.5.5
@@ -31,6 +32,7 @@ dependencies:
   super_backend:
     path: ../super_backend
   uuid: ^4.6.0
+  web: ^1.1.2
   yaml: ^3.1.4
   flutter_js: ^0.8.7
   pdf: ^3.13.1

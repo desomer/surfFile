@@ -11,9 +11,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:flutter_js/flutter_js.dart';
 
 import '../../models/json_text_binding.dart';
+import '../platform/js_engine_adapter.dart';
 import 'calculated_attribute.dart';
 
 /// Interface d'évaluation d'une formule JavaScript pour un attribut calculé.
@@ -125,16 +125,19 @@ typedef _CtxReadRequest = ({
   Object? defaultValue,
 });
 
-/// Évaluateur QuickJS embarqué s'appuyant sur `flutter_js` ([QuickJsRuntime2]).
+/// Évaluateur JavaScript embarqué (QuickJS via `flutter_js` sur VM/Desktop,
+/// moteur JS natif du navigateur via `dart:js_interop` sur Web/WASM).
 class QuickJsCalculatedEvaluator
     implements JsCalculatedEvaluator, JsRepositoryRichActionEvaluator {
-  /// Crée un évaluateur QuickJS ; [runtimeFactory] permet d'injecter un
+  /// Crée un évaluateur JavaScript ; [runtimeFactory] permet d'injecter un
   /// runtime personnalisé dans les tests.
   QuickJsCalculatedEvaluator({JavascriptRuntime Function()? runtimeFactory})
-    : _runtimeFactory = runtimeFactory ?? (() => QuickJsRuntime2());
+    : _runtimeFactory = runtimeFactory == null
+          ? createDefaultJsEngineRuntime
+          : (() => FlutterJsEngineRuntime(runtimeFactory()));
 
-  final JavascriptRuntime Function() _runtimeFactory;
-  JavascriptRuntime? _runtime;
+  final JsEngineRuntime Function() _runtimeFactory;
+  JsEngineRuntime? _runtime;
   bool _bootstrapped = false;
   bool _disposed = false;
 
@@ -642,7 +645,7 @@ class QuickJsCalculatedEvaluator
 })();
 ''';
 
-  JavascriptRuntime _ensureRuntime() {
+  JsEngineRuntime _ensureRuntime() {
     if (_disposed) {
       throw const FormatException('Le runtime JavaScript est fermé.');
     }
@@ -709,7 +712,7 @@ class QuickJsCalculatedEvaluator
   }
 
   void _ensureRootUploaded(
-    JavascriptRuntime runtime,
+    JsEngineRuntime runtime,
     String docKey,
     Object? rootData,
   ) {

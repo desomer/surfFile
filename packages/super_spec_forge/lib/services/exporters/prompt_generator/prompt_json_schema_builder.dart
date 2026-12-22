@@ -158,7 +158,11 @@ abstract final class PromptJsonSchemaBuilder {
         ? Map<String, Object?>.from(rawProps.cast<String, Object?>())
         : <String, Object?>{};
 
-    for (final attr in obj.attributes) {
+    final effectiveAttrs = SpecSuperDesignerExporter.resolveEffectiveAttributes(
+      project,
+      obj,
+    );
+    for (final attr in effectiveAttrs) {
       baseProps[attr.name] = _attributeWithResolvedRefs(
         project: project,
         attr: attr,
@@ -185,7 +189,7 @@ abstract final class PromptJsonSchemaBuilder {
   }) {
     if (attr.type == BusinessAttributeType.object && attr.children.isNotEmpty) {
       final childProps = <String, Object?>{};
-      final childRequired = <String>[];
+      final childRequired = <String>{};
       for (final child in attr.children) {
         childProps[child.name] = _attributeWithResolvedRefs(
           project: project,
@@ -196,13 +200,18 @@ abstract final class PromptJsonSchemaBuilder {
           valueObjects: valueObjects,
           valueObjectScopes: valueObjectScopes,
         );
-        if (child.required) childRequired.add(child.name);
+        if (child.required) {
+          childRequired.add(child.name);
+        } else {
+          childRequired.remove(child.name);
+        }
       }
       final objectSchema = <String, Object?>{
         'type': 'object',
         if (attr.description.isNotEmpty) 'description': attr.description,
         if (strictObjects) 'additionalProperties': false,
-        if (childRequired.isNotEmpty) 'required': childRequired,
+        if (childRequired.isNotEmpty)
+          'required': childRequired.toList(growable: false),
         'properties': childProps,
       };
       return _finalizeArrayAndConstraints(

@@ -3108,7 +3108,9 @@ class SpecProjectStore {
     final cdcMap = await cdcFuture;
     final eventStorming = await eventStormingFuture;
     final impactAnalysisMap = await impactAnalysisFuture;
-    final businessObjects = await objectsFuture;
+    final businessObjects = BusinessObjectSpec.normalizeList(
+      await objectsFuture,
+    );
     final exampleMappings = await exampleMapsFuture;
     final businessRules = await rulesFuture;
     final issuesMap = await issuesFuture;

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:super_container_layout/super_container_layout.dart'
+    show JsonSchemaValidator;
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
@@ -196,14 +198,6 @@ Map<String, String> _sampleMultiFiles() => <String, String>{
             'type': 'ref',
             'referenceObject': 'OrderLine',
             'isArray': true,
-            'required': true,
-          },
-        ],
-        'relations': <Object?>[
-          <String, Object?>{
-            'name': 'lines',
-            'targetObject': 'OrderLine',
-            'cardinality': '1:N',
             'required': true,
           },
         ],
@@ -2171,6 +2165,889 @@ void main() {
         expect(
           imported.catalog.contextDependencies.single.targetSystemId,
           'sys-pubsub',
+        );
+      },
+    );
+
+    test(
+      'prompt corrige l’exemple relations (customer) et inclut les règles d’unicité et de fidélité',
+      () {
+        final prompt = buildReverseDesignBackendPrompt();
+        expect(prompt, contains('"name": "customer"'));
+        expect(prompt, contains('"cardinality": "0:1"'));
+        expect(prompt, contains('"required": false'));
+        expect(prompt, contains('### Règles d\'unicité et de fidélité (bloquantes)'));
+        expect(prompt, contains('Un nom = une seule propriété'));
+        expect(prompt, contains('VÉRIFICATION AVANT DE CONCLURE'));
+        expect(
+          prompt,
+          isNot(contains('"description": "Composition des lignes de la commande"')),
+        );
+      },
+    );
+
+    test(
+      'normalise attribut et relation identiques à l’import (avertissement + schéma JSON valide sans doublon required)',
+      () {
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'index.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.index',
+              'schemaVersion': '1.0',
+              'audit': <String, Object?>{
+                'repository': 'convergence-api',
+                'suggestedDomainName': 'Convergence',
+                'suggestedDomainCode': 'convergence',
+              },
+            }),
+            'models-contracts.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.models_contracts',
+              'schemaVersion': '1.0',
+              'contracts': <Object?>[
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'part',
+                  'technicalName': 'ConvergenceSessionMetadataData',
+                  'title': 'Métadonnées session',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'source',
+                      'type': 'string',
+                      'required': true,
+                    },
+                  ],
+                },
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'model',
+                  'technicalName': 'ConvergenceSessionData',
+                  'title': 'Données de session',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'id',
+                      'type': 'uuid',
+                      'required': true,
+                    },
+                    <String, Object?>{
+                      'name': 'metadata',
+                      'type': 'ref',
+                      'referenceObject': 'ConvergenceSessionMetadataData',
+                      'required': true,
+                    },
+                  ],
+                  'relations': <Object?>[
+                    <String, Object?>{
+                      'name': 'metadata',
+                      'targetObject': 'ConvergenceSessionMetadataData',
+                      'cardinality': '1:1',
+                      'required': true,
+                    },
+                  ],
+                },
+              ],
+            }),
+          },
+        );
+
+        expect(bundle.validationReport.hasErrors, isFalse);
+        expect(
+          bundle.warnings,
+          contains(
+            contains('Relation redondante fusionnée avec l\'attribut'),
+          ),
+        );
+        final sessionContract = bundle.contracts.firstWhere(
+          (c) => c.technicalName == 'ConvergenceSessionData',
+        );
+        expect(sessionContract.object.relations, isEmpty);
+
+        final merged = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(),
+        );
+        final domain = merged.catalog.domains.single;
+        final contracts = domain.contracts!;
+        final entry = contracts.groups
+            .expand((g) => g.children)
+            .firstWhere(
+              (n) =>
+                  DomainContracts.technicalNameOf(n) ==
+                  'ConvergenceSessionData',
+            );
+        final otherEntries = [
+          for (final MapEntry(:key, value: tech)
+              in contracts.referenceTargetsOf(entry).entries)
+            if (contracts.entryById(key) case final other?)
+              contracts.objectFor(other).copyWith(technicalName: tech),
+        ];
+        final project = SpecForgeProject(
+          id: 'p_conv',
+          name: 'Convergence',
+          initialIdea: '',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+          businessObjects: [contracts.objectFor(entry), ...otherEntries],
+        );
+        final preview = SpecSuperDesignerExporter.buildRepositoryPreview(
+          project,
+          contracts.objectFor(entry),
+        );
+        JsonSchemaValidator.validateSchemaDefinition(preview.schema);
+        expect(
+          JsonSchemaValidator.validate(preview.seed, preview.schema).isValid,
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'rejette attribut et relation de même nom mais de cibles différentes avec chemin explicite',
+      () {
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'index.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.index',
+              'schemaVersion': '1.0',
+            }),
+            'models-contracts.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.models_contracts',
+              'schemaVersion': '1.0',
+              'contracts': <Object?>[
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'part',
+                  'technicalName': 'TargetA',
+                  'title': 'Target A',
+                },
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'part',
+                  'technicalName': 'TargetB',
+                  'title': 'Target B',
+                },
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'model',
+                  'technicalName': 'ConflictModel',
+                  'title': 'Modèle en conflit',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'metadata',
+                      'type': 'ref',
+                      'referenceObject': 'TargetA',
+                      'required': true,
+                    },
+                  ],
+                  'relations': <Object?>[
+                    <String, Object?>{
+                      'name': 'metadata',
+                      'targetObject': 'TargetB',
+                      'cardinality': '1:1',
+                      'required': false,
+                    },
+                  ],
+                },
+              ],
+            }),
+          },
+        );
+
+        expect(bundle.validationReport.hasErrors, isTrue);
+        expect(
+          bundle.validationReport.errors.any(
+            (e) =>
+                e.path == 'models-contracts.json#/contracts[2]/relations' &&
+                e.message.contains('cibles différentes'),
+          ),
+          isTrue,
+        );
+        expect(
+          () => ReverseDesignBackendImporter.mergeIntoCatalog(
+            existing: DomainCatalog.empty,
+            bundle: bundle,
+            options: const ReverseDesignBackendImportOptions(),
+          ),
+          throwsA(isA<FormatException>()),
+        );
+      },
+    );
+
+    test(
+      'reconstitue les champs hérités (extends) avec priorité enfant dans l’exportateur',
+      () {
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'index.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.index',
+              'schemaVersion': '1.0',
+              'audit': <String, Object?>{
+                'repository': 'inheritance-api',
+                'suggestedDomainName': 'Héritage',
+                'suggestedDomainCode': 'inheritance',
+              },
+            }),
+            'models-contracts.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.models_contracts',
+              'schemaVersion': '1.0',
+              'contracts': <Object?>[
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'part',
+                  'technicalName': 'BaseEntity',
+                  'title': 'Entité de base',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'id',
+                      'type': 'uuid',
+                      'required': true,
+                    },
+                    <String, Object?>{
+                      'name': 'label',
+                      'type': 'string',
+                      'required': false,
+                    },
+                  ],
+                },
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'model',
+                  'technicalName': 'ChildEntity',
+                  'title': 'Entité enfant',
+                  'extends': 'BaseEntity',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'label',
+                      'type': 'string',
+                      'required': true,
+                    },
+                    <String, Object?>{
+                      'name': 'code',
+                      'type': 'string',
+                      'required': true,
+                    },
+                  ],
+                },
+              ],
+            }),
+          },
+        );
+
+        final merged = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(),
+          strictReferences: true,
+        );
+        final contracts = merged.catalog.domains.single.contracts!;
+        final childNode = contracts.groups
+            .expand((g) => g.children)
+            .firstWhere(
+              (n) => DomainContracts.technicalNameOf(n) == 'ChildEntity',
+            );
+        final baseNode = contracts.groups
+            .expand((g) => g.children)
+            .firstWhere(
+              (n) => DomainContracts.technicalNameOf(n) == 'BaseEntity',
+            );
+
+        final childObj = contracts.objectFor(childNode);
+        final baseObj = contracts.objectFor(baseNode);
+        final project = SpecForgeProject(
+          id: 'p_inh',
+          name: 'Héritage',
+          initialIdea: '',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+          businessObjects: [childObj, baseObj],
+        );
+
+        final preview = SpecSuperDesignerExporter.buildRepositoryPreview(
+          project,
+          childObj,
+        );
+        final itemSchema =
+            ((preview.schema['properties']! as Map)['child_entities']!
+                    as Map)['items']!
+                as Map<String, Object?>;
+        final props = itemSchema['properties']! as Map<String, Object?>;
+        final req = (itemSchema['required']! as List).cast<String>();
+
+        expect(props.keys, containsAll(<String>['id', 'label', 'code']));
+        // 'label' hérité en optionnel est surchargé en requis par l'enfant sans doublon.
+        expect(req, equals(<String>['id', 'label', 'code']));
+        JsonSchemaValidator.validateSchemaDefinition(preview.schema);
+        expect(
+          JsonSchemaValidator.validate(preview.seed, preview.schema).isValid,
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'supporte un tableau racine DSL (200: Type[]! et body: Type[]!) en import et export OpenAPI',
+      () {
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'index.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.index',
+              'schemaVersion': '1.0',
+              'audit': <String, Object?>{
+                'repository': 'batch-api',
+                'suggestedDomainName': 'Batch',
+                'suggestedDomainCode': 'batch',
+              },
+            }),
+            'models-contracts.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.models_contracts',
+              'schemaVersion': '1.0',
+              'contracts': <Object?>[
+                <String, Object?>{
+                  'group': 'dto',
+                  'contractType': 'xlistitemdto',
+                  'technicalName': 'BatchOrderItemDto',
+                  'title': 'Ligne de lot',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'id',
+                      'type': 'uuid',
+                      'required': true,
+                    },
+                  ],
+                },
+              ],
+            }),
+            'inbound-endpoints.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.inbound_endpoints',
+              'schemaVersion': '1.0',
+              'endpoints': <Object?>[
+                <String, Object?>{
+                  'group': 'orders',
+                  'method': 'POST',
+                  'path': '/api/v1/orders/batch',
+                  'title': 'Créer un lot de commandes',
+                  'operationId': 'createOrdersBatch',
+                  'security': 'bearerAuth',
+                  'requestSource':
+                      'path:\nquery:\nheader:\ncookie:\nbody: BatchOrderItemDto[]!\n',
+                  'responsesSource': '200: BatchOrderItemDto[]!\n',
+                },
+              ],
+            }),
+          },
+        );
+
+        expect(bundle.validationReport.hasErrors, isFalse);
+        final merged = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(),
+          strictReferences: true,
+        );
+        final domain = merged.catalog.domains.single;
+        final inbound = domain.inboundEndpoints!;
+        final ep = inbound.endpoints.single;
+        final details = inbound.detailsFor(ep.id);
+        final externalTypes = <String>{'BatchOrderItemDto'};
+        final openApi = EndpointOpenApiExporter.buildDocument(
+          endpoint: ep,
+          details: details,
+          requestSections: Yaml2JsonSchemasParser(
+            externalTypes: externalTypes,
+          ).parse(details.requestSource),
+          responseSections: Yaml2JsonSchemasParser(
+            externalTypes: externalTypes,
+          ).parse(details.responsesSource),
+          domain: domain,
+        );
+
+        final paths = openApi['paths']! as Map<String, Object?>;
+        final postOp =
+            (paths['/api/v1/orders/batch']! as Map<String, Object?>)['post']!
+                as Map<String, Object?>;
+        final reqSchema =
+            ((((postOp['requestBody']! as Map)['content']!
+                        as Map)['application/json']!
+                    as Map)['schema']!
+                as Map);
+        expect(reqSchema['type'], 'array');
+        expect(
+          (reqSchema['items']! as Map)[r'$ref'],
+          '#/components/schemas/BatchOrderItemDto',
+        );
+        final res200Schema =
+            (((((postOp['responses']! as Map)['200']! as Map)['content']!
+                        as Map)['application/json']!
+                    as Map)['schema']!
+                as Map);
+        expect(res200Schema['type'], 'array');
+        expect(
+          (res200Schema['items']! as Map)[r'$ref'],
+          '#/components/schemas/BatchOrderItemDto',
+        );
+      },
+    );
+
+    test(
+      'remplace au réimport par technicalName et supprime les anciennes relations absentes du nouveau fichier',
+      () {
+        final firstFiles = <String, String>{
+          'index.json': jsonEncode(<String, Object?>{
+            'format': 'super_spec_forge.reverse_design_backend.index',
+            'schemaVersion': '1.0',
+            'audit': <String, Object?>{
+              'repository': 'reimport-api',
+              'suggestedDomainName': 'Réimport',
+              'suggestedDomainCode': 'reimport',
+            },
+          }),
+          'models-contracts.json': jsonEncode(<String, Object?>{
+            'format': 'super_spec_forge.reverse_design_backend.models_contracts',
+            'schemaVersion': '1.0',
+            'contracts': <Object?>[
+              <String, Object?>{
+                'group': 'models',
+                'contractType': 'part',
+                'technicalName': 'Customer',
+                'title': 'Client',
+              },
+              <String, Object?>{
+                'group': 'models',
+                'contractType': 'part',
+                'technicalName': 'LegacyMeta',
+                'title': 'Ancienne méta',
+              },
+              <String, Object?>{
+                'group': 'models',
+                'contractType': 'model',
+                'technicalName': 'SessionOrder',
+                'title': 'Commande session',
+                'attributes': <Object?>[
+                  <String, Object?>{
+                    'name': 'id',
+                    'type': 'uuid',
+                    'required': true,
+                  },
+                ],
+                'relations': <Object?>[
+                  <String, Object?>{
+                    'name': 'customer',
+                    'targetObject': 'Customer',
+                    'cardinality': '0:1',
+                    'required': false,
+                  },
+                  <String, Object?>{
+                    'name': 'legacyMeta',
+                    'targetObject': 'LegacyMeta',
+                    'cardinality': '1:1',
+                    'required': false,
+                  },
+                ],
+              },
+            ],
+          }),
+        };
+
+        final firstBundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          firstFiles,
+        );
+        final firstImport = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: firstBundle,
+          options: const ReverseDesignBackendImportOptions(),
+        );
+        final domainId = firstImport.domainId;
+        var contracts = firstImport.catalog.domains.single.contracts!;
+        var sessionNode = contracts.groups
+            .expand((g) => g.children)
+            .firstWhere(
+              (n) => DomainContracts.technicalNameOf(n) == 'SessionOrder',
+            );
+        expect(contracts.objectFor(sessionNode).relations, hasLength(2));
+
+        // Deuxième import : `legacyMeta` a été retirée, seule `customer` subsiste.
+        final secondFiles = <String, String>{
+          ...firstFiles,
+          'models-contracts.json': jsonEncode(<String, Object?>{
+            'format': 'super_spec_forge.reverse_design_backend.models_contracts',
+            'schemaVersion': '1.0',
+            'contracts': <Object?>[
+              <String, Object?>{
+                'group': 'models',
+                'contractType': 'part',
+                'technicalName': 'Customer',
+                'title': 'Client',
+              },
+              <String, Object?>{
+                'group': 'models',
+                'contractType': 'model',
+                'technicalName': 'SessionOrder',
+                'title': 'Commande session',
+                'attributes': <Object?>[
+                  <String, Object?>{
+                    'name': 'id',
+                    'type': 'uuid',
+                    'required': true,
+                  },
+                ],
+                'relations': <Object?>[
+                  <String, Object?>{
+                    'name': 'customer',
+                    'targetObject': 'Customer',
+                    'cardinality': '0:1',
+                    'required': false,
+                  },
+                ],
+              },
+            ],
+          }),
+        };
+        final secondBundle =
+            ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(secondFiles);
+        final secondImport = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: firstImport.catalog,
+          bundle: secondBundle,
+          options: ReverseDesignBackendImportOptions(
+            targetDomainId: domainId,
+            conflictStrategy: ReverseDesignConflictStrategy.smartMerge,
+          ),
+        );
+
+        contracts = secondImport.catalog.domains.single.contracts!;
+        sessionNode = contracts.groups
+            .expand((g) => g.children)
+            .firstWhere(
+              (n) => DomainContracts.technicalNameOf(n) == 'SessionOrder',
+            );
+        final relNames = contracts
+            .objectFor(sessionNode)
+            .relations
+            .map((r) => r.name)
+            .toList();
+        expect(relNames, equals(<String>['customer']));
+      },
+    );
+
+    test(
+      'valide avant d’enregistrer et collecte toutes les erreurs d’un coup avec leur chemin (schemaVersion, doublons, références, héritage circulaire, clés inconnues, manifest.counts)',
+      () {
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'index.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.index',
+              'schemaVersion': '2.0',
+              'unexpectedRootKey': true,
+              'manifest': <String, Object?>{
+                'modelsContractsFile': 'models-contracts.json',
+                'counts': <String, Object?>{
+                  'contracts': 99,
+                },
+              },
+            }),
+            'models-contracts.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.models_contracts',
+              'schemaVersion': '1.0',
+              'contracts': <Object?>[
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'model',
+                  'technicalName': 'CycleA',
+                  'title': 'Cycle A',
+                  'extends': 'CycleB',
+                  'unknownContractKey': 'x',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'dupAttr',
+                      'type': 'string',
+                    },
+                    <String, Object?>{
+                      'name': 'dupAttr',
+                      'type': 'int',
+                    },
+                    <String, Object?>{
+                      'name': 'missingRef',
+                      'type': 'ref',
+                      'referenceObject': 'GhostModel',
+                    },
+                  ],
+                },
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'model',
+                  'technicalName': 'CycleB',
+                  'title': 'Cycle B',
+                  'extends': 'CycleA',
+                },
+              ],
+            }),
+          },
+        );
+
+        final report = ReverseDesignBackendImporter.validateForImport(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(),
+          strictReferences: true,
+        );
+
+        expect(report.hasErrors, isTrue);
+        final formatted = report.formatAllErrors();
+        expect(formatted, contains('index.json#/schemaVersion'));
+        expect(formatted, contains('index.json#/unexpectedRootKey'));
+        expect(formatted, contains('index.json#/manifest/counts/contracts'));
+        expect(
+          formatted,
+          contains('models-contracts.json#/contracts[0]/unknownContractKey'),
+        );
+        expect(
+          formatted,
+          contains('models-contracts.json#/contracts[0]/attributes[1]/name'),
+        );
+        expect(
+          formatted,
+          contains(
+            'models-contracts.json#/contracts[0]/attributes[2]/referenceObject',
+          ),
+        );
+        expect(
+          formatted,
+          contains('models-contracts.json#/contracts[0]/extends'),
+        );
+      },
+    );
+
+    testWidgets(
+      'ReverseDesignBackendView affiche toutes les erreurs de validation d’un coup et bloque l’import',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 950));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(),
+        );
+        addTearDown(controller.dispose);
+
+        final invalidBundle =
+            ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+              <String, String>{
+                'index.json': jsonEncode(<String, Object?>{
+                  'format': 'super_spec_forge.reverse_design_backend.index',
+                  'schemaVersion': '9.9',
+                  'audit': <String, Object?>{
+                    'repository': 'bad-api',
+                    'suggestedDomainName': 'Bad',
+                    'suggestedDomainCode': 'bad',
+                  },
+                }),
+                'models-contracts.json': jsonEncode(<String, Object?>{
+                  'format':
+                      'super_spec_forge.reverse_design_backend.models_contracts',
+                  'schemaVersion': '1.0',
+                  'contracts': <Object?>[
+                    <String, Object?>{
+                      'group': 'models',
+                      'contractType': 'model',
+                      'technicalName': 'BadModel',
+                      'title': 'Bad',
+                      'attributes': <Object?>[
+                        <String, Object?>{
+                          'name': 'refField',
+                          'type': 'ref',
+                          'referenceObject': 'MissingTarget',
+                        },
+                      ],
+                    },
+                  ],
+                }),
+              },
+            );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ReverseDesignBackendView(
+                controller: controller,
+                initialBundle: invalidBundle,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final nextToImport = find.byKey(
+          const ValueKey('reverse-design-backend-next-to-import'),
+        );
+        await tester.ensureVisible(nextToImport);
+        await tester.tap(nextToImport);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('reverse-design-backend-validation-errors')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('index.json#/schemaVersion'), findsOneWidget);
+
+        final nextToTarget = find.byKey(
+          const ValueKey('reverse-design-backend-next-to-target'),
+        );
+        await tester.ensureVisible(nextToTarget);
+        await tester.tap(nextToTarget);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('reverse-design-backend-validation-errors')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            'models-contracts.json#/contracts[0]/attributes[0]/referenceObject',
+          ),
+          findsOneWidget,
+        );
+
+        final executeImport = find.byKey(
+          const ValueKey('reverse-design-backend-execute-import'),
+        );
+        await tester.ensureVisible(executeImport);
+        await tester.tap(executeImport);
+        await tester.pumpAndSettle();
+
+        expect(controller.domainCatalog.domains, isEmpty);
+        expect(find.textContaining('Validation échouée'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'nettoie un contrat existant (ConvergenceSessionData) au chargement et ContractEntryView ne plante jamais dans build() si le schéma est invalide',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        // 1. Contrat legacy déjà enregistré contenant attribut `metadata` + relation redondante `metadata`.
+        final rawContractsJson = DomainContracts.empty
+            .patch('models:\n  ConvergenceSessionMetadataData: part\n  ConvergenceSessionData: model\n')
+            .toJson();
+        final nodes = rawContractsJson['nodes']! as List<Object?>;
+        final modelsGroup = nodes.first! as Map<String, Object?>;
+        final children = modelsGroup['children']! as List<Object?>;
+        final convEntryMap = children
+            .cast<Map<String, Object?>>()
+            .firstWhere((n) => n['name'] == 'ConvergenceSessionData');
+        final convId = convEntryMap['id']! as String;
+
+        rawContractsJson['objects'] = <String, Object?>{
+          convId: <String, Object?>{
+            'id': convId,
+            'name': 'ConvergenceSessionData',
+            'technicalName': 'ConvergenceSessionData',
+            'aggregateRoot': true,
+            'attributes': <Object?>[
+              <String, Object?>{
+                'id': 'attr_988667341',
+                'name': 'metadata',
+                'type': 'reference',
+                'required': true,
+                'referenceObjectId': 'obj_convergencesessionmetadatadata',
+              },
+            ],
+            'relations': <Object?>[
+              <String, Object?>{
+                'id': 'rel_convergencesessiondata_0',
+                'name': 'metadata',
+                'targetObjectId': 'ConvergenceSessionMetadataData',
+                'cardinality': 'oneToOne',
+                'required': true,
+              },
+            ],
+          },
+        };
+
+        final cleanedContracts = DomainContracts.fromJson(rawContractsJson);
+        final convNode = cleanedContracts.entryById(convId)!;
+        expect(cleanedContracts.objectFor(convNode).relations, isEmpty);
+
+        // 2. ContractEntryView rend l'onglet Repository proprement sur le contrat nettoyé.
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(
+          DomainCatalog(
+            domains: <FunctionalDomain>[
+              FunctionalDomain(
+                id: 'dom_conv',
+                domainCode: 'convergence',
+                name: 'Convergence',
+                contracts: cleanedContracts,
+              ),
+            ],
+          ),
+        );
+        controller.setActiveDesignDomainId('dom_conv');
+
+        final liveContracts = controller.domainCatalog.domains.single.contracts!;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ContractEntryView(
+                controller: controller,
+                domainId: 'dom_conv',
+                document: liveContracts,
+                entry: liveContracts.entryById(convId)!,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Repository'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('contract-model-schema-viewer')),
+          findsOneWidget,
+        );
+
+        // 3. Même si la génération de schéma échoue, ContractEntryView ne plante pas dans build()
+        // et affiche un message d'erreur explicite dans l'onglet Repository.
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ContractEntryView(
+                key: const ValueKey('broken-schema-contract-view'),
+                controller: controller,
+                domainId: 'dom_conv',
+                document: liveContracts,
+                entry: liveContracts.entryById(convId)!,
+                repositoryPreviewBuilder: (_, _) => throw const FormatException(
+                  'Clé requise dupliquée « metadata » à « #/properties/convergence_session_datas/items/required ».',
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Repository'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('contract-model-schema-error')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Impossible de générer le schéma Repository'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Clé requise dupliquée « metadata »'),
+          findsOneWidget,
         );
       },
     );

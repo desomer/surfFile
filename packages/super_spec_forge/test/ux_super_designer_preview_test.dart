@@ -1069,4 +1069,102 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'UxSuperDesignerPreviewDialog fullscreen button expands beyond DialogTheme maxWidth to full viewport and toggles back cleanly',
+    (tester) async {
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      Future<void> pumpReal(Future<void> Function() action) async {
+        await tester.runAsync(() async {
+          await action();
+          for (var i = 0; i < 20; i++) {
+            await tester.pump();
+            await Future<void>.delayed(const Duration(milliseconds: 40));
+          }
+        });
+        await tester.pumpAndSettle();
+      }
+
+      final wsDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}ws_fullscreen',
+      );
+      final project = _buildSampleUxProject();
+      final ordersScreen = project.uxSpec.screens.last;
+
+      await pumpReal(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(
+              useMaterial3: true,
+              dialogTheme: const DialogThemeData(
+                insetPadding: EdgeInsets.all(20),
+                constraints: BoxConstraints(maxWidth: 1440),
+              ),
+            ),
+            home: Scaffold(
+              body: UxSuperDesignerPreviewDialog(
+                workspaceRoot: wsDir,
+                project: project,
+                screen: ordersScreen,
+              ),
+            ),
+          ),
+        );
+      });
+
+      final closeBtn = find.byKey(const ValueKey('ux-preview-close-btn'));
+      final fullscreenBtn = find.byKey(
+        const ValueKey('ux-preview-fullscreen-btn'),
+      );
+      final dialogContentFinder = find.descendant(
+        of: find.byKey(const ValueKey('ux-super-designer-preview-dialog')),
+        matching: find.byType(SizedBox),
+      );
+      expect(closeBtn, findsOneWidget);
+      expect(fullscreenBtn, findsOneWidget);
+      expect(find.byIcon(Icons.fullscreen_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.fullscreen_exit_rounded), findsNothing);
+      expect(
+        tester.getTopLeft(fullscreenBtn).dx,
+        greaterThan(tester.getTopLeft(closeBtn).dx),
+      );
+
+      final initialSize = tester.getSize(dialogContentFinder.first);
+      expect(initialSize.width, lessThanOrEqualTo(1440));
+      expect(initialSize.height, lessThan(1080));
+      final initialAppKey = tester
+          .widget<SuperDesignerApp>(find.byType(SuperDesignerApp))
+          .key;
+
+      // Enter fullscreen
+      await tester.tap(fullscreenBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.fullscreen_exit_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.fullscreen_rounded), findsNothing);
+      final fullscreenSize = tester.getSize(dialogContentFinder.first);
+      expect(fullscreenSize, const Size(1920, 1080));
+      expect(
+        tester.widget<SuperDesignerApp>(find.byType(SuperDesignerApp)).key,
+        initialAppKey,
+      );
+
+      // Exit fullscreen
+      await tester.tap(fullscreenBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.fullscreen_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.fullscreen_exit_rounded), findsNothing);
+      final restoredSize = tester.getSize(dialogContentFinder.first);
+      expect(restoredSize, initialSize);
+
+      await pumpReal(() async {
+        await tester.tap(closeBtn);
+      });
+    },
+  );
 }

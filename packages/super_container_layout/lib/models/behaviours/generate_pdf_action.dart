@@ -6,12 +6,13 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/editor_page_config.dart';
 import '../../services/pdf/a4_pdf_generator.dart';
+import '../../services/platform/pdf_web_download.dart';
+import '../../services/platform/platform_io.dart';
 import '../../widgets/appearance/appearance_scope.dart';
 import '../../widgets/components/a4_document_page.dart';
 import '../component_behavior.dart';
@@ -127,6 +128,11 @@ class GeneratePdfAction extends BehaviorAction {
         fileNameOverride: fileName,
       );
       if (!context.mounted) return;
+      if (isWebPdfDownloadSupported) {
+        triggerWebPdfDownload(result.bytes, result.fileName);
+        _showMessage(context, 'PDF téléchargé : ${result.fileName}');
+        return;
+      }
       switch (outputMode) {
         case PdfOutputMode.exportDialog:
           final savedPath = await showDialog<String>(
