@@ -9,12 +9,16 @@ import '../../models/cost/cost_forge_spec.dart';
 import '../../models/cost/cost_forge_stage.dart';
 import '../../models/cost/cost_wbs_item_spec.dart';
 import '../../models/enterprise_rate_card.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/cost_calculator.dart';
 import '../../services/cost_project_aggregator.dart';
 import '../../services/exporters/wbs_work_dossier_exporter.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import 'cost_calculation_help_dialog.dart';
 import 'cost_scope_widgets.dart';
@@ -48,6 +52,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
   CostScopeFilter _scopeFilter = CostScopeFilter.fullTarget;
   CostDiscipline? _disciplineFilter;
   String? _featureFilterId;
+  bool _onlyPendingModeration = false;
   String _search = '';
 
   @override
@@ -90,7 +95,21 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
     final colors = theme.colorScheme;
 
     final query = _search.trim().toLowerCase();
+    final moderation = projectPrunedModeration(rawProject);
+    final effectiveOnlyPending =
+        _onlyPendingModeration &&
+        moderation.pendingCountForKinds(
+              ProjectWizardModerationTracker.costWbsKinds,
+            ) >
+            0;
     final filtered = spec.wbsItems.where((item) {
+      if (effectiveOnlyPending &&
+          !moderation.hasPendingFor(
+            ReverseSpecArtifactKind.costWbsItem,
+            item.id,
+          )) {
+        return false;
+      }
       if (!_scopeFilter.includes(item.priority)) return false;
       if (_disciplineFilter != null && item.discipline != _disciplineFilter) {
         return false;
@@ -328,6 +347,14 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
             ],
           ),
         ),
+        ProjectModerationBanner(
+          bannerKey: const ValueKey('cost-wbs-moderation-banner'),
+          controller: widget.controller,
+          kinds: ProjectWizardModerationTracker.costWbsKinds,
+          onlyPendingFilter: effectiveOnlyPending,
+          onToggleOnlyPending: (v) =>
+              setState(() => _onlyPendingModeration = v),
+        ),
         const Divider(height: 1),
             ],
           ),
@@ -408,9 +435,25 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
         item.qaFeatureIds.length +
         item.tddSuiteIds.length;
 
+    final moderation = projectPrunedModeration(rawProject);
+    final modStyle = moderationCardDecoration(
+      moderation.entryFor(ReverseSpecArtifactKind.costWbsItem, item.id),
+      colors,
+    );
+
     return Card(
       key: ValueKey('cost-wbs-card-${item.id}'),
       margin: EdgeInsets.zero,
+      color: modStyle.cardBg,
+      shape: modStyle.cardBorder != null
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: modStyle.cardBorder!,
+                width: modStyle.borderWidth,
+              ),
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Column(
@@ -443,6 +486,12 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
+                    ),
+                    ProjectModerationBadge(
+                      controller: widget.controller,
+                      kind: ReverseSpecArtifactKind.costWbsItem,
+                      artifactId: item.id,
+                      registry: moderation,
                     ),
                   ],
                 ),

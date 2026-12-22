@@ -21,6 +21,7 @@ import '../../../models/state_machines/state_machine_models.dart';
 import '../../../models/super_action_config.dart';
 import '../../../models/super_value_config.dart';
 import '../../../theme/appearance.dart';
+import '../ai/vibe_chat_widgets.dart';
 import 'statechart_auto_layout.dart';
 
 /// Signature injectable d'un générateur de réponse IA pour [StatechartAiChatPane].
@@ -30,6 +31,293 @@ typedef StatechartAiGenerator =
       String? systemInstruction,
       String? staticGuide,
     });
+
+/// Signature injectable d'un flux SSE supportant le function calling pour
+/// [StatechartAiChatPane].
+typedef StatechartAiStreamGenerator =
+    Stream<GeminiStreamEvent> Function(
+      String prompt, {
+      String? systemInstruction,
+      String? staticGuide,
+      List<VibeToolDeclaration> tools,
+      List<Map<String, Object?>>? conversationContents,
+      bool enforceJsonResponse,
+    });
+
+/// Registre d'outils lecture seule exposés au Chat IA du Studio d'états
+/// ([StatechartAiChatPane]) pour explorer pages, routes, composants,
+/// comportements, machines à états et diagnostics.
+abstract final class StatechartAiToolRegistry {
+  /// Guide textuel concis injecté dans le guide statique du Studio d'états.
+  static String toolsGuide() => const [
+    'OUTILS D’INTROSPECTION LECTURE SEULE DISPONIBLES :',
+    '1. `list_app_pages_and_routes` : liste toutes les pages, routes, shells et `routeGuards` associés.',
+    '2. `list_app_components_and_behaviors` : liste/filtre les composants de l’apparence (`query`, `componentType`, `onlyWithBehaviors`) avec leurs libellés et `behaviors` courants.',
+    '3. `inspect_state_machine` : lit la définition complète d’une machine à états (`machineId`) ou résume toutes les machines et `routeGuards`.',
+    '4. `get_state_machine_diagnostics` : retourne les diagnostics statiques courants filtrables par `machineId` et `severity`.',
+  ].join('\n');
+
+  /// Déclarations statiques des outils lecture seule.
+  static const List<VibeToolDeclaration> declarations = <VibeToolDeclaration>[
+    VibeToolDeclaration(
+      name: 'list_app_pages_and_routes',
+      description:
+          'Liste toutes les pages et routes de l’application (avec shells et gardes de navigation associés).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle sur le nom, l’identifiant ou la route.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_app_components_and_behaviors',
+      description:
+          'Liste les composants de l’apparence et leurs comportements (`behaviors`) courants.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle sur l’identifiant, le type ou le libellé.',
+          },
+          'componentType': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par type de composant (action, value, indicator…).',
+          },
+          'onlyWithBehaviors': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Ne retourne que les composants portant au moins un behavior.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'inspect_state_machine',
+      description:
+          'Inspecte en détail une machine à états précise (`machineId`) ou liste le résumé de toutes les machines et `routeGuards`.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'machineId': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant d’une machine à états précise.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'get_state_machine_diagnostics',
+      description:
+          'Consulte les diagnostics d’analyse statique des machines à états (états transitoires non bornés, cibles ou gardes invalides).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'machineId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par machineId.',
+          },
+          'severity': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par gravité (error, warning, info).',
+          },
+        },
+      },
+    ),
+  ];
+
+  /// Construit un [VibeAppToolRegistry] connecté au brouillon courant du Studio.
+  static VibeAppToolRegistry build({
+    required Appearance Function() readAppearance,
+    required AppStateMachineCatalog Function() readStateMachines,
+    required Map<String, List<ComponentBehavior>> Function() readBehaviors,
+    required List<StateMachineDiagnostic> Function() readDiagnostics,
+  }) {
+    String norm(String raw) => raw.trim().toLowerCase();
+    final handlers = <String, VibeToolHandler>{
+      'list_app_pages_and_routes': (call) async {
+        final app = readAppearance();
+        final sm = readStateMachines();
+        final query = norm((call.arguments['query'] as String?) ?? '');
+        final pages = <Map<String, Object?>>[
+          <String, Object?>{
+            'id': 'root',
+            'name': 'Racine',
+            'path': '/',
+            'pageType': 'root',
+          },
+          for (final page in app.pageCatalog.pages)
+            <String, Object?>{
+              'id': page.id,
+              'name': page.name,
+              'path': page.path,
+              'pageType': page.pageType.name,
+              if (page.shellId != null) 'shellId': page.shellId,
+            },
+        ].where((p) {
+          if (query.isEmpty) return true;
+          return norm('${p['id']} ${p['name']} ${p['path']}').contains(query);
+        }).toList();
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          data: <String, Object?>{
+            'pagesCount': pages.length,
+            'pages': pages,
+            'routeGuardsCount': sm.routeGuards.length,
+            'routeGuards': [for (final g in sm.routeGuards) g.toJson()],
+          },
+        );
+      },
+      'list_app_components_and_behaviors': (call) async {
+        final app = readAppearance();
+        final behaviorsMap = readBehaviors();
+        final query = norm((call.arguments['query'] as String?) ?? '');
+        final typeFilter = norm(
+          (call.arguments['componentType'] as String?) ?? '',
+        );
+        final onlyWithBehaviors =
+            call.arguments['onlyWithBehaviors'] as bool? ?? false;
+
+        final components = <Map<String, Object?>>[];
+        for (final entry in app.components.entries) {
+          final id = entry.key;
+          final comp = entry.value;
+          final behaviors = behaviorsMap[id] ?? const <ComponentBehavior>[];
+          if (onlyWithBehaviors && behaviors.isEmpty) continue;
+          if (typeFilter.isNotEmpty &&
+              !norm(comp.componentType).contains(typeFilter)) {
+            continue;
+          }
+          final label = comp is SuperActionConfig
+              ? (comp.label.isNotEmpty ? comp.label : comp.tooltip)
+              : (comp is SuperValueConfig
+                    ? (comp.label.isNotEmpty ? comp.label : comp.initialText)
+                    : '');
+          if (query.isNotEmpty &&
+              !norm('$id ${comp.componentType} $label').contains(query)) {
+            continue;
+          }
+          components.add(<String, Object?>{
+            'id': id,
+            'componentType': comp.componentType,
+            if (label.isNotEmpty) 'label': label,
+            'behaviorsCount': behaviors.length,
+            if (behaviors.isNotEmpty)
+              'behaviors': [for (final b in behaviors) b.toCompactJson()],
+          });
+        }
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          data: <String, Object?>{
+            'componentsCount': components.length,
+            'components': components,
+          },
+        );
+      },
+      'inspect_state_machine': (call) async {
+        final sm = readStateMachines();
+        final machineId = (call.arguments['machineId'] as String?)?.trim() ?? '';
+        if (machineId.isNotEmpty) {
+          final found = sm.machines[machineId];
+          if (found == null) {
+            return VibeToolResult.error(
+              callId: call.id,
+              name: call.name,
+              message: 'Machine à états « $machineId » introuvable.',
+            );
+          }
+          return VibeToolResult(
+            callId: call.id,
+            name: call.name,
+            data: <String, Object?>{
+              'machineId': machineId,
+              'machine': found.toCompactJson(),
+              'routeGuards': [
+                for (final g in sm.routeGuards)
+                  if (g.machineId == machineId) g.toJson(),
+              ],
+            },
+          );
+        }
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          data: <String, Object?>{
+            'machinesCount': sm.machines.length,
+            'machines': [
+              for (final e in sm.machines.entries)
+                <String, Object?>{
+                  'id': e.key,
+                  'initial': e.value.initial,
+                  'statesCount': e.value.states.length,
+                  'stateIds': e.value.states.keys.toList(),
+                },
+            ],
+            'routeGuardsCount': sm.routeGuards.length,
+          },
+        );
+      },
+      'get_state_machine_diagnostics': (call) async {
+        final diags = readDiagnostics();
+        final machineFilter = norm(
+          (call.arguments['machineId'] as String?) ?? '',
+        );
+        final sevFilter = norm((call.arguments['severity'] as String?) ?? '');
+        final matched = <Map<String, Object?>>[
+          for (final d in diags)
+            if ((machineFilter.isEmpty ||
+                    norm(d.machineId) == machineFilter) &&
+                (sevFilter.isEmpty || norm(d.severity.name) == sevFilter))
+              <String, Object?>{
+                'severity': d.severity.name,
+                'machineId': d.machineId,
+                if (d.stateId != null) 'stateId': d.stateId,
+                'code': d.code,
+                'message': d.message,
+              },
+        ];
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          data: <String, Object?>{
+            'diagnosticsCount': matched.length,
+            'diagnostics': matched,
+          },
+        );
+      },
+    };
+
+    return VibeAppToolRegistry([
+      for (final decl in declarations)
+        VibeRegisteredTool(declaration: decl, handler: handlers[decl.name]!),
+    ]);
+  }
+
+  /// Formate un résumé court pour [VibeToolTrace].
+  static String summarizeResult(VibeToolCall call, VibeToolResult result) {
+    if (result.isError) {
+      return (result.data['error'] as String?) ?? 'Erreur';
+    }
+    return switch (call.name) {
+      'list_app_pages_and_routes' =>
+        '${result.data['pagesCount'] ?? 0} page(s), ${result.data['routeGuardsCount'] ?? 0} garde(s)',
+      'list_app_components_and_behaviors' =>
+        '${result.data['componentsCount'] ?? 0} composant(s)',
+      'inspect_state_machine' =>
+        result.data['machineId'] != null
+            ? 'Machine ${result.data['machineId']}'
+            : '${result.data['machinesCount'] ?? 0} machine(s)',
+      'get_state_machine_diagnostics' =>
+        '${result.data['diagnosticsCount'] ?? 0} diagnostic(s)',
+      _ => 'OK',
+    };
+  }
+}
 
 /// Patch structuré renvoyé par le Chat IA du Studio d'états.
 @immutable
@@ -64,12 +352,14 @@ class _AiChatMessage {
     required this.isUser,
     required this.text,
     this.badges = const <String>[],
+    this.toolTraces = const <VibeToolTrace>[],
     this.isError = false,
   });
 
   final bool isUser;
   final String text;
   final List<String> badges;
+  final List<VibeToolTrace> toolTraces;
   final bool isError;
 }
 
@@ -84,6 +374,7 @@ class StatechartAiChatPane extends StatefulWidget {
     required this.diagnostics,
     required this.onApplyPatch,
     this.aiGenerator,
+    this.aiStreamGenerator,
     this.onClose,
     super.key,
   });
@@ -106,8 +397,11 @@ class StatechartAiChatPane extends StatefulWidget {
   /// Callback appelée lorsqu'un patch IA valide est prêt à être appliqué au brouillon.
   final ValueChanged<StatechartAiPatchResult> onApplyPatch;
 
-  /// Générateur IA injectable (par défaut [callGemini]).
+  /// Générateur IA injectable (prioritaire s'il est fourni).
   final StatechartAiGenerator? aiGenerator;
+
+  /// Générateur IA streaming injectable supportant le function calling.
+  final StatechartAiStreamGenerator? aiStreamGenerator;
 
   /// Callback optionnelle pour replier le panneau Chat IA.
   final VoidCallback? onClose;
@@ -414,7 +708,11 @@ class _StatechartAiChatPaneState extends State<StatechartAiChatPane> {
           'de brancher vos pages et boutons existants sur vos machines à états.',
     ),
   ];
+  static const int _maxToolRounds = 5;
+
   bool _busy = false;
+  String? _activeToolStatus;
+  List<VibeToolTrace> _streamingToolTraces = const <VibeToolTrace>[];
 
   @override
   void dispose() {
@@ -435,6 +733,126 @@ class _StatechartAiChatPaneState extends State<StatechartAiChatPane> {
     });
   }
 
+  Future<({String rawResponse, List<VibeToolTrace> toolTraces})>
+  _runWithTools({
+    required String prompt,
+    required String staticGuide,
+  }) async {
+    final registry = StatechartAiToolRegistry.build(
+      readAppearance: () => widget.appearance,
+      readStateMachines: () => widget.draftStateMachines,
+      readBehaviors: () => widget.draftBehaviors,
+      readDiagnostics: () => widget.diagnostics,
+    );
+    final conversationContents = <Map<String, Object?>>[
+      <String, Object?>{
+        'role': 'user',
+        'parts': <Map<String, Object?>>[
+          <String, Object?>{'text': prompt},
+        ],
+      },
+    ];
+    final traces = <VibeToolTrace>[];
+    var roundPrompt = prompt;
+
+    for (var round = 0; round <= _maxToolRounds; round++) {
+      final allowTools = round < _maxToolRounds;
+      final activeTools = allowTools
+          ? registry.declarations
+          : const <VibeToolDeclaration>[];
+      final stream = widget.aiStreamGenerator != null
+          ? widget.aiStreamGenerator!(
+              roundPrompt,
+              systemInstruction: StatechartAiChatPane._systemInstruction,
+              staticGuide: staticGuide,
+              tools: activeTools,
+              conversationContents: conversationContents,
+              enforceJsonResponse: !allowTools,
+            )
+          : streamGemini(
+              roundPrompt,
+              systemInstruction: StatechartAiChatPane._systemInstruction,
+              staticGuide: staticGuide.isEmpty ? null : staticGuide,
+              speedMode: VibeAiSpeedMode.fast,
+              tools: activeTools,
+              conversationContents: conversationContents,
+              enforceJsonResponse: !allowTools,
+            );
+
+      var accumulated = '';
+      var nativeCalls = const <VibeToolCall>[];
+      var rawModelParts = const <Map<String, Object?>>[];
+      await for (final event in stream) {
+        if (event.accumulatedText.isNotEmpty) {
+          accumulated = event.accumulatedText;
+        } else if (event.deltaText.isNotEmpty) {
+          accumulated += event.deltaText;
+        }
+        if (event.functionCalls.isNotEmpty) {
+          nativeCalls = event.functionCalls;
+        }
+        if (event.rawModelParts.isNotEmpty) {
+          rawModelParts = event.rawModelParts;
+        }
+      }
+
+      if (allowTools && nativeCalls.isNotEmpty) {
+        conversationContents.add(<String, Object?>{
+          'role': 'model',
+          'parts': rawModelParts.isNotEmpty
+              ? rawModelParts
+              : <Map<String, Object?>>[
+                  if (accumulated.trim().isNotEmpty)
+                    <String, Object?>{'text': accumulated.trim()},
+                  for (final c in nativeCalls)
+                    <String, Object?>{'functionCall': c.toGeminiFunctionCall()},
+                ],
+        });
+        final responseParts = <Map<String, Object?>>[];
+        for (final call in nativeCalls) {
+          if (mounted) {
+            setState(() => _activeToolStatus = 'Outil ${call.name}…');
+          }
+          final res = await registry.execute(call);
+          traces.add(
+            VibeToolTrace(
+              name: call.name,
+              summary: StatechartAiToolRegistry.summarizeResult(call, res),
+              isError: res.isError,
+            ),
+          );
+          if (mounted) {
+            setState(() {
+              _streamingToolTraces = List<VibeToolTrace>.unmodifiable(traces);
+            });
+          }
+          responseParts.add(<String, Object?>{
+            'functionResponse': <String, Object?>{
+              'name': res.name,
+              'response': res.toGeminiFunctionResponsePayload(),
+            },
+          });
+        }
+        conversationContents.add(<String, Object?>{
+          'role': 'user',
+          'parts': responseParts,
+        });
+        if (mounted) {
+          setState(() => _activeToolStatus = null);
+        }
+        roundPrompt = '';
+        continue;
+      }
+
+      return (
+        rawResponse: accumulated,
+        toolTraces: List<VibeToolTrace>.unmodifiable(traces),
+      );
+    }
+
+    throw StateError('Nombre maximal de tours d’outils atteint.');
+  }
+
   Future<void> _sendPrompt(String rawText) async {
     final text = rawText.trim();
     if (text.isEmpty || _busy) return;
@@ -442,11 +860,16 @@ class _StatechartAiChatPaneState extends State<StatechartAiChatPane> {
     setState(() {
       _messages.add(_AiChatMessage(isUser: true, text: text));
       _busy = true;
+      _activeToolStatus = null;
+      _streamingToolTraces = const <VibeToolTrace>[];
     });
     _scrollToBottom();
 
     try {
-      final guide = await StatechartAiChatPane._loadGuide();
+      final baseGuide = await StatechartAiChatPane._loadGuide();
+      final fullGuide = baseGuide.isEmpty
+          ? StatechartAiToolRegistry.toolsGuide()
+          : '$baseGuide\n\n---\n\n${StatechartAiToolRegistry.toolsGuide()}';
       final contextBlock = StatechartAiChatPane.buildApplicationContext(
         appearance: widget.appearance,
         draftStateMachines: widget.draftStateMachines,
@@ -468,19 +891,20 @@ class _StatechartAiChatPaneState extends State<StatechartAiChatPane> {
 
       final generator = widget.aiGenerator;
       final String rawResponse;
+      List<VibeToolTrace> toolTraces = const <VibeToolTrace>[];
       if (generator != null) {
         rawResponse = await generator(
           prompt,
           systemInstruction: StatechartAiChatPane._systemInstruction,
-          staticGuide: guide,
+          staticGuide: baseGuide,
         );
       } else {
-        rawResponse = await callGemini(
-          prompt,
-          systemInstruction: StatechartAiChatPane._systemInstruction,
-          staticGuide: guide.isEmpty ? null : guide,
-          speedMode: VibeAiSpeedMode.fast,
+        final turn = await _runWithTools(
+          prompt: prompt,
+          staticGuide: fullGuide,
         );
+        rawResponse = turn.rawResponse;
+        toolTraces = turn.toolTraces;
       }
 
       if (!mounted) return;
@@ -500,6 +924,7 @@ class _StatechartAiChatPaneState extends State<StatechartAiChatPane> {
             isUser: false,
             text: result.message,
             badges: result.summaryBadges,
+            toolTraces: toolTraces,
           ),
         );
       });
@@ -516,7 +941,11 @@ class _StatechartAiChatPaneState extends State<StatechartAiChatPane> {
       });
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() {
+          _busy = false;
+          _activeToolStatus = null;
+          _streamingToolTraces = const <VibeToolTrace>[];
+        });
         _scrollToBottom();
       }
     }
@@ -605,20 +1034,33 @@ class _StatechartAiChatPaneState extends State<StatechartAiChatPane> {
                 if (_busy && index == _messages.length) {
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Génération des états et branchements…',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: scheme.onSurfaceVariant,
-                          ),
+                        if (_streamingToolTraces.isNotEmpty) ...[
+                          VibeToolTracesSection(traces: _streamingToolTraces),
+                          const SizedBox(height: 6),
+                        ],
+                        Row(
+                          children: [
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _activeToolStatus ??
+                                    'Génération des états et branchements…',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -686,6 +1128,10 @@ class _StatechartAiChatPaneState extends State<StatechartAiChatPane> {
                                 ),
                             ],
                           ),
+                        ],
+                        if (!msg.isUser && msg.toolTraces.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          VibeToolTracesSection(traces: msg.toolTraces),
                         ],
                       ],
                     ),

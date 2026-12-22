@@ -156,6 +156,13 @@ void main() {
           find.text('SpecForge · Présentation produit'),
           findsOneWidget,
         );
+        // L'onglet « Vue d'ensemble » (schéma global) est actif par défaut.
+        expect(
+          find.byKey(const ValueKey('landing-overview-diagram-view')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('landing-tab-presentation')));
+        await tester.pumpAndSettle();
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('landing-hero-section')),
@@ -462,6 +469,8 @@ void main() {
         // Réouverture et navigation vers Démarrer un projet via le CTA.
         await tester.tap(specLink);
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('landing-tab-presentation')));
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('landing-hero-primary-cta')),
         );
@@ -485,7 +494,7 @@ void main() {
         await tester.pumpWidget(
           const MaterialApp(
             home: Scaffold(
-              body: SuperSpecForgeLandingView(),
+              body: SuperSpecForgeLandingView(initialTabIndex: 1),
             ),
           ),
         );
@@ -631,6 +640,8 @@ void main() {
           find.byKey(const ValueKey('spec-quote-landing-link')),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('landing-tab-presentation')));
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('landing-open-one-pager-btn')),
         );
@@ -682,16 +693,35 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Les onglets sont visibles et « Enjeux & Vision » est actif par défaut.
-        expect(
-          find.byKey(const ValueKey('landing-tab-presentation')),
-          findsOneWidget,
+        // Les onglets sont visibles et « Vue d’ensemble » est actif par défaut.
+        final overviewTab = find.byKey(const ValueKey('landing-tab-overview'));
+        final presentationTab = find.byKey(
+          const ValueKey('landing-tab-presentation'),
         );
+        expect(overviewTab, findsOneWidget);
+        expect(find.text('Vue d’ensemble'), findsOneWidget);
+        expect(presentationTab, findsOneWidget);
         expect(find.text('Enjeux & Vision'), findsOneWidget);
+        expect(
+          tester.getTopLeft(overviewTab).dx,
+          lessThan(tester.getTopLeft(presentationTab).dx),
+        );
         expect(
           find.byKey(const ValueKey('landing-tab-solution')),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey('overview-diagram-root')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('landing-hero-section')),
+          findsNothing,
+        );
+
+        // Bascule vers « Enjeux & Vision » puis vers « Workflows ».
+        await tester.tap(presentationTab);
+        await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('landing-hero-section')),
           findsOneWidget,
@@ -702,7 +732,10 @@ void main() {
         );
 
         // Bascule vers l'onglet Solution.
-        await tester.tap(find.byKey(const ValueKey('landing-tab-solution')));
+        final solutionTab = find.byKey(const ValueKey('landing-tab-solution'));
+        await tester.ensureVisible(solutionTab);
+        await tester.pumpAndSettle();
+        await tester.tap(solutionTab);
         await tester.pumpAndSettle();
 
         expect(
@@ -864,7 +897,10 @@ void main() {
         // Ouvrir la page de présentation puis l'onglet Solution.
         await tester.tap(find.byKey(const ValueKey('spec-quote-landing-link')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('landing-tab-solution')));
+        final solutionTab = find.byKey(const ValueKey('landing-tab-solution'));
+        await tester.ensureVisible(solutionTab);
+        await tester.pumpAndSettle();
+        await tester.tap(solutionTab);
         await tester.pumpAndSettle();
 
         // Cliquer sur le bloc ADR & OpenSpec pour épingler sa carte flottante,
@@ -901,7 +937,9 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('spec-quote-landing-link')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('landing-tab-solution')));
+        await tester.ensureVisible(solutionTab);
+        await tester.pumpAndSettle();
+        await tester.tap(solutionTab);
         await tester.pumpAndSettle();
 
         final mockupNode = find.byKey(
@@ -1232,6 +1270,8 @@ void main() {
           greaterThan(tester.getTopLeft(workflowsTab).dx),
         );
 
+        await tester.ensureVisible(noCodeTab);
+        await tester.pumpAndSettle();
         await tester.tap(noCodeTab);
         await tester.pumpAndSettle();
 
@@ -1472,6 +1512,274 @@ void main() {
           openedDestination,
           SpecForgeSolutionDestination.specQaWizard,
         );
+      },
+    );
+
+    testWidgets(
+      'l’onglet Vue d’ensemble placé à gauche de Enjeux & Vision affiche le schéma global, le tooltip détaillé en français au survol et les raccourcis',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1500, 1020);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        SpecForgeSolutionDestination? openedDestination;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SuperSpecForgeLandingView(
+                onOpenSolutionDestination: (dest) => openedDestination = dest,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // L'onglet Vue d'ensemble est en première position et actif par défaut.
+        final overviewTab = find.byKey(const ValueKey('landing-tab-overview'));
+        final presentationTab = find.byKey(
+          const ValueKey('landing-tab-presentation'),
+        );
+        expect(overviewTab, findsOneWidget);
+        expect(
+          tester.getTopLeft(overviewTab).dx,
+          lessThan(tester.getTopLeft(presentationTab).dx),
+        );
+        expect(
+          find.byKey(const ValueKey('overview-diagram-root')),
+          findsOneWidget,
+        );
+
+        // L'explication Architect Hub & Domains Spec Repository s'affiche avant le schéma.
+        final rationaleBox = find.byKey(
+          const ValueKey('overview-enterprise-rationale'),
+        );
+        final firstDiagramNode = find.byKey(
+          const ValueKey('overview-node-miro_icepanel'),
+        );
+        expect(rationaleBox, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('overview-rationale-architect-hub')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('overview-rationale-domains-repo')),
+          findsOneWidget,
+        );
+        expect(
+          tester.getBottomLeft(rationaleBox).dy,
+          lessThan(tester.getTopLeft(firstDiagramNode).dy),
+        );
+
+        // Le bandeau d'explication peut être replié puis redéplié.
+        await tester.tap(
+          find.byKey(const ValueKey('overview-rationale-toggle')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('overview-rationale-architect-hub')),
+          findsNothing,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('overview-rationale-toggle')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('overview-rationale-architect-hub')),
+          findsOneWidget,
+        );
+
+        // Tous les blocs du catalogue mis à jour sont rendus.
+        for (final node in SpecForgeOverviewCatalog.nodes) {
+          expect(
+            find.byKey(ValueKey('overview-node-${node.id}')),
+            findsOneWidget,
+            reason: 'Le bloc ${node.id} doit être rendu sur Vue d’ensemble',
+          );
+        }
+        expect(find.text('Local SQLite Hybrid'), findsOneWidget);
+        expect(find.text('FTS5 + Vector RRF'), findsOneWidget);
+        expect(find.text('Git-Native Storage'), findsOneWidget);
+        expect(find.text('Your favorite Agent'), findsOneWidget);
+        expect(find.text('Your favorite Build Agent'), findsOneWidget);
+
+        // Survol souris sur le connecteur MCP haut : ne s'ouvre qu'après le délai configuré.
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+
+        final mcpNode = find.byKey(const ValueKey('overview-node-mcp_top'));
+        await tester.ensureVisible(mcpNode);
+        await tester.pumpAndSettle();
+        final mcpNodeCenter = tester.getCenter(mcpNode);
+        final mcpPopover = find.byKey(const ValueKey('overview-popover-mcp_top'));
+        final hoverDelay = SpecForgeOverviewDiagramView.hoverOpenDelay;
+        final beforeDelay = Duration(
+          milliseconds: (hoverDelay.inMilliseconds * 0.6).round(),
+        );
+
+        // Un survol trop court suivi d'une sortie ne doit pas ouvrir le popup.
+        await mouse.moveTo(mcpNodeCenter);
+        await tester.pump(beforeDelay);
+        expect(mcpPopover, findsNothing);
+        await mouse.moveTo(const Offset(4, 4));
+        await tester.pump(hoverDelay);
+        expect(mcpPopover, findsNothing);
+
+        // Un survol maintenu au-delà du délai ouvre la fiche détaillée en français.
+        await mouse.moveTo(mcpNodeCenter);
+        await tester.pump(beforeDelay);
+        expect(mcpPopover, findsNothing);
+        await tester.pump(hoverDelay);
+        await tester.pumpAndSettle();
+
+        expect(mcpPopover, findsOneWidget);
+        expect(
+          find.descendant(
+            of: mcpPopover,
+            matching: find.textContaining('lecture seule activé par défaut'),
+          ),
+          findsOneWidget,
+        );
+
+        // Pont de survol sur la carte flottante puis sortie.
+        await mouse.moveTo(tester.getCenter(mcpPopover));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(mcpPopover, findsOneWidget);
+
+        await mouse.moveTo(const Offset(4, 4));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(mcpPopover, findsNothing);
+
+        // Filtre par catégorie puis réinitialisation.
+        await tester.tap(
+          find.byKey(const ValueKey('overview-filter-mcp_connector')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('overview-filter-all')));
+        await tester.pumpAndSettle();
+
+        // Épinglage au clic sur Git-Native Storage et clic sur le raccourci Git.
+        final gitNode = find.byKey(
+          const ValueKey('overview-node-git_traceability'),
+        );
+        await tester.ensureVisible(gitNode);
+        await tester.pumpAndSettle();
+        await tester.tap(gitNode);
+        await tester.pumpAndSettle();
+
+        final gitPopover = find.byKey(
+          const ValueKey('overview-popover-git_traceability'),
+        );
+        expect(gitPopover, findsOneWidget);
+        expect(
+          find.descendant(
+            of: gitPopover,
+            matching: find.textContaining('Pull Requests'),
+          ),
+          findsOneWidget,
+        );
+
+        final gitAction = find.byKey(
+          const ValueKey('overview-action-git_traceability-gitWorkspace'),
+        );
+        expect(gitAction, findsOneWidget);
+        await tester.tap(gitAction);
+        await tester.pumpAndSettle();
+        expect(openedDestination, SpecForgeSolutionDestination.gitWorkspace);
+
+        // Ferme la fiche épinglée et vérifie l'argumentaire Impacts / Similitudes / Coût sous le schéma.
+        await tester.tap(
+          find.byKey(const ValueKey('overview-popover-close-git_traceability')),
+        );
+        await tester.pumpAndSettle();
+
+        final impactCostSection = find.byKey(
+          const ValueKey('overview-impact-cost-section'),
+        );
+        expect(impactCostSection, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('overview-impact-cost-impacts')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('overview-impact-cost-similarities')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('overview-impact-cost-effort')),
+          findsOneWidget,
+        );
+        expect(
+          tester.getTopLeft(impactCostSection).dy,
+          greaterThan(
+            tester
+                .getBottomLeft(
+                  find.byKey(const ValueKey('overview-node-source_repo_a')),
+                )
+                .dy,
+          ),
+        );
+
+        final costCta = find.byKey(const ValueKey('overview-cta-cost'));
+        await tester.ensureVisible(costCta);
+        await tester.pumpAndSettle();
+        await tester.tap(costCta);
+        await tester.pumpAndSettle();
+        expect(openedDestination, SpecForgeSolutionDestination.specCostWizard);
+      },
+    );
+
+    testWidgets(
+      'cliquer le raccourci MCP dans Vue d’ensemble ouvre directement l’onglet serveur MCP du shell',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1600, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = SpecForgeController(store: _MemorySpecProjectStore());
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          SuperSpecForgeApp(
+            controller: controller,
+            restoreLastProject: false,
+            persistThemeSettings: false,
+            persistUiScale: false,
+            persistPrism: false,
+            persistPageVisibility: false,
+            persistGeminiApiKey: false,
+            persistAiProviderSettings: false,
+            persistClaudeApiKey: false,
+            persistOpenAiApiKey: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('spec-quote-landing-link')));
+        await tester.pumpAndSettle();
+
+        // Vue d'ensemble est active par défaut : on clique sur MCP Connector.
+        final mcpTopNode = find.byKey(const ValueKey('overview-node-mcp_top'));
+        await tester.ensureVisible(mcpTopNode);
+        await tester.pumpAndSettle();
+        await tester.tap(mcpTopNode);
+        await tester.pumpAndSettle();
+
+        final mcpAction = find.byKey(
+          const ValueKey('overview-action-mcp_top-mcpServer'),
+        );
+        expect(mcpAction, findsOneWidget);
+        await tester.tap(mcpAction);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('spec-forge-landing-view')),
+          findsNothing,
+        );
+        expect(find.textContaining('Serveur MCP'), findsWidgets);
       },
     );
   });

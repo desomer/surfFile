@@ -438,6 +438,9 @@ mixin _SpecForgeAiCoreMixin
             );
           },
       readRunCatalog: () => _runCatalog,
+      readBuildCatalog: () => requestsCatalogFor(RequestsBacklogScope.build),
+      readWorkshopCollabIndex: () => _workshopCollabIndex,
+      readWorkshopCollabCache: () => _workshopCollabSessionsCache,
       toolNames: toolNames,
     );
   }
@@ -464,6 +467,8 @@ mixin _SpecForgeAiCoreMixin
                 !SpecForgeToolRegistry.designDeepReadToolNames.contains(
                   decl.name,
                 ) &&
+                !SpecForgeToolRegistry.workspaceGovernanceReadToolNames
+                    .contains(decl.name) &&
                 !SpecForgeToolRegistry.runToolNames.contains(decl.name) &&
                 !SpecForgeToolRegistry.projectSearchToolNames.contains(
                   decl.name,
@@ -780,6 +785,7 @@ mixin _SpecForgeAiCoreMixin
         SpecForgeToolRegistry.build(
           readProject: () => _project,
           readCompanyGlossary: () => _companyGlossary,
+          readGlossaryGovernance: () => _glossaryGovernance,
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
           readEnterpriseRateCard: () => _enterpriseRateCard,
@@ -787,6 +793,9 @@ mixin _SpecForgeAiCoreMixin
           readAdrFocus: () => adrFocusSnapshot,
           readContextMapFocus: () => contextMapFocusSnapshot,
           readRunCatalog: () => _runCatalog,
+          readBuildCatalog: () => requestsCatalogFor(RequestsBacklogScope.build),
+          readWorkshopCollabIndex: () => _workshopCollabIndex,
+          readWorkshopCollabCache: () => _workshopCollabSessionsCache,
           readWorkspaceProjects: () => _recentProjects,
           onHybridSearchWorkspace: hybridSearchWorkspace,
           onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,

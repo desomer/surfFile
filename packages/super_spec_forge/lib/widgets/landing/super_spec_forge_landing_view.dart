@@ -13,6 +13,7 @@ import 'spec_forge_augmented_workshops_view.dart';
 import 'spec_forge_domain_behavior_view.dart';
 import 'spec_forge_human_checkpoints_view.dart';
 import 'spec_forge_no_code_view.dart';
+import 'spec_forge_overview_diagram_view.dart';
 import 'spec_forge_solution_diagram_view.dart';
 import 'spec_forge_solution_nodes.dart';
 
@@ -50,15 +51,17 @@ Future<String> loadMarketingMarkdownDocument(
 }
 
 /// Page de présentation produit de `SpecForge` (*Spec-Driven Agentic
-/// Engineering*) structurée en 6 onglets : **Enjeux & Vision** (atouts, parcours
-/// 360°, prisme multi-rôles, sécurité Enterprise et FAQ), **Approche DDD & BDD**
-/// (application du Domain-Driven Design et du Behavior-Driven Development dans
-/// SpecForge), **Atelier augmenté** (catalogue complet des wizards, étapes et
-/// ateliers de Digital Factory dans l'ordre des bonnes pratiques), **Points de
-/// contrôle** (risques d'une IA non cadrée et jalons humains impératifs),
-/// **Workflows** (schéma interactif complet par persona avec cartes détaillées
-/// au survol) et **No Code** (équilibre Code sur-mesure vs No-Code IA et
-/// capacités de `SuperDesigner`).
+/// Engineering*) structurée en 7 onglets : **Vue d’ensemble** (schéma
+/// d'architecture global interactif : application Desktop IA, MCP, agents
+/// externes, SQLite hybride et stockage Git-Native), **Enjeux & Vision**
+/// (atouts, parcours 360°, prisme multi-rôles, sécurité Enterprise et FAQ),
+/// **Approche DDD & BDD** (application du Domain-Driven Design et du
+/// Behavior-Driven Development dans SpecForge), **Atelier augmenté** (catalogue
+/// complet des wizards, étapes et ateliers de Digital Factory dans l'ordre des
+/// bonnes pratiques), **Points de contrôle** (risques d'une IA non cadrée et
+/// jalons humains impératifs), **Workflows** (schéma interactif complet par
+/// persona avec cartes détaillées au survol) et **No Code** (équilibre Code
+/// sur-mesure vs No-Code IA et capacités de `SuperDesigner`).
 class SuperSpecForgeLandingView extends StatefulWidget {
   /// Crée la vue Flutter de la landing page produit.
   const SuperSpecForgeLandingView({
@@ -76,8 +79,9 @@ class SuperSpecForgeLandingView extends StatefulWidget {
   /// Indique si un projet / évolution est déjà actif dans le workspace.
   final bool hasActiveProject;
 
-  /// Onglet affiché à l'ouverture (`0` = Enjeux & Vision, `1` = Approche DDD & BDD,
-  /// `2` = Atelier augmenté, `3` = Points de contrôle, `4` = Workflows, `5` = No Code).
+  /// Onglet affiché à l'ouverture (`0` = Vue d’ensemble, `1` = Enjeux & Vision,
+  /// `2` = Approche DDD & BDD, `3` = Atelier augmenté, `4` = Points de contrôle,
+  /// `5` = Workflows, `6` = No Code).
   final int initialTabIndex;
 
   /// Callback déclenchée pour démarrer ou reprendre un projet dans l'espace Spec.
@@ -114,8 +118,8 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 6,
-      initialIndex: widget.initialTabIndex.clamp(0, 5),
+      length: 7,
+      initialIndex: widget.initialTabIndex.clamp(0, 6),
       vsync: this,
     );
   }
@@ -695,16 +699,28 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Center(
                   child: TabBar(
                     key: const ValueKey('landing-tab-bar'),
                     controller: _tabController,
                     isScrollable: true,
                     tabAlignment: TabAlignment.center,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 12),
                     dividerColor: Colors.transparent,
                     indicatorSize: TabBarIndicatorSize.label,
                     tabs: const [
+                      Tab(
+                        key: ValueKey('landing-tab-overview'),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.map_outlined, size: 17),
+                            SizedBox(width: 8),
+                            Text('Vue d’ensemble'),
+                          ],
+                        ),
+                      ),
                       Tab(
                         key: ValueKey('landing-tab-presentation'),
                         child: Row(
@@ -788,6 +804,12 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
             controller: _tabController,
             physics: const NeverScrollableScrollPhysics(),
             children: [
+              SpecForgeOverviewDiagramView(
+                key: const ValueKey('landing-overview-diagram-view'),
+                onOpenDestination: _hasAnySolutionActionHandler
+                    ? _handleSolutionDestination
+                    : null,
+              ),
               _buildPresentationTab(theme, colors),
               SpecForgeDomainBehaviorView(
                 key: const ValueKey('landing-domain-behavior-view'),

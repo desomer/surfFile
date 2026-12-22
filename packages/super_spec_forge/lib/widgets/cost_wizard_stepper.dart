@@ -4,8 +4,10 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/cost/cost_forge_stage.dart';
+import '../models/reverse_spec_moderation.dart';
 import '../models/spec_forge_project.dart';
 import '../services/cost_project_aggregator.dart';
+import '../services/project_wizard_moderation_tracker.dart';
 import 'spec_wizard_stepper.dart';
 import 'workspace/cost_scope_widgets.dart';
 
@@ -63,11 +65,25 @@ class CostWizardStepper extends StatelessWidget {
     };
   }
 
+  /// Compte les éléments en attente de modération pour [stage] dans [project].
+  static int pendingModerationCountForStage(
+    SpecForgeProject project,
+    CostForgeStage stage, {
+    ReverseSpecModerationRegistry? prunedCombinedRegistry,
+  }) => ProjectWizardModerationTracker.pendingCountForCostStage(
+    project,
+    stage,
+    prunedCombinedRegistry: prunedCombinedRegistry,
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final sourceProject = rawProject ?? project;
+    final prunedModeration = ProjectWizardModerationTracker.prunedCombined(
+      sourceProject,
+    );
     final showScopeSelector =
         onScopeModeChanged != null &&
         (sourceProject.totalFeatureCount > 1 ||
@@ -169,6 +185,11 @@ class CostWizardStepper extends StatelessWidget {
                       project,
                       CostForgeStage.values[i],
                     ),
+                    pendingModerationCount: pendingModerationCountForStage(
+                      sourceProject,
+                      CostForgeStage.values[i],
+                      prunedCombinedRegistry: prunedModeration,
+                    ),
                     isValidated: project.costSpec.isStageValidated(
                       CostForgeStage.values[i],
                     ),
@@ -216,6 +237,7 @@ class _CostStageStepTile extends StatelessWidget {
   const _CostStageStepTile({
     required this.stage,
     required this.itemCount,
+    required this.pendingModerationCount,
     required this.isValidated,
     required this.isActive,
     required this.onTap,
@@ -223,6 +245,7 @@ class _CostStageStepTile extends StatelessWidget {
 
   final CostForgeStage stage;
   final int itemCount;
+  final int pendingModerationCount;
   final bool isValidated;
   final bool isActive;
   final VoidCallback? onTap;
@@ -258,7 +281,9 @@ class _CostStageStepTile extends StatelessWidget {
 
         return WizardStepBadge(
           badgeKey: ValueKey('cost-step-badge-${stage.name}'),
+          moderationBadgeKey: ValueKey('cost-step-pending-${stage.name}'),
           count: itemCount,
+          pendingModerationCount: pendingModerationCount,
           isActive: isActive,
           child: InkWell(
             key: ValueKey('cost-step-${stage.name}'),

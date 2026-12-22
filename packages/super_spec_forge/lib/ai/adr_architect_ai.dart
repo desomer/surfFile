@@ -65,7 +65,7 @@ abstract final class AdrArchitectAiAgent {
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
     ...SpecForgeToolRegistry.contextMapReadToolNames,
     'list_design_domain_models',
-    ...SpecForgeToolRegistry.designDeepReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
   };
 
   /// Outils d'inspection en lecture seule du projet Spec actif.

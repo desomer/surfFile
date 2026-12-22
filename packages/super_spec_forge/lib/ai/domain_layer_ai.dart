@@ -27,9 +27,9 @@ abstract final class DomainLayerAiAgent {
     'get_lexicon_and_synonyms',
     'inspect_business_object',
     'list_design_domain_models',
-    'list_value_objects',
-    'inspect_domain_layer',
-    'list_design_use_cases',
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
     'inspect_adr',
     'get_debug_entries',
   };

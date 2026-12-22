@@ -1067,6 +1067,99 @@ void main() {
         expect(find.byType(StatechartHistoryDialog), findsNothing);
       },
     );
+
+    testWidgets(
+      'StatechartAiChatPane exécute la boucle multi-tours de tools (StatechartAiToolRegistry) et affiche la trace en bas de bulle',
+      (tester) async {
+        final auth = StateMachineTemplates.blockingAuthFlow();
+        final appearance = Appearance(
+          pageCatalog: EditorPageCatalog(
+            pages: [
+              EditorPageConfig(id: 'p1', name: 'Connexion', path: '/login'),
+            ],
+          ),
+          components: const <String, ComponentConfig>{
+            'btn_login': SuperActionConfig(label: 'Se connecter'),
+          },
+          stateMachines: AppStateMachineCatalog(
+            machines: <String, StateMachineConfig>{auth.id: auth},
+          ),
+        );
+
+        var rounds = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                height: 600,
+                child: StatechartAiChatPane(
+                  appearance: appearance,
+                  draftStateMachines: appearance.stateMachines,
+                  draftBehaviors: const <String, List<ComponentBehavior>>{},
+                  selectedMachineId: auth.id,
+                  diagnostics: const <StateMachineDiagnostic>[],
+                  onApplyPatch: (_) {},
+                  aiStreamGenerator: (
+                    prompt, {
+                    systemInstruction,
+                    staticGuide,
+                    tools = const <VibeToolDeclaration>[],
+                    conversationContents,
+                    enforceJsonResponse = true,
+                  }) async* {
+                    rounds++;
+                    if (rounds == 1) {
+                      expect(tools.map((t) => t.name), contains('list_app_pages_and_routes'));
+                      yield GeminiStreamEvent(
+                        deltaText: '',
+                        accumulatedText: '',
+                        isDone: true,
+                        usedContextCache: false,
+                        functionCalls: [
+                          VibeToolCall(
+                            id: 'sc_1',
+                            name: 'list_app_pages_and_routes',
+                            arguments: const {},
+                          ),
+                        ],
+                      );
+                      return;
+                    }
+                    final payload = jsonEncode(const <String, Object?>{
+                      'message': 'Pages et routes vérifiées.',
+                    });
+                    yield GeminiStreamEvent(
+                      deltaText: payload,
+                      accumulatedText: payload,
+                      isDone: true,
+                      usedContextCache: false,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey('statechart-ai-input')),
+          'Inspecte les routes disponibles',
+        );
+        await tester.tap(find.byKey(const ValueKey('statechart-ai-send')));
+        await tester.pumpAndSettle();
+
+        expect(rounds, 2);
+        final msgY = tester
+            .getTopLeft(find.text('Pages et routes vérifiées.'))
+            .dy;
+        final toolY = tester
+            .getTopLeft(find.byKey(const ValueKey('vibe-message-tools-section')))
+            .dy;
+        expect(toolY, greaterThan(msgY));
+      },
+    );
   });
 
   group('SpecBridgeFolderStore & SpecBridgeSyncService (state_machines.json)', () {

@@ -18,7 +18,7 @@ abstract final class CompanyGlossaryAiAgent {
     'list_business_capabilities',
     'get_context_map_overview',
     'list_design_domain_models',
-    'list_value_objects',
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
   };
 
   /// Outils en lecture seule supplémentaires lorsqu'un projet Spec est actif.

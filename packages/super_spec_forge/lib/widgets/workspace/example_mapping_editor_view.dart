@@ -13,10 +13,14 @@ import 'package:shortid/shortid.dart';
 
 import '../../models/business_rule_spec.dart';
 import '../../models/example_mapping_spec.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/example_mapping_operations.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'example_injection_dialog.dart';
@@ -43,6 +47,9 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
   final GlobalKey _splitRowKey = GlobalKey();
   double _masterDragOffset = SpecSplitHandle.width / 2;
   String? _objectFilterId;
+  BusinessRuleCategory? _ruleCategoryFilter;
+  String? _ruleObjectFilterId;
+  bool _onlyPendingModeration = false;
 
   String _shortId(String prefix) {
     final token = shortid.generate().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
@@ -136,6 +143,59 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
     return null;
   }
 
+  bool _ruleMatchesObjectFilter(
+    SpecForgeProject project,
+    ExampleMapStory story,
+    ExampleMapRule emRule,
+    String objectId,
+  ) {
+    final selectedObj = project.findBusinessObject(objectId);
+    final matchKeys = <String>{
+      objectId.trim().toLowerCase(),
+      if (selectedObj != null) ...[
+        selectedObj.id.trim().toLowerCase(),
+        if (selectedObj.technicalName.trim().isNotEmpty)
+          selectedObj.technicalName.trim().toLowerCase(),
+        if (selectedObj.name.trim().isNotEmpty)
+          selectedObj.name.trim().toLowerCase(),
+      ],
+    };
+
+    bool matchesRef(String raw) {
+      final norm = raw.trim().toLowerCase();
+      return norm.isNotEmpty && matchKeys.contains(norm);
+    }
+
+    if (emRule.targetObjectIds.any(matchesRef)) {
+      return true;
+    }
+
+    final linkedRule = _resolveLinkedRule(project, emRule.linkedRuleId);
+    if (linkedRule != null && linkedRule.targetObjectIds.any(matchesRef)) {
+      return true;
+    }
+
+    var hasExplicitAttributeObjectRef = false;
+    for (final rawAttr in emRule.targetAttributes) {
+      final dot = rawAttr.indexOf('.');
+      if (dot > 0) {
+        hasExplicitAttributeObjectRef = true;
+        if (matchesRef(rawAttr.substring(0, dot))) {
+          return true;
+        }
+      }
+    }
+
+    final hasAnyExplicitTarget =
+        emRule.targetObjectIds.isNotEmpty ||
+        hasExplicitAttributeObjectRef ||
+        (linkedRule != null && linkedRule.targetObjectIds.isNotEmpty);
+    if (!hasAnyExplicitTarget && story.targetObjectId.trim().isNotEmpty) {
+      return matchesRef(story.targetObjectId);
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final project = widget.controller.project;
@@ -144,8 +204,34 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    final moderation = projectPrunedModeration(project);
+    final effectiveOnlyPending =
+        _onlyPendingModeration &&
+        moderation.pendingCountForKinds(
+              ProjectWizardModerationTracker.exampleMappingKinds,
+            ) >
+            0;
+
+    bool storyHasPending(ExampleMapStory s) =>
+        moderation.hasPendingFor(
+          ReverseSpecArtifactKind.exampleMapping,
+          s.id,
+        ) ||
+        s.rules.any(
+          (r) => moderation.hasPendingFor(
+            ReverseSpecArtifactKind.exampleMapRule,
+            r.id,
+          ),
+        ) ||
+        s.questions.any(
+          (q) => moderation.hasPendingFor(
+            ReverseSpecArtifactKind.exampleMapQuestion,
+            q.id,
+          ),
+        );
 
     final stories = project.exampleMappings.where((s) {
+      if (effectiveOnlyPending && !storyHasPending(s)) return false;
       if (_objectFilterId == null || _objectFilterId!.isEmpty) return true;
       return s.targetObjectId == _objectFilterId ||
           s.rules.any((r) => r.targetObjectIds.contains(_objectFilterId));
@@ -244,6 +330,14 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
               ),
             ],
           ),
+        ),
+        ProjectModerationBanner(
+          bannerKey: const ValueKey('spec-em-moderation-banner'),
+          controller: widget.controller,
+          kinds: ProjectWizardModerationTracker.exampleMappingKinds,
+          onlyPendingFilter: effectiveOnlyPending,
+          onToggleOnlyPending: (v) =>
+              setState(() => _onlyPendingModeration = v),
         ),
         const Divider(height: 1),
         Expanded(
@@ -553,6 +647,59 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final palette = _ExampleMapPalette.resolve(isDark, colors);
+    final isLight = SpecForgePrismScope.of(context).infoLevel.isLight;
+    final moderation = projectPrunedModeration(project);
+    final effectiveOnlyPending =
+        _onlyPendingModeration &&
+        moderation.pendingCountForKinds(
+              ProjectWizardModerationTracker.exampleMappingKinds,
+            ) >
+            0;
+    final activeRuleObjectFilter =
+        project.businessObjects.any((o) => o.id == _ruleObjectFilterId)
+        ? _ruleObjectFilterId
+        : null;
+    final hasActiveRuleFilter =
+        _ruleCategoryFilter != null ||
+        activeRuleObjectFilter != null ||
+        effectiveOnlyPending;
+    final filteredRules = story.rules.where((emRule) {
+      if (effectiveOnlyPending &&
+          !moderation.hasPendingFor(
+            ReverseSpecArtifactKind.exampleMapRule,
+            emRule.id,
+          )) {
+        return false;
+      }
+      if (_ruleCategoryFilter != null &&
+          emRule.category != _ruleCategoryFilter) {
+        return false;
+      }
+      if (activeRuleObjectFilter != null &&
+          !_ruleMatchesObjectFilter(
+            project,
+            story,
+            emRule,
+            activeRuleObjectFilter,
+          )) {
+        return false;
+      }
+      return true;
+    }).toList();
+    final filteredQuestions = effectiveOnlyPending
+        ? story.questions
+              .where(
+                (q) => moderation.hasPendingFor(
+                  ReverseSpecArtifactKind.exampleMapQuestion,
+                  q.id,
+                ),
+              )
+              .toList()
+        : story.questions;
+    final filteredExamplesCount = filteredRules.fold<int>(
+      0,
+      (sum, r) => sum + r.examples.length,
+    );
 
     final targetObj = story.targetObjectId.isEmpty
         ? null
@@ -605,11 +752,24 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            story.title,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                story.title,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              ProjectModerationBadge(
+                                controller: widget.controller,
+                                kind: ReverseSpecArtifactKind.exampleMapping,
+                                artifactId: story.id,
+                                registry: moderation,
+                              ),
+                            ],
                           ),
                           if (story.description.isNotEmpty) ...[
                             const SizedBox(height: 4),
@@ -729,12 +889,61 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
 
           const SizedBox(height: 18),
 
+          // Filtre des règles (Bleu) identique à l'étape Règles de gestion
+          Wrap(
+            key: const ValueKey('spec-em-rules-filter-bar'),
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilterChip(
+                key: const ValueKey('spec-em-rule-filter-all'),
+                label: const Text('Toutes'),
+                selected: _ruleCategoryFilter == null,
+                onSelected: (_) => setState(() => _ruleCategoryFilter = null),
+              ),
+              for (final cat in BusinessRuleCategory.values)
+                FilterChip(
+                  key: ValueKey('spec-em-rule-filter-${cat.name}'),
+                  label: Text(cat.label),
+                  selected: _ruleCategoryFilter == cat,
+                  onSelected: (_) => setState(
+                    () => _ruleCategoryFilter = _ruleCategoryFilter == cat
+                        ? null
+                        : cat,
+                  ),
+                ),
+              if (!isLight && project.businessObjects.isNotEmpty)
+                DropdownButton<String?>(
+                  key: const ValueKey('spec-em-rule-object-filter'),
+                  value: activeRuleObjectFilter,
+                  hint: const Text('Tous les objets'),
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Tous les objets'),
+                    ),
+                    for (final obj in project.businessObjects)
+                      DropdownMenuItem<String?>(
+                        value: obj.id,
+                        child: Text(obj.name),
+                      ),
+                  ],
+                  onChanged: (val) => setState(() => _ruleObjectFilterId = val),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
           // Section BLEUE + VERTE : Règles & Exemples concrets
           Row(
             children: [
               Expanded(
                 child: Text(
-                  'Règles (Bleu) & Exemples concrets (Vert) — ${story.rules.length} règle(s), ${story.totalExampleCount} exemple(s)',
+                  hasActiveRuleFilter
+                      ? 'Règles (Bleu) & Exemples concrets (Vert) — ${filteredRules.length}/${story.rules.length} règle(s), $filteredExamplesCount exemple(s)'
+                      : 'Règles (Bleu) & Exemples concrets (Vert) — ${story.rules.length} règle(s), ${story.totalExampleCount} exemple(s)',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -761,8 +970,35 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                 'Aucune carte bleue pour l’instant. Ajoutez une règle métier puis illustrez-la avec des exemples verts.',
               ),
             )
+          else if (filteredRules.isEmpty)
+            Container(
+              key: const ValueKey('spec-em-rules-filtered-empty'),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Aucune règle (Bleue) correspondante pour ce filtre.',
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey('spec-em-rules-reset-filter-btn'),
+                    onPressed: () => setState(() {
+                      _ruleCategoryFilter = null;
+                      _ruleObjectFilterId = null;
+                    }),
+                    child: const Text('Réinitialiser'),
+                  ),
+                ],
+              ),
+            )
           else
-            for (final emRule in story.rules) ...[
+            for (final emRule in filteredRules) ...[
               _buildBlueRuleSection(context, project, story, emRule, palette),
               const SizedBox(height: 12),
             ],
@@ -789,7 +1025,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
             ],
           ),
           const SizedBox(height: 10),
-          if (story.questions.isEmpty)
+          if (filteredQuestions.isEmpty)
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -797,12 +1033,14 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: colors.outlineVariant),
               ),
-              child: const Text(
-                'Aucune zone d’ombre recensée sur ce périmètre.',
+              child: Text(
+                story.questions.isEmpty
+                    ? 'Aucune zone d’ombre recensée sur ce périmètre.'
+                    : 'Aucune question rouge en attente de modération.',
               ),
             )
           else
-            for (final q in story.questions) ...[
+            for (final q in filteredQuestions) ...[
               _buildRedQuestionCard(context, project, story, q, palette),
               const SizedBox(height: 8),
             ],
@@ -821,14 +1059,22 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final linkedRule = _resolveLinkedRule(project, emRule.linkedRuleId);
+    final moderation = projectPrunedModeration(project);
+    final modStyle = moderationCardDecoration(
+      moderation.entryFor(ReverseSpecArtifactKind.exampleMapRule, emRule.id),
+      colors,
+    );
 
     return Container(
       key: ValueKey('spec-em-blue-card-${emRule.id}'),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: palette.blueBg,
+        color: modStyle.cardBg ?? palette.blueBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.blueBorder),
+        border: Border.all(
+          color: modStyle.cardBorder ?? palette.blueBorder,
+          width: modStyle.cardBorder != null ? modStyle.borderWidth : 1.0,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -859,11 +1105,24 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      emRule.title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          emRule.title,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        ProjectModerationBadge(
+                          controller: widget.controller,
+                          kind: ReverseSpecArtifactKind.exampleMapRule,
+                          artifactId: emRule.id,
+                          registry: moderation,
+                        ),
+                      ],
                     ),
                     if (emRule.description.isNotEmpty) ...[
                       const SizedBox(height: 2),
@@ -1161,8 +1420,17 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final bg = q.resolved ? colors.surfaceContainerLow : palette.redBg;
-    final border = q.resolved ? colors.outlineVariant : palette.redBorder;
+    final moderation = projectPrunedModeration(project);
+    final modStyle = moderationCardDecoration(
+      moderation.entryFor(ReverseSpecArtifactKind.exampleMapQuestion, q.id),
+      colors,
+    );
+    final bg =
+        modStyle.cardBg ??
+        (q.resolved ? colors.surfaceContainerLow : palette.redBg);
+    final border =
+        modStyle.cardBorder ??
+        (q.resolved ? colors.outlineVariant : palette.redBorder);
 
     return Container(
       key: ValueKey('spec-em-red-card-${q.id}'),
@@ -1170,7 +1438,10 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: border),
+        border: Border.all(
+          color: border,
+          width: modStyle.cardBorder != null ? modStyle.borderWidth : 1.0,
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1187,12 +1458,27 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  q.question,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    decoration: q.resolved ? TextDecoration.lineThrough : null,
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      q.question,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        decoration: q.resolved
+                            ? TextDecoration.lineThrough
+                            : null,
+                      ),
+                    ),
+                    ProjectModerationBadge(
+                      controller: widget.controller,
+                      kind: ReverseSpecArtifactKind.exampleMapQuestion,
+                      artifactId: q.id,
+                      registry: moderation,
+                    ),
+                  ],
                 ),
                 if (q.impact.isNotEmpty) ...[
                   const SizedBox(height: 2),

@@ -2605,6 +2605,16 @@ class _LiveTurnStreamingCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 8,
               children: [
+                if (participantName.isNotEmpty)
+                  Text(
+                    '$participantName · $participantRole',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: colors.primary,
+                    ),
+                  ),
+                if (partialMessage != null && partialMessage!.trim().isNotEmpty)
+                  Text(partialMessage!, style: theme.textTheme.bodyMedium),
                 Row(
                   spacing: 8,
                   children: [
@@ -2615,22 +2625,14 @@ class _LiveTurnStreamingCard extends StatelessWidget {
                     ),
                     Expanded(
                       child: Text(
-                        participantName.isNotEmpty
-                            ? '$participantName · $participantRole'
-                            : status,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                        status.isNotEmpty ? status : 'Réflexion en cours…',
+                        style: theme.textTheme.labelMedium?.copyWith(
                           color: colors.primary,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                   ],
-                ),
-                Text(
-                  (partialMessage != null && partialMessage!.trim().isNotEmpty)
-                      ? partialMessage!
-                      : (status.isNotEmpty ? status : 'Réflexion en cours…'),
-                  style: theme.textTheme.bodyMedium,
                 ),
               ],
             ),

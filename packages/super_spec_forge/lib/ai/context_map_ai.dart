@@ -73,12 +73,9 @@ abstract final class ContextMapAiAgent {
   static const Set<String> workspaceToolNames = <String>{
     ...SpecForgeToolRegistry.contextMapWorkshopToolNames,
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
     'inspect_adr',
     'list_design_domain_models',
-    'list_design_use_cases',
-    'list_design_endpoints',
-    'list_design_outbound_mappings',
-    'list_tech_stacks_and_environments',
   };
 
   /// Outils en lecture seule sur le projet Spec actif.

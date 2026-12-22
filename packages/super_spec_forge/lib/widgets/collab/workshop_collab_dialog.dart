@@ -1077,6 +1077,16 @@ class _WorkshopCollabDialogState extends State<WorkshopCollabDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (_controller.streamingMessage != null &&
+                    _controller.streamingMessage!.isNotEmpty) ...[
+                  Text(
+                    _controller.streamingMessage!,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 Row(
                   children: [
                     const SizedBox(
@@ -1106,16 +1116,6 @@ class _WorkshopCollabDialogState extends State<WorkshopCollabDialog> {
                     ),
                   ],
                 ),
-                if (_controller.streamingMessage != null &&
-                    _controller.streamingMessage!.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    _controller.streamingMessage!,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
                 const SizedBox(height: 4),
                 AiLiveUsageBadge(
                   startedAt: _controller.streamingStartedAt,

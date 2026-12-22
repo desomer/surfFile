@@ -17,9 +17,13 @@ import '../../models/spec_forge_project.dart';
 import '../../services/cost_calculator.dart';
 import '../../services/cost_coherence_analyzer.dart';
 import '../../services/cost_project_aggregator.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../services/exporters/cost_csv_exporter.dart';
 import '../../services/exporters/cost_markdown_exporter.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import 'cost_calculation_help_dialog.dart';
 import 'markdown_viewer_dialog.dart';
 
@@ -50,6 +54,7 @@ class CostTcoReviewExportView extends StatefulWidget {
 
 class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
   String _selectedCsvOrJsonKey = 'cost_summary_tco.csv';
+  bool _onlyPendingModeration = false;
 
   @override
   Widget build(BuildContext context) {
@@ -469,22 +474,89 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
             ],
           ),
         ),
+        ProjectModerationBanner(
+          bannerKey: const ValueKey('cost-risks-moderation-banner'),
+          controller: widget.controller,
+          kinds: ProjectWizardModerationTracker.costRiskKinds,
+          onlyPendingFilter: _onlyPendingModeration,
+          onToggleOnlyPending: (v) =>
+              setState(() => _onlyPendingModeration = v),
+        ),
         Expanded(
-          child: spec.riskItems.isEmpty
-              ? const Center(child: Text('Aucun risque budgétaire enregistré.'))
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: spec.riskItems.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (ctx, i) {
-                    final r = spec.riskItems[i];
-                    return Card(
-                      margin: EdgeInsets.zero,
-                      child: ListTile(
-                        title: Text(
-                          '${r.code} — ${r.title} (${r.probabilityPct.toStringAsFixed(0)} %)',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
+          child: Builder(
+            builder: (context) {
+              final rawProject = widget.controller.project;
+              final moderation = rawProject == null
+                  ? ReverseSpecModerationRegistry.empty
+                  : projectPrunedModeration(rawProject);
+              final effectiveOnlyPending =
+                  _onlyPendingModeration &&
+                  moderation.pendingCountForKinds(
+                        ProjectWizardModerationTracker.costRiskKinds,
+                      ) >
+                      0;
+              final visibleRisks = effectiveOnlyPending
+                  ? spec.riskItems
+                        .where(
+                          (r) => moderation.hasPendingFor(
+                            ReverseSpecArtifactKind.costRiskItem,
+                            r.id,
+                          ),
+                        )
+                        .toList()
+                  : spec.riskItems;
+              if (visibleRisks.isEmpty) {
+                return Center(
+                  child: Text(
+                    spec.riskItems.isEmpty
+                        ? 'Aucun risque budgétaire enregistré.'
+                        : 'Aucun risque en attente de modération.',
+                  ),
+                );
+              }
+              return ListView.separated(
+                padding: const EdgeInsets.all(16),
+                itemCount: visibleRisks.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (ctx, i) {
+                  final r = visibleRisks[i];
+                  final modStyle = moderationCardDecoration(
+                    moderation.entryFor(
+                      ReverseSpecArtifactKind.costRiskItem,
+                      r.id,
+                    ),
+                    Theme.of(ctx).colorScheme,
+                  );
+                  return Card(
+                    margin: EdgeInsets.zero,
+                    color: modStyle.cardBg,
+                    shape: modStyle.cardBorder != null
+                        ? RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: modStyle.cardBorder!,
+                              width: modStyle.borderWidth,
+                            ),
+                          )
+                        : null,
+                    child: ListTile(
+                      title: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '${r.code} — ${r.title} (${r.probabilityPct.toStringAsFixed(0)} %)',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          ProjectModerationBadge(
+                            controller: widget.controller,
+                            kind: ReverseSpecArtifactKind.costRiskItem,
+                            artifactId: r.id,
+                            registry: moderation,
+                          ),
+                        ],
+                      ),
                         subtitle: Text(
                           'Impact : ${CostCalculator.formatDays(r.impactDays)}'
                           '${r.fixedCostImpact > 0 ? ' + ${CostCalculator.formatAmount(r.fixedCostImpact, spec.currency)}' : ''}'
@@ -515,10 +587,12 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
                             ),
                           ],
                         ),
-                      ),
-                    );
-                  },
-                ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
         ),
       ],
     );

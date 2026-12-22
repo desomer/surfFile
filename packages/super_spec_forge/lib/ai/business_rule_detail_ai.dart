@@ -38,10 +38,18 @@ abstract final class BusinessRuleDetailAiAgent {
   /// Outils en lecture seule du projet utilisables pendant la rédaction.
   static const Set<String> projectToolNames = <String>{
     ...SpecForgeToolRegistry.briefDocumentToolNames,
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
+    'list_design_domain_models',
+    'inspect_adr',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
+    'get_event_storming',
     'inspect_business_object',
+    'get_example_mapping',
     'get_business_rules',
+    'get_project_audit_report',
   };
 
   /// Guide statique combinant le schéma `"specPatch"` et le guide des outils.

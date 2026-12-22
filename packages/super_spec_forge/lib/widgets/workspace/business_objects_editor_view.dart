@@ -31,7 +31,9 @@ import '../../services/exporters/spec_markdown_exporter.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/feature_object_sync_engine.dart';
 import '../../services/glossary_governance_analyzer.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_focus_highlight.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
@@ -82,6 +84,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   final Map<String, String> _repoIdByObjectId = <String, String>{};
   final Set<String> _registeredRepoIds = <String>{};
   int _nextRepoSeq = 0;
+  bool _onlyPendingModeration = false;
   final ValueNotifier<String> _yamlErrorNotifier = ValueNotifier<String>('');
   late final CodeEditorConfig _codeEditorConfig;
   late final TextEditingController _filterCtrl;
@@ -874,6 +877,14 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                   ],
                 ),
               ),
+              ProjectModerationBanner(
+                bannerKey: const ValueKey('spec-objects-moderation-banner'),
+                controller: widget.controller,
+                kinds: ProjectWizardModerationTracker.businessObjectsKinds,
+                onlyPendingFilter: _onlyPendingModeration,
+                onToggleOnlyPending: (v) =>
+                    setState(() => _onlyPendingModeration = v),
+              ),
               TabBar(
                 controller: tabController,
                 tabs: [
@@ -1346,7 +1357,20 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                               key: const ValueKey('spec-objects-repo-listview'),
                               slivers: [
                                 for (final entry in _repoEntries)
-                                  ..._buildRepositorySlivers(
+                                  if (!_onlyPendingModeration ||
+                                      projectPrunedModeration(project)
+                                          .pendingCountForKinds(
+                                            ProjectWizardModerationTracker
+                                                .businessObjectsKinds,
+                                          ) ==
+                                          0 ||
+                                      projectPrunedModeration(project)
+                                          .hasPendingFor(
+                                            ReverseSpecArtifactKind
+                                                .businessObject,
+                                            entry.object.id,
+                                          ))
+                                    ..._buildRepositorySlivers(
                                     context,
                                     project,
                                     entry,
@@ -3179,6 +3203,7 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
                             const SizedBox(width: 6),
                             ReverseSpecModerationBadge(
                               entry: moderationEntry,
+                              showQuickApprove: onModerate != null,
                               onModerate: onModerate,
                             ),
                           ],

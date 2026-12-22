@@ -25,6 +25,10 @@ import '../spec_anomaly_dialog.dart';
 import '../spec_focus_highlight.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
+import '../../models/reverse_spec_moderation.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import 'ux_screen_repositories_tab.dart';
 import 'ux_super_designer_preview_dialog.dart';
 
@@ -62,6 +66,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
   static const double _minDetailWidth = 280.0;
 
   final GlobalKey _splitRowKey = GlobalKey();
+  bool _onlyPendingModeration = false;
   double _masterDragOffset = SpecSplitHandle.width / 2;
   late final TabController _tabController;
 
@@ -506,7 +511,24 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
           _tabController.index = controllerTabIndex;
         }
 
-        final visibleScreens = _visibleScreens(rawProject, project);
+        final allVisibleScreens = _visibleScreens(rawProject, project);
+        final moderation = projectPrunedModeration(rawProject);
+        final effectiveOnlyPending =
+            _onlyPendingModeration &&
+            moderation.pendingCountForKinds(
+                  ProjectWizardModerationTracker.uxScreensKinds,
+                ) >
+                0;
+        final visibleScreens = effectiveOnlyPending
+            ? allVisibleScreens
+                  .where(
+                    (s) => moderation.hasPendingFor(
+                      ReverseSpecArtifactKind.uxScreen,
+                      s.id,
+                    ),
+                  )
+                  .toList()
+            : allVisibleScreens;
         final selectedScreen = _resolveSelectedScreen(visibleScreens);
         final selectedZone = _resolveSelectedZone(selectedScreen);
         final theme = Theme.of(context);
@@ -526,6 +548,14 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                 selectedScreen,
                 theme,
                 colors,
+              ),
+              ProjectModerationBanner(
+                bannerKey: const ValueKey('ux-screens-moderation-banner'),
+                controller: widget.controller,
+                kinds: ProjectWizardModerationTracker.uxScreensKinds,
+                onlyPendingFilter: effectiveOnlyPending,
+                onToggleOnlyPending: (v) =>
+                    setState(() => _onlyPendingModeration = v),
               ),
               const Divider(height: 1),
               Expanded(
@@ -855,6 +885,17 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                           .ownerOfScreen(screen.id)
                     : null;
 
+                final moderation = rawProject == null
+                    ? ReverseSpecModerationRegistry.empty
+                    : projectPrunedModeration(rawProject);
+                final modStyle = moderationCardDecoration(
+                  moderation.entryFor(
+                    ReverseSpecArtifactKind.uxScreen,
+                    screen.id,
+                  ),
+                  colors,
+                );
+
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: SpecFocusHighlight(
@@ -867,14 +908,20 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                     child: Card(
                       elevation: 0,
                       margin: EdgeInsets.zero,
-          color: isSelected
-              ? colors.primaryContainer.withValues(alpha: 0.45)
-              : colors.surfaceContainerLow,
+          color:
+              modStyle.cardBg ??
+              (isSelected
+                  ? colors.primaryContainer.withValues(alpha: 0.45)
+                  : colors.surfaceContainerLow),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: BorderSide(
-              color: isSelected ? colors.primary : colors.outlineVariant,
-              width: isSelected ? 1.5 : 1.0,
+              color:
+                  modStyle.cardBorder ??
+                  (isSelected ? colors.primary : colors.outlineVariant),
+              width: modStyle.cardBorder != null
+                  ? modStyle.borderWidth
+                  : (isSelected ? 1.5 : 1.0),
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -900,6 +947,19 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (moderation.entryFor(
+                        ReverseSpecArtifactKind.uxScreen,
+                        screen.id,
+                      ) !=
+                      null) ...[
+                    ProjectModerationBadge(
+                      controller: widget.controller,
+                      kind: ReverseSpecArtifactKind.uxScreen,
+                      artifactId: screen.id,
+                      registry: moderation,
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   Row(
                     children: [
                       _CompactBadge(

@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../ai/backend_ai_tools.dart';
 import '../../ai/backend_editor_ai_service.dart';
 import '../../models/backend_domain_project.dart';
 import '../../models/json_value_utils.dart';
@@ -35,10 +36,12 @@ class BackendChatMessageEntry {
     DateTime? createdAt,
     this.taskKind = BackendAiTaskKind.generalAssistant,
     List<BackendAiSuggestion> suggestions = const <BackendAiSuggestion>[],
+    List<VibeToolTrace> toolTraces = const <VibeToolTrace>[],
     this.isError = false,
     this.usage,
   }) : createdAt = (createdAt ?? DateTime.now()).toUtc(),
-       suggestions = List<BackendAiSuggestion>.unmodifiable(suggestions);
+       suggestions = List<BackendAiSuggestion>.unmodifiable(suggestions),
+       toolTraces = List<VibeToolTrace>.unmodifiable(toolTraces);
 
   /// Rôles autorisés pour un message de conversation.
   static const Set<String> allowedRoles = <String>{'user', 'assistant'};
@@ -60,6 +63,9 @@ class BackendChatMessageEntry {
 
   /// Suggestions actionnables rattachées à la réponse de l'assistant.
   final List<BackendAiSuggestion> suggestions;
+
+  /// Traces des outils d'introspection exécutés durant ce tour.
+  final List<VibeToolTrace> toolTraces;
 
   /// Indique si ce message représente une erreur d'appel IA.
   final bool isError;
@@ -97,6 +103,7 @@ class BackendChatMessageEntry {
     DateTime? createdAt,
     BackendAiTaskKind? taskKind,
     List<BackendAiSuggestion>? suggestions,
+    List<VibeToolTrace>? toolTraces,
     bool? isError,
     AiUsageMetrics? usage,
   }) => BackendChatMessageEntry(
@@ -106,6 +113,7 @@ class BackendChatMessageEntry {
     createdAt: createdAt ?? this.createdAt,
     taskKind: taskKind ?? this.taskKind,
     suggestions: suggestions ?? this.suggestions,
+    toolTraces: toolTraces ?? this.toolTraces,
     isError: isError ?? this.isError,
     usage: usage ?? this.usage,
   );
@@ -120,6 +128,15 @@ class BackendChatMessageEntry {
     'suggestions': <Map<String, Object?>>[
       for (final item in suggestions) item.toJson(),
     ],
+    if (toolTraces.isNotEmpty)
+      'toolTraces': <Map<String, Object?>>[
+        for (final trace in toolTraces)
+          <String, Object?>{
+            'name': trace.name,
+            'summary': trace.summary,
+            'isError': trace.isError,
+          },
+      ],
     'isError': isError,
     if (usage != null) 'usage': usage!.toJson(),
   };
@@ -147,6 +164,23 @@ class BackendChatMessageEntry {
       }
     }
 
+    final parsedTraces = <VibeToolTrace>[];
+    if (raw['toolTraces'] case final List list) {
+      for (final item in list) {
+        if (item is Map) {
+          final name = (item['name'] as String?)?.trim() ?? '';
+          if (name.isEmpty) continue;
+          parsedTraces.add(
+            VibeToolTrace(
+              name: name,
+              summary: (item['summary'] as String?) ?? '',
+              isError: item['isError'] as bool? ?? false,
+            ),
+          );
+        }
+      }
+    }
+
     final entry = BackendChatMessageEntry(
       id: rawId.isNotEmpty ? rawId : _chatUuid.v4(),
       role: normalizedRole,
@@ -154,6 +188,7 @@ class BackendChatMessageEntry {
       createdAt: parseUtcDateTimeOrEpoch(raw['createdAt']),
       taskKind: BackendAiTaskKind.fromJson(raw['taskKind']),
       suggestions: parsedSuggestions,
+      toolTraces: parsedTraces,
       isError: raw['isError'] as bool? ?? false,
       usage: AiUsageMetrics.tryFromJson(raw['usage']),
     );
@@ -235,11 +270,15 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
   late final TextEditingController _composerController;
   late final ScrollController _scrollController;
 
+  static const int _maxToolRounds = 5;
+
   BackendAiTaskKind _taskKind = BackendAiTaskKind.generalAssistant;
   StreamSubscription<GeminiStreamEvent>? _streamSubscription;
   bool _isStreaming = false;
   bool _turnFinalized = false;
   String _streamingRawText = '';
+  String? _streamingStatusOverride;
+  List<VibeToolTrace> _streamingToolTraces = const <VibeToolTrace>[];
   DateTime? _streamingStartedAt;
   AiUsageMetrics? _streamingUsage;
   AiUsageMetrics? _streamingLiveUsage;
@@ -354,6 +393,8 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
       _isStreaming = true;
       _turnFinalized = false;
       _streamingRawText = '';
+      _streamingStatusOverride = null;
+      _streamingToolTraces = const <VibeToolTrace>[];
       _streamingStartedAt = DateTime.now();
       _streamingUsage = null;
       _streamingLiveUsage = null;
@@ -366,19 +407,76 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
       text,
       effectiveKind,
     );
+    final toolRegistry = BackendAiToolRegistry.build(
+      readProject: () => widget.project,
+    );
+
+    _startStreamRound(
+      baseMessages: updatedWithUser,
+      userMessage: text,
+      taskKind: effectiveKind,
+      toolRegistry: toolRegistry,
+      conversationContents: conversationContents,
+      round: 0,
+    );
+  }
+
+  void _startStreamRound({
+    required List<BackendChatMessageEntry> baseMessages,
+    required String userMessage,
+    required BackendAiTaskKind taskKind,
+    required VibeAppToolRegistry toolRegistry,
+    required List<Map<String, Object?>>? conversationContents,
+    required int round,
+  }) {
+    if (!mounted || _turnFinalized) return;
+    final allowTools = round < _maxToolRounds;
+    var roundNativeCalls = const <VibeToolCall>[];
+    var roundModelParts = const <Map<String, Object?>>[];
+    var roundCompleted = false;
 
     Stream<GeminiStreamEvent> stream;
     try {
       stream = widget.aiService.streamAssistantTurn(
         project: widget.project,
-        userMessage: text,
-        taskKind: effectiveKind,
+        userMessage: userMessage,
+        taskKind: taskKind,
         focusedTargetId: widget.focusedTargetId,
         conversationContents: conversationContents,
+        tools: allowTools
+            ? toolRegistry.declarations
+            : const <VibeToolDeclaration>[],
+        enforceJsonResponse: !allowTools,
       );
     } on Object catch (error) {
-      _finalizeWithError(updatedWithUser, effectiveKind, error);
+      _finalizeWithError(baseMessages, taskKind, error);
       return;
+    }
+
+    void handleRoundEnd() {
+      if (roundCompleted || !mounted || _turnFinalized) return;
+      roundCompleted = true;
+      final sub = _streamSubscription;
+      _streamSubscription = null;
+      if (sub != null) {
+        unawaited(sub.cancel());
+      }
+      if (allowTools && roundNativeCalls.isNotEmpty) {
+        unawaited(
+          _executeToolCallsAndContinue(
+            baseMessages: baseMessages,
+            userMessage: userMessage,
+            taskKind: taskKind,
+            toolRegistry: toolRegistry,
+            priorConversationContents: conversationContents,
+            nativeCalls: roundNativeCalls,
+            rawModelParts: roundModelParts,
+            round: round,
+          ),
+        );
+        return;
+      }
+      _finalizeAssistantTurn(baseMessages, taskKind);
     }
 
     _streamSubscription = stream.listen(
@@ -393,24 +491,114 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
               ? usage
               : _streamingUsage!.merge(usage);
         }
+        if (event.functionCalls.isNotEmpty) {
+          roundNativeCalls = event.functionCalls;
+        }
+        if (event.rawModelParts.isNotEmpty) {
+          roundModelParts = event.rawModelParts;
+        }
         final nextRaw = event.accumulatedText.isNotEmpty
             ? event.accumulatedText
             : '$_streamingRawText${event.deltaText}';
-        setState(() => _streamingRawText = nextRaw);
+        setState(() {
+          _streamingStatusOverride = null;
+          _streamingRawText = nextRaw;
+        });
         _scrollToBottomSoon();
         if (event.isDone) {
-          _finalizeAssistantTurn(updatedWithUser, effectiveKind);
+          handleRoundEnd();
         }
       },
       onError: (Object error, StackTrace _) {
         if (!mounted || _turnFinalized) return;
-        _finalizeWithError(updatedWithUser, effectiveKind, error);
+        _finalizeWithError(baseMessages, taskKind, error);
       },
-      onDone: () {
-        if (!mounted || _turnFinalized) return;
-        _finalizeAssistantTurn(updatedWithUser, effectiveKind);
-      },
+      onDone: handleRoundEnd,
       cancelOnError: true,
+    );
+  }
+
+  Future<void> _executeToolCallsAndContinue({
+    required List<BackendChatMessageEntry> baseMessages,
+    required String userMessage,
+    required BackendAiTaskKind taskKind,
+    required VibeAppToolRegistry toolRegistry,
+    required List<Map<String, Object?>>? priorConversationContents,
+    required List<VibeToolCall> nativeCalls,
+    required List<Map<String, Object?>> rawModelParts,
+    required int round,
+  }) async {
+    final nextContents = <Map<String, Object?>>[
+      if (priorConversationContents != null)
+        ...priorConversationContents
+      else
+        <String, Object?>{
+          'role': 'user',
+          'parts': <Map<String, Object?>>[
+            <String, Object?>{
+              'text': GeminiBackendEditorAiService.buildDomainContextPrompt(
+                project: widget.project,
+                userMessage: userMessage,
+                taskKind: taskKind,
+                focusedTargetId: widget.focusedTargetId,
+              ),
+            },
+          ],
+        },
+      <String, Object?>{
+        'role': 'model',
+        'parts': rawModelParts.isNotEmpty
+            ? rawModelParts
+            : <Map<String, Object?>>[
+                if (_streamingRawText.trim().isNotEmpty)
+                  <String, Object?>{'text': _streamingRawText.trim()},
+                for (final c in nativeCalls)
+                  <String, Object?>{'functionCall': c.toGeminiFunctionCall()},
+              ],
+      },
+    ];
+
+    final responseParts = <Map<String, Object?>>[];
+    final traces = List<VibeToolTrace>.of(_streamingToolTraces);
+    for (final call in nativeCalls) {
+      if (!mounted || _turnFinalized) return;
+      setState(() => _streamingStatusOverride = 'Outil ${call.name}…');
+      final res = await toolRegistry.execute(call);
+      traces.add(
+        VibeToolTrace(
+          name: call.name,
+          summary: BackendAiToolRegistry.summarizeResult(call, res),
+          isError: res.isError,
+        ),
+      );
+      if (!mounted || _turnFinalized) return;
+      setState(() {
+        _streamingToolTraces = List<VibeToolTrace>.unmodifiable(traces);
+      });
+      responseParts.add(<String, Object?>{
+        'functionResponse': <String, Object?>{
+          'name': res.name,
+          'response': res.toGeminiFunctionResponsePayload(),
+        },
+      });
+    }
+
+    if (!mounted || _turnFinalized) return;
+    nextContents.add(<String, Object?>{
+      'role': 'user',
+      'parts': responseParts,
+    });
+    setState(() {
+      _streamingRawText = '';
+      _streamingStatusOverride = null;
+    });
+    _startStreamRound(
+      baseMessages: baseMessages,
+      userMessage: userMessage,
+      taskKind: taskKind,
+      toolRegistry: toolRegistry,
+      conversationContents: nextContents,
+      round: round + 1,
     );
   }
 
@@ -434,6 +622,7 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
               : '(Réponse vide)');
 
     final turnUsage = _streamingUsage;
+    final turnTraces = _streamingToolTraces;
     _streamingUsage = null;
     _streamingLiveUsage = null;
     _streamingStartedAt = null;
@@ -444,6 +633,7 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
       createdAt: DateTime.now().toUtc(),
       taskKind: taskKind,
       suggestions: parsed.suggestions,
+      toolTraces: turnTraces,
       usage: turnUsage,
     );
 
@@ -455,6 +645,8 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
       setState(() {
         _isStreaming = false;
         _streamingRawText = '';
+        _streamingStatusOverride = null;
+        _streamingToolTraces = const <VibeToolTrace>[];
       });
     }
     widget.onMessagesChanged(nextMessages);
@@ -694,6 +886,8 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
                         previewText: _extractStreamingPreviewText(
                           _streamingRawText,
                         ),
+                        statusLabel: _streamingStatusOverride,
+                        toolTraces: _streamingToolTraces,
                         startedAt: _streamingStartedAt,
                         liveUsage: _effectiveStreamingLiveUsage,
                         streamedCharCount: _streamingRawText.length,
@@ -1058,6 +1252,10 @@ class _ChatMessageBubble extends StatelessWidget {
                 entry.content,
                 style: theme.textTheme.bodyMedium?.copyWith(color: bubbleFg),
               ),
+              if (entry.toolTraces.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 8),
+                VibeToolTracesSection(traces: entry.toolTraces),
+              ],
             ],
           ),
         ),
@@ -1088,12 +1286,16 @@ class _ChatMessageBubble extends StatelessWidget {
 class _StreamingAssistantBubble extends StatelessWidget {
   const _StreamingAssistantBubble({
     required this.previewText,
+    this.statusLabel,
+    this.toolTraces = const <VibeToolTrace>[],
     this.startedAt,
     this.liveUsage,
     this.streamedCharCount = 0,
   });
 
   final String previewText;
+  final String? statusLabel;
+  final List<VibeToolTrace> toolTraces;
   final DateTime? startedAt;
   final AiUsageMetrics? liveUsage;
   final int streamedCharCount;
@@ -1117,6 +1319,12 @@ class _StreamingAssistantBubble extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
+              Text(previewText, style: theme.textTheme.bodyMedium),
+              if (toolTraces.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 8),
+                VibeToolTracesSection(traces: toolTraces),
+              ],
+              const SizedBox(height: 6),
               Row(
                 children: <Widget>[
                   SizedBox(
@@ -1130,7 +1338,7 @@ class _StreamingAssistantBubble extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Génération en cours…',
+                      statusLabel ?? 'Génération en cours…',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: scheme.primary,
                         fontWeight: FontWeight.w600,
@@ -1139,8 +1347,6 @@ class _StreamingAssistantBubble extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Text(previewText, style: theme.textTheme.bodyMedium),
             ],
           ),
         ),

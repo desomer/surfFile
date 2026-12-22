@@ -930,6 +930,14 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           goRun('run_requests');
         case SpecForgeSolutionDestination.runRecurringTasks:
           goRun('run_recurring_tasks');
+        case SpecForgeSolutionDestination.specProjectSearch:
+          goSpec('project_search');
+        case SpecForgeSolutionDestination.specSiImpact:
+          goSpec('si_impact', requiresProject: true);
+        case SpecForgeSolutionDestination.designReverseBackend:
+          goDesign('reverse_design_backend_api');
+        case SpecForgeSolutionDestination.mcpServer:
+          _selectedRailIndex = _railMcp;
         case SpecForgeSolutionDestination.gitWorkspace:
           _selectedRailIndex = _railGit;
         case SpecForgeSolutionDestination.globalQuestion:

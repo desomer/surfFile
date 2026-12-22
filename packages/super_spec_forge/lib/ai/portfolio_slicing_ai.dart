@@ -26,6 +26,7 @@ abstract final class PortfolioSlicingAiAgent {
     ...SpecForgeToolRegistry.briefDocumentToolNames,
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
     ...SpecForgeToolRegistry.contextMapReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
     'list_design_domain_models',
     'inspect_adr',
     'list_workspace_projects',
@@ -38,7 +39,9 @@ abstract final class PortfolioSlicingAiAgent {
     'get_impact_analysis',
     'inspect_business_object',
     'list_sibling_features_business_objects',
+    'get_example_mapping',
     'get_business_rules',
+    'get_project_audit_report',
   };
 
   /// Guide statique combinant le schéma `"specPatch"` et le guide des outils.

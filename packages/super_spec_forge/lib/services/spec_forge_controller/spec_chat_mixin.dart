@@ -852,7 +852,12 @@ mixin _SpecForgeSpecChatMixin
               response.specPatch!,
               domainCatalog: _domainCatalog,
             );
-            updatedProject = applied.project;
+            updatedProject = ProjectWizardModerationTracker.recordSpecChanges(
+              before: workingProject,
+              after: applied.project,
+              origin: ReverseSpecModerationOrigin.ai,
+              sourceContext: stage.agentTitle,
+            );
             patchSummary = [
               ...checkpointSummaries,
               if (applied.summary.isNotEmpty) applied.summary,
@@ -920,7 +925,12 @@ mixin _SpecForgeSpecChatMixin
               domainCatalog: _domainCatalog,
             );
             if (salvage.hasCheckpoint) {
-              workingProject = salvage.checkpointProject;
+              workingProject = ProjectWizardModerationTracker.recordSpecChanges(
+                before: workingProject,
+                after: salvage.checkpointProject,
+                origin: ReverseSpecModerationOrigin.ai,
+                sourceContext: stage.agentTitle,
+              );
               if (salvage.appliedSummary.isNotEmpty) {
                 checkpointSummaries.add(salvage.appliedSummary);
               }
@@ -1274,9 +1284,14 @@ mixin _SpecForgeSpecChatMixin
         SpecForgeToolRegistry.build(
           readProject: () => _project,
           readCompanyGlossary: () => _companyGlossary,
+          readGlossaryGovernance: () => _glossaryGovernance,
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
           readAdrCatalog: () => _adrCatalog,
+          readRunCatalog: () => _runCatalog,
+          readBuildCatalog: () => requestsCatalogFor(RequestsBacklogScope.build),
+          readWorkshopCollabIndex: () => _workshopCollabIndex,
+          readWorkshopCollabCache: () => _workshopCollabSessionsCache,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: allowedTools,
@@ -1357,7 +1372,21 @@ mixin _SpecForgeSpecChatMixin
               patch,
             );
             if (applied.hasChanges) {
+              final beforeRuleProject = _project;
               await updateBusinessRule(applied.rule);
+              final afterRuleProject = _project;
+              if (beforeRuleProject != null && afterRuleProject != null) {
+                final tracked =
+                    ProjectWizardModerationTracker.recordSpecChanges(
+                      before: beforeRuleProject,
+                      after: afterRuleProject,
+                      origin: ReverseSpecModerationOrigin.ai,
+                      sourceContext: 'Règle détaillée',
+                    );
+                if (tracked != afterRuleProject) {
+                  await updateProject(tracked);
+                }
+              }
               patchSummary = applied.summary;
             }
           }

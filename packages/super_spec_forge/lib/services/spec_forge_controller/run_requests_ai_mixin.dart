@@ -27,13 +27,18 @@ mixin _SpecForgeRunRequestsAiMixin
           ? userInstruction.trim()
           : _previewPlaceholderUserInput,
     );
+    final tools = _previewToolDeclarations(
+      toolNames: UserStorySlicingAiAgent.toolNames,
+      allowedToolNames: UserStorySlicingAiAgent.toolNames,
+    );
     return _buildInspection(
       scopeKey: 'user_story_slicing:${feature.id}',
       title: 'Assistant User Stories · ${feature.displayLabel}',
       systemInstruction: UserStorySlicingAiAgent.systemInstruction,
-      staticGuide: UserStorySlicingAiAgent.patchSchemaGuide,
+      staticGuide: UserStorySlicingAiAgent.staticGuide,
       prompt: prompt,
-      enforceJsonResponse: true,
+      tools: tools,
+      enforceJsonResponse: false,
     );
   }
 
@@ -50,6 +55,8 @@ mixin _SpecForgeRunRequestsAiMixin
     required String userInstruction,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     ValueChanged<String>? onStreamMessage,
+    ValueChanged<String>? onStreamStatus,
+    ValueChanged<List<VibeToolTrace>>? onToolTraces,
     ValueChanged<AiUsageMetrics>? onLiveUsage,
     ValueChanged<int>? onStreamCharCount,
   }) async {
@@ -62,72 +69,204 @@ mixin _SpecForgeRunRequestsAiMixin
       userInstruction: userInstruction,
     );
 
-    _recordSentAiContext(
-      scopeKey: 'user_story_slicing:${feature.id}',
-      title: 'Assistant User Stories · ${feature.displayLabel}',
-      systemInstruction: UserStorySlicingAiAgent.systemInstruction,
-      staticGuide: UserStorySlicingAiAgent.patchSchemaGuide,
-      prompt: prompt,
-      attachments: attachments,
-      enforceJsonResponse: true,
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => project,
+          readCompanyGlossary: () => _companyGlossary,
+          readGlossaryGovernance: () => _glossaryGovernance,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readEnterpriseRateCard: () => _enterpriseRateCard,
+          readAdrCatalog: () => _adrCatalog,
+          readRunCatalog: () => _runCatalog,
+          readBuildCatalog: () => requestsCatalogFor(RequestsBacklogScope.build),
+          readWorkshopCollabIndex: () => _workshopCollabIndex,
+          readWorkshopCollabCache: () => _workshopCollabSessionsCache,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: UserStorySlicingAiAgent.toolNames,
+        );
+    final effectiveTools = _resolveEffectiveToolDeclarations(
+      registry,
+      UserStorySlicingAiAgent.toolNames,
     );
 
+    final conversationContents = <Map<String, Object?>>[
+      <String, Object?>{
+        'role': 'user',
+        'parts': GeminiRestClient.buildUserParts(prompt, attachments),
+      },
+    ];
+    final toolTraces = <VibeToolTrace>[];
     final parser = SpecStreamParser();
+    var roundPrompt = prompt;
     var accumulated = '';
     AiUsageMetrics? finalUsage;
     final stopwatch = Stopwatch()..start();
 
-    final stream = _aiService.streamTurn(
-      stage: SpecForgeStage.specifications,
-      prompt: prompt,
-      attachments: attachments,
-      speedMode: _speedMode,
-      enforceJsonResponse: true,
-      systemInstructionOverride: UserStorySlicingAiAgent.systemInstruction,
-      staticGuideOverride: UserStorySlicingAiAgent.patchSchemaGuide,
-    );
+    for (var round = 0; round <= SpecForgeController.maxToolRounds; round++) {
+      final allowTools =
+          round < SpecForgeController.maxToolRounds &&
+          effectiveTools.isNotEmpty;
+      final activeTools = allowTools
+          ? effectiveTools
+          : const <VibeToolDeclaration>[];
 
-    await for (final event in stream) {
-      if (event.deltaText.isNotEmpty) {
-        accumulated += event.deltaText;
-        onStreamCharCount?.call(accumulated.length);
-        final snap = parser.addChunk(event.deltaText);
-        if (onStreamMessage != null && snap.message != null) {
-          onStreamMessage(snap.message!);
+      _recordSentAiContext(
+        scopeKey: 'user_story_slicing:${feature.id}',
+        title: 'Assistant User Stories · ${feature.displayLabel}',
+        systemInstruction: UserStorySlicingAiAgent.systemInstruction,
+        staticGuide: UserStorySlicingAiAgent.staticGuide,
+        prompt: prompt,
+        tools: activeTools,
+        attachments: attachments,
+        conversationContents: conversationContents,
+        enforceJsonResponse: !allowTools,
+      );
+
+      parser.reset();
+      accumulated = '';
+      var nativeCalls = const <VibeToolCall>[];
+      var rawModelParts = const <Map<String, Object?>>[];
+
+      final stream = _aiService.streamTurn(
+        stage: SpecForgeStage.specifications,
+        prompt: roundPrompt,
+        attachments: attachments,
+        speedMode: _speedMode,
+        tools: activeTools,
+        conversationContents: conversationContents,
+        enforceJsonResponse: !allowTools,
+        systemInstructionOverride: UserStorySlicingAiAgent.systemInstruction,
+        staticGuideOverride: UserStorySlicingAiAgent.staticGuide,
+      );
+
+      await for (final event in stream) {
+        if (event.deltaText.isNotEmpty) {
+          accumulated += event.deltaText;
+          onStreamCharCount?.call(accumulated.length);
+          final snap = parser.addChunk(event.deltaText);
+          if (onStreamMessage != null && snap.message != null) {
+            onStreamMessage(snap.message!);
+          }
+        } else if (event.accumulatedText.isNotEmpty) {
+          accumulated = event.accumulatedText;
+          onStreamCharCount?.call(accumulated.length);
         }
-      } else if (event.accumulatedText.isNotEmpty) {
-        accumulated = event.accumulatedText;
-        onStreamCharCount?.call(accumulated.length);
+        if (event.functionCalls.isNotEmpty) {
+          nativeCalls = event.functionCalls;
+        }
+        if (event.rawModelParts.isNotEmpty) {
+          rawModelParts = event.rawModelParts;
+        }
+        if (event.liveUsage case final live?) {
+          onLiveUsage?.call(live);
+        }
+        if (event.usage case final usage?) {
+          finalUsage = finalUsage == null ? usage : finalUsage.merge(usage);
+        }
       }
-      if (event.liveUsage case final live?) {
-        onLiveUsage?.call(live);
+
+      if (allowTools && nativeCalls.isNotEmpty) {
+        final modelParts = rawModelParts.isNotEmpty
+            ? rawModelParts
+            : <Map<String, Object?>>[
+                if (accumulated.trim().isNotEmpty)
+                  <String, Object?>{'text': accumulated.trim()},
+                for (final c in nativeCalls)
+                  <String, Object?>{'functionCall': c.toGeminiFunctionCall()},
+              ];
+        conversationContents.add(<String, Object?>{
+          'role': 'model',
+          'parts': modelParts,
+        });
+
+        final responseParts = <Map<String, Object?>>[];
+        for (final call in nativeCalls) {
+          onStreamStatus?.call('Outil ${call.name}…');
+          final res = await registry.execute(call);
+          toolTraces.add(
+            VibeToolTrace(
+              name: call.name,
+              summary: SpecForgeToolRegistry.summarizeResult(call, res),
+              isError: res.isError,
+            ),
+          );
+          onToolTraces?.call(List<VibeToolTrace>.unmodifiable(toolTraces));
+          responseParts.add(<String, Object?>{
+            'functionResponse': <String, Object?>{
+              'name': res.name,
+              'response': res.toGeminiFunctionResponsePayload(),
+            },
+          });
+        }
+        conversationContents.add(<String, Object?>{
+          'role': 'user',
+          'parts': responseParts,
+        });
+        roundPrompt = '';
+        continue;
       }
-      if (event.usage case final usage?) {
-        finalUsage = finalUsage == null ? usage : finalUsage.merge(usage);
+
+      final raw = accumulated.trim();
+      if (raw.isEmpty) {
+        throw StateError('Réponse vide de l’assistant IA de découpage.');
       }
+      final parsed = SpecAgentResponse.parse(raw);
+      if (allowTools && parsed.toolCalls.isNotEmpty) {
+        conversationContents.add(<String, Object?>{
+          'role': 'model',
+          'parts': <Map<String, Object?>>[
+            <String, Object?>{'text': raw},
+          ],
+        });
+        final resultsJson = <Map<String, Object?>>[];
+        for (final call in parsed.toolCalls) {
+          onStreamStatus?.call('Outil ${call.name}…');
+          final res = await registry.execute(call);
+          toolTraces.add(
+            VibeToolTrace(
+              name: call.name,
+              summary: SpecForgeToolRegistry.summarizeResult(call, res),
+              isError: res.isError,
+            ),
+          );
+          onToolTraces?.call(List<VibeToolTrace>.unmodifiable(toolTraces));
+          resultsJson.add(res.toJson());
+        }
+        roundPrompt =
+            'RÉSULTATS DES OUTILS :\n${jsonEncode(resultsJson)}\n\n'
+            'Produis maintenant la réponse JSON finale ("message", "askUser", "specPatch").';
+        conversationContents.add(<String, Object?>{
+          'role': 'user',
+          'parts': <Map<String, Object?>>[
+            <String, Object?>{'text': roundPrompt},
+          ],
+        });
+        continue;
+      }
+
+      stopwatch.stop();
+      final effectiveUsage =
+          finalUsage ??
+          AiUsageMetrics(
+            model: _aiProvider.label,
+            durationMs: stopwatch.elapsedMilliseconds,
+          );
+      return UserStorySlicingAiAgent.applyPatch(
+        feature: feature,
+        currentDrafts: currentDrafts,
+        message: parsed.message,
+        specPatch: parsed.specPatch,
+        askUser: parsed.askUser,
+        usage: effectiveUsage,
+        toolTraces: List<VibeToolTrace>.unmodifiable(toolTraces),
+      );
     }
+
     stopwatch.stop();
-
-    final effectiveUsage =
-        finalUsage ??
-        AiUsageMetrics(
-          model: _aiProvider.label,
-          durationMs: stopwatch.elapsedMilliseconds,
-        );
-
-    final raw = accumulated.trim();
-    if (raw.isEmpty) {
-      throw StateError('Réponse vide de l’assistant IA de découpage.');
-    }
-    final parsed = SpecAgentResponse.parse(raw);
-    return UserStorySlicingAiAgent.applyPatch(
-      feature: feature,
-      currentDrafts: currentDrafts,
-      message: parsed.message,
-      specPatch: parsed.specPatch,
-      askUser: parsed.askUser,
-      usage: effectiveUsage,
-    );
+    throw StateError('Nombre maximal de tours d’outils atteint.');
   }
 
   /// Construit le jeu de callbacks exclusivement dédiés aux demandes du backlog
@@ -365,10 +504,14 @@ mixin _SpecForgeRunRequestsAiMixin
         SpecForgeToolRegistry.build(
           readProject: () => _project,
           readCompanyGlossary: () => _companyGlossary,
+          readGlossaryGovernance: () => _glossaryGovernance,
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
           readAdrCatalog: () => _adrCatalog,
           readRunCatalog: () => requestsCatalogFor(scope),
+          readBuildCatalog: () => requestsCatalogFor(RequestsBacklogScope.build),
+          readWorkshopCollabIndex: () => _workshopCollabIndex,
+          readWorkshopCollabCache: () => _workshopCollabSessionsCache,
           runRequestsActions: buildRunRequestsToolActions(scope: scope),
           onHybridSearchWorkspace: hybridSearchWorkspace,
           onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,

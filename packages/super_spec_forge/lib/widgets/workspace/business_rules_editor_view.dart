@@ -32,6 +32,7 @@ class BusinessRulesEditorView extends StatefulWidget {
 class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
   BusinessRuleCategory? _categoryFilter;
   String? _objectFilter;
+  bool _onlyPendingModeration = false;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -55,10 +56,24 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
 
     final highlightTarget = widget.controller.focusHighlightTargetKey;
     final highlightRevision = widget.controller.focusHighlightRevision;
+    final moderation = project.activeFeature.reverseSpecModeration;
+    final effectiveOnlyPending =
+        _onlyPendingModeration &&
+        moderation.pendingCountForKinds(const {
+              ReverseSpecArtifactKind.businessRule,
+            }) >
+            0;
 
     final filtered = project.businessRules.where((rule) {
       if (focusedRule != null && rule.id == focusedRule.id) {
         return true;
+      }
+      if (effectiveOnlyPending &&
+          !moderation.hasPendingFor(
+            ReverseSpecArtifactKind.businessRule,
+            rule.id,
+          )) {
+        return false;
       }
       if (_categoryFilter != null && rule.category != _categoryFilter) {
         return false;
@@ -179,14 +194,17 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
             ],
           ),
         ),
-        if (project.activeFeature.reverseSpecModeration
+        if (moderation
             .entriesForKinds(const {ReverseSpecArtifactKind.businessRule})
             .isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
             child: ReverseSpecModerationBanner(
-              registry: project.activeFeature.reverseSpecModeration,
+              registry: moderation,
               kinds: const {ReverseSpecArtifactKind.businessRule},
+              onlyPendingFilter: effectiveOnlyPending,
+              onToggleOnlyPending: (v) =>
+                  setState(() => _onlyPendingModeration = v),
               onApproveAll: () => widget.controller
                   .approveAllReverseSpecArtifacts(const {
                     ReverseSpecArtifactKind.businessRule,
@@ -249,6 +267,14 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                   rule.errorMessage,
                                 ),
                             ];
+                            final modEntry = moderation.entryFor(
+                              ReverseSpecArtifactKind.businessRule,
+                              rule.id,
+                            );
+                            final modStyle = moderationCardDecoration(
+                              modEntry,
+                              colors,
+                            );
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 10),
                               child: SpecFocusHighlight(
@@ -265,18 +291,24 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                       ? colors.primaryContainer.withValues(
                                           alpha: 0.22,
                                         )
-                                      : colors.surfaceContainerLow,
+                                      : (modStyle.cardBg ??
+                                            colors.surfaceContainerLow),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                     side: BorderSide(
                                       color: isFocused
                                           ? colors.primary
-                                          : (isLocalExpert
-                                                ? colors.primary.withValues(
-                                                    alpha: 0.65,
-                                                  )
-                                                : colors.outlineVariant),
-                                      width: isFocused ? 1.6 : 1.0,
+                                          : (modStyle.cardBorder ??
+                                                (isLocalExpert
+                                                    ? colors.primary.withValues(
+                                                        alpha: 0.65,
+                                                      )
+                                                    : colors.outlineVariant)),
+                                      width: isFocused
+                                          ? 1.6
+                                          : (modStyle.cardBorder != null
+                                                ? modStyle.borderWidth
+                                                : 1.0),
                                     ),
                                   ),
                                   child: Padding(
@@ -321,12 +353,49 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                     ],
                                     const SizedBox(width: 10),
                                     Expanded(
-                                      child: Text(
-                                        rule.title,
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w700,
+                                      child: Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            rule.title,
+                                            style: theme.textTheme.titleSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                          if (modEntry != null)
+                                            ReverseSpecModerationBadge(
+                                              entry: modEntry,
+                                              showQuickApprove:
+                                                  cardPrism.canEdit,
+                                              onModerate: cardPrism.canEdit
+                                                  ? (status, {reviewerNote}) =>
+                                                        widget.controller
+                                                            .moderateReverseSpecArtifact(
+                                                              kind:
+                                                                  ReverseSpecArtifactKind
+                                                                      .businessRule,
+                                                              artifactId:
+                                                                  rule.id,
+                                                              status: status,
+                                                              reviewerNote:
+                                                                  reviewerNote,
+                                                            )
+                                                  : null,
+                                              onDismiss: cardPrism.canEdit
+                                                  ? () => widget.controller
+                                                        .dismissReverseSpecArtifact(
+                                                          kind:
+                                                              ReverseSpecArtifactKind
+                                                                  .businessRule,
+                                                          artifactId: rule.id,
+                                                        )
+                                                  : null,
                                             ),
+                                        ],
                                       ),
                                     ),
                                     expertToggle,
@@ -373,26 +442,6 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                     ],
                                   ],
                                 ),
-                                if (project.activeFeature.reverseSpecModeration
-                                        .entryFor(
-                                          ReverseSpecArtifactKind.businessRule,
-                                          rule.id,
-                                        )
-                                    case final modEntry?) ...[
-                                  const SizedBox(height: 6),
-                                  ReverseSpecModerationBadge(
-                                    entry: modEntry,
-                                    onModerate: (status, {reviewerNote}) =>
-                                        widget.controller
-                                            .moderateReverseSpecArtifact(
-                                              kind: ReverseSpecArtifactKind
-                                                  .businessRule,
-                                              artifactId: rule.id,
-                                              status: status,
-                                              reviewerNote: reviewerNote,
-                                            ),
-                                  ),
-                                ],
                                 if (rule.description.isNotEmpty) ...[
                                   const SizedBox(height: 6),
                                   Text(rule.description),

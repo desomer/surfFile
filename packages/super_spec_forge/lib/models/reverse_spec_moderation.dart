@@ -249,7 +249,49 @@ enum ReverseSpecArtifactKind {
   useCaseOrchestration('Use Case CQRS'),
 
   /// Saga d'orchestration / chorégraphie dans `UseCaseOrchestrationSpec.sagas`.
-  orchestrationSaga('Saga');
+  orchestrationSaga('Saga'),
+
+  /// Exigence non fonctionnelle (`NonFunctionalRequirement`).
+  nfr('ENF'),
+
+  /// Similitude d'architecture dans l'analyse d'impact (`ArchitectureSimilaritySpec`).
+  impactSimilarity('Similitude'),
+
+  /// Règle bleue d'Example Mapping (`ExampleMapRule`).
+  exampleMapRule('Règle Example Map'),
+
+  /// Question rouge d'Example Mapping (`ExampleMapQuestion`).
+  exampleMapQuestion('Question Example Map'),
+
+  /// Parcours utilisateur UX (`UxJourneySpec`).
+  uxJourney('Parcours UX'),
+
+  /// Route / nœud d'arborescence UX (`UxRouteNode`).
+  uxRoute('Route UX'),
+
+  /// Shell applicatif UX (`UxShellSpec`).
+  uxShell('Shell UX'),
+
+  /// Écran UX (`UxScreenSpec`).
+  uxScreen('Écran UX'),
+
+  /// Document / export UX (`UxDocumentSpec`).
+  uxDocument('Document UX'),
+
+  /// Suite de tests TDD (`TddTestSuiteSpec`).
+  tddSuite('Suite TDD'),
+
+  /// Profil TJM FinOps (`CostProfileRate`).
+  costProfile('Profil TJM'),
+
+  /// Lot Build WBS (`CostWbsItemSpec`).
+  costWbsItem('Lot WBS'),
+
+  /// Poste Run / Cloud OPEX (`CostRunItemSpec`).
+  costRunItem('Poste Run'),
+
+  /// Risque budgétaire TCO (`CostRiskItemSpec`).
+  costRiskItem('Risque TCO');
 
   /// Construit une catégorie d'artefact.
   const ReverseSpecArtifactKind(this.label);

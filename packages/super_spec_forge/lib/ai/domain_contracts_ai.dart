@@ -95,20 +95,13 @@ class DomainContractsPatchResult {
 abstract final class DomainContractsAiAgent {
   /// Outils workspace toujours disponibles (même sans projet Spec actif).
   static const Set<String> workspaceToolNames = <String>{
-    'inspect_domain_contracts_catalog',
     'update_domain_contract_states',
     'audit_domain_contracts_catalog',
     'list_design_domain_models',
-    'list_value_objects',
-    'list_design_use_cases',
-    'list_design_endpoints',
-    'list_design_outbound_mappings',
-    'inspect_domain_layer',
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
-    'get_context_map_overview',
-    'inspect_bounded_context',
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
     'inspect_adr',
-    'list_tech_stacks_and_environments',
   };
 
   /// Outils complets lorsque un projet Spec actif est ouvert.

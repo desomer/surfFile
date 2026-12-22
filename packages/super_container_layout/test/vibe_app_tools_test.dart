@@ -500,6 +500,10 @@ void main() {
           find.text('1 outil utilisé : get_component_geometry'),
           findsOneWidget,
         );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('vibe-message-tools-toggle')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('vibe-message-tools-toggle')),
         );
@@ -1028,6 +1032,10 @@ void main() {
           find.text('1 outil utilisé : get_component_geometry'),
           findsOneWidget,
         );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('vibe-message-tools-toggle')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('vibe-message-tools-toggle')),
         );

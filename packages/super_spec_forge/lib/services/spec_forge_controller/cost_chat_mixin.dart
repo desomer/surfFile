@@ -453,7 +453,24 @@ mixin _SpecForgeCostChatMixin
             if (didMutate || checkpointSummaries.isNotEmpty) {
               _pushUndo(baseSnapshotBeforeTurn);
             }
-            updatedProject = applied.project;
+            var trackedProject =
+                ProjectWizardModerationTracker.recordCostChanges(
+                  before: workingProject,
+                  after: applied.project,
+                  origin: ReverseSpecModerationOrigin.ai,
+                  projectWide:
+                      turnScopeMode == CostWorkspaceScopeMode.wholeProject,
+                  sourceContext: stage.agentTitle,
+                );
+            if (hasSpecPatch) {
+              trackedProject = ProjectWizardModerationTracker.recordSpecChanges(
+                before: workingProject,
+                after: trackedProject,
+                origin: ReverseSpecModerationOrigin.ai,
+                sourceContext: stage.agentTitle,
+              );
+            }
+            updatedProject = trackedProject;
             patchSummary = [
               ...checkpointSummaries,
               if (didMutate && applied.summary.isNotEmpty) applied.summary,
@@ -527,7 +544,13 @@ mixin _SpecForgeCostChatMixin
             scopeMode: turnScopeMode,
           );
           if (salvage.hasCheckpoint) {
-            workingProject = salvage.checkpointProject;
+            workingProject = ProjectWizardModerationTracker.recordCostChanges(
+              before: workingProject,
+              after: salvage.checkpointProject,
+              origin: ReverseSpecModerationOrigin.ai,
+              projectWide: turnScopeMode == CostWorkspaceScopeMode.wholeProject,
+              sourceContext: stage.agentTitle,
+            );
             if (salvage.appliedSummary.isNotEmpty) {
               checkpointSummaries.add(salvage.appliedSummary);
             }

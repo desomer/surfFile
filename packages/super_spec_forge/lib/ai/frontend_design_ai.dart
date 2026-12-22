@@ -186,19 +186,15 @@ abstract final class FrontendDesignAiAgent {
   /// Outils workspace toujours disponibles (même sans projet Spec actif).
   static const Set<String> workspaceToolNames = <String>{
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
-    'get_frontend_design_overview',
-    'run_frontend_navigation_audit',
-    'list_design_endpoints',
-    'list_design_use_cases',
-    'list_value_objects',
-    'list_tech_stacks_and_environments',
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
+    'list_design_domain_models',
     'inspect_adr',
   };
 
   /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.
   static const Set<String> toolNames = <String>{
     ...workspaceToolNames,
-    'list_design_domain_models',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'inspect_business_object',

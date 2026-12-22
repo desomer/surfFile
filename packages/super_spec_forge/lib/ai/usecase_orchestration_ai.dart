@@ -27,12 +27,8 @@ abstract final class UseCaseOrchestrationAiAgent {
   static const Set<String> workspaceToolNames = <String>{
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
     ...SpecForgeToolRegistry.contextMapReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
     'list_design_domain_models',
-    'list_value_objects',
-    'inspect_domain_layer',
-    'list_design_use_cases',
-    'list_design_endpoints',
-    'list_design_outbound_mappings',
     'inspect_adr',
   };
 

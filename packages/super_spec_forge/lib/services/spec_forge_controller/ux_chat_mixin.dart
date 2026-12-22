@@ -454,7 +454,21 @@ mixin _SpecForgeUxChatMixin
             if (didMutate || checkpointSummaries.isNotEmpty) {
               _pushUndo(baseSnapshotBeforeTurn);
             }
-            updatedProject = applied.project;
+            var trackedProject = ProjectWizardModerationTracker.recordUxChanges(
+              before: workingProject,
+              after: applied.project,
+              origin: ReverseSpecModerationOrigin.ai,
+              sourceContext: stage.agentTitle,
+            );
+            if (hasSpecPatch) {
+              trackedProject = ProjectWizardModerationTracker.recordSpecChanges(
+                before: workingProject,
+                after: trackedProject,
+                origin: ReverseSpecModerationOrigin.ai,
+                sourceContext: stage.agentTitle,
+              );
+            }
+            updatedProject = trackedProject;
             patchSummary = [
               ...checkpointSummaries,
               if (didMutate && applied.summary.isNotEmpty) applied.summary,
@@ -524,7 +538,12 @@ mixin _SpecForgeUxChatMixin
             decodedSpecPatch: parsedResponse?.specPatch,
           );
           if (salvage.hasCheckpoint) {
-            workingProject = salvage.checkpointProject;
+            workingProject = ProjectWizardModerationTracker.recordUxChanges(
+              before: workingProject,
+              after: salvage.checkpointProject,
+              origin: ReverseSpecModerationOrigin.ai,
+              sourceContext: stage.agentTitle,
+            );
             if (salvage.appliedSummary.isNotEmpty) {
               checkpointSummaries.add(salvage.appliedSummary);
             }

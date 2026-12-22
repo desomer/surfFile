@@ -6,10 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/impact_analysis_spec.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/impact_analysis_engine.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import 'spec_forge_notions_help_dialog.dart';
 
@@ -33,6 +37,7 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
 
   ImpactTargetKind? _selectedKind;
   ImpactDecisionStatus? _selectedStatus;
+  bool _onlyPendingModeration = false;
   String _searchQuery = '';
   String _lastSyncedSummary = '';
   bool _applyingObjects = false;
@@ -238,9 +243,23 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
 
   List<ImpactFindingSpec> _filterFindings(List<ImpactFindingSpec> findings) {
     final q = _searchQuery.trim().toLowerCase();
+    final project = widget.controller.project;
+    final moderation = project == null ? null : projectPrunedModeration(project);
+    final effectiveOnlyPending =
+        _onlyPendingModeration &&
+        moderation != null &&
+        moderation.pendingCountForKinds(const {
+              ReverseSpecArtifactKind.impactFinding,
+            }) >
+            0;
     return [
       for (final f in findings)
-        if ((_selectedKind == null || f.targetKind == _selectedKind) &&
+        if ((!effectiveOnlyPending ||
+                moderation.hasPendingFor(
+                  ReverseSpecArtifactKind.impactFinding,
+                  f.id,
+                )) &&
+            (_selectedKind == null || f.targetKind == _selectedKind) &&
             (_selectedStatus == null || f.status == _selectedStatus) &&
             (q.isEmpty ||
                 f.targetName.toLowerCase().contains(q) ||
@@ -388,6 +407,14 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                 ),
               ],
             ),
+          ),
+          ProjectModerationBanner(
+            bannerKey: const ValueKey('impact-moderation-banner'),
+            controller: widget.controller,
+            kinds: ProjectWizardModerationTracker.impactAnalysisKinds,
+            onlyPendingFilter: _onlyPendingModeration,
+            onToggleOnlyPending: (v) =>
+                setState(() => _onlyPendingModeration = v),
           ),
           Material(
             color: colors.surface,
@@ -557,31 +584,44 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                   padding: const EdgeInsets.all(14),
                   itemCount: filteredFindings.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) => _ImpactFindingCard(
-                    finding: filteredFindings[index],
-                    onAccept: () => _setFindingStatus(
-                      project,
-                      filteredFindings[index],
-                      ImpactDecisionStatus.accepted,
-                    ),
-                    onReject: () => _setFindingStatus(
-                      project,
-                      filteredFindings[index],
-                      ImpactDecisionStatus.rejected,
-                    ),
-                    onReset: () => _setFindingStatus(
-                      project,
-                      filteredFindings[index],
-                      ImpactDecisionStatus.proposed,
-                    ),
-                    onEdit: () => _openFindingDialog(
-                      context,
-                      project,
-                      existing: filteredFindings[index],
-                    ),
-                    onDelete: () =>
-                        _deleteFinding(project, filteredFindings[index]),
-                  ),
+                  itemBuilder: (context, index) {
+                    final f = filteredFindings[index];
+                    final moderation = projectPrunedModeration(project);
+                    return _ImpactFindingCard(
+                      finding: f,
+                      moderationEntry: moderation.entryFor(
+                        ReverseSpecArtifactKind.impactFinding,
+                        f.id,
+                      ),
+                      moderationBadge: ProjectModerationBadge(
+                        controller: widget.controller,
+                        kind: ReverseSpecArtifactKind.impactFinding,
+                        artifactId: f.id,
+                        registry: moderation,
+                      ),
+                      onAccept: () => _setFindingStatus(
+                        project,
+                        f,
+                        ImpactDecisionStatus.accepted,
+                      ),
+                      onReject: () => _setFindingStatus(
+                        project,
+                        f,
+                        ImpactDecisionStatus.rejected,
+                      ),
+                      onReset: () => _setFindingStatus(
+                        project,
+                        f,
+                        ImpactDecisionStatus.proposed,
+                      ),
+                      onEdit: () => _openFindingDialog(
+                        context,
+                        project,
+                        existing: f,
+                      ),
+                      onDelete: () => _deleteFinding(project, f),
+                    );
+                  },
                 ),
         ),
       ],
@@ -594,11 +634,30 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
     required ImpactAnalysisSpec impact,
     required ImpactWorkspaceInventory inventory,
   }) {
-    if (impact.similarities.isEmpty) {
+    final moderation = projectPrunedModeration(project);
+    final effectiveOnlyPending =
+        _onlyPendingModeration &&
+        moderation.pendingCountForKinds(const {
+              ReverseSpecArtifactKind.impactSimilarity,
+            }) >
+            0;
+    final visibleSimilarities = effectiveOnlyPending
+        ? impact.similarities
+              .where(
+                (s) => moderation.hasPendingFor(
+                  ReverseSpecArtifactKind.impactSimilarity,
+                  s.id,
+                ),
+              )
+              .toList()
+        : impact.similarities;
+    if (visibleSimilarities.isEmpty) {
       return _buildEmptyState(
         context,
         icon: Icons.architecture_rounded,
-        title: 'Aucune similitude d’architecture proposée',
+        title: impact.similarities.isEmpty
+            ? 'Aucune similitude d’architecture proposée'
+            : 'Aucune similitude en attente de modération',
         subtitle: inventory.hasAnyAsset
             ? 'Demandez à l’agent Impact Architect dans le chat IA de proposer '
                   'des similitudes dans le design d’architecture (frontières de domaine applicatif, topologie d’applicatifs, '
@@ -609,12 +668,22 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
 
     return ListView.separated(
       padding: const EdgeInsets.all(14),
-      itemCount: impact.similarities.length,
+      itemCount: visibleSimilarities.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
-        final sim = impact.similarities[index];
+        final sim = visibleSimilarities[index];
         return _ArchitectureSimilarityCard(
           similarity: sim,
+          moderationEntry: moderation.entryFor(
+            ReverseSpecArtifactKind.impactSimilarity,
+            sim.id,
+          ),
+          moderationBadge: ProjectModerationBadge(
+            controller: widget.controller,
+            kind: ReverseSpecArtifactKind.impactSimilarity,
+            artifactId: sim.id,
+            registry: moderation,
+          ),
           onAccept: () => _setSimilarityStatus(
             project,
             sim,
@@ -915,6 +984,8 @@ class _MetricChip extends StatelessWidget {
 class _ImpactFindingCard extends StatelessWidget {
   const _ImpactFindingCard({
     required this.finding,
+    this.moderationEntry,
+    this.moderationBadge,
     required this.onAccept,
     required this.onReject,
     required this.onReset,
@@ -923,6 +994,8 @@ class _ImpactFindingCard extends StatelessWidget {
   });
 
   final ImpactFindingSpec finding;
+  final ReverseSpecModerationEntry? moderationEntry;
+  final Widget? moderationBadge;
   final VoidCallback onAccept;
   final VoidCallback onReject;
   final VoidCallback onReset;
@@ -936,6 +1009,7 @@ class _ImpactFindingCard extends StatelessWidget {
     final isRejected = finding.status == ImpactDecisionStatus.rejected;
     final levelColor = _colorForLevel(finding.impactLevel, colors);
     final statusColor = _colorForDecision(finding.status, colors);
+    final modStyle = moderationCardDecoration(moderationEntry, colors);
 
     return PrismCardExpertScope(
       toggleKey: ValueKey('prism-card-expert-impact-${finding.id}'),
@@ -947,19 +1021,23 @@ class _ImpactFindingCard extends StatelessWidget {
           child: Card(
             key: ValueKey('impact-finding-card-${finding.id}'),
             elevation: 0,
+            color: modStyle.cardBg,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
               side: BorderSide(
-                color: isLocalExpert
-                    ? colors.primary
-                    : (finding.status == ImpactDecisionStatus.accepted
-                          ? Colors.green.shade600
-                          : colors.outlineVariant),
-                width:
-                    (isLocalExpert ||
-                        finding.status == ImpactDecisionStatus.accepted)
-                    ? 1.5
-                    : 1.0,
+                color:
+                    modStyle.cardBorder ??
+                    (isLocalExpert
+                        ? colors.primary
+                        : (finding.status == ImpactDecisionStatus.accepted
+                              ? Colors.green.shade600
+                              : colors.outlineVariant)),
+                width: modStyle.cardBorder != null
+                    ? modStyle.borderWidth
+                    : ((isLocalExpert ||
+                              finding.status == ImpactDecisionStatus.accepted)
+                          ? 1.5
+                          : 1.0),
               ),
             ),
             child: Padding(
@@ -989,6 +1067,7 @@ class _ImpactFindingCard extends StatelessWidget {
                               runSpacing: 4,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
+                                ?moderationBadge,
                                 if (finding.code.isNotEmpty)
                                   Text(
                                     finding.code,
@@ -1159,6 +1238,8 @@ class _ImpactFindingCard extends StatelessWidget {
 class _ArchitectureSimilarityCard extends StatelessWidget {
   const _ArchitectureSimilarityCard({
     required this.similarity,
+    this.moderationEntry,
+    this.moderationBadge,
     required this.onAccept,
     required this.onReject,
     required this.onReset,
@@ -1167,6 +1248,8 @@ class _ArchitectureSimilarityCard extends StatelessWidget {
   });
 
   final ArchitectureSimilaritySpec similarity;
+  final ReverseSpecModerationEntry? moderationEntry;
+  final Widget? moderationBadge;
   final VoidCallback onAccept;
   final VoidCallback onReject;
   final VoidCallback onReset;
@@ -1179,6 +1262,7 @@ class _ArchitectureSimilarityCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final isRejected = similarity.status == ImpactDecisionStatus.rejected;
     final statusColor = _colorForDecision(similarity.status, colors);
+    final modStyle = moderationCardDecoration(moderationEntry, colors);
 
     return PrismCardExpertScope(
       toggleKey: ValueKey('prism-card-expert-sim-${similarity.id}'),
@@ -1190,19 +1274,24 @@ class _ArchitectureSimilarityCard extends StatelessWidget {
           child: Card(
             key: ValueKey('impact-similarity-card-${similarity.id}'),
             elevation: 0,
+            color: modStyle.cardBg,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
               side: BorderSide(
-                color: isLocalExpert
-                    ? colors.primary
-                    : (similarity.status == ImpactDecisionStatus.accepted
-                          ? Colors.green.shade600
-                          : colors.outlineVariant),
-                width:
-                    (isLocalExpert ||
-                        similarity.status == ImpactDecisionStatus.accepted)
-                    ? 1.5
-                    : 1.0,
+                color:
+                    modStyle.cardBorder ??
+                    (isLocalExpert
+                        ? colors.primary
+                        : (similarity.status == ImpactDecisionStatus.accepted
+                              ? Colors.green.shade600
+                              : colors.outlineVariant)),
+                width: modStyle.cardBorder != null
+                    ? modStyle.borderWidth
+                    : ((isLocalExpert ||
+                              similarity.status ==
+                                  ImpactDecisionStatus.accepted)
+                          ? 1.5
+                          : 1.0),
               ),
             ),
             child: Padding(
@@ -1232,6 +1321,7 @@ class _ArchitectureSimilarityCard extends StatelessWidget {
                               runSpacing: 4,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
+                                ?moderationBadge,
                                 if (similarity.code.isNotEmpty)
                                   Text(
                                     similarity.code,

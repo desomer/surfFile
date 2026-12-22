@@ -4,16 +4,20 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import 'spec_forge_notions_help_dialog.dart';
 
 /// Vue structurée et éditable du cadrage ([SpecVision]).
-class VisionEditorView extends StatelessWidget {
+class VisionEditorView extends StatefulWidget {
   /// Crée la vue connectée au [controller].
   const VisionEditorView({required this.controller, super.key});
 
@@ -21,10 +25,37 @@ class VisionEditorView extends StatelessWidget {
   final SpecForgeController controller;
 
   @override
+  State<VisionEditorView> createState() => _VisionEditorViewState();
+}
+
+class _VisionEditorViewState extends State<VisionEditorView> {
+  bool _onlyPendingModeration = false;
+
+  SpecForgeController get controller => widget.controller;
+
+  @override
   Widget build(BuildContext context) {
     final project = controller.project;
     if (project == null) return const SizedBox.shrink();
     final vision = project.vision;
+    final moderation = projectPrunedModeration(project);
+    final hasPendingVisionModeration =
+        moderation.pendingCountForKinds(
+          ProjectWizardModerationTracker.visionKinds,
+        ) >
+        0;
+    final effectiveOnlyPending =
+        _onlyPendingModeration && hasPendingVisionModeration;
+    final visiblePersonas = effectiveOnlyPending
+        ? vision.personas
+              .where(
+                (p) => moderation.hasPendingFor(
+                  ReverseSpecArtifactKind.persona,
+                  p.id,
+                ),
+              )
+              .toList()
+        : vision.personas;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final prism = SpecForgePrismScope.of(context);
@@ -168,6 +199,15 @@ class VisionEditorView extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 14),
+        ProjectModerationBanner(
+          bannerKey: const ValueKey('vision-moderation-banner'),
+          controller: controller,
+          kinds: ProjectWizardModerationTracker.visionKinds,
+          onlyPendingFilter: effectiveOnlyPending,
+          onToggleOnlyPending: (v) =>
+              setState(() => _onlyPendingModeration = v),
+          padding: const EdgeInsets.only(bottom: 12),
+        ),
         _SectionCard(
           title: 'Vision produit',
           child: Column(
@@ -257,16 +297,18 @@ class VisionEditorView extends StatelessWidget {
                   label: const Text('Ajouter'),
                 )
               : null,
-          child: vision.personas.isEmpty
+          child: visiblePersonas.isEmpty
               ? Text(
-                  'Aucun persona identifié pour le moment.',
+                  vision.personas.isEmpty
+                      ? 'Aucun persona identifié pour le moment.'
+                      : 'Aucun persona en attente de modération.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),
                 )
               : Column(
                   children: [
-                    for (final persona in vision.personas)
+                    for (final persona in visiblePersonas)
                       PrismCardExpertScope(
                         toggleKey: ValueKey(
                           'prism-card-expert-persona-${persona.id}',
@@ -275,26 +317,53 @@ class VisionEditorView extends StatelessWidget {
                           final cardPrism = SpecForgePrismScope.of(cardCtx);
                           final cardIsLight = cardPrism.infoLevel.isLight;
                           final cardIsExpert = cardPrism.infoLevel.isExpert;
+                          final modEntry = moderation.entryFor(
+                            ReverseSpecArtifactKind.persona,
+                            persona.id,
+                          );
+                          final modStyle = moderationCardDecoration(
+                            modEntry,
+                            colors,
+                          );
                           return Card(
                             elevation: 0,
                             margin: const EdgeInsets.only(bottom: 8),
-                            color: colors.surfaceContainerLow,
-                            shape: isLocalExpert
+                            color:
+                                modStyle.cardBg ?? colors.surfaceContainerLow,
+                            shape: (modStyle.cardBorder != null || isLocalExpert)
                                 ? RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                     side: BorderSide(
-                                      color: colors.primary.withValues(
-                                        alpha: 0.65,
-                                      ),
+                                      color:
+                                          modStyle.cardBorder ??
+                                          colors.primary.withValues(
+                                            alpha: 0.65,
+                                          ),
+                                      width: modStyle.cardBorder != null
+                                          ? modStyle.borderWidth
+                                          : 1.0,
                                     ),
                                   )
                                 : null,
                             child: ListTile(
-                              title: Text(
-                                persona.name,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              title: Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    persona.name,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  ProjectModerationBadge(
+                                    controller: controller,
+                                    kind: ReverseSpecArtifactKind.persona,
+                                    artifactId: persona.id,
+                                    registry: moderation,
+                                  ),
+                                ],
                               ),
                               subtitle: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,

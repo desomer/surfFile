@@ -42,6 +42,8 @@ class QaGherkinEditorView extends StatefulWidget {
 }
 
 class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
+  bool _onlyPendingModeration = false;
+
   String _generateShortId(String prefix) {
     final raw = shortid.generate().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
     final token = raw.isEmpty
@@ -1182,6 +1184,16 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
               ReverseSpecArtifactKind.gherkinFeature,
               ReverseSpecArtifactKind.gherkinScenario,
             },
+            onlyPendingFilter:
+                _onlyPendingModeration &&
+                project.activeFeature.reverseSpecModeration
+                        .pendingCountForKinds(const {
+                          ReverseSpecArtifactKind.gherkinFeature,
+                          ReverseSpecArtifactKind.gherkinScenario,
+                        }) >
+                    0,
+            onToggleOnlyPending: (v) =>
+                setState(() => _onlyPendingModeration = v),
             onApproveAll: canEdit
                 ? () => widget.controller.approveAllReverseSpecArtifacts(const {
                     ReverseSpecArtifactKind.gherkinFeature,
@@ -1239,10 +1251,21 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
             ),
           )
         else
-          for (var i = 0; i < feature.scenarios.length; i++) ...[
-            if (i > 0) const SizedBox(height: 12),
-            _buildScenarioCard(
-              context,
+          for (var i = 0; i < feature.scenarios.length; i++)
+            if (!_onlyPendingModeration ||
+                project.activeFeature.reverseSpecModeration
+                        .pendingCountForKinds(const {
+                          ReverseSpecArtifactKind.gherkinFeature,
+                          ReverseSpecArtifactKind.gherkinScenario,
+                        }) ==
+                    0 ||
+                project.activeFeature.reverseSpecModeration.hasPendingFor(
+                  ReverseSpecArtifactKind.gherkinScenario,
+                  feature.scenarios[i].id,
+                )) ...[
+              if (i > 0) const SizedBox(height: 12),
+              _buildScenarioCard(
+                context,
               project: project,
               feature: feature,
               scenario: feature.scenarios[i],
@@ -1566,22 +1589,31 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
               notionId: QaWizardNotions.gherkinTraceability,
             );
 
+        final scenarioMod = project.activeFeature.reverseSpecModeration
+            .entryFor(ReverseSpecArtifactKind.gherkinScenario, scenario.id);
+        final scenarioModStyle = moderationCardDecoration(scenarioMod, colors);
         return Card(
           key: ValueKey('qa-scenario-card-${scenario.id}'),
           elevation: 0,
           margin: EdgeInsets.zero,
-          color: isFocused
-              ? colors.primaryContainer.withValues(alpha: 0.16)
-              : colors.surfaceContainerLow,
+          color:
+              scenarioModStyle.cardBg ??
+              (isFocused
+                  ? colors.primaryContainer.withValues(alpha: 0.16)
+                  : colors.surfaceContainerLow),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
             side: BorderSide(
-              color: isFocused
-                  ? colors.primary
-                  : (isLocalExpert
-                        ? colors.primary.withValues(alpha: 0.65)
-                        : colors.outlineVariant),
-              width: isFocused ? 1.5 : 1,
+              color:
+                  scenarioModStyle.cardBorder ??
+                  (isFocused
+                      ? colors.primary
+                      : (isLocalExpert
+                            ? colors.primary.withValues(alpha: 0.65)
+                            : colors.outlineVariant)),
+              width: scenarioModStyle.cardBorder != null
+                  ? scenarioModStyle.borderWidth
+                  : (isFocused ? 1.5 : 1),
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -1622,11 +1654,8 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                                 : colors.onSecondaryContainer,
                           ),
                           ReverseSpecModerationBadge(
-                            entry: project.activeFeature.reverseSpecModeration
-                                .entryFor(
-                                  ReverseSpecArtifactKind.gherkinScenario,
-                                  scenario.id,
-                                ),
+                            entry: scenarioMod,
+                            showQuickApprove: cardCanEdit,
                             onModerate: cardCanEdit
                                 ? (status, {reviewerNote}) => widget.controller
                                       .moderateReverseSpecArtifact(
@@ -1635,6 +1664,14 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                                         artifactId: scenario.id,
                                         status: status,
                                         reviewerNote: reviewerNote,
+                                      )
+                                : null,
+                            onDismiss: cardCanEdit
+                                ? () => widget.controller
+                                      .dismissReverseSpecArtifact(
+                                        kind: ReverseSpecArtifactKind
+                                            .gherkinScenario,
+                                        artifactId: scenario.id,
                                       )
                                 : null,
                           ),

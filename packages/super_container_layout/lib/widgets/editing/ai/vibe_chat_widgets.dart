@@ -340,22 +340,6 @@ class VibeMessageBubble extends StatelessWidget {
                   ),
                   if (message.text.isNotEmpty) const SizedBox(height: 6),
                 ],
-                if (message.toolTraces.isNotEmpty) ...[
-                  VibeToolTracesSection(traces: message.toolTraces),
-                  if (message.timedTraces.isNotEmpty ||
-                      message.text.isNotEmpty ||
-                      askUser != null ||
-                      plan != null)
-                    const SizedBox(height: 6),
-                ],
-                if (plan == null && message.timedTraces.isNotEmpty) ...[
-                  VibeTimedTracesSection(
-                    traces: message.timedTraces,
-                    totalDurationMs: message.generationDurationMs,
-                  ),
-                  if (message.text.isNotEmpty || askUser != null)
-                    const SizedBox(height: 6),
-                ],
                 if (message.text.isNotEmpty) SelectableText(message.text),
                 if (askUser != null) ...[
                   if (message.text.isNotEmpty) const SizedBox(height: 8),
@@ -396,6 +380,23 @@ class VibeMessageBubble extends StatelessWidget {
                     onResumePlan: onResumePlan,
                     onSkipLot: onSkipPlanLot,
                     onToggleLot: onTogglePlanLot,
+                  ),
+                ],
+                if (message.toolTraces.isNotEmpty) ...[
+                  if (message.text.isNotEmpty ||
+                      askUser != null ||
+                      plan != null)
+                    const SizedBox(height: 6),
+                  VibeToolTracesSection(traces: message.toolTraces),
+                ],
+                if (plan == null && message.timedTraces.isNotEmpty) ...[
+                  if (message.text.isNotEmpty ||
+                      askUser != null ||
+                      message.toolTraces.isNotEmpty)
+                    const SizedBox(height: 6),
+                  VibeTimedTracesSection(
+                    traces: message.timedTraces,
+                    totalDurationMs: message.generationDurationMs,
                   ),
                 ],
                 if (message.retryTurn != null && onRetryTurn != null) ...[
@@ -1742,6 +1743,11 @@ class VibeStreamingAssistantBubble extends StatelessWidget {
               final repoLabel = repoCount > 0
                   ? 'Préparation des repositories ($repoCount)…'
                   : 'Préparation des repositories…';
+              final hasFooterTraces =
+                  activePhaseLabel != null ||
+                  elapsedMs != null ||
+                  timedTraces.isNotEmpty ||
+                  completedTraces.isNotEmpty;
 
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1762,6 +1768,10 @@ class VibeStreamingAssistantBubble extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (streamedMessage.isNotEmpty)
+                      SelectableText(streamedMessage),
+                    if (streamedMessage.isNotEmpty && hasFooterTraces)
+                      const SizedBox(height: 6),
                     if (activePhaseLabel != null || elapsedMs != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 4),
@@ -1813,9 +1823,9 @@ class VibeStreamingAssistantBubble extends StatelessWidget {
                         padding: const EdgeInsets.only(bottom: 4),
                         child: _VibeToolTraceRow(trace: trace),
                       ),
-                    SelectableText(streamedMessage),
                     if (current.hasVibeObject) ...[
-                      if (streamedMessage.isNotEmpty) const SizedBox(height: 6),
+                      if (streamedMessage.isNotEmpty && !hasFooterTraces)
+                        const SizedBox(height: 6),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1836,7 +1846,8 @@ class VibeStreamingAssistantBubble extends StatelessWidget {
                         ],
                       ),
                     ] else if (current.hasRepositoriesObject) ...[
-                      if (streamedMessage.isNotEmpty) const SizedBox(height: 6),
+                      if (streamedMessage.isNotEmpty && !hasFooterTraces)
+                        const SizedBox(height: 6),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1859,7 +1870,8 @@ class VibeStreamingAssistantBubble extends StatelessWidget {
                     ] else if (activeToolStatus != null ||
                         (current.isMessageComplete &&
                             current.hasToolCallsObject)) ...[
-                      if (streamedMessage.isNotEmpty) const SizedBox(height: 6),
+                      if (streamedMessage.isNotEmpty && !hasFooterTraces)
+                        const SizedBox(height: 6),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1882,7 +1894,8 @@ class VibeStreamingAssistantBubble extends StatelessWidget {
                       ),
                     ] else if (current.isMessageComplete &&
                         current.hasPlanObject) ...[
-                      if (streamedMessage.isNotEmpty) const SizedBox(height: 6),
+                      if (streamedMessage.isNotEmpty && !hasFooterTraces)
+                        const SizedBox(height: 6),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1904,7 +1917,8 @@ class VibeStreamingAssistantBubble extends StatelessWidget {
                       ),
                     ] else if (current.isMessageComplete &&
                         current.hasAskUserObject) ...[
-                      if (streamedMessage.isNotEmpty) const SizedBox(height: 6),
+                      if (streamedMessage.isNotEmpty && !hasFooterTraces)
+                        const SizedBox(height: 6),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

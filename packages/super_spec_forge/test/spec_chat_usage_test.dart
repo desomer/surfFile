@@ -141,4 +141,76 @@ void main() {
     );
     expect(find.textContaining('75 tok/s · 4,0 s · ~'), findsOneWidget);
   });
+
+  testWidgets(
+    'SpecChatMessageTile et SpecStreamingBubble placent les outils utilisés et le statut/Arrêter après le texte',
+    (tester) async {
+      final trace = VibeToolTrace(
+        name: 'run_coherence_audit',
+        summary: 'Audit terminé',
+      );
+      final msg = SpecChatMessage(
+        id: 'm-order',
+        isUser: false,
+        text: 'Réponse finale de l’assistant.',
+        toolTraces: <VibeToolTrace>[trace],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SpecChatMessageTile(
+                    message: msg,
+                    sending: false,
+                    keyPrefix: 'done-chat',
+                    onSubmitAskUser: (_) {},
+                    onAskMore: (_) {},
+                    onSkipAskUser: () {},
+                    onRetry: () {},
+                  ),
+                  SpecStreamingBubble(
+                    agentTitle: 'Example Mapper',
+                    status: 'Préparation des questions…',
+                    partialText: 'Analyse croisée en cours.',
+                    toolTraces: <VibeToolTrace>[trace],
+                    keyPrefix: 'stream-chat',
+                    onStop: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final doneTextY = tester
+          .getTopLeft(find.text('Réponse finale de l’assistant.'))
+          .dy;
+      final doneToolsY = tester
+          .getTopLeft(find.byKey(const ValueKey('done-chat-tools-section')))
+          .dy;
+      expect(doneToolsY, greaterThan(doneTextY));
+
+      final streamTextY = tester
+          .getTopLeft(find.text('Analyse croisée en cours.'))
+          .dy;
+      final streamToolsY = tester
+          .getTopLeft(find.byKey(const ValueKey('stream-chat-tools-section')))
+          .dy;
+      final streamStatusY = tester
+          .getTopLeft(find.text('Préparation des questions…'))
+          .dy;
+      final streamStopY = tester
+          .getTopLeft(find.byKey(const ValueKey('stream-chat-stop-streaming')))
+          .dy;
+
+      expect(streamToolsY, greaterThan(streamTextY));
+      expect(streamStatusY, greaterThan(streamToolsY));
+      expect(streamStopY, greaterThan(streamToolsY));
+    },
+  );
 }

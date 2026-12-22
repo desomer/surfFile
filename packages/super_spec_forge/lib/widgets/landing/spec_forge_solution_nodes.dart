@@ -179,6 +179,18 @@ enum SpecForgeSolutionDestination {
   /// Espace Run › Tâches récurrentes & Ishikawa IT.
   runRecurringTasks,
 
+  /// Espace Spec › Recherche multi-projets & sémantique SQLite hybride.
+  specProjectSearch,
+
+  /// Espace Spec › Impact consolidé sur le SI.
+  specSiImpact,
+
+  /// Espace Design › Reverse Design Backend (5 assistants & Inbound/Outbound).
+  designReverseBackend,
+
+  /// Espace MCP › Serveur MCP local (127.0.0.1).
+  mcpServer,
+
   /// Espace Git › Workspace Git-Native.
   gitWorkspace,
 

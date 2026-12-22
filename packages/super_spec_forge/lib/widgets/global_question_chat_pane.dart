@@ -693,10 +693,6 @@ class _GlobalMessageBubble extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
               ],
-              if (!isUser && message.toolTraces.isNotEmpty) ...[
-                _GlobalToolTracesBar(traces: message.toolTraces),
-                const SizedBox(height: 8),
-              ],
               SelectableText(
                 message.text,
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -711,6 +707,10 @@ class _GlobalMessageBubble extends StatelessWidget {
                   isExplicitDocument: message.markdownDocument != null,
                   onOpenPreview: () => onOpenMarkdownPreview(previewDoc),
                 ),
+              ],
+              if (!isUser && message.toolTraces.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _GlobalToolTracesBar(traces: message.toolTraces),
               ],
               if (!isUser &&
                   (message.failedResponse != null ||
@@ -915,6 +915,10 @@ class _GlobalStreamingBubble extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (partialText != null && partialText!.isNotEmpty) ...[
+                  Text(partialText!, style: theme.textTheme.bodyMedium),
+                  const SizedBox(height: 8),
+                ],
                 if (toolTraces.isNotEmpty) ...[
                   _GlobalToolTracesBar(traces: toolTraces),
                   const SizedBox(height: 8),
@@ -950,10 +954,6 @@ class _GlobalStreamingBubble extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (partialText != null && partialText!.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(partialText!, style: theme.textTheme.bodyMedium),
-                ],
               ],
             ),
           ),

@@ -10,7 +10,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_backend_editor/super_backend_editor.dart';
 import 'package:super_container_layout/super_container_layout.dart'
-    show EditorColorTile, GeminiStreamEvent, VibeAiSpeedMode, VibeChatAttachment;
+    show
+        EditorColorTile,
+        GeminiStreamEvent,
+        VibeAiSpeedMode,
+        VibeChatAttachment,
+        VibeToolDeclaration;
 
 class _FakeBackendAiService implements BackendEditorAiService {
   const _FakeBackendAiService(this.responseJson);
@@ -26,6 +31,8 @@ class _FakeBackendAiService implements BackendEditorAiService {
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
     List<Map<String, Object?>>? conversationContents,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    bool enforceJsonResponse = true,
   }) async* {
     final encoded = jsonEncode(responseJson);
     yield GeminiStreamEvent(

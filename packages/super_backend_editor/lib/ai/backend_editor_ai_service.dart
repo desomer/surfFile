@@ -19,6 +19,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import '../models/backend_domain_project.dart';
 import '../models/domain_design_spec.dart';
 import '../models/json_value_utils.dart';
+import 'backend_ai_tools.dart';
 
 const JsonEncoder _prettyJson = JsonEncoder.withIndent('  ');
 
@@ -461,6 +462,8 @@ abstract interface class BackendEditorAiService {
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
     List<Map<String, Object?>>? conversationContents,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    bool enforceJsonResponse = true,
   });
 
   /// Préchauffe silencieusement la connexion TLS et le cache de contexte Gemini.
@@ -577,7 +580,8 @@ Règles sur `"suggestions"` :
 - `"kind"` vaut exclusivement `"quickjs_script"`, `"seed_entities"` ou `"endpoint_payload"`.
 - Si aucune suggestion d'artefact n'est pertinente, retourne `"suggestions": []`.
 - Pour `"seed_entities"`, renseigne toujours le tableau d'objets JSON dans `"entities"` (et sa représentation JSON dans `"codeOrJson"`), avec dates au format ISO-8601 (`"YYYY-MM-DD"` ou `"YYYY-MM-DDTHH:MM:SSZ"`).
-''';
+'''
+      '\n\n---\n\n${BackendAiToolRegistry.toolsGuide()}';
 
   /// Construit le prompt utilisateur enrichi du résumé structuré de [project].
   static String buildDomainContextPrompt({
@@ -923,6 +927,8 @@ Règles sur `"suggestions"` :
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
     List<Map<String, Object?>>? conversationContents,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    bool enforceJsonResponse = true,
   }) {
     final prompt = buildDomainContextPrompt(
       project: project,
@@ -936,8 +942,9 @@ Règles sur `"suggestions"` :
       staticGuide: buildStaticRuntimeGuide(),
       attachments: attachments,
       speedMode: speedMode,
+      tools: tools,
       conversationContents: conversationContents,
-      enforceJsonResponse: true,
+      enforceJsonResponse: enforceJsonResponse,
     );
   }
 

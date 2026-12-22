@@ -979,5 +979,177 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'ExampleMappingEditorView : filtre les règles bleues par catégorie et par objet métier',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+
+        final base = _buildSampleProject();
+        final clientObj = BusinessObjectSpec(
+          id: 'obj_client',
+          name: 'Client',
+          technicalName: 'Client',
+          description: 'Client acheteur',
+        );
+        final project = base.copyWith(
+          businessObjects: [...base.businessObjects, clientObj],
+          exampleMappings: [
+            ExampleMapStory(
+              id: 'story_filter',
+              code: 'EM-001',
+              title: 'Règles multi-catégories et multi-objets',
+              targetObjectId: 'obj_cmd',
+              rules: [
+                ExampleMapRule(
+                  id: 'emr_val',
+                  title: 'Validation commande',
+                  category: BusinessRuleCategory.validation,
+                  targetObjectIds: const ['obj_cmd'],
+                  examples: [
+                    ExampleMapExample(
+                      id: 'ex_val_1',
+                      title: 'Nominal validation',
+                    ),
+                  ],
+                ),
+                ExampleMapRule(
+                  id: 'emr_calc',
+                  title: 'Calcul remise client',
+                  category: BusinessRuleCategory.calculation,
+                  targetAttributes: const ['Client.remisePct'],
+                  examples: [
+                    ExampleMapExample(
+                      id: 'ex_calc_1',
+                      title: 'Nominal calcul',
+                    ),
+                    ExampleMapExample(
+                      id: 'ex_calc_2',
+                      title: 'Borne calcul',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final store = _MemProjectStore()..seed(project);
+        final controller = SpecForgeController(
+          store: store,
+          glossaryStore: _MemGlossaryStore(),
+          modelDictionaryStore: _MemDictStore(),
+          domainCatalogStore: _MemDomainStore(),
+          enterpriseRateCardStore: _MemRateCardStore(),
+          workspaceStore: SpecWorkspaceStore(),
+          aiService: _FakeExampleMapperAi(),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ExampleMappingEditorView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Positionnement : entre la carte jaune et le titre Règles (Bleu)
+        final yellowY = tester
+            .getBottomLeft(
+              find.byKey(const ValueKey('spec-em-yellow-card-story_filter')),
+            )
+            .dy;
+        final filterBarY = tester
+            .getTopLeft(find.byKey(const ValueKey('spec-em-rules-filter-bar')))
+            .dy;
+        final rulesTitleY = tester
+            .getTopLeft(
+              find.textContaining('Règles (Bleu) & Exemples concrets (Vert)'),
+            )
+            .dy;
+        expect(filterBarY, greaterThanOrEqualTo(yellowY));
+        expect(rulesTitleY, greaterThan(filterBarY));
+
+        // Initialement les 2 règles sont affichées.
+        expect(
+          find.byKey(const ValueKey('spec-em-blue-card-emr_val')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-em-blue-card-emr_calc')),
+          findsOneWidget,
+        );
+
+        // Filtre par catégorie Calcul.
+        await tester.tap(
+          find.byKey(const ValueKey('spec-em-rule-filter-calculation')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('spec-em-blue-card-emr_val')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-em-blue-card-emr_calc')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('1/2 règle(s), 2 exemple(s)'), findsOneWidget);
+
+        // Retour à Toutes.
+        await tester.tap(find.byKey(const ValueKey('spec-em-rule-filter-all')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('spec-em-blue-card-emr_val')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-em-blue-card-emr_calc')),
+          findsOneWidget,
+        );
+
+        // Filtre par objet métier Client (résolu via targetAttributes Client.remisePct).
+        await tester.tap(
+          find.byKey(const ValueKey('spec-em-rule-object-filter')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Client').last);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('spec-em-blue-card-emr_val')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-em-blue-card-emr_calc')),
+          findsOneWidget,
+        );
+
+        // Combinaison sans résultat (Validation + Client) + bouton Réinitialiser.
+        await tester.tap(
+          find.byKey(const ValueKey('spec-em-rule-filter-validation')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('spec-em-rules-filtered-empty')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('spec-em-rules-reset-filter-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('spec-em-blue-card-emr_val')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-em-blue-card-emr_calc')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

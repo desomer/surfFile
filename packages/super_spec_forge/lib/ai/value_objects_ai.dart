@@ -57,7 +57,8 @@ abstract final class ValueObjectsAiAgent {
   /// Outils workspace toujours disponibles (même sans projet Spec actif).
   static const Set<String> workspaceToolNames = <String>{
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
-    'list_value_objects',
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
     'list_design_domain_models',
     'inspect_adr',
   };

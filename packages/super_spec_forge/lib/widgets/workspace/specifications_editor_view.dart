@@ -4,12 +4,16 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import 'spec_forge_notions_help_dialog.dart';
 import 'specifications_use_cases_tab.dart';
@@ -77,6 +81,7 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
   RequirementPriority? _reqPriorityFilter;
   String? _reqModuleFilter;
   String? _reqActorFilter;
+  bool _onlyPendingModeration = false;
 
   // Filtres et focus de l'onglet Modules
   String _moduleCoverageFilter = 'all'; // 'all' | 'with_req' | 'without_req'
@@ -232,6 +237,14 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
             ],
           ),
         ),
+        ProjectModerationBanner(
+          bannerKey: const ValueKey('spec-cdc-moderation-banner'),
+          controller: widget.controller,
+          kinds: ProjectWizardModerationTracker.specificationsKinds,
+          onlyPendingFilter: _onlyPendingModeration,
+          onToggleOnlyPending: (v) =>
+              setState(() => _onlyPendingModeration = v),
+        ),
         TabBar(
           controller: tabController,
           isScrollable: true,
@@ -268,6 +281,7 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
               _RequirementsTab(
                 project: project,
                 controller: widget.controller,
+                onlyPendingModeration: _onlyPendingModeration,
                 priorityFilter: _reqPriorityFilter,
                 moduleFilter: _reqModuleFilter,
                 actorFilter: _reqActorFilter,
@@ -281,6 +295,7 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
                   _reqPriorityFilter = null;
                   _reqModuleFilter = null;
                   _reqActorFilter = null;
+                  _onlyPendingModeration = false;
                 }),
                 onEdit: (req) =>
                     _addRequirementDialog(context, project, existing: req),
@@ -353,6 +368,7 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
               SpecificationsUseCasesTab(
                 project: project,
                 controller: widget.controller,
+                onlyPendingModeration: _onlyPendingModeration,
                 actorFilterRequest: _ucActorFilterRequest,
                 useCaseSelectionRequest: _ucSelectionRequest,
                 navigationRevision: _ucNavRevision,
@@ -367,6 +383,7 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
                 _NfrTab(
                   project: project,
                   controller: widget.controller,
+                  onlyPendingModeration: _onlyPendingModeration,
                   categoryFilter: _nfrCategoryFilter,
                   onCategoryChanged: (val) =>
                       setState(() => _nfrCategoryFilter = val),
@@ -843,6 +860,7 @@ class _RequirementsTab extends StatelessWidget {
     required this.priorityFilter,
     required this.moduleFilter,
     required this.actorFilter,
+    this.onlyPendingModeration = false,
     required this.onPriorityChanged,
     required this.onModuleFilterChanged,
     required this.onActorFilterChanged,
@@ -854,6 +872,7 @@ class _RequirementsTab extends StatelessWidget {
 
   final SpecForgeProject project;
   final SpecForgeController controller;
+  final bool onlyPendingModeration;
   final RequirementPriority? priorityFilter;
   final String? moduleFilter;
   final String? actorFilter;
@@ -910,32 +929,46 @@ class _RequirementsTab extends StatelessWidget {
         ? actorFilter
         : null;
 
-    final filtered = isLight
-        ? reqs
-        : reqs.where((req) {
-            if (priorityFilter != null && req.priority != priorityFilter) {
-              return false;
-            }
-            if (validModuleFilter != null) {
-              if (validModuleFilter == _noneFilterSentinel) {
-                if (req.moduleId.trim().isNotEmpty) return false;
-              } else if (req.moduleId != validModuleFilter) {
-                return false;
-              }
-            }
-            if (validActorFilter != null) {
-              if (validActorFilter == _noneFilterSentinel) {
-                if (req.actorIds.isNotEmpty) return false;
-              } else if (!_requirementMatchesActor(
-                req,
-                validActorFilter,
-                personas,
-              )) {
-                return false;
-              }
-            }
-            return true;
-          }).toList();
+    final moderation = projectPrunedModeration(project);
+    final effectiveOnlyPending =
+        onlyPendingModeration &&
+        moderation.pendingCountForKinds(const {
+              ReverseSpecArtifactKind.requirement,
+            }) >
+            0;
+    final filtered = reqs.where((req) {
+      if (effectiveOnlyPending &&
+          !moderation.hasPendingFor(
+            ReverseSpecArtifactKind.requirement,
+            req.id,
+          )) {
+        return false;
+      }
+      if (!isLight) {
+        if (priorityFilter != null && req.priority != priorityFilter) {
+          return false;
+        }
+        if (validModuleFilter != null) {
+          if (validModuleFilter == _noneFilterSentinel) {
+            if (req.moduleId.trim().isNotEmpty) return false;
+          } else if (req.moduleId != validModuleFilter) {
+            return false;
+          }
+        }
+        if (validActorFilter != null) {
+          if (validActorFilter == _noneFilterSentinel) {
+            if (req.actorIds.isNotEmpty) return false;
+          } else if (!_requirementMatchesActor(
+            req,
+            validActorFilter,
+            personas,
+          )) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }).toList();
 
     final hasActiveFilters =
         priorityFilter != null ||
@@ -1116,15 +1149,29 @@ class _RequirementsTab extends StatelessWidget {
                           }
                         }
 
+                        final modEntry = moderation.entryFor(
+                          ReverseSpecArtifactKind.requirement,
+                          req.id,
+                        );
+                        final modStyle = moderationCardDecoration(
+                          modEntry,
+                          colors,
+                        );
                         return Card(
                           elevation: 0,
                           margin: const EdgeInsets.only(bottom: 10),
+                          color: modStyle.cardBg,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                             side: BorderSide(
-                              color: isLocalExpert
-                                  ? colors.primary.withValues(alpha: 0.65)
-                                  : colors.outlineVariant,
+                              color:
+                                  modStyle.cardBorder ??
+                                  (isLocalExpert
+                                      ? colors.primary.withValues(alpha: 0.65)
+                                      : colors.outlineVariant),
+                              width: modStyle.cardBorder != null
+                                  ? modStyle.borderWidth
+                                  : 1.0,
                             ),
                           ),
                           child: ListTile(
@@ -1138,11 +1185,26 @@ class _RequirementsTab extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
-                                  child: Text(
-                                    req.title,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        req.title,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      ProjectModerationBadge(
+                                        controller: controller,
+                                        kind:
+                                            ReverseSpecArtifactKind.requirement,
+                                        artifactId: req.id,
+                                        registry: moderation,
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -2053,6 +2115,7 @@ class _NfrTab extends StatelessWidget {
     required this.project,
     required this.controller,
     required this.categoryFilter,
+    this.onlyPendingModeration = false,
     required this.onCategoryChanged,
     required this.onResetFilters,
     required this.onEdit,
@@ -2060,6 +2123,7 @@ class _NfrTab extends StatelessWidget {
 
   final SpecForgeProject project;
   final SpecForgeController controller;
+  final bool onlyPendingModeration;
   final NonFunctionalCategory? categoryFilter;
   final ValueChanged<NonFunctionalCategory?> onCategoryChanged;
   final VoidCallback onResetFilters;
@@ -2079,9 +2143,21 @@ class _NfrTab extends StatelessWidget {
 
     final prism = SpecForgePrismScope.of(context);
     final isLight = prism.infoLevel.isLight;
-    final filtered = isLight || categoryFilter == null
-        ? nfrs
-        : nfrs.where((e) => e.category == categoryFilter).toList();
+    final moderation = projectPrunedModeration(project);
+    final effectiveOnlyPending =
+        onlyPendingModeration &&
+        moderation.pendingCountForKinds(const {ReverseSpecArtifactKind.nfr}) >
+            0;
+    final filtered = nfrs.where((e) {
+      if (effectiveOnlyPending &&
+          !moderation.hasPendingFor(ReverseSpecArtifactKind.nfr, e.id)) {
+        return false;
+      }
+      if (!isLight && categoryFilter != null && e.category != categoryFilter) {
+        return false;
+      }
+      return true;
+    }).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2136,20 +2212,47 @@ class _NfrTab extends StatelessWidget {
                       builder: (cardCtx, expertToggle, isLocalExpert) {
                         final cardPrism = SpecForgePrismScope.of(cardCtx);
                         final colors = Theme.of(cardCtx).colorScheme;
+                        final modEntry = moderation.entryFor(
+                          ReverseSpecArtifactKind.nfr,
+                          enf.id,
+                        );
+                        final modStyle = moderationCardDecoration(
+                          modEntry,
+                          colors,
+                        );
                         return Card(
                           elevation: 0,
                           margin: const EdgeInsets.only(bottom: 10),
+                          color: modStyle.cardBg,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                             side: BorderSide(
-                              color: isLocalExpert
-                                  ? colors.primary.withValues(alpha: 0.65)
-                                  : colors.outlineVariant,
+                              color:
+                                  modStyle.cardBorder ??
+                                  (isLocalExpert
+                                      ? colors.primary.withValues(alpha: 0.65)
+                                      : colors.outlineVariant),
+                              width: modStyle.cardBorder != null
+                                  ? modStyle.borderWidth
+                                  : 1.0,
                             ),
                           ),
                           child: ListTile(
-                            title: Text(
-                              '${enf.code} · ${enf.title} (${enf.category.label})',
+                            title: Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '${enf.code} · ${enf.title} (${enf.category.label})',
+                                ),
+                                ProjectModerationBadge(
+                                  controller: controller,
+                                  kind: ReverseSpecArtifactKind.nfr,
+                                  artifactId: enf.id,
+                                  registry: moderation,
+                                ),
+                              ],
                             ),
                             subtitle: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,

@@ -7,9 +7,13 @@ import 'package:shortid/shortid.dart';
 import '../../models/cost/cost_forge_spec.dart';
 import '../../models/cost/cost_forge_stage.dart';
 import '../../models/cost/cost_run_item_spec.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../services/cost_calculator.dart';
 import '../../services/cost_project_aggregator.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import 'cost_calculation_help_dialog.dart';
 import 'cost_scope_widgets.dart';
 
@@ -32,6 +36,7 @@ class CostRunEditorView extends StatefulWidget {
 class _CostRunEditorViewState extends State<CostRunEditorView> {
   CostRunCategory? _categoryFilter;
   CostEnvironmentScope? _envFilter;
+  bool _onlyPendingModeration = false;
   String _search = '';
 
   @override
@@ -51,7 +56,24 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
     final colors = theme.colorScheme;
 
     final query = _search.trim().toLowerCase();
+    final rawProject = widget.controller.project;
+    final moderation = rawProject == null
+        ? ReverseSpecModerationRegistry.empty
+        : projectPrunedModeration(rawProject);
+    final effectiveOnlyPending =
+        _onlyPendingModeration &&
+        moderation.pendingCountForKinds(
+              ProjectWizardModerationTracker.costRunKinds,
+            ) >
+            0;
     final filtered = spec.runItems.where((item) {
+      if (effectiveOnlyPending &&
+          !moderation.hasPendingFor(
+            ReverseSpecArtifactKind.costRunItem,
+            item.id,
+          )) {
+        return false;
+      }
       if (_categoryFilter != null && item.category != _categoryFilter) {
         return false;
       }
@@ -247,6 +269,14 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
             ],
           ),
         ),
+        ProjectModerationBanner(
+          bannerKey: const ValueKey('cost-run-moderation-banner'),
+          controller: widget.controller,
+          kinds: ProjectWizardModerationTracker.costRunKinds,
+          onlyPendingFilter: effectiveOnlyPending,
+          onToggleOnlyPending: (v) =>
+              setState(() => _onlyPendingModeration = v),
+        ),
         const Divider(height: 1),
         Expanded(
           child: filtered.isEmpty
@@ -279,9 +309,26 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
                     final item = filtered[index];
+                    final modStyle = moderationCardDecoration(
+                      moderation.entryFor(
+                        ReverseSpecArtifactKind.costRunItem,
+                        item.id,
+                      ),
+                      colors,
+                    );
                     return Card(
                       key: ValueKey('cost-run-card-${item.id}'),
                       margin: EdgeInsets.zero,
+                      color: modStyle.cardBg,
+                      shape: modStyle.cardBorder != null
+                          ? RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: BorderSide(
+                                color: modStyle.cardBorder!,
+                                width: modStyle.borderWidth,
+                              ),
+                            )
+                          : null,
                       child: ListTile(
                         leading: Switch(
                           value: item.enabled,
@@ -298,14 +345,27 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                             );
                           },
                         ),
-                        title: Text(
-                          '${item.code} — ${item.name}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            decoration: item.enabled
-                                ? null
-                                : TextDecoration.lineThrough,
-                          ),
+                        title: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '${item.code} — ${item.name}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                decoration: item.enabled
+                                    ? null
+                                    : TextDecoration.lineThrough,
+                              ),
+                            ),
+                            ProjectModerationBadge(
+                              controller: widget.controller,
+                              kind: ReverseSpecArtifactKind.costRunItem,
+                              artifactId: item.id,
+                              registry: moderation,
+                            ),
+                          ],
                         ),
                         subtitle: Text(
                           '${item.category.label} · ${item.environment.label} · ${item.billingCycle.label} (${item.quantity} × ${CostCalculator.formatAmount(item.unitCost, spec.currency)})'

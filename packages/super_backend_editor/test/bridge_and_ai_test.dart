@@ -35,6 +35,8 @@ class _MockBackendEditorAiService implements BackendEditorAiService {
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
     List<Map<String, Object?>>? conversationContents,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    bool enforceJsonResponse = true,
   }) async* {
     lastTaskKind = taskKind;
     lastFocusedTargetId = focusedTargetId;

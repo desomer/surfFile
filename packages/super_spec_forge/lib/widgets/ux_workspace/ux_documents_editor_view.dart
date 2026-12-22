@@ -17,6 +17,10 @@ import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/ux_project_aggregator.dart';
+import '../../models/reverse_spec_moderation.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
 import 'ux_super_designer_preview_dialog.dart';
@@ -49,6 +53,7 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
 
   final GlobalKey _splitRowKey = GlobalKey();
   double _masterWidth = _defaultMasterWidth;
+  bool _onlyPendingModeration = false;
   double _masterDragOffset = SpecSplitHandle.width / 2;
   UxDocumentRegion _selectedRegion = UxDocumentRegion.body;
 
@@ -346,7 +351,24 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
 
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
-        final visibleDocs = _visibleDocuments(rawProject, project);
+        final allVisibleDocs = _visibleDocuments(rawProject, project);
+        final moderation = projectPrunedModeration(rawProject);
+        final effectiveOnlyPending =
+            _onlyPendingModeration &&
+            moderation.pendingCountForKinds(
+                  ProjectWizardModerationTracker.uxDocumentsKinds,
+                ) >
+                0;
+        final visibleDocs = effectiveOnlyPending
+            ? allVisibleDocs
+                  .where(
+                    (d) => moderation.hasPendingFor(
+                      ReverseSpecArtifactKind.uxDocument,
+                      d.id,
+                    ),
+                  )
+                  .toList()
+            : allVisibleDocs;
         final selectedDoc = _resolveSelectedDocument(visibleDocs);
 
         return Column(
@@ -361,6 +383,14 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
               selectedDoc,
               theme,
               colors,
+            ),
+            ProjectModerationBanner(
+              bannerKey: const ValueKey('ux-documents-moderation-banner'),
+              controller: widget.controller,
+              kinds: ProjectWizardModerationTracker.uxDocumentsKinds,
+              onlyPendingFilter: effectiveOnlyPending,
+              onToggleOnlyPending: (v) =>
+                  setState(() => _onlyPendingModeration = v),
             ),
             Divider(height: 1, color: colors.outlineVariant),
             Expanded(
@@ -688,17 +718,31 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
               )
             : null;
 
+        final moderation = rawProject == null
+            ? ReverseSpecModerationRegistry.empty
+            : projectPrunedModeration(rawProject);
+        final modStyle = moderationCardDecoration(
+          moderation.entryFor(ReverseSpecArtifactKind.uxDocument, doc.id),
+          colors,
+        );
+
         return Card(
           elevation: 0,
           margin: const EdgeInsets.only(bottom: 8),
-          color: isSelected
-              ? colors.primaryContainer.withValues(alpha: 0.45)
-              : colors.surfaceContainerLow,
+          color:
+              modStyle.cardBg ??
+              (isSelected
+                  ? colors.primaryContainer.withValues(alpha: 0.45)
+                  : colors.surfaceContainerLow),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: BorderSide(
-              color: isSelected ? colors.primary : colors.outlineVariant,
-              width: isSelected ? 1.5 : 1.0,
+              color:
+                  modStyle.cardBorder ??
+                  (isSelected ? colors.primary : colors.outlineVariant),
+              width: modStyle.cardBorder != null
+                  ? modStyle.borderWidth
+                  : (isSelected ? 1.5 : 1.0),
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -717,6 +761,19 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (moderation.entryFor(
+                        ReverseSpecArtifactKind.uxDocument,
+                        doc.id,
+                      ) !=
+                      null) ...[
+                    ProjectModerationBadge(
+                      controller: widget.controller,
+                      kind: ReverseSpecArtifactKind.uxDocument,
+                      artifactId: doc.id,
+                      registry: moderation,
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   Row(
                     children: [
                       _DocBadge(

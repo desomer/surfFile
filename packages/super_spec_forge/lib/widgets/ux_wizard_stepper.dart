@@ -3,8 +3,10 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/reverse_spec_moderation.dart';
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_forge_stage.dart';
+import '../services/project_wizard_moderation_tracker.dart';
 import '../services/ux_project_aggregator.dart';
 import 'spec_anomaly_dialog.dart';
 import 'spec_wizard_stepper.dart';
@@ -62,11 +64,25 @@ class UxWizardStepper extends StatelessWidget {
     };
   }
 
+  /// Compte les éléments en attente de modération pour [stage] dans [project].
+  static int pendingModerationCountForStage(
+    SpecForgeProject project,
+    UxForgeStage stage, {
+    ReverseSpecModerationRegistry? prunedCombinedRegistry,
+  }) => ProjectWizardModerationTracker.pendingCountForUxStage(
+    project,
+    stage,
+    prunedCombinedRegistry: prunedCombinedRegistry,
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final sourceProject = rawProject ?? project;
+    final prunedModeration = ProjectWizardModerationTracker.prunedCombined(
+      sourceProject,
+    );
     final showScopeSelector = onScopeModeChanged != null;
 
     Widget buildStepsRow({required bool inlineScopeSelector}) {
@@ -107,6 +123,11 @@ class UxWizardStepper extends StatelessWidget {
               child: _UxStageStepTile(
                 stage: UxForgeStage.values[i],
                 itemCount: itemCountForStage(project, UxForgeStage.values[i]),
+                pendingModerationCount: pendingModerationCountForStage(
+                  sourceProject,
+                  UxForgeStage.values[i],
+                  prunedCombinedRegistry: prunedModeration,
+                ),
                 isAlertCount:
                     UxForgeStage.values[i] == UxForgeStage.uxReviewExport,
                 isValidated: project.uxSpec.isStageValidated(
@@ -211,6 +232,7 @@ class _UxStageStepTile extends StatelessWidget {
   const _UxStageStepTile({
     required this.stage,
     required this.itemCount,
+    required this.pendingModerationCount,
     required this.isAlertCount,
     required this.isValidated,
     required this.isActive,
@@ -220,6 +242,7 @@ class _UxStageStepTile extends StatelessWidget {
 
   final UxForgeStage stage;
   final int itemCount;
+  final int pendingModerationCount;
   final bool isAlertCount;
   final bool isValidated;
   final bool isActive;
@@ -251,7 +274,9 @@ class _UxStageStepTile extends StatelessWidget {
     return WizardStepBadge(
       badgeKey: ValueKey('ux-step-badge-${stage.name}'),
       badgeTapKey: ValueKey('ux-step-badge-tap-${stage.name}'),
+      moderationBadgeKey: ValueKey('ux-step-pending-${stage.name}'),
       count: itemCount,
+      pendingModerationCount: pendingModerationCount,
       isActive: isActive,
       isAlert: isAlertCount,
       onBadgeTap: onAlertBadgeTap,

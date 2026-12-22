@@ -472,5 +472,75 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'VibeMessageBubble et VibeStreamingAssistantBubble placent les traces outils et le statut/Annuler après le texte',
+      (tester) async {
+        final trace = VibeToolTrace(
+          name: 'get_component_geometry',
+          summary: '2 composants inspectés',
+        );
+        final msg = VibeChatMessage(
+          text: 'Mise en page mise à jour.',
+          isUser: false,
+          toolTraces: <VibeToolTrace>[trace],
+        );
+        final snapshot = ValueNotifier<VibeStreamSnapshot?>(
+          VibeStreamSnapshot(
+            message: 'Texte partiel de réponse.',
+            isMessageComplete: true,
+            hasAskUserObject: true,
+            toolTraces: <VibeToolTrace>[trace],
+          ),
+        );
+        addTearDown(snapshot.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    VibeMessageBubble(message: msg),
+                    VibeStreamingAssistantBubble(
+                      snapshot: snapshot,
+                      onCancel: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final msgTextY = tester
+            .getTopLeft(find.text('Mise en page mise à jour.'))
+            .dy;
+        final msgToolsY = tester
+            .getTopLeft(find.byKey(const ValueKey('vibe-message-tools-section')))
+            .dy;
+        expect(msgToolsY, greaterThan(msgTextY));
+
+        final streamTextY = tester
+            .getTopLeft(find.text('Texte partiel de réponse.'))
+            .dy;
+        final streamToolY = tester
+            .getTopLeft(find.text('get_component_geometry'))
+            .dy;
+        final streamStatusY = tester
+            .getTopLeft(find.text('Préparation des questions…'))
+            .dy;
+        final streamCancelY = tester
+            .getTopLeft(
+              find.byKey(const ValueKey('vibe-chat-streaming-cancel')),
+            )
+            .dy;
+
+        expect(streamToolY, greaterThan(streamTextY));
+        expect(streamStatusY, greaterThan(streamToolY));
+        expect(streamCancelY, greaterThan(streamStatusY));
+      },
+    );
   });
 }

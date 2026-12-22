@@ -11,11 +11,15 @@ import '../../models/business_object_spec.dart';
 import '../../models/business_rule_spec.dart';
 import '../../models/qa/qa_forge_stage.dart';
 import '../../models/qa/tdd_suite_spec.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/ux/ux_screen_spec.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import 'qa_bdd_tdd_help_dialog.dart';
 
@@ -42,6 +46,7 @@ class QaTddEditorView extends StatefulWidget {
 
 class _QaTddEditorViewState extends State<QaTddEditorView> {
   TddTargetLayer? _layerFilter;
+  bool _onlyPendingModeration = false;
 
   String _generateShortId(String prefix) {
     final raw = shortid.generate().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
@@ -334,9 +339,24 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
         if (project == null) return const SizedBox.shrink();
 
         final allSuites = project.qaSpec.tddSuites;
-        final filteredSuites = _layerFilter == null
-            ? allSuites
-            : allSuites.where((s) => s.layer == _layerFilter).toList();
+        final moderation = projectPrunedModeration(project);
+        final effectiveOnlyPending =
+            _onlyPendingModeration &&
+            moderation.pendingCountForKinds(
+                  ProjectWizardModerationTracker.qaTddKinds,
+                ) >
+                0;
+        final filteredSuites = allSuites.where((s) {
+          if (effectiveOnlyPending &&
+              !moderation.hasPendingFor(
+                ReverseSpecArtifactKind.tddSuite,
+                s.id,
+              )) {
+            return false;
+          }
+          if (_layerFilter != null && s.layer != _layerFilter) return false;
+          return true;
+        }).toList();
 
         final focusedId = widget.controller.focusedTddSuiteId;
         final selectedSuite = filteredSuites.isEmpty
@@ -362,6 +382,14 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
               selectedSuite: selectedSuite,
               filteredCount: filteredSuites.length,
               totalCount: allSuites.length,
+            ),
+            ProjectModerationBanner(
+              bannerKey: const ValueKey('qa-tdd-moderation-banner'),
+              controller: widget.controller,
+              kinds: ProjectWizardModerationTracker.qaTddKinds,
+              onlyPendingFilter: effectiveOnlyPending,
+              onToggleOnlyPending: (v) =>
+                  setState(() => _onlyPendingModeration = v),
             ),
             const Divider(height: 1),
             Expanded(
@@ -724,16 +752,27 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                 ? suite.targetObjectId
                 : 'Transverse');
 
+        final moderation = projectPrunedModeration(project);
+        final modStyle = moderationCardDecoration(
+          moderation.entryFor(ReverseSpecArtifactKind.tddSuite, suite.id),
+          colors,
+        );
         return Material(
           key: ValueKey('qa-tdd-suite-tile-${suite.id}'),
-          color: isSelected
-              ? colors.primaryContainer.withValues(alpha: 0.45)
-              : colors.surfaceContainerLow,
+          color:
+              modStyle.cardBg ??
+              (isSelected
+                  ? colors.primaryContainer.withValues(alpha: 0.45)
+                  : colors.surfaceContainerLow),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
-              color: isSelected ? colors.primary : colors.outlineVariant,
-              width: isSelected ? 1.5 : 1,
+              color:
+                  modStyle.cardBorder ??
+                  (isSelected ? colors.primary : colors.outlineVariant),
+              width: modStyle.cardBorder != null
+                  ? modStyle.borderWidth
+                  : (isSelected ? 1.5 : 1),
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -770,6 +809,12 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
+                      ),
+                      ProjectModerationBadge(
+                        controller: widget.controller,
+                        kind: ReverseSpecArtifactKind.tddSuite,
+                        artifactId: suite.id,
+                        registry: moderation,
                       ),
                       Text(
                         '${suite.cases.length} cas',

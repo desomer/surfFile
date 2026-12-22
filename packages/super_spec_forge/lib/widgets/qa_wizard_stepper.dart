@@ -4,9 +4,11 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/qa/qa_forge_stage.dart';
+import '../models/reverse_spec_moderation.dart';
 import '../models/spec_forge_page_visibility.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
+import '../services/project_wizard_moderation_tracker.dart';
 import 'spec_anomaly_dialog.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_wizard_stepper.dart';
@@ -49,10 +51,24 @@ class QaWizardStepper extends StatelessWidget {
     };
   }
 
+  /// Compte les éléments en attente de modération pour [stage] dans [project].
+  static int pendingModerationCountForStage(
+    SpecForgeProject project,
+    QaForgeStage stage, {
+    ReverseSpecModerationRegistry? prunedCombinedRegistry,
+  }) => ProjectWizardModerationTracker.pendingCountForQaStage(
+    project,
+    stage,
+    prunedCombinedRegistry: prunedCombinedRegistry,
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prunedModeration = ProjectWizardModerationTracker.prunedCombined(
+      project,
+    );
     final hasNavButtons =
         onSwitchToSpecWizard != null || onSwitchToUxWizard != null;
     final visibleStages = QaForgeStage.values
@@ -139,6 +155,11 @@ class QaWizardStepper extends StatelessWidget {
                       project,
                       visibleStages[i],
                     ),
+                    pendingModerationCount: pendingModerationCountForStage(
+                      project,
+                      visibleStages[i],
+                      prunedCombinedRegistry: prunedModeration,
+                    ),
                     isAlertCount:
                         visibleStages[i] == QaForgeStage.qaReviewExport,
                     status: project.qaSpec.stageStateFor(visibleStages[i]).status,
@@ -223,6 +244,7 @@ class _QaStageStepTile extends StatelessWidget {
     required this.stage,
     required this.stepNumber,
     required this.itemCount,
+    required this.pendingModerationCount,
     required this.isAlertCount,
     required this.status,
     required this.isValidated,
@@ -234,6 +256,7 @@ class _QaStageStepTile extends StatelessWidget {
   final QaForgeStage stage;
   final int stepNumber;
   final int itemCount;
+  final int pendingModerationCount;
   final bool isAlertCount;
   final SpecStageStatus status;
   final bool isValidated;
@@ -295,7 +318,9 @@ class _QaStageStepTile extends StatelessWidget {
         return WizardStepBadge(
           badgeKey: ValueKey('qa-step-badge-${stage.name}'),
           badgeTapKey: ValueKey('qa-step-badge-tap-${stage.name}'),
+          moderationBadgeKey: ValueKey('qa-step-pending-${stage.name}'),
           count: (!showCounts && !isAlertCount) ? 0 : itemCount,
+          pendingModerationCount: pendingModerationCount,
           isActive: isActive,
           isAlert: isAlertCount,
           onBadgeTap: onAlertBadgeTap,

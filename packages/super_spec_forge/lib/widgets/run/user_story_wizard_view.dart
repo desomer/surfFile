@@ -12,7 +12,8 @@ import 'package:super_container_layout/super_container_layout.dart'
     show
         AiUsageMetrics,
         DirectoryPickerCallback,
-        VibeChatAttachment;
+        VibeChatAttachment,
+        VibeToolTrace;
 
 import '../../models/collab/workshop_collab_target.dart';
 import '../../models/run/run_request.dart';
@@ -136,6 +137,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
   final List<SpecChatMessage> _chatMessages = <SpecChatMessage>[];
   bool _runningAi = false;
   String _aiLiveMessage = '';
+  String _aiLiveStatus = '';
+  List<VibeToolTrace> _aiToolTraces = const <VibeToolTrace>[];
   DateTime? _aiTurnStartedAt;
   AiUsageMetrics? _aiLiveUsage;
   int _aiStreamedChars = 0;
@@ -507,6 +510,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
       );
       _runningAi = true;
       _aiLiveMessage = 'Analyse de la Feature ${feature.displayLabel}…';
+      _aiLiveStatus = '';
+      _aiToolTraces = const <VibeToolTrace>[];
       _aiTurnStartedAt = DateTime.now();
       _aiLiveUsage = null;
       _aiStreamedChars = 0;
@@ -533,6 +538,14 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
           if (!mounted) return;
           setState(() => _aiLiveMessage = msg);
         },
+        onStreamStatus: (status) {
+          if (!mounted) return;
+          setState(() => _aiLiveStatus = status);
+        },
+        onToolTraces: (traces) {
+          if (!mounted) return;
+          setState(() => _aiToolTraces = traces);
+        },
         onLiveUsage: (usage) {
           if (!mounted) return;
           setState(() => _aiLiveUsage = usage);
@@ -545,6 +558,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
       if (!mounted) return;
       setState(() {
         _aiLiveMessage = '';
+        _aiLiveStatus = '';
+        _aiToolTraces = const <VibeToolTrace>[];
         _chatMessages.add(
           SpecChatMessage(
             id: 'us_msg_${shortid.generate()}',
@@ -553,6 +568,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
             appliedPatchSummary: result.hasChanges ? result.summary : '',
             askUser: result.askUser,
             usage: result.usage,
+            toolTraces: result.toolTraces,
           ),
         );
         if (result.hasChanges) {
@@ -1313,11 +1329,13 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                 if (_runningAi)
                   SpecStreamingBubble(
                     agentTitle: 'Assistant User Stories',
-                    status: isCoverageStep
-                        ? 'Correction Couverture & INVEST…'
-                        : 'Raffinement SPIDR / INVEST…',
+                    status: _aiLiveStatus.isNotEmpty
+                        ? _aiLiveStatus
+                        : (isCoverageStep
+                              ? 'Correction Couverture & INVEST…'
+                              : 'Raffinement SPIDR / INVEST…'),
                     partialText: _aiLiveMessage,
-                    toolTraces: const [],
+                    toolTraces: _aiToolTraces,
                     startedAt: _aiTurnStartedAt,
                     liveUsage: _aiLiveUsage,
                     streamedCharCount: _aiStreamedChars,

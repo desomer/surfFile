@@ -112,6 +112,7 @@ import 'ai_provider_settings_controller.dart';
 import 'business_object_operations.dart';
 import 'company_glossary_store.dart';
 import 'context_map_moderation_tracker.dart';
+import 'project_wizard_moderation_tracker.dart';
 import 'cost_auto_seeder.dart';
 import 'cost_coherence_analyzer.dart';
 import 'cost_project_aggregator.dart';

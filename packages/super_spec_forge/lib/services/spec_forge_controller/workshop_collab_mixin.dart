@@ -31,6 +31,12 @@ mixin _SpecForgeWorkshopCollabMixin
   List<WorkshopCollabSessionIndexEntry> get workshopCollabIndex =>
       _workshopCollabIndex;
 
+  /// Cache en mémoire des sessions collaboratives déjà chargées.
+  Map<String, WorkshopCollabSession> get workshopCollabSessionsCache =>
+      Map<String, WorkshopCollabSession>.unmodifiable(
+        _workshopCollabSessionsCache,
+      );
+
   /// Personas et lentilles personnalisés locaux partagés sur la machine.
   WorkshopCollabCustomPresets get workshopCollabCustomPresets =>
       _workshopCollabCustomPresets;
@@ -648,6 +654,9 @@ mixin _SpecForgeWorkshopCollabMixin
       readModelPreferences: () => _modelPreferences,
       readAdrCatalog: () => _adrCatalog,
       readRunCatalog: () => _runCatalog,
+      readBuildCatalog: () => requestsCatalogFor(RequestsBacklogScope.build),
+      readWorkshopCollabIndex: () => _workshopCollabIndex,
+      readWorkshopCollabCache: () => _workshopCollabSessionsCache,
       codebaseRoots: validCodebaseRoots,
       onUpdateProject: (_) async {},
       onNavigateStage: (_) async {},

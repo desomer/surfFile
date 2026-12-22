@@ -19,6 +19,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../ai/spec_app_tools.dart';
 import '../models/run/codebase_source_root.dart';
+import '../models/run/run_requests_ui_state.dart';
 import 'cost_coherence_analyzer.dart';
 import 'local_codebase_links_store.dart';
 import 'qa_coherence_analyzer.dart';
@@ -1647,6 +1648,10 @@ class SpecMcpServerController extends ChangeNotifier {
             }
           : null,
       readRunCatalog: () => specController.runCatalog,
+      readBuildCatalog: () =>
+          specController.requestsCatalogFor(RequestsBacklogScope.build),
+      readWorkshopCollabIndex: () => specController.workshopCollabIndex,
+      readWorkshopCollabCache: () => specController.workshopCollabSessionsCache,
       codebaseRoots: codebaseRoots,
       toolNames: allowedNames,
       includeUxTools: true,
@@ -1785,6 +1790,11 @@ class SpecMcpServerController extends ChangeNotifier {
     }
     if (SpecForgeToolRegistry.codebaseReadToolNames.contains(toolName)) {
       return SpecMcpToolCategory.codebase;
+    }
+    if (SpecForgeToolRegistry.workspaceGovernanceReadToolNames.contains(
+      toolName,
+    )) {
+      return SpecMcpToolCategory.workspace;
     }
     if (SpecForgeToolRegistry.systemsCapabilitiesToolNames.contains(toolName) ||
         SpecForgeToolRegistry.contextMapWorkshopToolNames.contains(toolName) ||

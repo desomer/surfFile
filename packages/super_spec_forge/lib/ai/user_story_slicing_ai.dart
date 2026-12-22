@@ -15,6 +15,7 @@ import '../models/run/user_story_wizard_models.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../services/user_story_slicing_engine.dart';
+import 'spec_app_tools.dart';
 
 /// Résultat structuré d'un tour de raffinement IA dans le Wizard User Stories.
 @immutable
@@ -27,6 +28,7 @@ class UserStorySlicingAiResult {
     this.summary = '',
     this.hasChanges = false,
     this.usage,
+    this.toolTraces = const <VibeToolTrace>[],
   });
 
   /// Synthèse explicative en français produite par l'agent.
@@ -46,11 +48,45 @@ class UserStorySlicingAiResult {
 
   /// Métriques d'exécution IA (modèle, durée, tokens, cache, coût estimé).
   final AiUsageMetrics? usage;
+
+  /// Traces des outils d'introspection appelés durant le tour.
+  final List<VibeToolTrace> toolTraces;
 }
 
 /// Orchestre le prompt, le schéma `"specPatch"` et l'application déterministe
 /// des propositions de découpage de User Stories depuis une Feature validée.
 abstract final class UserStorySlicingAiAgent {
+  /// Outils en lecture seule exposés à l'Assistant User Stories (SPIDR/INVEST)
+  /// pour explorer Spec, UX, QA, FinOps, Design (Use Cases/Sagas, Domain Layer,
+  /// Endpoints, Outbound ACL, Frontend, Contrats), Run/Build et Glossaire.
+  static const Set<String> toolNames = <String>{
+    ...SpecForgeToolRegistry.briefDocumentToolNames,
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
+    ...SpecForgeToolRegistry.runToolNames,
+    'list_design_domain_models',
+    'inspect_adr',
+    'get_lexicon_and_synonyms',
+    'get_requirements_summary',
+    'get_event_storming',
+    'get_impact_analysis',
+    'inspect_business_object',
+    'list_sibling_features_business_objects',
+    'get_example_mapping',
+    'get_business_rules',
+    'get_ux_overview',
+    'inspect_ux_screen',
+    'get_qa_overview',
+    'inspect_qa_artifact',
+    'get_cost_overview',
+    'get_project_audit_report',
+    'get_debug_entries',
+  };
+
+  /// Guide statique combinant le schéma `"specPatch"` et le guide des outils.
+  static String get staticGuide =>
+      '$patchSchemaGuide\n\n---\n\n${SpecForgeToolRegistry.toolsGuide(toolNames: toolNames)}';
   /// Instruction système de l'agent Agile Product Owner & Coach SPIDR/INVEST.
   static const String systemInstruction = r'''
 Tu es un Lead Product Owner & Agile Slicing Coach senior spécialisé dans la transformation de spécifications validées (**Spec métier + UX + Gherkin BDD**) en **User Stories verticales INVEST** prêtes pour le Backlog de Build.
@@ -346,6 +382,7 @@ $prettyContext
     required Map<String, Object?>? specPatch,
     VibeAskUserRequest? askUser,
     AiUsageMetrics? usage,
+    List<VibeToolTrace> toolTraces = const <VibeToolTrace>[],
   }) {
     if (specPatch == null) {
       return UserStorySlicingAiResult(
@@ -355,6 +392,7 @@ $prettyContext
         summary: 'Aucune modification de découpage.',
         hasChanges: false,
         usage: usage,
+        toolTraces: toolTraces,
       );
     }
 
@@ -367,6 +405,7 @@ $prettyContext
         summary: 'Aucune User Story dans le patch IA.',
         hasChanges: false,
         usage: usage,
+        toolTraces: toolTraces,
       );
     }
 
@@ -574,6 +613,7 @@ $prettyContext
         summary: 'Aucune User Story valide extraite du patch IA.',
         hasChanges: false,
         usage: usage,
+        toolTraces: toolTraces,
       );
     }
 
@@ -608,6 +648,7 @@ $prettyContext
           : '${parsed.length} User Story(ies) affinée(s) (${normalized.length} au total).',
       hasChanges: true,
       usage: usage,
+      toolTraces: toolTraces,
     );
   }
 }

@@ -11,6 +11,7 @@
 /// `super_designer` et d'assistance IA Gemini.
 library;
 
+export 'ai/backend_ai_tools.dart';
 export 'ai/backend_editor_ai_service.dart';
 export 'main.dart' show SuperBackendEditorApp, main;
 export 'models/backend_coherence_issue.dart';

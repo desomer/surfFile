@@ -23,6 +23,9 @@ abstract final class ProjectSearchAiAgent {
   /// (tous opérationnels même lorsqu'aucun projet Spec n'est actuellement ouvert).
   static const Set<String> toolNames = <String>{
     ...SpecForgeToolRegistry.projectSearchToolNames,
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
+    ...SpecForgeToolRegistry.runToolNames,
     'semantic_search_workspace',
     'find_similar_workspace_items',
     'list_design_domain_models',

@@ -9,10 +9,13 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 
@@ -91,6 +94,7 @@ class SpecificationsUseCasesTab extends StatefulWidget {
   const SpecificationsUseCasesTab({
     required this.project,
     required this.controller,
+    this.onlyPendingModeration = false,
     this.actorFilterRequest,
     this.useCaseSelectionRequest,
     this.navigationRevision = 0,
@@ -105,6 +109,9 @@ class SpecificationsUseCasesTab extends StatefulWidget {
 
   /// Contrôleur principal orchestrant les mises à jour et l'historique Undo/Redo.
   final SpecForgeController controller;
+
+  /// Filtre uniquement les capacités fonctionnelles en attente de modération.
+  final bool onlyPendingModeration;
 
   /// Filtre acteur demandé depuis un autre onglet du Cahier d'exigence.
   final String? actorFilterRequest;
@@ -326,7 +333,18 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
         ? _selectedModuleId
         : null;
 
+    final moderation = projectPrunedModeration(widget.project);
+    final effectiveOnlyPending =
+        widget.onlyPendingModeration &&
+        moderation.pendingCountForKinds(const {
+              ReverseSpecArtifactKind.useCase,
+            }) >
+            0;
     final filteredCases = cases.where((uc) {
+      if (effectiveOnlyPending &&
+          !moderation.hasPendingFor(ReverseSpecArtifactKind.useCase, uc.id)) {
+        return false;
+      }
       if (activeActorFilter != null &&
           _actorDisplayLabel(uc.actorId).toLowerCase() != activeActorFilter) {
         return false;
@@ -689,19 +707,31 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
         final ucCode = 'UC-${displayNumber.toString().padLeft(2, '0')}';
         final isSelected = selected?.id == uc.id;
         final actorLabel = _actorDisplayLabel(uc.actorId);
+        final moderation = projectPrunedModeration(widget.project);
+        final modEntry = moderation.entryFor(
+          ReverseSpecArtifactKind.useCase,
+          uc.id,
+        );
+        final modStyle = moderationCardDecoration(modEntry, colors);
 
         return Card(
           key: ValueKey('spec-uc-tile-${uc.id}'),
           elevation: 0,
           margin: const EdgeInsets.only(bottom: 8),
-          color: isSelected
-              ? colors.primaryContainer.withValues(alpha: 0.55)
-              : colors.surfaceContainerLow,
+          color:
+              modStyle.cardBg ??
+              (isSelected
+                  ? colors.primaryContainer.withValues(alpha: 0.55)
+                  : colors.surfaceContainerLow),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: BorderSide(
-              color: isSelected ? colors.primary : colors.outlineVariant,
-              width: isSelected ? 1.5 : 1,
+              color:
+                  modStyle.cardBorder ??
+                  (isSelected ? colors.primary : colors.outlineVariant),
+              width: modStyle.cardBorder != null
+                  ? modStyle.borderWidth
+                  : (isSelected ? 1.5 : 1),
             ),
           ),
           child: InkWell(
@@ -712,6 +742,15 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (modEntry != null) ...[
+                    ProjectModerationBadge(
+                      controller: widget.controller,
+                      kind: ReverseSpecArtifactKind.useCase,
+                      artifactId: uc.id,
+                      registry: moderation,
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   Row(
                     children: [
                       Expanded(

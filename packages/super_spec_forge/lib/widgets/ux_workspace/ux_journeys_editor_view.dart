@@ -16,6 +16,10 @@ import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/ux_project_aggregator.dart';
+import '../../models/reverse_spec_moderation.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
@@ -40,6 +44,7 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
 
   final GlobalKey _splitRowKey = GlobalKey();
   double _masterDragOffset = SpecSplitHandle.width / 2;
+  bool _onlyPendingModeration = false;
   String? _personaFilterId;
 
   String _generateShortId(String prefix) {
@@ -276,11 +281,27 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
             ? _personaFilterId
             : null;
 
-        final filteredJourneys = effectivePersonaFilter == null
-            ? journeys
-            : journeys
-                  .where((j) => j.personaId == effectivePersonaFilter)
-                  .toList();
+        final moderation = projectPrunedModeration(rawProject);
+        final effectiveOnlyPending =
+            _onlyPendingModeration &&
+            moderation.pendingCountForKinds(
+                  ProjectWizardModerationTracker.uxJourneysKinds,
+                ) >
+                0;
+        final filteredJourneys = journeys.where((j) {
+          if (effectiveOnlyPending &&
+              !moderation.hasPendingFor(
+                ReverseSpecArtifactKind.uxJourney,
+                j.id,
+              )) {
+            return false;
+          }
+          if (effectivePersonaFilter != null &&
+              j.personaId != effectivePersonaFilter) {
+            return false;
+          }
+          return true;
+        }).toList();
 
         final focusedId = widget.controller.focusedJourneyId;
         final selectedJourney = filteredJourneys.isEmpty
@@ -299,16 +320,30 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
               filteredCount: filteredJourneys.length,
               totalCount: journeys.length,
             ),
+            ProjectModerationBanner(
+              bannerKey: const ValueKey('ux-journeys-moderation-banner'),
+              controller: widget.controller,
+              kinds: ProjectWizardModerationTracker.uxJourneysKinds,
+              onlyPendingFilter: effectiveOnlyPending,
+              onToggleOnlyPending: (v) =>
+                  setState(() => _onlyPendingModeration = v),
+            ),
             const Divider(height: 1),
             Expanded(
               child: journeys.isEmpty
                   ? _buildEmptyState(context, project)
                   : filteredJourneys.isEmpty
-                  ? _buildFilteredEmptyState(
-                      context,
-                      project,
-                      effectivePersonaFilter!,
-                    )
+                  ? (effectivePersonaFilter != null
+                        ? _buildFilteredEmptyState(
+                            context,
+                            project,
+                            effectivePersonaFilter,
+                          )
+                        : const Center(
+                            child: Text(
+                              'Aucun parcours UX en attente de modération.',
+                            ),
+                          ))
                   : LayoutBuilder(
                       builder: (context, constraints) {
                         final masterPane = _buildMasterList(
@@ -719,16 +754,31 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
               )
             : null;
 
+        final moderation = rawProject == null
+            ? ReverseSpecModerationRegistry.empty
+            : projectPrunedModeration(rawProject);
+        final modEntry = moderation.entryFor(
+          ReverseSpecArtifactKind.uxJourney,
+          journey.id,
+        );
+        final modStyle = moderationCardDecoration(modEntry, colors);
+
         return Material(
           key: ValueKey('ux-journey-tile-${journey.id}'),
-          color: isSelected
-              ? colors.primaryContainer.withValues(alpha: 0.45)
-              : colors.surfaceContainerLow,
+          color:
+              modStyle.cardBg ??
+              (isSelected
+                  ? colors.primaryContainer.withValues(alpha: 0.45)
+                  : colors.surfaceContainerLow),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
-              color: isSelected ? colors.primary : colors.outlineVariant,
-              width: isSelected ? 1.5 : 1,
+              color:
+                  modStyle.cardBorder ??
+                  (isSelected ? colors.primary : colors.outlineVariant),
+              width: modStyle.cardBorder != null
+                  ? modStyle.borderWidth
+                  : (isSelected ? 1.5 : 1),
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -739,6 +789,15 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (modEntry != null) ...[
+                    ProjectModerationBadge(
+                      controller: widget.controller,
+                      kind: ReverseSpecArtifactKind.uxJourney,
+                      artifactId: journey.id,
+                      registry: moderation,
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   Row(
                     children: [
                       Flexible(

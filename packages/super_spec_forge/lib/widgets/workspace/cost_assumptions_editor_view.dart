@@ -8,13 +8,17 @@ import '../../models/cost/cost_forge_spec.dart';
 import '../../models/cost/cost_forge_stage.dart';
 import '../../models/cost/cost_wbs_item_spec.dart';
 import '../../models/enterprise_rate_card.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../services/cost_calculator.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import 'cost_calculation_help_dialog.dart';
 
 /// Éditeur de l'étape 1 du wizard d'estimation de coût IT : devise, mode de delivery,
 /// grille des profils TJM, abaques T-shirt PERT, ratios transverses et simulateur d'accélération IA.
-class CostAssumptionsEditorView extends StatelessWidget {
+class CostAssumptionsEditorView extends StatefulWidget {
   /// Crée la vue d'édition des hypothèses et de la grille TJM du projet.
   const CostAssumptionsEditorView({
     required this.controller,
@@ -24,10 +28,33 @@ class CostAssumptionsEditorView extends StatelessWidget {
   /// Contrôleur principal.
   final SpecForgeController controller;
 
+  static String _formatPresetDays(double value) =>
+      value == value.roundToDouble()
+          ? value.toStringAsFixed(1)
+          : value.toString();
+
+  @override
+  State<CostAssumptionsEditorView> createState() =>
+      _CostAssumptionsEditorViewState();
+}
+
+class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
+  bool _onlyPendingModeration = false;
+
+  SpecForgeController get controller => widget.controller;
+
   @override
   Widget build(BuildContext context) {
+    final rawProject = controller.project;
     final project = controller.effectiveCostProject;
-    if (project == null) return const SizedBox.shrink();
+    if (rawProject == null || project == null) return const SizedBox.shrink();
+    final moderation = projectPrunedModeration(rawProject);
+    final effectiveOnlyPending =
+        _onlyPendingModeration &&
+        moderation.pendingCountForKinds(
+              ProjectWizardModerationTracker.costProfilesKinds,
+            ) >
+            0;
 
     final spec = project.costSpec;
     final summary = CostCalculator.compute(spec);
@@ -154,7 +181,14 @@ class CostAssumptionsEditorView extends StatelessWidget {
           const SizedBox(height: 16),
           _buildAiProductivityCard(context, spec, theme, colors),
           const SizedBox(height: 16),
-          _buildProfilesCard(context, spec, theme, colors),
+          _buildProfilesCard(
+            context,
+            spec,
+            theme,
+            colors,
+            moderation,
+            effectiveOnlyPending,
+          ),
           const SizedBox(height: 16),
           _buildPresetsAndRatiosCard(context, spec, theme, colors),
         ],
@@ -392,6 +426,8 @@ class CostAssumptionsEditorView extends StatelessWidget {
     CostForgeSpec spec,
     ThemeData theme,
     ColorScheme colors,
+    ReverseSpecModerationRegistry moderation,
+    bool effectiveOnlyPending,
   ) {
     return Card(
       margin: EdgeInsets.zero,
@@ -421,53 +457,114 @@ class CostAssumptionsEditorView extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
+            ProjectModerationBanner(
+              bannerKey: const ValueKey('cost-profiles-moderation-banner'),
+              controller: controller,
+              kinds: ProjectWizardModerationTracker.costProfilesKinds,
+              onlyPendingFilter: effectiveOnlyPending,
+              onToggleOnlyPending: (v) =>
+                  setState(() => _onlyPendingModeration = v),
+              padding: const EdgeInsets.only(bottom: 10),
+            ),
             for (final profile in spec.profiles)
-              ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                leading: Chip(
-                  label: Text(profile.code),
-                  visualDensity: VisualDensity.compact,
-                ),
-                title: Text(
-                  '${profile.name} (${profile.seniority})',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  '${profile.discipline.label} · Interne : ${CostCalculator.formatAmount(profile.internalDailyRate, spec.currency)} · ESN : ${CostCalculator.formatAmount(profile.externalDailyRate, spec.currency)}',
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Actif : ${CostCalculator.formatAmount(profile.effectiveDailyRate(spec.deliveryMode), spec.currency)}/j',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w700,
+              if (!effectiveOnlyPending ||
+                  moderation.hasPendingFor(
+                    ReverseSpecArtifactKind.costProfile,
+                    profile.id,
+                  ))
+                Builder(
+                  builder: (context) {
+                    final modStyle = moderationCardDecoration(
+                      moderation.entryFor(
+                        ReverseSpecArtifactKind.costProfile,
+                        profile.id,
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'Modifier le profil',
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: () =>
-                          _showProfileDialog(context, spec, existing: profile),
-                    ),
-                    if (spec.profiles.length > 1)
-                      IconButton(
-                        tooltip: 'Supprimer le profil',
-                        icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                        onPressed: () {
-                          final next = spec.profiles
-                              .where((p) => p.id != profile.id)
-                              .toList();
-                          controller.updateCostSpec(
-                            spec.copyWith(profiles: next),
-                          );
-                        },
+                      colors,
+                    );
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      decoration: modStyle.cardBorder != null
+                          ? BoxDecoration(
+                              color: modStyle.cardBg,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: modStyle.cardBorder!,
+                                width: modStyle.borderWidth,
+                              ),
+                            )
+                          : null,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        leading: Chip(
+                          label: Text(profile.code),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        title: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '${profile.name} (${profile.seniority})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            ProjectModerationBadge(
+                              controller: controller,
+                              kind: ReverseSpecArtifactKind.costProfile,
+                              artifactId: profile.id,
+                              registry: moderation,
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(
+                          '${profile.discipline.label} · Interne : ${CostCalculator.formatAmount(profile.internalDailyRate, spec.currency)} · ESN : ${CostCalculator.formatAmount(profile.externalDailyRate, spec.currency)}',
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Actif : ${CostCalculator.formatAmount(profile.effectiveDailyRate(spec.deliveryMode), spec.currency)}/j',
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: colors.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Modifier le profil',
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              onPressed: () => _showProfileDialog(
+                                context,
+                                spec,
+                                existing: profile,
+                              ),
+                            ),
+                            if (spec.profiles.length > 1)
+                              IconButton(
+                                tooltip: 'Supprimer le profil',
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 18,
+                                ),
+                                onPressed: () {
+                                  final next = spec.profiles
+                                      .where((p) => p.id != profile.id)
+                                      .toList();
+                                  controller.updateCostSpec(
+                                    spec.copyWith(profiles: next),
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
                       ),
-                  ],
+                    );
+                  },
                 ),
-              ),
           ],
         ),
       ),
@@ -575,7 +672,7 @@ class CostAssumptionsEditorView extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  '${preset.size.code} : ${_formatPresetDays(preset.optimisticDays)}/${_formatPresetDays(preset.mostLikelyDays)}/${_formatPresetDays(preset.pessimisticDays)} j/h '
+                                  '${preset.size.code} : ${CostAssumptionsEditorView._formatPresetDays(preset.optimisticDays)}/${CostAssumptionsEditorView._formatPresetDays(preset.mostLikelyDays)}/${CostAssumptionsEditorView._formatPresetDays(preset.pessimisticDays)} j/h '
                                   '(PERT ${CostCalculator.formatDays(preset.expectedDays)})',
                                   style: theme.textTheme.bodySmall,
                                 ),
@@ -599,11 +696,6 @@ class CostAssumptionsEditorView extends StatelessWidget {
       ),
     );
   }
-
-  static String _formatPresetDays(double value) =>
-      value == value.roundToDouble()
-          ? value.toStringAsFixed(1)
-          : value.toString();
 
   Future<void> _showTShirtPresetDialog(
     BuildContext context,

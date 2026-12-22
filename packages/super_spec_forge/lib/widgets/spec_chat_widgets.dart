@@ -18,7 +18,7 @@ import 'spec_ask_user_explain_dialog.dart';
 /// Préfixe des clés de widgets du chat des étapes de la spec.
 const String specChatKeyPrefix = 'spec-chat';
 
-/// Message du chat : pièces jointes, traces d'outils, texte, résumé du patch,
+/// Message du chat : pièces jointes, texte, résumé du patch, traces d'outils,
 /// bouton de reprise et questionnaire `VibeAskUserCard` en attente.
 class SpecChatMessageTile extends StatelessWidget {
   /// Crée la bulle de [message] ; [keyPrefix] préfixe les clés de test.
@@ -131,13 +131,6 @@ class SpecChatMessageTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                 ],
-                if (!isUser && message.toolTraces.isNotEmpty) ...[
-                  SpecToolTracesSection(
-                    traces: message.toolTraces,
-                    keyPrefix: keyPrefix,
-                  ),
-                  const SizedBox(height: 8),
-                ],
                 SelectableText(
                   message.text,
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -177,6 +170,13 @@ class SpecChatMessageTile extends StatelessWidget {
                         ),
                       ],
                     ),
+                  ),
+                ],
+                if (!isUser && message.toolTraces.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  SpecToolTracesSection(
+                    traces: message.toolTraces,
+                    keyPrefix: keyPrefix,
                   ),
                 ],
                 if (!isUser &&
@@ -361,7 +361,7 @@ class _SpecToolTracesSectionState extends State<SpecToolTracesSection> {
   }
 }
 
-/// Réponse en cours : statut, outils déjà appelés, texte partiel, métriques temps réel et arrêt.
+/// Réponse en cours : texte partiel, outils déjà appelés, statut, arrêt et métriques temps réel.
 class SpecStreamingBubble extends StatelessWidget {
   /// Crée la bulle de streaming de [agentTitle].
   const SpecStreamingBubble({
@@ -425,6 +425,10 @@ class SpecStreamingBubble extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (partialText != null && partialText!.isNotEmpty) ...[
+                  Text(partialText!, style: theme.textTheme.bodyMedium),
+                  const SizedBox(height: 8),
+                ],
                 if (toolTraces.isNotEmpty) ...[
                   SpecToolTracesSection(
                     traces: toolTraces,
@@ -463,10 +467,6 @@ class SpecStreamingBubble extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (partialText != null && partialText!.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(partialText!, style: theme.textTheme.bodyMedium),
-                ],
               ],
             ),
           ),

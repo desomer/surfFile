@@ -59,8 +59,8 @@ mixin _SpecForgeProjectMixin
     return imported;
   }
 
-  /// Met à jour le statut de modération d'un artefact importé par Reverse Spec
-  /// dans le projet actif (niveau projet pour le lexique, niveau feature active sinon).
+  /// Met à jour le statut de modération d'un artefact (Reverse Spec ou IA)
+  /// dans le projet actif (niveau projet et/ou niveau feature active).
   Future<void> moderateReverseSpecArtifact({
     required ReverseSpecArtifactKind kind,
     required String artifactId,
@@ -69,26 +69,42 @@ mixin _SpecForgeProjectMixin
   }) async {
     final current = _project;
     if (current == null) return;
-    if (kind == ReverseSpecArtifactKind.lexiconTerm) {
-      final nextReg = current.reverseSpecModeration.withStatus(
-        kind: kind,
-        artifactId: artifactId,
-        status: status,
-        reviewerNote: reviewerNote,
-      );
-      if (nextReg == current.reverseSpecModeration) return;
-      await updateProject(current.copyWith(reverseSpecModeration: nextReg));
+    final inProjectReg =
+        kind == ReverseSpecArtifactKind.lexiconTerm ||
+        current.reverseSpecModeration.entryFor(kind, artifactId) != null;
+    final inFeatureReg =
+        kind != ReverseSpecArtifactKind.lexiconTerm &&
+        (!inProjectReg ||
+            current.activeFeature.reverseSpecModeration.entryFor(
+                  kind,
+                  artifactId,
+                ) !=
+                null);
+    final nextProjReg = inProjectReg
+        ? current.reverseSpecModeration.withStatus(
+            kind: kind,
+            artifactId: artifactId,
+            status: status,
+            reviewerNote: reviewerNote,
+          )
+        : current.reverseSpecModeration;
+    final nextFeatReg = inFeatureReg
+        ? current.activeFeature.reverseSpecModeration.withStatus(
+            kind: kind,
+            artifactId: artifactId,
+            status: status,
+            reviewerNote: reviewerNote,
+          )
+        : current.activeFeature.reverseSpecModeration;
+    if (nextProjReg == current.reverseSpecModeration &&
+        nextFeatReg == current.activeFeature.reverseSpecModeration) {
       return;
     }
-    final nextFeatReg = current.activeFeature.reverseSpecModeration.withStatus(
-      kind: kind,
-      artifactId: artifactId,
-      status: status,
-      reviewerNote: reviewerNote,
-    );
-    if (nextFeatReg == current.activeFeature.reverseSpecModeration) return;
     await updateProject(
-      current.copyWith(activeFeatureReverseSpecModeration: nextFeatReg),
+      current.copyWith(
+        reverseSpecModeration: nextProjReg,
+        activeFeatureReverseSpecModeration: nextFeatReg,
+      ),
     );
   }
 
@@ -145,22 +161,21 @@ mixin _SpecForgeProjectMixin
   }) async {
     final current = _project;
     if (current == null) return;
-    if (kind == ReverseSpecArtifactKind.lexiconTerm) {
-      final nextReg = current.reverseSpecModeration.withoutEntry(
-        kind,
-        artifactId,
-      );
-      if (nextReg == current.reverseSpecModeration) return;
-      await updateProject(current.copyWith(reverseSpecModeration: nextReg));
-      return;
-    }
-    final nextFeatReg = current.activeFeature.reverseSpecModeration.withoutEntry(
+    final nextProjReg = current.reverseSpecModeration.withoutEntry(
       kind,
       artifactId,
     );
-    if (nextFeatReg == current.activeFeature.reverseSpecModeration) return;
+    final nextFeatReg = current.activeFeature.reverseSpecModeration
+        .withoutEntry(kind, artifactId);
+    if (nextProjReg == current.reverseSpecModeration &&
+        nextFeatReg == current.activeFeature.reverseSpecModeration) {
+      return;
+    }
     await updateProject(
-      current.copyWith(activeFeatureReverseSpecModeration: nextFeatReg),
+      current.copyWith(
+        reverseSpecModeration: nextProjReg,
+        activeFeatureReverseSpecModeration: nextFeatReg,
+      ),
     );
   }
 

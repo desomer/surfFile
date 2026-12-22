@@ -61,9 +61,8 @@ abstract final class ThreeAmigosAiAgent {
     ...SpecForgeToolRegistry.runToolNames,
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
     ...SpecForgeToolRegistry.contextMapReadToolNames,
-    'list_design_outbound_mappings',
-    'list_design_endpoints',
-    'list_tech_stacks_and_environments',
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
+    'list_design_domain_models',
     'inspect_adr',
   };
 
@@ -71,8 +70,11 @@ abstract final class ThreeAmigosAiAgent {
   static const Set<String> projectReadToolNames = <String>{
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
+    'get_event_storming',
     'inspect_business_object',
+    'get_example_mapping',
     'get_business_rules',
+    'get_project_audit_report',
   };
 
   /// Ensemble complet des outils en lecture seule utilisables dans Three Amigos.

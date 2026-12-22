@@ -14,18 +14,31 @@ import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../../models/reverse_spec_moderation.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/ux_project_aggregator.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_focus_highlight.dart';
 import 'ux_feature_scope_widgets.dart';
 
 /// Vue d'édition de [UxNavigationSpec] dédiée au catalogue hiérarchique des
 /// routes ([UxRouteNode]) et à leur matrice d'accès.
-class UxNavigationEditorView extends StatelessWidget {
+class UxNavigationEditorView extends StatefulWidget {
   /// Crée l'atelier d'architecture et navigation connecté au [controller].
   const UxNavigationEditorView({required this.controller, super.key});
 
   /// Contrôleur principal orchestrant l'état du projet et l'historique Undo/Redo.
   final SpecForgeController controller;
+
+  @override
+  State<UxNavigationEditorView> createState() => _UxNavigationEditorViewState();
+}
+
+class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
+  bool _onlyPendingModeration = false;
+
+  SpecForgeController get controller => widget.controller;
 
   String _generateShortId(String prefix) {
     final raw = shortid.generate().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
@@ -287,7 +300,24 @@ class UxNavigationEditorView extends StatelessWidget {
         }
 
         final nav = project.uxSpec.navigation;
-        final visibleRoutes = _visibleRoutes(rawProject, project);
+        final allVisibleRoutes = _visibleRoutes(rawProject, project);
+        final moderation = projectPrunedModeration(rawProject);
+        final effectiveOnlyPending =
+            _onlyPendingModeration &&
+            moderation.pendingCountForKinds(
+                  ProjectWizardModerationTracker.uxNavigationKinds,
+                ) >
+                0;
+        final visibleRoutes = effectiveOnlyPending
+            ? allVisibleRoutes
+                  .where(
+                    (r) => moderation.hasPendingFor(
+                      ReverseSpecArtifactKind.uxRoute,
+                      r.id,
+                    ),
+                  )
+                  .toList()
+            : allVisibleRoutes;
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
 
@@ -314,12 +344,23 @@ class UxNavigationEditorView extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
+              ProjectModerationBanner(
+                bannerKey: const ValueKey('ux-navigation-moderation-banner'),
+                controller: controller,
+                kinds: ProjectWizardModerationTracker.uxNavigationKinds,
+                onlyPendingFilter: effectiveOnlyPending,
+                onToggleOnlyPending: (v) =>
+                    setState(() => _onlyPendingModeration = v),
+                padding: const EdgeInsets.only(bottom: 10),
+              ),
+              const SizedBox(height: 4),
               _buildRoutesSection(
                 context,
                 project: project,
                 nav: nav,
                 visibleRoutes: visibleRoutes,
+                moderation: moderation,
               ),
             ],
           ),
@@ -333,6 +374,7 @@ class UxNavigationEditorView extends StatelessWidget {
     required SpecForgeProject project,
     required UxNavigationSpec nav,
     required List<UxRouteNode> visibleRoutes,
+    required ReverseSpecModerationRegistry moderation,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -464,6 +506,16 @@ class UxNavigationEditorView extends StatelessWidget {
                         depth: entry.depth,
                         isSelected: selectedRouteId == entry.route.id,
                         isHome: nav.homeRouteId == entry.route.id,
+                        moderationEntry: moderation.entryFor(
+                          ReverseSpecArtifactKind.uxRoute,
+                          entry.route.id,
+                        ),
+                        moderationBadge: ProjectModerationBadge(
+                          controller: controller,
+                          kind: ReverseSpecArtifactKind.uxRoute,
+                          artifactId: entry.route.id,
+                          registry: moderation,
+                        ),
                         shellName: entry.route.shellId.isEmpty
                             ? null
                             : (nav.findShell(entry.route.shellId)?.name ??
@@ -517,6 +569,8 @@ class _RouteTreeTile extends StatelessWidget {
     required this.depth,
     required this.isSelected,
     required this.isHome,
+    this.moderationEntry,
+    this.moderationBadge,
     this.shellName,
     required this.moduleName,
     required this.personas,
@@ -533,6 +587,8 @@ class _RouteTreeTile extends StatelessWidget {
   final int depth;
   final bool isSelected;
   final bool isHome;
+  final ReverseSpecModerationEntry? moderationEntry;
+  final Widget? moderationBadge;
   final String? shellName;
   final String? moduleName;
   final List<SpecPersona> personas;
@@ -572,17 +628,25 @@ class _RouteTreeTile extends StatelessWidget {
         personas.where((p) => p.id == pid).firstOrNull?.name ?? pid,
     ];
 
+    final modStyle = moderationCardDecoration(moderationEntry, colors);
+
     return Padding(
       padding: EdgeInsets.only(left: indent, bottom: 8),
       child: Material(
-        color: isSelected
-            ? colors.primaryContainer.withValues(alpha: 0.42)
-            : colors.surfaceContainerLow,
+        color:
+            modStyle.cardBg ??
+            (isSelected
+                ? colors.primaryContainer.withValues(alpha: 0.42)
+                : colors.surfaceContainerLow),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
           side: BorderSide(
-            color: isSelected ? colors.primary : colors.outlineVariant,
-            width: isSelected ? 1.5 : 1,
+            color:
+                modStyle.cardBorder ??
+                (isSelected ? colors.primary : colors.outlineVariant),
+            width: modStyle.cardBorder != null
+                ? modStyle.borderWidth
+                : (isSelected ? 1.5 : 1),
           ),
         ),
         clipBehavior: Clip.antiAlias,
@@ -612,6 +676,7 @@ class _RouteTreeTile extends StatelessWidget {
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      ?moderationBadge,
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 7,
@@ -996,7 +1061,7 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
                         }
                         if (!_pathManuallyEdited && val.trim().isNotEmpty) {
                           _pathCtrl.text =
-                              '/${UxNavigationEditorView._slugify(val)}';
+                              '/${_UxNavigationEditorViewState._slugify(val)}';
                         }
                       },
                     ),

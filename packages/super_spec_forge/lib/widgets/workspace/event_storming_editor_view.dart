@@ -11,11 +11,15 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/event_storming_spec.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/exporters/event_storming_dsl_codec.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_focus_highlight.dart';
 import '../spec_split_handle.dart';
@@ -45,6 +49,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
   final ScrollController _timelineScrollController = ScrollController();
   final ScrollController _timelineVerticalScrollController = ScrollController();
   double _masterDragOffset = SpecSplitHandle.width / 2;
+  bool _onlyPendingModeration = false;
 
   @override
   void dispose() {
@@ -409,11 +414,28 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final es = project.eventStorming;
+    final moderation = projectPrunedModeration(project);
+    final effectiveOnlyPending =
+        _onlyPendingModeration &&
+        moderation.pendingCountForKinds(
+              ProjectWizardModerationTracker.eventStormingKinds,
+            ) >
+            0;
+    final visibleDocs = effectiveOnlyPending
+        ? es.documents
+              .where(
+                (d) => moderation.hasPendingFor(
+                  ReverseSpecArtifactKind.eventStorm,
+                  d.id,
+                ),
+              )
+              .toList()
+        : es.documents;
 
     final focusedDocId = widget.controller.focusedEventStormFlowId;
     final selectedDoc =
-        (focusedDocId != null ? es.findDocument(focusedDocId) : null) ??
-        es.documents.firstOrNull;
+        visibleDocs.where((d) => d.id == focusedDocId).firstOrNull ??
+        visibleDocs.firstOrNull;
 
     return Column(
       key: const ValueKey('event-storming-editor-view'),
@@ -472,6 +494,14 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
             ],
           ),
         ),
+        ProjectModerationBanner(
+          bannerKey: const ValueKey('spec-es-moderation-banner'),
+          controller: widget.controller,
+          kinds: ProjectWizardModerationTracker.eventStormingKinds,
+          onlyPendingFilter: effectiveOnlyPending,
+          onToggleOnlyPending: (v) =>
+              setState(() => _onlyPendingModeration = v),
+        ),
         const Divider(height: 1),
 
         // Corps Maître / Détail
@@ -480,8 +510,9 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
             builder: (context, constraints) {
               final masterPane = _buildDocumentsMasterList(
                 context,
-                es.documents,
+                visibleDocs,
                 selectedDoc,
+                moderation,
                 theme,
                 colors,
               );
@@ -618,6 +649,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     BuildContext context,
     List<EventStormDocument> docs,
     EventStormDocument? selectedDoc,
+    ReverseSpecModerationRegistry moderation,
     ThemeData theme,
     ColorScheme colors,
   ) {
@@ -642,18 +674,29 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
       itemBuilder: (context, index) {
         final doc = docs[index];
         final isSelected = selectedDoc?.id == doc.id;
+        final modEntry = moderation.entryFor(
+          ReverseSpecArtifactKind.eventStorm,
+          doc.id,
+        );
+        final modStyle = moderationCardDecoration(modEntry, colors);
         return Card(
           key: ValueKey('spec-es-doc-tile-${doc.id}'),
           elevation: 0,
           margin: const EdgeInsets.only(bottom: 8),
-          color: isSelected
-              ? colors.primaryContainer.withValues(alpha: 0.55)
-              : colors.surfaceContainerLow,
+          color:
+              modStyle.cardBg ??
+              (isSelected
+                  ? colors.primaryContainer.withValues(alpha: 0.55)
+                  : colors.surfaceContainerLow),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: BorderSide(
-              color: isSelected ? colors.primary : colors.outlineVariant,
-              width: isSelected ? 1.5 : 1,
+              color:
+                  modStyle.cardBorder ??
+                  (isSelected ? colors.primary : colors.outlineVariant),
+              width: modStyle.cardBorder != null
+                  ? modStyle.borderWidth
+                  : (isSelected ? 1.5 : 1),
             ),
           ),
           child: InkWell(
@@ -664,6 +707,15 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (modEntry != null) ...[
+                    ProjectModerationBadge(
+                      controller: widget.controller,
+                      kind: ReverseSpecArtifactKind.eventStorm,
+                      artifactId: doc.id,
+                      registry: moderation,
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   Row(
                     children: [
                       Expanded(

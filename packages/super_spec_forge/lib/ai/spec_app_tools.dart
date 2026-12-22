@@ -13,6 +13,7 @@ import '../models/architecture_decision_record.dart';
 import '../models/business_object_model_preferences.dart';
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
+import '../models/collab/workshop_collab_session.dart';
 import '../models/company_glossary.dart';
 import '../models/cost/cost_coherence_issue.dart';
 import '../models/cost/cost_forge_spec.dart';
@@ -150,9 +151,10 @@ abstract final class SpecForgeToolRegistry {
     'focus_context_map_item',
   };
 
-  /// Ensemble des outils d'introspection fine de l'espace Design
-  /// (Value Objects, Couche Domain, Use Cases/Sagas, Endpoints, Outbound ACL,
-  /// Frontend Design, audit navigation Frontend, Stacks & Environnements).
+  /// Ensemble des outils d'introspection fine de l'espace Design & Build
+  /// (Value Objects, Couche Domain, Use Cases/Sagas/Cartographie, Endpoints,
+  /// Outbound ACL, Frontend Design, audit navigation Frontend, Stacks &
+  /// Environnements, Catalogue Contrats, Itérations et Items Build).
   static const Set<String> designDeepReadToolNames = <String>{
     'list_value_objects',
     'inspect_domain_layer',
@@ -162,6 +164,25 @@ abstract final class SpecForgeToolRegistry {
     'get_frontend_design_overview',
     'run_frontend_navigation_audit',
     'list_tech_stacks_and_environments',
+    'inspect_domain_contracts_catalog',
+    'list_domain_iterations',
+    'list_build_design_items',
+  };
+
+  /// Ensemble des outils transverses en lecture seule du workspace
+  /// (Glossaire d'entreprise & gouvernance, préférences/règles de modélisation,
+  /// sessions collaboratives Party Mode / Three Amigos & User Stories).
+  static const Set<String> workspaceGovernanceReadToolNames = <String>{
+    'get_company_glossary',
+    'get_modeling_preferences_and_rules',
+    'list_collab_sessions_and_stories',
+  };
+
+  /// Ensemble unifié d'introspection applicative en lecture seule (Design
+  /// profond + gouvernance & sessions du workspace).
+  static const Set<String> appBrowseReadToolNames = <String>{
+    ...designDeepReadToolNames,
+    ...workspaceGovernanceReadToolNames,
   };
 
   /// Ensemble des outils d'inspection Run (tâches récurrentes & demandes).
@@ -201,6 +222,7 @@ abstract final class SpecForgeToolRegistry {
   /// Ensemble des outils du wizard de spécification métier.
   static const Set<String> specToolNames = <String>{
     ...briefDocumentToolNames,
+    ...appBrowseReadToolNames,
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',
@@ -213,10 +235,10 @@ abstract final class SpecForgeToolRegistry {
     'list_business_capabilities',
     'get_context_map_overview',
     'inspect_bounded_context',
-    'list_value_objects',
     'inspect_adr',
     'get_example_mapping',
     'get_business_rules',
+    'get_project_audit_report',
     'get_debug_entries',
     'run_coherence_audit',
     'validate_yaml_light_schema',
@@ -237,12 +259,13 @@ abstract final class SpecForgeToolRegistry {
   /// Ensemble recommandé d'outils pour les 4 agents du wizard UX (outils UX + introspection Spec/Design en lecture/audit).
   static const Set<String> uxStageToolNames = <String>{
     ...briefDocumentToolNames,
+    ...appBrowseReadToolNames,
     'get_ux_overview',
     'inspect_ux_screen',
     'run_ux_coherence_audit',
     'focus_ux_item',
-    'get_frontend_design_overview',
     'list_business_capabilities',
+    'get_context_map_overview',
     'inspect_adr',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
@@ -252,6 +275,7 @@ abstract final class SpecForgeToolRegistry {
     'list_domain_systems_and_capabilities',
     'inspect_system_capabilities',
     'get_business_rules',
+    'get_project_audit_report',
     'run_coherence_audit',
     'get_debug_entries',
     'rename_workspace_project',
@@ -268,6 +292,7 @@ abstract final class SpecForgeToolRegistry {
   /// Ensemble recommandé d'outils pour les 4 agents du wizard QA (outils QA + introspection UX, Design & Spec en lecture/audit).
   static const Set<String> qaStageToolNames = <String>{
     ...briefDocumentToolNames,
+    ...appBrowseReadToolNames,
     'get_qa_overview',
     'inspect_qa_artifact',
     'run_qa_coherence_audit',
@@ -275,8 +300,6 @@ abstract final class SpecForgeToolRegistry {
     'get_ux_overview',
     'inspect_ux_screen',
     'run_ux_coherence_audit',
-    'list_design_use_cases',
-    'list_design_endpoints',
     'inspect_adr',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
@@ -287,6 +310,7 @@ abstract final class SpecForgeToolRegistry {
     'inspect_system_capabilities',
     'get_example_mapping',
     'get_business_rules',
+    'get_project_audit_report',
     'run_coherence_audit',
     'get_debug_entries',
     'rename_workspace_project',
@@ -306,6 +330,7 @@ abstract final class SpecForgeToolRegistry {
   /// Ensemble recommandé d'outils pour les 4 agents du wizard FinOps & Chiffrage (outils Coûts + introspection Spec/UX/QA/Design en lecture/audit).
   static const Set<String> costStageToolNames = <String>{
     ...briefDocumentToolNames,
+    ...appBrowseReadToolNames,
     'get_cost_overview',
     'inspect_cost_item',
     'run_cost_coherence_audit',
@@ -315,7 +340,6 @@ abstract final class SpecForgeToolRegistry {
     'focus_cost_item',
     'list_business_capabilities',
     'get_context_map_overview',
-    'list_tech_stacks_and_environments',
     'inspect_adr',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
@@ -327,6 +351,7 @@ abstract final class SpecForgeToolRegistry {
     'inspect_system_capabilities',
     'get_example_mapping',
     'get_business_rules',
+    'get_project_audit_report',
     'get_ux_overview',
     'inspect_ux_screen',
     'get_qa_overview',
@@ -561,7 +586,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     (
       'list_design_use_cases',
-      'liste ou inspecte en détail (`idOrCode`) les Use Cases CQRS (10 sections, ports, événements) et Sagas distribuées (diagramme Mermaid, matrice de compensations) des domaines Design.',
+      'liste ou inspecte en détail (`idOrCode`, `kind`: `all|useCase|saga|cartography`) les Use Cases CQRS (10 sections, ports, événements), Sagas distribuées (diagramme Mermaid, matrice de compensations) et la cartographie par Bounded Context des domaines Design.',
     ),
     (
       'list_design_endpoints',
@@ -594,6 +619,30 @@ abstract final class SpecForgeToolRegistry {
     (
       'audit_domain_contracts_catalog',
       'exécute un audit structurel et de gouvernance du catalogue « Modèles & Contrats » (titres manquants, objets sans attributs, Couches Domain absentes, modèles sans DTOs, types suspects, états incohérents, services inconnus, dérives Spec et violations Glossaire).',
+    ),
+    (
+      'get_company_glossary',
+      'consulte le Glossaire d’entreprise (termes canoniques, définitions, synonymes, termes interdits) et les règles de gouvernance terminologique (anti-synonymes toxiques).',
+    ),
+    (
+      'get_modeling_preferences_and_rules',
+      'consulte les préférences de modélisation d’objets métiers (langues, casse, clés étrangères, audit, profil régional) et le dictionnaire de règles techniques actives.',
+    ),
+    (
+      'list_domain_iterations',
+      'liste ou inspecte les snapshots d’itérations historisés par domaine Design (baseline active, modèles, Value Objects, Use Cases et Sagas figés).',
+    ),
+    (
+      'list_build_design_items',
+      'liste les items de suivi Build par domaine (Value Objects, Modèles, Use Cases, Sagas, Composants/Écrans/Routes/Guards Frontend et leur avancement conception/validation/code/livraison) ainsi que le backlog Build.',
+    ),
+    (
+      'get_project_audit_report',
+      'consulte le rapport d’audit qualité transversal du projet actif (score de maturité, décision recommandée, constats locaux et IA filtrables par gravité/catégorie).',
+    ),
+    (
+      'list_collab_sessions_and_stories',
+      'liste les sessions collaboratives passées (Party Mode, Élicitation avancée, Three Amigos) et les User Stories du backlog Build/Run.',
     ),
     ...BriefDocumentsToolExecutor.guideLines,
     ...CodebaseReadToolExecutor.guideEntries,
@@ -2098,13 +2147,17 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'list_design_use_cases',
-      description: 'Liste ou inspecte en détail les Use Cases CQRS (10 sections, ports entrant/sortants, événements, erreurs, scénarios Given/When/Then) et Sagas distribuées (diagramme Mermaid, matrice de compensations) de l’espace Design.',
+      description: 'Liste ou inspecte en détail les Use Cases CQRS (10 sections, ports entrant/sortants, événements, erreurs, scénarios Given/When/Then), les Sagas distribuées (diagramme Mermaid, matrice de compensations) et la cartographie par Bounded Context de l’espace Design.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
           'domainCodeOrId': <String, Object?>{
             'type': 'string',
             'description': 'Filtre optionnel par domaine Design.',
+          },
+          'kind': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel de section : "all" (défaut), "useCase", "saga" ou "cartography".',
           },
           'idOrCode': <String, Object?>{
             'type': 'string',
@@ -2392,6 +2445,148 @@ abstract final class SpecForgeToolRegistry {
         },
       },
     ),
+    VibeToolDeclaration(
+      name: 'get_company_glossary',
+      description: 'Consulte le Glossaire d’entreprise (termes canoniques, définitions, synonymes, termes interdits) et les règles de gouvernance terminologique anti-synonymes toxiques.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle sur les termes, définitions, synonymes ou règles.',
+          },
+          'domain': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par domaine métier.',
+          },
+          'status': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par statut (draft, approved, deprecated).',
+          },
+          'includeGovernance': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut les règles de gouvernance terminologique (true par défaut).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'get_modeling_preferences_and_rules',
+      description: 'Consulte les préférences de modélisation d’objets métiers (langues, casse, clés étrangères, audit, profil régional) et le dictionnaire des règles techniques.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'onlyActive': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Ne retourne que les règles techniques activées (false par défaut).',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle sur les règles techniques.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_domain_iterations',
+      description: 'Liste ou inspecte les snapshots d’itérations historisés par domaine Design (baseline active, modèles, Value Objects, Use Cases et Sagas figés).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par domaine Design.',
+          },
+          'iterationIdOrNumber': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, numéro ou libellé d’une itération précise à inspecter.',
+          },
+          'includeDetails': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut la liste des modèles, VOs, Use Cases et Sagas figés dans le snapshot.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_build_design_items',
+      description: 'Liste les items de suivi Build par domaine (Value Objects, Modèles, Use Cases, Sagas, Composants/Écrans/Routes/Guards Frontend et leur avancement par étape) ainsi que le backlog Build.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par domaine Design.',
+          },
+          'kind': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par nature (valueObject, model, useCase, saga, uiComponent, frontScreen, frontRoute, frontGuard).',
+          },
+          'stage': <String, Object?>{
+            'type': 'string',
+            'description': 'Étape à filtrer avec status (design, validation, code, delivery).',
+          },
+          'status': <String, Object?>{
+            'type': 'string',
+            'description': 'Statut attendu sur stage (pending, inProgress, done, notDone).',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle.',
+          },
+          'includeBacklog': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut aussi les tickets du backlog Build (true par défaut).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'get_project_audit_report',
+      description: 'Consulte le rapport d’audit qualité transversal du projet Spec actif (score de maturité, décision recommandée et constats locaux + IA).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'severity': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par gravité (blocker, critical, warning, info).',
+          },
+          'category': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par catégorie de constat.',
+          },
+          'onlyOpen': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Exclut les constats déjà acquittés (false par défaut).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_collab_sessions_and_stories',
+      description: 'Liste les sessions collaboratives passées (Party Mode, Élicitation avancée, Three Amigos) et les User Stories du backlog Build/Run.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'kind': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel : "all" (défaut), "partyMode", "elicitation", "threeAmigos" ou "userStories".',
+          },
+          'sessionId': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant d’une session précise à inspecter en détail.',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle.',
+          },
+          'includeDetails': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut la synthèse ou les tours détaillés lorsqu’ils sont disponibles.',
+          },
+        },
+      },
+    ),
     ...BriefDocumentsToolExecutor.declarations,
     ...CodebaseReadToolExecutor.declarations,
   ];
@@ -2491,6 +2686,9 @@ abstract final class SpecForgeToolRegistry {
     })?
     onFocusContextMap,
     RunCatalog Function()? readRunCatalog,
+    RunCatalog Function()? readBuildCatalog,
+    List<WorkshopCollabSessionIndexEntry> Function()? readWorkshopCollabIndex,
+    Map<String, WorkshopCollabSession> Function()? readWorkshopCollabCache,
     RunRequestsToolActions? runRequestsActions,
     String? Function()? readActiveDesignDomainId,
     Future<void> Function(String domainId, DomainContracts updated)?
@@ -2504,7 +2702,7 @@ abstract final class SpecForgeToolRegistry {
     bool includeAdrTools = false,
     bool includeProjectSearchTools = false,
     bool includeContextMapTools = false,
-    bool includeDesignDeepTools = false,
+    bool? includeDesignDeepTools,
     bool includeRunTools = false,
     bool includeRunRequestActionTools = false,
     bool includeCodebaseTools = false,
@@ -2544,6 +2742,9 @@ abstract final class SpecForgeToolRegistry {
     readContextMapFocus: readContextMapFocus,
     onFocusContextMap: onFocusContextMap,
     readRunCatalog: readRunCatalog,
+    readBuildCatalog: readBuildCatalog,
+    readWorkshopCollabIndex: readWorkshopCollabIndex,
+    readWorkshopCollabCache: readWorkshopCollabCache,
     runRequestsActions: runRequestsActions,
     codebaseRoots: codebaseRoots,
     readNow: readNow,
@@ -2661,6 +2862,9 @@ abstract final class SpecForgeToolRegistry {
     })?
     onFocusContextMap,
     RunCatalog Function()? readRunCatalog,
+    RunCatalog Function()? readBuildCatalog,
+    List<WorkshopCollabSessionIndexEntry> Function()? readWorkshopCollabIndex,
+    Map<String, WorkshopCollabSession> Function()? readWorkshopCollabCache,
     RunRequestsToolActions? runRequestsActions,
     String? Function()? readActiveDesignDomainId,
     Future<void> Function(String domainId, DomainContracts updated)?
@@ -5934,6 +6138,50 @@ abstract final class SpecForgeToolRegistry {
             activeProject: readProject(),
             glossaryGovernance: readGlossaryGovernance?.call(),
           ),
+      'get_company_glossary': (call) async =>
+          DesignArchitectureToolExecutor.executeGetCompanyGlossary(
+            call: call,
+            glossary: readCompanyGlossary?.call() ?? CompanyGlossary.empty,
+            governance: readGlossaryGovernance?.call(),
+          ),
+      'get_modeling_preferences_and_rules': (call) async =>
+          DesignArchitectureToolExecutor.executeGetModelingPreferencesAndRules(
+            call: call,
+            preferences:
+                readModelPreferences?.call() ??
+                BusinessObjectModelPreferences.defaults,
+          ),
+      'list_domain_iterations': (call) async =>
+          DesignArchitectureToolExecutor.executeListDomainIterations(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'list_build_design_items': (call) async =>
+          DesignArchitectureToolExecutor.executeListBuildDesignItems(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+            buildCatalog: readBuildCatalog?.call(),
+          ),
+      'get_project_audit_report': (call) async =>
+          DesignArchitectureToolExecutor.executeGetProjectAuditReport(
+            call: call,
+            project: readProject(),
+            companyGlossary: readCompanyGlossary?.call(),
+            modelPreferences: readModelPreferences?.call(),
+            domainCatalog: readDomainCatalog?.call(),
+          ),
+      'list_collab_sessions_and_stories': (call) async =>
+          DesignArchitectureToolExecutor.executeListCollabSessionsAndStories(
+            call: call,
+            collabIndex:
+                readWorkshopCollabIndex?.call() ??
+                const <WorkshopCollabSessionIndexEntry>[],
+            collabSessionsCache:
+                readWorkshopCollabCache?.call() ??
+                const <String, WorkshopCollabSession>{},
+            runCatalog: readRunCatalog?.call(),
+            buildCatalog: readBuildCatalog?.call(),
+          ),
       ...BriefDocumentsToolExecutor.buildExecutors(
         readProject: readProject,
         hybridSearch: onHybridSearchWorkspace,
@@ -5967,7 +6215,8 @@ abstract final class SpecForgeToolRegistry {
         (readContextMapFocus != null ||
             onFocusContextMap != null ||
             onUpdateDomainCatalog != null);
-    final enableDesignDeep = includeDesignDeepTools ?? false;
+    final enableDesignDeep =
+        includeDesignDeepTools ?? (readDomainCatalog != null);
     final enableRun = includeRunTools ?? (readRunCatalog != null);
     final enableRunRequestActions =
         includeRunRequestActionTools ?? (runRequestsActions != null);
@@ -5978,6 +6227,7 @@ abstract final class SpecForgeToolRegistry {
         toolNames ??
         <String>{
           ...specToolNames,
+          ...workspaceGovernanceReadToolNames,
           if (enableUx) ...uxToolNames,
           if (enableQa) ...qaToolNames,
           if (enableCost) ...costToolNames,
@@ -6284,6 +6534,18 @@ abstract final class SpecForgeToolRegistry {
         return '${data['updatedCount'] ?? 0} état(s) de contrat mis à jour';
       case 'audit_domain_contracts_catalog':
         return 'Audit catalogue : ${data['issueCount'] ?? 0} point(s) sur ${data['totalContracts'] ?? 0} contrat(s)';
+      case 'get_company_glossary':
+        return '${data['matchedTermsCount'] ?? 0}/${data['totalTermsCount'] ?? 0} terme(s) glossaire';
+      case 'get_modeling_preferences_and_rules':
+        return '${data['matchedRulesCount'] ?? 0}/${data['totalRulesCount'] ?? 0} règle(s) technique(s)';
+      case 'list_domain_iterations':
+        return '${data['iterationsCount'] ?? 0} itération(s) Design';
+      case 'list_build_design_items':
+        return '${data['itemsCount'] ?? 0} item(s) Build';
+      case 'get_project_audit_report':
+        return 'Audit projet : ${data['readinessScore'] ?? 0}/100 (${data['findingsCount'] ?? 0} constat(s))';
+      case 'list_collab_sessions_and_stories':
+        return '${data['collabSessionsCount'] ?? 0} session(s) collab, ${data['threeAmigosSessionsCount'] ?? 0} Three Amigos, ${data['userStoriesCount'] ?? 0} US';
     }
     return BriefDocumentsToolExecutor.summarizeResult(result) ??
         CodebaseReadToolExecutor.summarizeResult(result) ??

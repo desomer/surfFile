@@ -3,9 +3,11 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/reverse_spec_moderation.dart';
 import '../models/spec_forge_page_visibility.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
+import '../services/project_wizard_moderation_tracker.dart';
 import 'spec_anomaly_dialog.dart';
 import 'spec_forge_prism_scope.dart';
 
@@ -61,10 +63,24 @@ class SpecWizardStepper extends StatelessWidget {
     };
   }
 
+  /// Compte les éléments en attente de modération pour [stage] dans [project].
+  static int pendingModerationCountForStage(
+    SpecForgeProject project,
+    SpecForgeStage stage, {
+    ReverseSpecModerationRegistry? prunedCombinedRegistry,
+  }) => ProjectWizardModerationTracker.pendingCountForSpecStage(
+    project,
+    stage,
+    prunedCombinedRegistry: prunedCombinedRegistry,
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prunedModeration = ProjectWizardModerationTracker.prunedCombined(
+      project,
+    );
     final stages = project.enabledSpecStages.where((stage) {
       final notionId = SpecWizardNotions.forStage(stage);
       if (notionId == null) return true;
@@ -101,6 +117,11 @@ class SpecWizardStepper extends StatelessWidget {
                 stage: stages[i],
                 stepNumber: i + 1,
                 itemCount: itemCountForStage(project, stages[i]),
+                pendingModerationCount: pendingModerationCountForStage(
+                  project,
+                  stages[i],
+                  prunedCombinedRegistry: prunedModeration,
+                ),
                 isAlertCount: stages[i] == SpecForgeStage.reviewExport,
                 status: project.stageStateFor(stages[i]).status,
                 isValidated: project.isStageValidated(stages[i]),
@@ -174,8 +195,10 @@ class WizardStepBadge extends StatelessWidget {
     required this.isActive,
     required this.child,
     this.isAlert = false,
+    this.pendingModerationCount = 0,
     this.badgeKey,
     this.badgeTapKey,
+    this.moderationBadgeKey,
     this.badgeTooltip,
     this.onBadgeTap,
     super.key,
@@ -190,11 +213,17 @@ class WizardStepBadge extends StatelessWidget {
   /// Met en évidence le badge en couleur d'alerte (ex. diagnostics de cohérence).
   final bool isAlert;
 
+  /// Nombre d'éléments en attente de modération (`pendingReview`) sur cette étape.
+  final int pendingModerationCount;
+
   /// Clé optionnelle appliquée au [Badge].
   final Key? badgeKey;
 
   /// Clé optionnelle appliquée à la zone cliquable du badge lorsque [onBadgeTap] est fourni.
   final Key? badgeTapKey;
+
+  /// Clé optionnelle appliquée à la pastille de modération en attente.
+  final Key? moderationBadgeKey;
 
   /// Info-bulle affichée au survol du badge cliquable.
   final String? badgeTooltip;
@@ -207,7 +236,9 @@ class WizardStepBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final Color backgroundColor;
     final Color textColor;
     if (isAlert) {
@@ -232,32 +263,82 @@ class WizardStepBadge extends StatelessWidget {
       child: child,
     );
 
-    if (onBadgeTap == null || count <= 0) {
+    final showTapOverlay = onBadgeTap != null && count > 0;
+    final showModerationPill = pendingModerationCount > 0;
+    if (!showTapOverlay && !showModerationPill) {
       return badgeWidget;
     }
+
+    final modFg = isDark ? const Color(0xFFFFD54F) : const Color(0xFF8A5300);
+    final modBg = isDark ? const Color(0xFF4A3208) : const Color(0xFFFFF3CD);
 
     return Stack(
       clipBehavior: Clip.none,
       children: [
         badgeWidget,
-        PositionedDirectional(
-          top: -8,
-          end: 0,
-          child: Tooltip(
-            message:
-                badgeTooltip ??
-                'Cliquer pour voir le détail des anomalies ($count)',
-            child: GestureDetector(
-              key: badgeTapKey,
-              behavior: HitTestBehavior.opaque,
-              onTap: onBadgeTap,
-              child: const MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: SizedBox(width: 28, height: 22),
+        if (showTapOverlay)
+          PositionedDirectional(
+            top: -8,
+            end: 0,
+            child: Tooltip(
+              message:
+                  badgeTooltip ??
+                  'Cliquer pour voir le détail des anomalies ($count)',
+              child: GestureDetector(
+                key: badgeTapKey,
+                behavior: HitTestBehavior.opaque,
+                onTap: onBadgeTap,
+                child: const MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: SizedBox(width: 28, height: 22),
+                ),
               ),
             ),
           ),
-        ),
+        if (showModerationPill)
+          PositionedDirectional(
+            bottom: -7,
+            end: 4,
+            child: IgnorePointer(
+              ignoring: false,
+              child: Tooltip(
+                message:
+                    '$pendingModerationCount élément(s) ajouté(s) ou modifié(s) à modérer sur cette étape',
+                child: Container(
+                  key: moderationBadgeKey,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: modBg,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: modFg.withValues(alpha: 0.65)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.rate_review_outlined,
+                        size: 10,
+                        color: modFg,
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        '$pendingModerationCount',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10,
+                          height: 1.1,
+                          fontWeight: FontWeight.w800,
+                          color: modFg,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -268,6 +349,7 @@ class _StageStepTile extends StatelessWidget {
     required this.stage,
     required this.stepNumber,
     required this.itemCount,
+    required this.pendingModerationCount,
     required this.isAlertCount,
     required this.status,
     required this.isValidated,
@@ -279,6 +361,7 @@ class _StageStepTile extends StatelessWidget {
   final SpecForgeStage stage;
   final int stepNumber;
   final int itemCount;
+  final int pendingModerationCount;
   final bool isAlertCount;
   final SpecStageStatus status;
   final bool isValidated;
@@ -340,7 +423,9 @@ class _StageStepTile extends StatelessWidget {
     return WizardStepBadge(
       badgeKey: ValueKey('spec-step-badge-${stage.name}'),
       badgeTapKey: ValueKey('spec-step-badge-tap-${stage.name}'),
+      moderationBadgeKey: ValueKey('spec-step-pending-${stage.name}'),
       count: (!showCounts && !isAlertCount) ? 0 : itemCount,
+      pendingModerationCount: pendingModerationCount,
       isActive: isActive,
       isAlert: isAlertCount,
       onBadgeTap: onAlertBadgeTap,

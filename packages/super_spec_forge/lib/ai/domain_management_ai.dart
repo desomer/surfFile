@@ -106,8 +106,9 @@ abstract final class DomainManagementAiAgent {
   static const Set<String> workspaceToolNames = <String>{
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
     ...SpecForgeToolRegistry.contextMapReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
+    'list_design_domain_models',
     'inspect_adr',
-    'list_tech_stacks_and_environments',
   };
 
   /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.

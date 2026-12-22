@@ -778,4 +778,231 @@ void main() {
       expect(stackEnvRes.data['environmentsCount'], 1);
     });
   });
+
+  group('Lot 4 — Nouveaux outils de browsing & câblage transversal', () {
+    test(
+      'list_design_use_cases (kind saga/cartography) + 6 nouveaux outils de browsing lecture seule',
+      () async {
+        final baseCatalog = _buildRichCatalog();
+        final salesDomain = baseCatalog.domains.first;
+        final enrichedDomain = salesDomain.copyWith(
+          useCaseOrchestration: salesDomain.useCaseOrchestration!.copyWith(
+            cartography: [
+              BoundedContextUseCaseMap(
+                id: 'map_ord',
+                boundedContext: 'Ordering',
+                description: 'Gestion des commandes',
+                useCaseCodes: const ['UC-001'],
+                sagaCodes: const ['SAGA-001'],
+              ),
+            ],
+            sagas: [
+              OrchestrationSagaSpec(
+                id: 'saga_1',
+                code: 'SAGA-001',
+                name: 'OrderFulfillmentSaga',
+                title: 'Orchestration commande et paiement',
+                boundedContexts: const ['Ordering', 'Billing'],
+                triggerEventOrCommand: 'OrderSubmitted',
+              ),
+            ],
+          ),
+          iterationSnapshots: [
+            DomainIterationSnapshot(
+              id: 'iter_1',
+              iterationNumber: 1,
+              label: 'MVP v1',
+              createdAt: DateTime.utc(2026, 1, 15),
+            ),
+          ],
+        );
+        final catalog = baseCatalog.copyWith(
+          domains: [enrichedDomain, ...baseCatalog.domains.skip(1)],
+        );
+        final glossary = CompanyGlossary(
+          terms: [
+            CompanyGlossaryTerm(
+              id: 't1',
+              term: 'Commande',
+              definition: 'Acte d’achat validé par un client',
+              domain: 'Ventes',
+              status: CompanyGlossaryStatus.approved,
+            ),
+          ],
+        );
+        final governance = GlossaryGovernanceCatalog(
+          rules: [
+            GlossaryToxicSynonymRule(
+              id: 'g1',
+              canonicalTerm: 'client',
+              toxicSynonyms: const ['user', 'acheteur'],
+            ),
+          ],
+        );
+        final now = DateTime.utc(2026, 1, 15);
+        final project = SpecForgeProject(
+          id: 'proj_browse',
+          name: 'Projet Browsing',
+          initialIdea: 'Application de gestion de commandes',
+          createdAt: now,
+          updatedAt: now,
+        );
+        final buildCatalog = RunCatalog(
+          requests: [
+            RunRequest(
+              id: 'us_1',
+              code: 'REQ-001',
+              title: 'US Créer une commande',
+              type: RunRequestType.productEnhancement,
+              tags: const ['user-story'],
+              scope: RunTaskScope(domainIds: [enrichedDomain.id]),
+            ),
+          ],
+        );
+        final collabIndex = [
+          WorkshopCollabSessionIndexEntry(
+            id: 'collab_1',
+            scopeKey: 'project:proj_browse:vision',
+            workshopKind: SpecWorkshopKind.specVision,
+            workshopTitle: 'Cadrage',
+            mode: WorkshopCollabMode.partyMode,
+            label: 'Table ronde Cadrage',
+            turnsCount: 3,
+          ),
+        ];
+
+        // Par défaut, dès que readDomainCatalog est fourni, tous les outils de browsing sont actifs.
+        final defaultRegistry = SpecForgeToolRegistry.build(
+          readProject: () => project,
+          readDomainCatalog: () => catalog,
+          readCompanyGlossary: () => glossary,
+          readGlossaryGovernance: () => governance,
+          readModelPreferences: () => BusinessObjectModelPreferences.defaults,
+          readRunCatalog: () => RunCatalog.empty,
+          readBuildCatalog: () => buildCatalog,
+          readWorkshopCollabIndex: () => collabIndex,
+        );
+        final defaultNames = {
+          for (final d in defaultRegistry.declarations) d.name,
+        };
+        expect(
+          defaultNames,
+          containsAll(SpecForgeToolRegistry.appBrowseReadToolNames),
+        );
+        expect(defaultNames, contains('get_project_audit_report'));
+
+        // Filtre kind: saga et kind: cartography sur list_design_use_cases.
+        final sagaRes = await defaultRegistry.execute(
+          VibeToolCall(
+            id: 'b1',
+            name: 'list_design_use_cases',
+            arguments: const {'kind': 'saga'},
+          ),
+        );
+        expect(sagaRes.isError, isFalse);
+        expect(sagaRes.data['sagasCount'], 1);
+        expect(sagaRes.data['useCasesCount'], 0);
+
+        final cartoRes = await defaultRegistry.execute(
+          VibeToolCall(
+            id: 'b2',
+            name: 'list_design_use_cases',
+            arguments: const {'kind': 'cartography'},
+          ),
+        );
+        expect(cartoRes.isError, isFalse);
+        expect(cartoRes.data['cartographyCount'], 1);
+
+        // Glossaire & Gouvernance.
+        final glossRes = await defaultRegistry.execute(
+          VibeToolCall(
+            id: 'b3',
+            name: 'get_company_glossary',
+            arguments: const {'query': 'commande'},
+          ),
+        );
+        expect(glossRes.isError, isFalse);
+        expect(glossRes.data['matchedTermsCount'], 1);
+        expect((glossRes.data['governance'] as Map)['totalRulesCount'], 1);
+
+        // Préférences & règles techniques.
+        final prefRes = await defaultRegistry.execute(
+          VibeToolCall(
+            id: 'b4',
+            name: 'get_modeling_preferences_and_rules',
+            arguments: const {},
+          ),
+        );
+        expect(prefRes.isError, isFalse);
+        expect(prefRes.data['preferences'], isA<Map>());
+
+        // Itérations Design.
+        final iterRes = await defaultRegistry.execute(
+          VibeToolCall(
+            id: 'b5',
+            name: 'list_domain_iterations',
+            arguments: const {'domainCodeOrId': 'sales'},
+          ),
+        );
+        expect(iterRes.isError, isFalse);
+        expect(iterRes.data['iterationsCount'], 1);
+
+        // Items Build & backlog Build.
+        final buildRes = await defaultRegistry.execute(
+          VibeToolCall(
+            id: 'b6',
+            name: 'list_build_design_items',
+            arguments: const {'domainCodeOrId': 'sales'},
+          ),
+        );
+        expect(buildRes.isError, isFalse);
+        expect(buildRes.data['itemsCount'], greaterThan(0));
+        expect(buildRes.data['buildBacklogCount'], 1);
+
+        // Audit projet.
+        final auditRes = await defaultRegistry.execute(
+          VibeToolCall(
+            id: 'b7',
+            name: 'get_project_audit_report',
+            arguments: const {},
+          ),
+        );
+        expect(auditRes.isError, isFalse);
+        expect(auditRes.data['projectId'], 'proj_browse');
+
+        // Sessions collaboratives & User Stories.
+        final collabRes = await defaultRegistry.execute(
+          VibeToolCall(
+            id: 'b8',
+            name: 'list_collab_sessions_and_stories',
+            arguments: const {},
+          ),
+        );
+        expect(collabRes.isError, isFalse);
+        expect(collabRes.data['collabSessionsCount'], 1);
+        expect(collabRes.data['userStoriesCount'], 1);
+
+        // Vérification du câblage transversal sur les principaux agents IA.
+        for (final toolSet in <Set<String>>[
+          SpecForgeToolRegistry.specToolNames,
+          SpecForgeToolRegistry.uxStageToolNames,
+          SpecForgeToolRegistry.qaStageToolNames,
+          SpecForgeToolRegistry.costStageToolNames,
+          ThreeAmigosAiAgent.toolNames,
+          UserStorySlicingAiAgent.toolNames,
+          PortfolioSlicingAiAgent.toolNames,
+          ProjectAuditAiAgent.toolNames,
+          ProjectSearchAiAgent.toolNames,
+          DomainModelAiAgent.toolNames,
+          RunRequestsAiAgent.toolNames,
+          RunRecurringTasksAiAgent.toolNames,
+        ]) {
+          expect(
+            toolSet,
+            containsAll(SpecForgeToolRegistry.appBrowseReadToolNames),
+          );
+        }
+      },
+    );
+  });
 }

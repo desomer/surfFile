@@ -30,13 +30,9 @@ abstract final class OutboundMappingsAiAgent {
   /// Outils workspace toujours disponibles (même sans projet Spec actif).
   static const Set<String> workspaceToolNames = <String>{
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
-    'get_context_map_overview',
-    'inspect_bounded_context',
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
     'list_design_domain_models',
-    'list_value_objects',
-    'list_design_use_cases',
-    'list_design_outbound_mappings',
-    'list_tech_stacks_and_environments',
     'inspect_adr',
   };
 

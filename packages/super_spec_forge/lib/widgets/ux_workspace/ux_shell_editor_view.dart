@@ -8,8 +8,12 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/spec_forge_project.dart';
 import '../../models/ux/ux_navigation_spec.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/ux/ux_shell_spec.dart';
+import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
+import '../reverse_spec_moderation_badge.dart';
 import 'ux_super_designer_preview_dialog.dart';
 
 /// Vue d'édition des cadres applicatifs partagés ([UxShellSpec]), compatible
@@ -27,6 +31,7 @@ class UxShellEditorView extends StatefulWidget {
 
 class _UxShellEditorViewState extends State<UxShellEditorView> {
   String? _selectedShellId;
+  bool _onlyPendingModeration = false;
 
   String _generateShellId(String name, List<UxShellSpec> existing) {
     final slug = name
@@ -389,12 +394,22 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              ProjectModerationBanner(
+                bannerKey: const ValueKey('ux-shell-moderation-banner'),
+                controller: widget.controller,
+                kinds: ProjectWizardModerationTracker.uxShellKinds,
+                onlyPendingFilter: _onlyPendingModeration,
+                onToggleOnlyPending: (v) =>
+                    setState(() => _onlyPendingModeration = v),
+                padding: const EdgeInsets.only(bottom: 12),
+              ),
               _buildShellsCatalogCard(
                 context,
                 project: project,
                 nav: nav,
                 selectedShell: selectedShell,
+                moderation: projectPrunedModeration(rawProject),
               ),
               if (selectedShell != null) ...[
                 const SizedBox(height: 16),
@@ -417,9 +432,26 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
     required SpecForgeProject project,
     required UxNavigationSpec nav,
     required UxShellSpec? selectedShell,
+    required ReverseSpecModerationRegistry moderation,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final effectiveOnlyPending =
+        _onlyPendingModeration &&
+        moderation.pendingCountForKinds(
+              ProjectWizardModerationTracker.uxShellKinds,
+            ) >
+            0;
+    final visibleShells = effectiveOnlyPending
+        ? nav.shells
+              .where(
+                (s) => moderation.hasPendingFor(
+                  ReverseSpecArtifactKind.uxShell,
+                  s.id,
+                ),
+              )
+              .toList()
+        : nav.shells;
 
     return Card(
       elevation: 0,
@@ -481,18 +513,24 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                   ],
                 ),
               )
+            else if (visibleShells.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('Aucun cadre applicatif en attente de modération.'),
+              )
             else
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
                 children: [
-                  for (final shell in nav.shells)
+                  for (final shell in visibleShells)
                     _buildShellCardItem(
                       context,
                       project: project,
                       nav: nav,
                       shell: shell,
                       isSelected: selectedShell?.id == shell.id,
+                      moderation: moderation,
                     ),
                 ],
               ),
@@ -508,6 +546,7 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
     required UxNavigationSpec nav,
     required UxShellSpec shell,
     required bool isSelected,
+    required ReverseSpecModerationRegistry moderation,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -515,19 +554,30 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
     final attachedCount = nav.routes
         .where((r) => !r.pageType.isModal && r.shellId == shell.id)
         .length;
+    final modEntry = moderation.entryFor(
+      ReverseSpecArtifactKind.uxShell,
+      shell.id,
+    );
+    final modStyle = moderationCardDecoration(modEntry, colors);
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minWidth: 260, maxWidth: 380),
       child: Material(
         key: ValueKey('ux-shell-card-${shell.id}'),
-        color: isSelected
-            ? colors.primaryContainer.withValues(alpha: 0.42)
-            : colors.surfaceContainerLow,
+        color:
+            modStyle.cardBg ??
+            (isSelected
+                ? colors.primaryContainer.withValues(alpha: 0.42)
+                : colors.surfaceContainerLow),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(
-            color: isSelected ? colors.primary : colors.outlineVariant,
-            width: isSelected ? 1.5 : 1,
+            color:
+                modStyle.cardBorder ??
+                (isSelected ? colors.primary : colors.outlineVariant),
+            width: modStyle.cardBorder != null
+                ? modStyle.borderWidth
+                : (isSelected ? 1.5 : 1),
           ),
         ),
         clipBehavior: Clip.antiAlias,
@@ -543,13 +593,26 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                     Icon(Icons.web_outlined, size: 18, color: colors.primary),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        shell.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            shell.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          ProjectModerationBadge(
+                            controller: widget.controller,
+                            kind: ReverseSpecArtifactKind.uxShell,
+                            artifactId: shell.id,
+                            registry: moderation,
+                          ),
+                        ],
                       ),
                     ),
                     Tooltip(

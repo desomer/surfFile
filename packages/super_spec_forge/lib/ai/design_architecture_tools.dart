@@ -12,8 +12,12 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
 import '../models/architecture_decision_record.dart';
+import '../models/build_design_item.dart';
 import '../models/build_tech_stack_profile.dart';
+import '../models/business_object_model_preferences.dart';
 import '../models/c4_architecture_spec.dart';
+import '../models/collab/workshop_collab_session.dart';
+import '../models/company_glossary.dart';
 import '../models/context_map_spec.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
@@ -21,6 +25,7 @@ import '../models/domain_inbound_endpoints.dart';
 import '../models/domain_layer_spec.dart';
 import '../models/domain_outbound_mappings.dart';
 import '../models/glossary_governance.dart';
+import '../models/project_audit_spec.dart';
 import '../models/run/run_recurring_task.dart';
 import '../models/run/run_request.dart';
 import '../models/spec_forge_project.dart';
@@ -30,6 +35,7 @@ import '../services/context_map_coherence_analyzer.dart';
 import '../services/context_map_sync_service.dart';
 import '../services/frontend_navigation_diagnostics.dart';
 import '../services/glossary_governance_analyzer.dart';
+import '../services/project_audit_analyzer.dart';
 import '../services/spec_design_drift_analyzer.dart';
 import 'domain_contracts_ai.dart';
 
@@ -1575,6 +1581,13 @@ abstract final class DesignArchitectureToolExecutor {
         ?.toString()
         .trim();
     final idOrCode = (call.arguments['idOrCode'] as String?)?.trim();
+    final kindRaw = (call.arguments['kind'] as String?)?.trim().toLowerCase() ?? 'all';
+    final kind = switch (kindRaw) {
+      'usecase' || 'use_case' || 'usecases' || 'uc' => 'useCase',
+      'saga' || 'sagas' => 'saga',
+      'cartography' || 'cartographie' || 'map' => 'cartography',
+      _ => 'all',
+    };
     final cqrsFilter = (call.arguments['cqrsType'] as String?)
         ?.trim()
         .toLowerCase();
@@ -1586,6 +1599,17 @@ abstract final class DesignArchitectureToolExecutor {
     final resolvedDomain = _resolveDomain(catalog, domainFilter);
     final useCases = <Map<String, Object?>>[];
     final sagas = <Map<String, Object?>>[];
+    final cartography = <Map<String, Object?>>[];
+
+    final includeUseCases = kind == 'all' || kind == 'useCase';
+    final includeSagas =
+        (kind == 'all' && (cqrsFilter == null || cqrsFilter.isEmpty)) ||
+        kind == 'saga';
+    final includeCartography =
+        (kind == 'all' &&
+            (idOrCode == null || idOrCode.isEmpty) &&
+            (cqrsFilter == null || cqrsFilter.isEmpty)) ||
+        kind == 'cartography';
 
     for (final domain in catalog.domains) {
       if (domainFilter != null &&
@@ -1596,48 +1620,53 @@ abstract final class DesignArchitectureToolExecutor {
       final spec = domain.useCaseOrchestration;
       if (spec == null) continue;
 
-      for (final uc in spec.useCases) {
-        if (idOrCode != null && idOrCode.isNotEmpty) {
-          final k = _fold(idOrCode);
-          if (uc.id != idOrCode &&
-              _fold(uc.code) != k &&
-              _fold(uc.name) != k &&
-              _fold(uc.title) != k) {
+      if (includeUseCases) {
+        for (final uc in spec.useCases) {
+          if (idOrCode != null && idOrCode.isNotEmpty) {
+            final k = _fold(idOrCode);
+            if (uc.id != idOrCode &&
+                _fold(uc.code) != k &&
+                _fold(uc.name) != k &&
+                _fold(uc.title) != k) {
+              continue;
+            }
+          }
+          if (cqrsFilter != null &&
+              cqrsFilter.isNotEmpty &&
+              uc.cqrsType.name.toLowerCase() != cqrsFilter) {
             continue;
           }
+          if (query.isNotEmpty) {
+            final hay = _fold(
+              '${uc.id} ${uc.code} ${uc.name} ${uc.title} ${uc.boundedContext} ${uc.targetAggregate} ${uc.businessGoal} ${uc.inboundPort} ${uc.outboundPorts.join(' ')} ${uc.emittedEvents.join(' ')}',
+            );
+            if (!hay.contains(query)) continue;
+          }
+          useCases.add(<String, Object?>{
+            'domainId': domain.id,
+            'domainCode': domain.domainCode,
+            'domainName': domain.name,
+            if (includeDetails)
+              ...uc.toJson()
+            else
+              ...<String, Object?>{
+                'id': uc.id,
+                'code': uc.code,
+                'name': uc.name,
+                'title': uc.title,
+                'cqrsType': uc.cqrsType.name,
+                'boundedContext': uc.boundedContext,
+                'targetAggregate': uc.targetAggregate,
+                'inboundPort': uc.inboundPort,
+                'outboundPorts': uc.outboundPorts,
+                'emittedEvents': uc.emittedEvents,
+                'linkedSpecRefs': uc.linkedSpecRefs,
+              },
+          });
         }
-        if (cqrsFilter != null &&
-            cqrsFilter.isNotEmpty &&
-            uc.cqrsType.name.toLowerCase() != cqrsFilter) {
-          continue;
-        }
-        if (query.isNotEmpty) {
-          final hay = _fold(
-            '${uc.id} ${uc.code} ${uc.name} ${uc.title} ${uc.boundedContext} ${uc.targetAggregate} ${uc.businessGoal} ${uc.inboundPort} ${uc.outboundPorts.join(' ')} ${uc.emittedEvents.join(' ')}',
-          );
-          if (!hay.contains(query)) continue;
-        }
-        useCases.add(<String, Object?>{
-          'domainId': domain.id,
-          'domainCode': domain.domainCode,
-          'domainName': domain.name,
-          if (includeDetails) ...uc.toJson() else ...<String, Object?>{
-            'id': uc.id,
-            'code': uc.code,
-            'name': uc.name,
-            'title': uc.title,
-            'cqrsType': uc.cqrsType.name,
-            'boundedContext': uc.boundedContext,
-            'targetAggregate': uc.targetAggregate,
-            'inboundPort': uc.inboundPort,
-            'outboundPorts': uc.outboundPorts,
-            'emittedEvents': uc.emittedEvents,
-            'linkedSpecRefs': uc.linkedSpecRefs,
-          },
-        });
       }
 
-      if (cqrsFilter == null || cqrsFilter.isEmpty) {
+      if (includeSagas) {
         for (final saga in spec.sagas) {
           if (idOrCode != null && idOrCode.isNotEmpty) {
             final k = _fold(idOrCode);
@@ -1658,16 +1687,36 @@ abstract final class DesignArchitectureToolExecutor {
             'domainId': domain.id,
             'domainCode': domain.domainCode,
             'domainName': domain.name,
-            if (includeDetails) ...saga.toJson() else ...<String, Object?>{
-              'id': saga.id,
-              'code': saga.code,
-              'name': saga.name,
-              'title': saga.title,
-              'coordinationMode': saga.coordinationMode.name,
-              'boundedContexts': saga.boundedContexts,
-              'triggerEventOrCommand': saga.triggerEventOrCommand,
-              'compensationStepsCount': saga.compensationMatrix.length,
-            },
+            if (includeDetails)
+              ...saga.toJson()
+            else
+              ...<String, Object?>{
+                'id': saga.id,
+                'code': saga.code,
+                'name': saga.name,
+                'title': saga.title,
+                'coordinationMode': saga.coordinationMode.name,
+                'boundedContexts': saga.boundedContexts,
+                'triggerEventOrCommand': saga.triggerEventOrCommand,
+                'compensationStepsCount': saga.compensationMatrix.length,
+              },
+          });
+        }
+      }
+
+      if (includeCartography) {
+        for (final entry in spec.cartography) {
+          if (query.isNotEmpty) {
+            final hay = _fold(
+              '${entry.boundedContext} ${entry.description} ${entry.useCaseCodes.join(' ')} ${entry.sagaCodes.join(' ')} ${entry.notes}',
+            );
+            if (!hay.contains(query)) continue;
+          }
+          cartography.add(<String, Object?>{
+            'domainId': domain.id,
+            'domainCode': domain.domainCode,
+            'domainName': domain.name,
+            ...entry.toJson(),
           });
         }
       }
@@ -1677,10 +1726,14 @@ abstract final class DesignArchitectureToolExecutor {
       callId: call.id,
       name: call.name,
       data: <String, Object?>{
+        'kind': kind,
         'useCasesCount': useCases.length,
         'sagasCount': sagas.length,
+        'cartographyCount': cartography.length,
         'useCases': useCases,
         'sagas': sagas,
+        if (cartography.isNotEmpty || kind == 'cartography')
+          'cartography': cartography,
       },
     );
   }
@@ -2794,6 +2847,596 @@ abstract final class DesignArchitectureToolExecutor {
                 },
             ],
           },
+      },
+    );
+  }
+
+  /// Exécute `get_company_glossary`.
+  static VibeToolResult executeGetCompanyGlossary({
+    required VibeToolCall call,
+    required CompanyGlossary glossary,
+    GlossaryGovernanceCatalog? governance,
+  }) {
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+    final domainFilter = _fold((call.arguments['domain'] as String?) ?? '');
+    final statusFilter =
+        (call.arguments['status'] as String?)?.trim().toLowerCase() ?? '';
+    final includeGovernance =
+        call.arguments['includeGovernance'] as bool? ?? true;
+
+    final matchedTerms = <Map<String, Object?>>[];
+    for (final term in glossary.terms) {
+      if (statusFilter.isNotEmpty &&
+          term.status.name.toLowerCase() != statusFilter) {
+        continue;
+      }
+      if (domainFilter.isNotEmpty &&
+          !_fold(term.domain).contains(domainFilter)) {
+        continue;
+      }
+      if (query.isNotEmpty) {
+        final hay = _fold(
+          '${term.term} ${term.definition} ${term.domain} ${term.owner} ${term.technicalNameHint} ${term.synonyms.join(' ')} ${term.forbiddenTerms.join(' ')}',
+        );
+        if (!hay.contains(query)) continue;
+      }
+      matchedTerms.add(<String, Object?>{
+        'id': term.id,
+        'term': term.term,
+        'definition': term.definition,
+        'status': term.status.name,
+        if (term.domain.isNotEmpty) 'domain': term.domain,
+        if (term.owner.isNotEmpty) 'owner': term.owner,
+        if (term.technicalNameHint.isNotEmpty)
+          'technicalNameHint': term.technicalNameHint,
+        if (term.synonyms.isNotEmpty) 'synonyms': term.synonyms,
+        if (term.forbiddenTerms.isNotEmpty)
+          'forbiddenTerms': term.forbiddenTerms,
+        if (term.examples.isNotEmpty) 'examples': term.examples,
+      });
+    }
+
+    final matchedRules = <Map<String, Object?>>[];
+    if (includeGovernance && governance != null) {
+      for (final rule in governance.rules) {
+        if (domainFilter.isNotEmpty &&
+            !_fold(rule.domainTag).contains(domainFilter)) {
+          continue;
+        }
+        if (query.isNotEmpty) {
+          final hay = _fold(
+            '${rule.canonicalTerm} ${rule.toxicSynonyms.join(' ')} ${rule.toxicStems.join(' ')} ${rule.rationale} ${rule.domainTag}',
+          );
+          if (!hay.contains(query)) continue;
+        }
+        matchedRules.add(<String, Object?>{
+          'id': rule.id,
+          'canonicalTerm': rule.canonicalTerm,
+          'toxicSynonyms': rule.toxicSynonyms,
+          if (rule.toxicStems.isNotEmpty) 'toxicStems': rule.toxicStems,
+          if (rule.allowedCompounds.isNotEmpty)
+            'allowedCompounds': rule.allowedCompounds,
+          'enabled': rule.enabled,
+          'severity': rule.severity.name,
+          if (rule.domainTag.isNotEmpty) 'domainTag': rule.domainTag,
+          if (rule.rationale.isNotEmpty) 'rationale': rule.rationale,
+        });
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'totalTermsCount': glossary.terms.length,
+        'matchedTermsCount': matchedTerms.length,
+        'terms': matchedTerms,
+        if (glossary.ambiguousTerms.isNotEmpty)
+          'ambiguousTerms': glossary.ambiguousTerms,
+        if (glossary.conventions.isNotEmpty)
+          'conventions': glossary.conventions,
+        if (includeGovernance && governance != null)
+          'governance': <String, Object?>{
+            'enforcementMode': governance.policy.enforcementMode.name,
+            'rulesCount': matchedRules.length,
+            'totalRulesCount': governance.rules.length,
+            'exceptionsCount': governance.exceptions.length,
+            'rules': matchedRules,
+          },
+      },
+    );
+  }
+
+  /// Exécute `get_modeling_preferences_and_rules`.
+  static VibeToolResult executeGetModelingPreferencesAndRules({
+    required VibeToolCall call,
+    required BusinessObjectModelPreferences preferences,
+  }) {
+    final onlyActive = call.arguments['onlyActive'] as bool? ?? false;
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+    final rules = <Map<String, Object?>>[];
+    for (final rule in preferences.technicalRules) {
+      if (onlyActive && !rule.enabled) continue;
+      final ruleJson = rule.toJson();
+      if (query.isNotEmpty) {
+        final hay = _fold(ruleJson.values.join(' '));
+        if (!hay.contains(query)) continue;
+      }
+      rules.add(ruleJson);
+    }
+    final prefsJson = Map<String, Object?>.from(preferences.toJson())
+      ..remove('technicalRules');
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'preferences': prefsJson,
+        'totalRulesCount': preferences.technicalRules.length,
+        'matchedRulesCount': rules.length,
+        'technicalRules': rules,
+      },
+    );
+  }
+
+  /// Exécute `list_domain_iterations`.
+  static VibeToolResult executeListDomainIterations({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final domainFilter = (call.arguments['domainCodeOrId'] ??
+            call.arguments['domainId'])
+        ?.toString()
+        .trim();
+    final iterationRef =
+        (call.arguments['iterationIdOrNumber'] as String?)?.trim() ?? '';
+    final includeDetails =
+        call.arguments['includeDetails'] as bool? ?? iterationRef.isNotEmpty;
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+
+    final snapshots = <Map<String, Object?>>[];
+    for (final domain in catalog.domains) {
+      if (domainFilter != null &&
+          domainFilter.isNotEmpty &&
+          domain.id != resolvedDomain?.id) {
+        continue;
+      }
+      final activeBaselineId = domain.activeBaselineSnapshot?.id;
+      for (final snap in domain.iterationSnapshots) {
+        if (iterationRef.isNotEmpty &&
+            snap.id != iterationRef &&
+            '${snap.iterationNumber}' != iterationRef &&
+            _fold(snap.label) != _fold(iterationRef)) {
+          continue;
+        }
+        snapshots.add(<String, Object?>{
+          'domainId': domain.id,
+          'domainCode': domain.domainCode,
+          'domainName': domain.name,
+          'id': snap.id,
+          'iterationNumber': snap.iterationNumber,
+          'label': snap.label,
+          if (snap.notes.isNotEmpty) 'notes': snap.notes,
+          'createdAt': snap.createdAt.toIso8601String(),
+          if (snap.techStackId != null) 'techStackId': snap.techStackId,
+          'isActiveBaseline': snap.id == activeBaselineId,
+          'modelsCount': snap.models.length,
+          'valueObjectsCount': snap.valueObjects.length,
+          'useCasesCount': snap.useCases.length,
+          'sagasCount': snap.sagas.length,
+          if (includeDetails) ...<String, Object?>{
+            'models': [
+              for (final m in snap.models.values)
+                <String, Object?>{
+                  'entryId': m.entryId,
+                  'name': m.name,
+                  'dslType': m.dslType,
+                  'version': m.version,
+                  'attributesCount': m.objectSpec.attributes.length,
+                },
+            ],
+            'valueObjects': [
+              for (final vo in snap.valueObjects.values)
+                <String, Object?>{
+                  'id': vo.id,
+                  'technicalName': vo.spec.technicalName,
+                  'name': vo.spec.name,
+                  'version': vo.spec.version,
+                },
+            ],
+            'useCases': [
+              for (final uc in snap.useCases.values)
+                <String, Object?>{
+                  'id': uc.id,
+                  'code': uc.code,
+                  'name': uc.name,
+                  'version': uc.version,
+                },
+            ],
+            'sagas': [
+              for (final s in snap.sagas.values)
+                <String, Object?>{
+                  'id': s.id,
+                  'code': s.code,
+                  'name': s.name,
+                  'version': s.version,
+                },
+            ],
+          },
+        });
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'iterationsCount': snapshots.length,
+        'iterations': snapshots,
+      },
+    );
+  }
+
+  /// Exécute `list_build_design_items`.
+  static VibeToolResult executeListBuildDesignItems({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+    RunCatalog? buildCatalog,
+  }) {
+    final domainFilter = (call.arguments['domainCodeOrId'] ??
+            call.arguments['domainId'])
+        ?.toString()
+        .trim();
+    final kindFilter =
+        (call.arguments['kind'] as String?)?.trim().toLowerCase() ?? '';
+    final stageFilter =
+        (call.arguments['stage'] as String?)?.trim().toLowerCase() ?? '';
+    final statusFilter =
+        (call.arguments['status'] as String?)?.trim().toLowerCase() ?? '';
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+    final includeBacklog = call.arguments['includeBacklog'] as bool? ?? true;
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+
+    ContractStage? parsedStage;
+    if (stageFilter.isNotEmpty) {
+      parsedStage = ContractStage.values
+          .where((s) => s.name.toLowerCase() == stageFilter)
+          .firstOrNull;
+    }
+
+    final items = <Map<String, Object?>>[];
+    for (final domain in catalog.domains) {
+      if (domainFilter != null &&
+          domainFilter.isNotEmpty &&
+          domain.id != resolvedDomain?.id) {
+        continue;
+      }
+      final projection = BuildDomainDesignItems.fromDomain(
+        domain,
+        catalog: catalog,
+      );
+      final domainItems = <BuildDesignItem>[
+        ...projection.valueObjects,
+        ...projection.models,
+        ...projection.useCases,
+        ...projection.sagas,
+        ...projection.uiComponents,
+        ...projection.frontScreens,
+        ...projection.frontRoutes,
+        ...projection.frontGuards,
+      ];
+      for (final item in domainItems) {
+        if (kindFilter.isNotEmpty &&
+            item.kind.name.toLowerCase() != kindFilter) {
+          continue;
+        }
+        if (parsedStage != null && statusFilter.isNotEmpty) {
+          final current = item.states[parsedStage] ?? ContractStatus.pending;
+          final matches = switch (statusFilter) {
+            'pending' => current == ContractStatus.pending,
+            'inprogress' || 'in_progress' => current == ContractStatus.inProgress,
+            'done' => current == ContractStatus.done,
+            'notdone' || 'not_done' => current != ContractStatus.done,
+            _ => true,
+          };
+          if (!matches) continue;
+        }
+        if (query.isNotEmpty) {
+          final hay = _fold(
+            '${item.id} ${item.name} ${item.subtitle} ${item.primaryBadge} ${item.secondaryBadge} ${item.groupName} ${item.serviceName ?? ''}',
+          );
+          if (!hay.contains(query)) continue;
+        }
+        items.add(<String, Object?>{
+          'domainId': domain.id,
+          'domainCode': domain.domainCode,
+          'domainName': domain.name,
+          'id': item.id,
+          'kind': item.kind.name,
+          'name': item.name,
+          if (item.subtitle.isNotEmpty) 'subtitle': item.subtitle,
+          'version': item.version,
+          if (item.serviceId != null) 'serviceId': item.serviceId,
+          if (item.serviceName != null) 'serviceName': item.serviceName,
+          'states': <String, String>{
+            for (final st in ContractStage.values)
+              st.name: (item.states[st] ?? ContractStatus.pending).name,
+          },
+          if (item.evolution != null) 'evolution': item.evolution!.state.name,
+        });
+      }
+    }
+
+    final buildBacklog = <Map<String, Object?>>[];
+    if (includeBacklog && buildCatalog != null) {
+      for (final req in buildCatalog.requests) {
+        if (domainFilter != null &&
+            domainFilter.isNotEmpty &&
+            resolvedDomain != null &&
+            !req.scope.domainIds.contains(resolvedDomain.id)) {
+          continue;
+        }
+        if (query.isNotEmpty) {
+          final hay = _fold(
+            '${req.id} ${req.code} ${req.title} ${req.description} ${req.tags.join(' ')}',
+          );
+          if (!hay.contains(query)) continue;
+        }
+        buildBacklog.add(<String, Object?>{
+          'id': req.id,
+          'code': req.code,
+          'title': req.title,
+          'type': req.type.name,
+          'status': req.status.name,
+          'priorityScore': req.priorityScore,
+          if (req.scope.domainIds.isNotEmpty) 'domainIds': req.scope.domainIds,
+          if (req.tags.isNotEmpty) 'tags': req.tags,
+          if (req.threeAmigosSessions.isNotEmpty)
+            'threeAmigosSessionsCount': req.threeAmigosSessions.length,
+        });
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'itemsCount': items.length,
+        'items': items,
+        if (includeBacklog && buildCatalog != null) ...<String, Object?>{
+          'buildBacklogCount': buildBacklog.length,
+          'buildBacklog': buildBacklog,
+        },
+      },
+    );
+  }
+
+  /// Exécute `get_project_audit_report`.
+  static VibeToolResult executeGetProjectAuditReport({
+    required VibeToolCall call,
+    required SpecForgeProject? project,
+    CompanyGlossary? companyGlossary,
+    BusinessObjectModelPreferences? modelPreferences,
+    DomainCatalog? domainCatalog,
+  }) {
+    if (project == null) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Aucun projet Spec actif à auditer.',
+      );
+    }
+    final severityFilter =
+        (call.arguments['severity'] as String?)?.trim().toLowerCase() ?? '';
+    final categoryFilter =
+        (call.arguments['category'] as String?)?.trim().toLowerCase() ?? '';
+    final onlyOpen = call.arguments['onlyOpen'] as bool? ?? false;
+
+    final report = ProjectAuditAnalyzer.analyze(
+      project,
+      companyGlossary: companyGlossary,
+      modelPreferences: modelPreferences,
+      domainCatalog: domainCatalog,
+    );
+
+    final findings = <Map<String, Object?>>[];
+    for (final f in <ProjectAuditFinding>[
+      ...report.findings,
+      ...project.projectAudit.aiFindings,
+    ]) {
+      if (onlyOpen && f.acknowledged) continue;
+      if (severityFilter.isNotEmpty &&
+          f.severity.name.toLowerCase() != severityFilter) {
+        continue;
+      }
+      if (categoryFilter.isNotEmpty &&
+          f.category.name.toLowerCase() != categoryFilter) {
+        continue;
+      }
+      findings.add(<String, Object?>{
+        'id': f.id,
+        'code': f.code,
+        'severity': f.severity.name,
+        'category': f.category.name,
+        'source': f.source,
+        'title': f.title,
+        'description': f.description,
+        if (f.suggestion.isNotEmpty) 'suggestion': f.suggestion,
+        if (f.featureCode.isNotEmpty) 'featureCode': f.featureCode,
+        if (f.targetRef.isNotEmpty) 'targetRef': f.targetRef,
+        'acknowledged': f.acknowledged,
+      });
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'projectId': report.projectId,
+        'projectName': report.projectName,
+        'readinessScore': report.readinessScore,
+        'recommendedDecision': report.recommendedDecision.name,
+        'findingsCount': findings.length,
+        'findings': findings,
+        'featureSummaries': [
+          for (final fs in report.featureSummaries)
+            <String, Object?>{
+              'featureId': fs.featureId,
+              'featureCode': fs.featureCode,
+              'featureName': fs.featureName,
+              'readinessScore': fs.readinessScore,
+              'errorCount': fs.errorsCount,
+              'warningCount': fs.warningsCount,
+            },
+        ],
+      },
+    );
+  }
+
+  /// Exécute `list_collab_sessions_and_stories`.
+  static VibeToolResult executeListCollabSessionsAndStories({
+    required VibeToolCall call,
+    List<WorkshopCollabSessionIndexEntry> collabIndex =
+        const <WorkshopCollabSessionIndexEntry>[],
+    Map<String, WorkshopCollabSession> collabSessionsCache =
+        const <String, WorkshopCollabSession>{},
+    RunCatalog? runCatalog,
+    RunCatalog? buildCatalog,
+  }) {
+    final kindRaw =
+        (call.arguments['kind'] as String?)?.trim().toLowerCase() ?? 'all';
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+    final sessionId = (call.arguments['sessionId'] as String?)?.trim() ?? '';
+    final includeDetails =
+        call.arguments['includeDetails'] as bool? ?? sessionId.isNotEmpty;
+
+    final includeCollab =
+        kindRaw == 'all' ||
+        kindRaw == 'partymode' ||
+        kindRaw == 'party_mode' ||
+        kindRaw == 'elicitation';
+    final includeThreeAmigos =
+        kindRaw == 'all' ||
+        kindRaw == 'threeamigos' ||
+        kindRaw == 'three_amigos';
+    final includeUserStories =
+        kindRaw == 'all' ||
+        kindRaw == 'userstories' ||
+        kindRaw == 'user_stories';
+
+    final collabSessions = <Map<String, Object?>>[];
+    if (includeCollab) {
+      for (final entry in collabIndex) {
+        if (kindRaw == 'partymode' || kindRaw == 'party_mode') {
+          if (entry.mode != WorkshopCollabMode.partyMode) continue;
+        } else if (kindRaw == 'elicitation') {
+          if (entry.mode != WorkshopCollabMode.elicitation) continue;
+        }
+        if (sessionId.isNotEmpty && entry.id != sessionId) continue;
+        if (query.isNotEmpty) {
+          final hay = _fold(
+            '${entry.id} ${entry.label} ${entry.workshopTitle} ${entry.scopeKey}',
+          );
+          if (!hay.contains(query)) continue;
+        }
+        final cached = collabSessionsCache[entry.id];
+        collabSessions.add(<String, Object?>{
+          'id': entry.id,
+          'mode': entry.mode.name,
+          'workshopKind': entry.workshopKind.name,
+          'workshopTitle': entry.workshopTitle,
+          'label': entry.label,
+          'scopeKey': entry.scopeKey,
+          'turnsCount': entry.turnsCount,
+          'findingsCount': entry.findingsCount,
+          'actionsCount': entry.actionsCount,
+          'appliedActionsCount': entry.appliedActionsCount,
+          'updatedAt': entry.updatedAt.toIso8601String(),
+          if (includeDetails && cached != null) ...<String, Object?>{
+            if (cached.goalNotes.isNotEmpty) 'goalNotes': cached.goalNotes,
+            if (cached.synthesis != null)
+              'synthesis': cached.synthesis!.toJson(),
+          },
+        });
+      }
+    }
+
+    final threeAmigosSessions = <Map<String, Object?>>[];
+    final userStories = <Map<String, Object?>>[];
+    final catalogs = <(String, RunCatalog?)>[
+      ('run', runCatalog),
+      ('build', buildCatalog),
+    ];
+    for (final (backlogName, catalog) in catalogs) {
+      if (catalog == null) continue;
+      for (final req in catalog.requests) {
+        if (includeThreeAmigos) {
+          for (final session in req.threeAmigosSessions) {
+            if (sessionId.isNotEmpty && session.id != sessionId) continue;
+            if (query.isNotEmpty) {
+              final hay = _fold(
+                '${session.id} ${req.code} ${req.title} ${session.goalNotes}',
+              );
+              if (!hay.contains(query)) continue;
+            }
+            threeAmigosSessions.add(<String, Object?>{
+              'id': session.id,
+              'backlog': backlogName,
+              'requestId': req.id,
+              'requestCode': req.code,
+              'requestTitle': req.title,
+              'turnsCount': session.turns.length,
+              'participants': [for (final p in session.participants) p.name],
+              if (session.goalNotes.isNotEmpty) 'goalNotes': session.goalNotes,
+              if (includeDetails)
+                'turns': [
+                  for (final t in session.turns)
+                    <String, Object?>{
+                      'participant': t.participantName,
+                      'role': t.participantRole,
+                      'round': t.roundNumber,
+                      'message': t.message,
+                    },
+                ],
+            });
+          }
+        }
+        if (includeUserStories) {
+          final isStory =
+              backlogName == 'build' ||
+              req.tags.any((t) => _fold(t).contains('user-story'));
+          if (!isStory) continue;
+          if (query.isNotEmpty) {
+            final hay = _fold(
+              '${req.code} ${req.title} ${req.description} ${req.tags.join(' ')}',
+            );
+            if (!hay.contains(query)) continue;
+          }
+          userStories.add(<String, Object?>{
+            'id': req.id,
+            'code': req.code,
+            'backlog': backlogName,
+            'title': req.title,
+            'status': req.status.name,
+            'type': req.type.name,
+            'priorityScore': req.priorityScore,
+            if (req.tags.isNotEmpty) 'tags': req.tags,
+            if (includeDetails && req.description.isNotEmpty)
+              'description': req.description,
+          });
+        }
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'collabSessionsCount': collabSessions.length,
+        'threeAmigosSessionsCount': threeAmigosSessions.length,
+        'userStoriesCount': userStories.length,
+        if (includeCollab) 'collabSessions': collabSessions,
+        if (includeThreeAmigos) 'threeAmigosSessions': threeAmigosSessions,
+        if (includeUserStories) 'userStories': userStories,
       },
     );
   }

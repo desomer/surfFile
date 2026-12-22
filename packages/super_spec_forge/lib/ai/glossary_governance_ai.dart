@@ -29,7 +29,7 @@ abstract final class GlossaryGovernanceAiAgent {
     'find_similar_workspace_items',
     'get_context_map_overview',
     'list_design_domain_models',
-    'list_value_objects',
+    ...SpecForgeToolRegistry.appBrowseReadToolNames,
   };
 
   /// Outils en lecture seule supplémentaires lorsqu'un projet Spec est actif.

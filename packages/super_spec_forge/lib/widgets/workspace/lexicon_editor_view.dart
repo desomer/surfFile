@@ -51,6 +51,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
   String _search = '';
   _LexiconCompanyFilter _companyFilter = _LexiconCompanyFilter.all;
   bool _onlyAiTurnChanges = false;
+  bool _onlyPendingModeration = false;
   late bool _onlyActiveFeature = widget.initialOnlyActiveFeature;
   List<SpecForgeProject> _workspaceProjects = const <SpecForgeProject>[];
   bool _loadingWorkspaceProjects = false;
@@ -362,7 +363,21 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
             : 0;
 
         final query = _search.trim().toLowerCase();
+        final hasPendingLexiconMod =
+            project.reverseSpecModeration.pendingCountForKinds(const {
+              ReverseSpecArtifactKind.lexiconTerm,
+            }) >
+            0;
+        final effectiveOnlyPendingMod =
+            _onlyPendingModeration && hasPendingLexiconMod;
         final filteredTerms = scopedTerms.where((t) {
+          if (effectiveOnlyPendingMod &&
+              !project.reverseSpecModeration.hasPendingFor(
+                ReverseSpecArtifactKind.lexiconTerm,
+                t.id,
+              )) {
+            return false;
+          }
           if (effectiveOnlyAiTurnChanges &&
               aiTurnChanges.changeForTerm(t.id) == null) {
             return false;
@@ -394,6 +409,9 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
           ReverseSpecModerationBanner(
             registry: project.reverseSpecModeration,
             kinds: const {ReverseSpecArtifactKind.lexiconTerm},
+            onlyPendingFilter: effectiveOnlyPendingMod,
+            onToggleOnlyPending: (v) =>
+                setState(() => _onlyPendingModeration = v),
             onApproveAll: () =>
                 widget.controller.approveAllReverseSpecArtifacts(const {
                   ReverseSpecArtifactKind.lexiconTerm,
@@ -576,20 +594,30 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
             final aiPalette = aiChange == null
                 ? null
                 : _aiTurnPaletteFor(aiChange, colors);
+            final modEntry = project.reverseSpecModeration.entryFor(
+              ReverseSpecArtifactKind.lexiconTerm,
+              term.id,
+            );
+            final modStyle = moderationCardDecoration(modEntry, colors);
             return Card(
               key: ValueKey('spec-lexicon-term-card-${term.id}'),
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 10),
-              color: aiPalette?.cardBg,
+              color: aiPalette?.cardBg ?? modStyle.cardBg,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
                 side: BorderSide(
                   color:
                       aiPalette?.cardBorder ??
+                      modStyle.cardBorder ??
                       (isLocalExpert
                           ? colors.primary.withValues(alpha: 0.65)
                           : colors.outlineVariant),
-                  width: aiPalette != null ? 1.6 : 1.0,
+                  width: aiPalette != null
+                      ? 1.6
+                      : (modStyle.cardBorder != null
+                            ? modStyle.borderWidth
+                            : 1.0),
                 ),
               ),
               child: Padding(
@@ -612,18 +640,27 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                                 ),
                               ),
                               ReverseSpecModerationBadge(
-                                entry: project.reverseSpecModeration.entryFor(
-                                  ReverseSpecArtifactKind.lexiconTerm,
-                                  term.id,
-                                ),
-                                onModerate: (status, {reviewerNote}) => widget
-                                    .controller
-                                    .moderateReverseSpecArtifact(
-                                      kind: ReverseSpecArtifactKind.lexiconTerm,
-                                      artifactId: term.id,
-                                      status: status,
-                                      reviewerNote: reviewerNote,
-                                    ),
+                                entry: modEntry,
+                                showQuickApprove: cardPrism.canEdit,
+                                onModerate: cardPrism.canEdit
+                                    ? (status, {reviewerNote}) => widget
+                                          .controller
+                                          .moderateReverseSpecArtifact(
+                                            kind: ReverseSpecArtifactKind
+                                                .lexiconTerm,
+                                            artifactId: term.id,
+                                            status: status,
+                                            reviewerNote: reviewerNote,
+                                          )
+                                    : null,
+                                onDismiss: cardPrism.canEdit
+                                    ? () => widget.controller
+                                          .dismissReverseSpecArtifact(
+                                            kind: ReverseSpecArtifactKind
+                                                .lexiconTerm,
+                                            artifactId: term.id,
+                                          )
+                                    : null,
                               ),
                               if (term.kind == LexiconTermKind.action)
                                 Chip(
