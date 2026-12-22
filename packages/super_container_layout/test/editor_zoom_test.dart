@@ -1686,6 +1686,194 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'context menu, pinned menu, and editor dialog inside ShellRoute SuperScaffold stay unscaled and avoid divider yoyo',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      addTearDown(EditorSlotState.closePinnedMenu);
+
+      final router = GoRouter(
+        initialLocation: '/child',
+        routes: [
+          ShellRoute(
+            builder: (context, state, child) => SuperShellScope(
+              shellId: 'shell-main',
+              child: SuperScaffold(
+                id: 'shell-main',
+                label: 'Shell',
+                outlet: child,
+                pageConfig: ScaffoldPageConfig(
+                  placements: const {
+                    ScaffoldPageRegion.body: ['scaffold:outlet'],
+                  },
+                ),
+              ),
+            ),
+            routes: [
+              GoRoute(
+                path: '/child',
+                builder: (context, state) => SuperLayout(
+                  id: 'child-layout',
+                  label: 'Child Layout',
+                  config: const SuperLayoutConfig(
+                    north: false,
+                    south: false,
+                    west: false,
+                    east: false,
+                    zoneFlows: {
+                      SuperLayoutZone.center: ZoneFlowConfig(
+                        expandSlots: false,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                      ),
+                    },
+                    placements: {
+                      SuperLayoutZone.center: ['leaf-action'],
+                    },
+                    slotPreferredSizes: {'leaf-action': Size(90, 36)},
+                  ),
+                  slots: [
+                    BuilderSlot(
+                      id: 'leaf-action',
+                      label: 'LeafAction',
+                      builder: (_) => const SuperAction(
+                        id: 'leaf-action',
+                        config: SuperActionConfig(label: 'Go'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        SuperApp(
+          router: router,
+          fontManager: DynamicFontManager(
+            useDefaultCacheDirectory: false,
+            autoDownloadEnabled: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final mode = StyleEditScope.controllerOf(
+        tester.element(find.byType(SuperScaffold)),
+      )!;
+      mode.value = true;
+      await tester.pumpAndSettle();
+
+      final actionFinder = find.byType(SuperAction);
+      final layoutFinder = find.byWidgetPredicate(
+        (w) => w is SuperLayout && w.id == 'child-layout',
+      );
+      expect(screenRect(tester, layoutFinder).size, const Size(1280, 800));
+
+      // Right-click the small action inside ShellRoute's nested Navigator:
+      // page zooms in, while the context menu mounts outside EditorZoom at 1:1.
+      await tester.tap(actionFinder, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+
+      final menuFinder = find.byKey(
+        const ValueKey('editor-context-menu-dialog'),
+      );
+      expect(menuFinder, findsOneWidget);
+      expect(
+        find.ancestor(of: menuFinder, matching: find.byType(EditorZoom)),
+        findsNothing,
+      );
+      final initialMenuRect = screenRect(tester, menuFinder);
+      expect(initialMenuRect.size, tester.getSize(menuFinder));
+      expect(screenRect(tester, layoutFinder).width, greaterThan(1280 * 2.0));
+
+      // Hovering rows in the context menu zooms/dezooms the page without
+      // scaling or shifting the context menu itself.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(1, 1));
+      addTearDown(mouse.removePointer);
+
+      final layoutRow = find.byKey(const ValueKey('style-menu-Child Layout'));
+      await tester.ensureVisible(layoutRow);
+      await tester.pumpAndSettle();
+      await mouse.moveTo(tester.getCenter(layoutRow));
+      await tester.pumpAndSettle();
+
+      expect(screenRect(tester, layoutFinder).width, lessThan(1280));
+      expect(screenRect(tester, menuFinder), initialMenuRect);
+      expect(screenRect(tester, menuFinder).size, tester.getSize(menuFinder));
+
+      final actionRow = find.byKey(const ValueKey('style-menu-Action'));
+      await tester.ensureVisible(actionRow);
+      await tester.pumpAndSettle();
+      await mouse.moveTo(tester.getCenter(actionRow));
+      await tester.pumpAndSettle();
+
+      expect(screenRect(tester, layoutFinder).width, greaterThan(1280 * 2.0));
+      expect(screenRect(tester, menuFinder), initialMenuRect);
+
+      // Pin the menu: stays outside EditorZoom at 1:1, and crossing a
+      // PopupMenuDivider between two rows does not clear highlightedTarget.
+      await tester.tap(find.byKey(const ValueKey('editor-context-menu-pin')));
+      await tester.pumpAndSettle();
+      expect(EditorSlotState.isMenuPinned, isTrue);
+      expect(
+        find.ancestor(of: menuFinder, matching: find.byType(EditorZoom)),
+        findsNothing,
+      );
+      final pinnedRect = screenRect(tester, menuFinder);
+      expect(pinnedRect.size, tester.getSize(menuFinder));
+
+      final actionRowRect = screenRect(tester, actionRow);
+      final layoutRowRect = screenRect(tester, layoutRow);
+      await mouse.moveTo(actionRowRect.center);
+      await tester.pump();
+      final highlightedOnAction = EditorSlotState.highlightedTarget.value;
+      expect(highlightedOnAction, isNotNull);
+
+      // Move onto the PopupMenuDivider gap between Action and Child Layout.
+      final dividerMidY = (actionRowRect.bottom + layoutRowRect.top) / 2;
+      await mouse.moveTo(Offset(actionRowRect.center.dx, dividerMidY));
+      await tester.pump();
+      expect(EditorSlotState.highlightedTarget.value, isNotNull);
+
+      await tester.tap(find.byKey(const ValueKey('editor-context-menu-close')));
+      await tester.pumpAndSettle();
+      expect(EditorSlotState.isMenuPinned, isFalse);
+
+      // Opening an editor dialog from inside ShellRoute also stays unscaled.
+      showEditorDialog<void>(
+        context: tester.element(actionFinder),
+        target: tester.element(actionFinder),
+        builder: (dialogCtx) => AlertDialog(
+          title: const Text('Shell dialog'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Fermer'),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final dialogPanel = find.byKey(const ValueKey('editor-dialog-panel'));
+      expect(dialogPanel, findsOneWidget);
+      expect(
+        find.ancestor(of: dialogPanel, matching: find.byType(EditorZoom)),
+        findsNothing,
+      );
+      expect(screenRect(tester, dialogPanel).size, tester.getSize(dialogPanel));
+
+      await tester.tap(find.text('Fermer'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _BuildTimeControllerProbe extends StatefulWidget {

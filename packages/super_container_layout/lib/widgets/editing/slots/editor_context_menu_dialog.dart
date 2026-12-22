@@ -17,11 +17,18 @@ Future<T?> _showEditorContextMenuDialog<T>({
   bool instantOpen = false,
   Rect? bannerLocal,
   Rect? Function()? avoidRectResolver,
+  NavigatorState? navigator,
   ValueChanged<Route<T>>? onRouteCreated,
   ValueChanged<Offset>? onPinRequested,
 }) async {
-  final navigator = Navigator.of(context);
-  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  final resolvedNavigator =
+      navigator ??
+      EditorZoomScope.unzoomedNavigatorOf(context) ??
+      Navigator.of(context);
+  final themes = InheritedTheme.capture(
+    from: context,
+    to: resolvedNavigator.context,
+  );
   final zoomController = EditorZoomScope.controllerOf(context);
   final route = _EditorContextMenuRoute<T>(
     themes: themes,
@@ -52,7 +59,7 @@ Future<T?> _showEditorContextMenuDialog<T>({
     zoomController.openContextMenus.value++;
   }
   try {
-    return await navigator.push<T>(route);
+    return await resolvedNavigator.push<T>(route);
   } finally {
     if (hasZoom && !zoomController.disposed) {
       zoomController.openContextMenus.value--;
@@ -217,6 +224,7 @@ class _EditorContextMenuCard extends StatelessWidget {
               children: [
                 MouseRegion(
                   cursor: SystemMouseCursors.move,
+                  onEnter: (_) => EditorSlotState.clearHighlightedTarget(),
                   child: GestureDetector(
                     key: const ValueKey('editor-context-menu-drag'),
                     behavior: HitTestBehavior.opaque,

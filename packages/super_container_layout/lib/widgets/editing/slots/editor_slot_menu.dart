@@ -445,11 +445,6 @@ extension _EditorSlotMenuExtension on EditorSlotState {
       },
       onExit: (_) {
         EditorSlotState._menuInitialPointerPosition = null;
-        if (!EditorSlotState._menuOpen &&
-            identical(EditorSlotState._menuHoveredTarget, target)) {
-          EditorSlotState._menuHoveredTarget = null;
-          EditorSlotState._refreshHoveredTarget();
-        }
       },
       child: content,
     );
@@ -1182,7 +1177,12 @@ extension _EditorSlotMenuExtension on EditorSlotState {
       );
     }
     if (!mounted) return;
-    final overlayState = Overlay.of(context);
+    final navigator =
+        EditorZoomScope.unzoomedNavigatorOf(context) ?? Navigator.of(context);
+    final overlayState =
+        navigator.overlay ??
+        EditorZoomScope.unzoomedOverlayOf(context) ??
+        Overlay.of(context);
     final pinnedHost = _PinnedContextMenuHost.maybeOf(overlayState);
     if (pinnedHost != null && pinnedHost.isPinned) {
       EditorSlotState._pinnedUpdatedThisTurn = true;
@@ -1196,7 +1196,6 @@ extension _EditorSlotMenuExtension on EditorSlotState {
       );
       return;
     }
-    final navigator = Navigator.of(context);
     final items = _buildSlotMenuItems(
       hostContext: context,
       onSelect: (selection) {
@@ -1321,8 +1320,12 @@ extension _EditorSlotMenuExtension on EditorSlotState {
     if (!mounted || !(StyleEditScope.maybeReadOf(context)?.value ?? true)) {
       return;
     }
-    final navigator = Navigator.of(context);
-    final overlayState = Overlay.of(context);
+    final navigator =
+        EditorZoomScope.unzoomedNavigatorOf(context) ?? Navigator.of(context);
+    final overlayState =
+        navigator.overlay ??
+        EditorZoomScope.unzoomedOverlayOf(context) ??
+        Overlay.of(context);
     final items = _buildSlotMenuItems(
       hostContext: context,
       onSelect: (selection) {
@@ -1405,7 +1408,7 @@ extension _EditorSlotMenuExtension on EditorSlotState {
         if (route.isActive) {
           navigator.removeRoute(route);
         }
-      } else if (hostRoute != null
+      } else if (hostRoute != null && hostRoute.navigator == navigator
           ? !hostRoute.isCurrent
           : navigator.canPop()) {
         navigator.pop();
@@ -1421,6 +1424,7 @@ extension _EditorSlotMenuExtension on EditorSlotState {
         instantOpen: instantOpen,
         bannerLocal: bannerLocal,
         avoidRectResolver: avoidRectResolver,
+        navigator: navigator,
         constraints: menuConstraints,
         color: colors.surfaceContainerHigh.withAlpha(240),
         surfaceTintColor: Colors.transparent,

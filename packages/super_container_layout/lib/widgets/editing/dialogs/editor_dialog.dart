@@ -176,7 +176,24 @@ Future<T?> _presentEditorDialog<T>({
   required bool barrierDismissible,
   required Color? barrierColor,
 }) {
-  if (Navigator.maybeOf(context) != null) {
+  final localNav = Navigator.maybeOf(context);
+  if (localNav != null) {
+    final unzoomedNav = EditorZoomScope.unzoomedNavigatorOf(context);
+    if (unzoomedNav != null && !identical(localNav, unzoomedNav)) {
+      final themes = InheritedTheme.capture(
+        from: context,
+        to: unzoomedNav.context,
+      );
+      return unzoomedNav.push<T>(
+        DialogRoute<T>(
+          context: unzoomedNav.context,
+          themes: themes,
+          barrierDismissible: barrierDismissible,
+          barrierColor: barrierColor ?? Colors.black54,
+          builder: builder,
+        ),
+      );
+    }
     return showDialog<T>(
       context: context,
       builder: builder,

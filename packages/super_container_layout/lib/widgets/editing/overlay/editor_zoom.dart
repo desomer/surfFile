@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../appearance/appearance_scope.dart';
+import '../../../super_app.dart';
 import '../../components/super_layout/layout_selection.dart';
 import '../addition/insertion_plan.dart';
 import '../ai/vibe_chat_bridge.dart';
@@ -1367,6 +1368,69 @@ class EditorZoomScope extends InheritedWidget {
 
   static bool contains(BuildContext context) =>
       context.getInheritedWidgetOfExactType<EditorZoomScope>() != null;
+
+  /// Retourne le [NavigatorState] englobant le plus proche situé hors de tout
+  /// [EditorZoom] (ex. hors du `Navigator` imbriqué d'un `ShellRoute` monté
+  /// dans un `SuperScaffold`), tout en restant dans le [SuperAppScope] actif.
+  static NavigatorState? unzoomedNavigatorOf(BuildContext context) {
+    final appNav = context
+        .getInheritedWidgetOfExactType<SuperAppScope>()
+        ?.app
+        .router
+        .routerDelegate
+        .navigatorKey
+        .currentState;
+    NavigatorState? fallback;
+    NavigatorState? result;
+    context.visitAncestorElements((element) {
+      if (element is StatefulElement && element.state is NavigatorState) {
+        final nav = element.state as NavigatorState;
+        fallback ??= nav;
+        if (identical(nav, appNav) ||
+            nav.context.findAncestorWidgetOfExactType<EditorZoom>() == null) {
+          result = nav;
+          return false;
+        }
+      }
+      return true;
+    });
+    return result ?? appNav ?? fallback;
+  }
+
+  /// Retourne l'[OverlayState] englobant le plus proche situé hors de tout
+  /// [EditorZoom], afin que menus et fenêtres flottantes conservent l'échelle 1:1.
+  static OverlayState? unzoomedOverlayOf(BuildContext context) {
+    final appNav = context
+        .getInheritedWidgetOfExactType<SuperAppScope>()
+        ?.app
+        .router
+        .routerDelegate
+        .navigatorKey
+        .currentState;
+    final nav = unzoomedNavigatorOf(context);
+    if (nav?.overlay case final navOverlay?) {
+      if (identical(nav, appNav) ||
+          navOverlay.context.findAncestorWidgetOfExactType<EditorZoom>() ==
+              null) {
+        return navOverlay;
+      }
+    }
+    OverlayState? fallback;
+    OverlayState? result;
+    context.visitAncestorElements((element) {
+      if (element is StatefulElement && element.state is OverlayState) {
+        final overlay = element.state as OverlayState;
+        fallback ??= overlay;
+        if (overlay.context.findAncestorWidgetOfExactType<EditorZoom>() ==
+            null) {
+          result = overlay;
+          return false;
+        }
+      }
+      return true;
+    });
+    return result ?? nav?.overlay ?? fallback;
+  }
 
   @override
   bool updateShouldNotify(EditorZoomScope oldWidget) =>
