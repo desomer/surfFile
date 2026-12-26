@@ -6,6 +6,7 @@
 /// la spécification UX courante.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -95,6 +96,7 @@ class UxSuperDesignerPreviewDialog extends StatefulWidget {
     this.wholeProject = true,
     this.modelPreferences,
     this.pickDirectory,
+    this.aiResponseGenerator,
     super.key,
   }) : document = null,
        shell = null,
@@ -108,6 +110,7 @@ class UxSuperDesignerPreviewDialog extends StatefulWidget {
     this.wholeProject = true,
     this.modelPreferences,
     this.pickDirectory,
+    this.aiResponseGenerator,
     super.key,
   }) : screen = null,
        shell = null,
@@ -121,6 +124,7 @@ class UxSuperDesignerPreviewDialog extends StatefulWidget {
     this.wholeProject = true,
     this.modelPreferences,
     this.pickDirectory,
+    this.aiResponseGenerator,
     super.key,
   }) : screen = null,
        document = null,
@@ -152,6 +156,9 @@ class UxSuperDesignerPreviewDialog extends StatefulWidget {
   /// Sélecteur de dossier injectable (tests).
   final DirectoryPickerCallback? pickDirectory;
 
+  /// Générateur de réponse IA injectable transmis à [SuperDesignerApp] (tests).
+  final Future<String> Function(String prompt)? aiResponseGenerator;
+
   String get _targetCode =>
       _isShellMode ? 'CADRE' : (document?.code ?? screen?.code ?? 'UX');
   String get _targetName => _isShellMode
@@ -168,7 +175,7 @@ class _UxSuperDesignerPreviewDialogState
     extends State<UxSuperDesignerPreviewDialog> {
   late final SandboxedApplicationStore _isolatedAppStore =
       UxSuperDesignerPreviewService.createIsolatedApplicationStore();
-  SuperDesignerSessionController _sessionController =
+  final SuperDesignerSessionController _sessionController =
       SuperDesignerSessionController();
 
   UxSuperDesignerPreviewSession? _session;
@@ -182,6 +189,13 @@ class _UxSuperDesignerPreviewDialogState
   void initState() {
     super.initState();
     _loadSession(regenerateScope: UxPreviewRegenerateScope.none);
+  }
+
+  @override
+  void dispose() {
+    _sessionController.stopAutoImprove();
+    _sessionController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSession({
@@ -248,7 +262,6 @@ class _UxSuperDesignerPreviewDialogState
                   ));
       if (!mounted) return;
       setState(() {
-        _sessionController = SuperDesignerSessionController();
         _session = prepared;
         _loading = false;
         _mountGeneration++;
@@ -270,6 +283,133 @@ class _UxSuperDesignerPreviewDialogState
   String get _currentTargetButtonLabel => widget._isShellMode
       ? 'Régénérer ce cadre'
       : (widget._isDocument ? 'Régénérer ce document' : 'Régénérer cet écran');
+
+  bool get _canRegenerateActiveFeature =>
+      !widget.project.hasSingleDefaultFeature && widget.wholeProject;
+
+  Future<void> _openRegenerateChoicesDialog() async {
+    if (_loading || _closing || _sessionController.vibeAutomation.isRunning) {
+      return;
+    }
+    final livePage = !widget._isShellMode
+        ? _sessionController.resolveActiveSpecBridgePage()
+        : null;
+    final activeCode = (livePage != null && livePage.code.trim().isNotEmpty)
+        ? livePage.code.trim()
+        : widget._targetCode;
+    final activeName = (livePage != null && livePage.name.trim().isNotEmpty)
+        ? livePage.name.trim()
+        : widget._targetName;
+
+    final feature = widget.project.activeFeature;
+    final featureCode = feature.code.trim();
+    final featureDisplay = featureCode.isNotEmpty
+        ? '$featureCode — ${feature.name}'
+        : feature.name;
+    final featurePageCount =
+        feature.uxSpec.screens.length + feature.uxSpec.documents.length;
+    final countHint = featurePageCount > 0
+        ? ' ($featurePageCount écran${featurePageCount > 1 ? 's' : ''}/document${featurePageCount > 1 ? 's' : ''})'
+        : '';
+
+    final chosen = await showDialog<UxPreviewRegenerateScope>(
+      context: context,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final colors = theme.colorScheme;
+        return AlertDialog(
+          key: const ValueKey('ux-preview-regenerate-choices-dialog'),
+          title: Row(
+            children: [
+              Icon(Icons.refresh_rounded, size: 20, color: colors.primary),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text('Régénérer depuis la spécification UX'),
+              ),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Choisis le périmètre à reconstruire dans le bac à sable :',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _RegenerateChoiceTile(
+                  key: const ValueKey(
+                    'ux-preview-regenerate-choice-currentTarget',
+                  ),
+                  icon: Icons.refresh_rounded,
+                  title: _currentTargetButtonLabel,
+                  description:
+                      'Reconstruit uniquement « $activeCode — $activeName ». '
+                      'Conserve les autres écrans, features et données des repositories.',
+                  onTap: () => Navigator.of(
+                    ctx,
+                  ).pop(UxPreviewRegenerateScope.currentTarget),
+                ),
+                if (_canRegenerateActiveFeature) ...[
+                  const SizedBox(height: 8),
+                  _RegenerateChoiceTile(
+                    key: const ValueKey(
+                      'ux-preview-regenerate-choice-activeFeature',
+                    ),
+                    icon: Icons.layers_outlined,
+                    title: 'Régénérer $_activeFeatureShortLabel',
+                    description:
+                        'Reconstruit toutes les pages de « $featureDisplay »$countHint. '
+                        'Conserve les autres features et données des repositories.',
+                    onTap: () => Navigator.of(
+                      ctx,
+                    ).pop(UxPreviewRegenerateScope.activeFeature),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                _RegenerateChoiceTile(
+                  key: const ValueKey(
+                    'ux-preview-regenerate-choice-wholeProject',
+                  ),
+                  icon: Icons.restart_alt_rounded,
+                  title: 'Tout régénérer',
+                  description:
+                      'Réinitialise intégralement le bac à sable (toutes les pages, cadres, '
+                      'thème et données seed). Les retouches locales seront perdues.',
+                  isDestructive: true,
+                  onTap: () => Navigator.of(
+                    ctx,
+                  ).pop(UxPreviewRegenerateScope.wholeProject),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey('ux-preview-regenerate-choices-cancel-btn'),
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+          ],
+        );
+      },
+    );
+    if (chosen == null || !mounted) return;
+    await _confirmAndRegenerate(chosen);
+  }
+
+  void _startAutoImprove() {
+    if (_loading || _closing || _session == null) return;
+    if (_sessionController.vibeAutomation.isRunning) {
+      _sessionController.stopAutoImprove();
+      return;
+    }
+    unawaited(_sessionController.startAutoImprove());
+  }
 
   Future<void> _confirmAndRegenerate(UxPreviewRegenerateScope scope) async {
     final livePage = !widget._isShellMode
@@ -385,6 +525,7 @@ class _UxSuperDesignerPreviewDialogState
   Future<void> _closeDialog() async {
     if (_closing) return;
     setState(() => _closing = true);
+    _sessionController.stopAutoImprove();
     try {
       await _sessionController.flush();
     } catch (_) {
@@ -537,124 +678,138 @@ class _UxSuperDesignerPreviewDialogState
               ],
             ],
           ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Tooltip(
-                message:
-                    'Voir le contexte IA généré par SuperSpecForge et utilisé par SuperDesigner (lecture seule)',
-                child: OutlinedButton.icon(
-                  key: const ValueKey('ux-preview-ai-context-btn'),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+          ListenableBuilder(
+            listenable: _sessionController.vibeAutomation,
+            builder: (context, _) {
+              final autoRunning = _sessionController.vibeAutomation.isRunning;
+              final autoProgress = _sessionController.vibeAutomation.progress;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Tooltip(
+                    message:
+                        'Voir le contexte IA généré par SuperSpecForge et utilisé par SuperDesigner (lecture seule)',
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('ux-preview-ai-context-btn'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: _loading || _closing || session == null
+                          ? null
+                          : () => showUxSuperDesignerAiContextDialog(
+                              context,
+                              session: session,
+                              sessionController: _sessionController,
+                            ),
+                      icon: const Icon(Icons.data_object_rounded, size: 16),
+                      label: const Text('Contexte IA'),
+                    ),
                   ),
-                  onPressed: _loading || _closing || session == null
-                      ? null
-                      : () => showUxSuperDesignerAiContextDialog(
-                          context,
-                          session: session,
-                          sessionController: _sessionController,
-                        ),
-                  icon: const Icon(Icons.data_object_rounded, size: 16),
-                  label: const Text('Contexte IA'),
-                ),
-              ),
-              Tooltip(
-                message: widget._isShellMode
-                    ? 'Régénérer uniquement ce cadre applicatif depuis la spec UX (conserve les écrans et données)'
-                    : (widget._isDocument
-                          ? 'Régénérer uniquement ce document A4 depuis la spec UX (conserve les autres pages et données)'
-                          : 'Régénérer uniquement l’écran en cours depuis la spec UX (conserve les autres écrans et données)'),
-                child: OutlinedButton.icon(
-                  key: const ValueKey('ux-preview-regenerate-btn'),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                  Tooltip(
+                    message:
+                        'Régénérer depuis la spécification UX (écran courant, feature active ou tout le projet)',
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('ux-preview-regenerate-btn'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: _loading || _closing || autoRunning
+                          ? null
+                          : _openRegenerateChoicesDialog,
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: const Text('Régénérer'),
+                    ),
                   ),
-                  onPressed: _loading || _closing
-                      ? null
-                      : () => _confirmAndRegenerate(
-                          UxPreviewRegenerateScope.currentTarget,
-                        ),
-                  icon: const Icon(Icons.refresh_rounded, size: 16),
-                  label: Text(_currentTargetButtonLabel),
-                ),
-              ),
-              if (!widget.project.hasSingleDefaultFeature &&
-                  widget.wholeProject)
-                Tooltip(
-                  message:
-                      'Régénérer tous les écrans de la feature active (« ${widget.project.activeFeature.name} ») sans toucher aux autres features',
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('ux-preview-regenerate-feature-btn'),
-                    style: OutlinedButton.styleFrom(
+                  Tooltip(
+                    message: autoRunning
+                        ? (autoProgress.currentStep != null
+                              ? 'Amélioration auto en cours — Étape '
+                                    '${autoProgress.displayStepNumber}/${autoProgress.totalSteps} : '
+                                    '${autoProgress.currentStep!.label} (cliquer pour arrêter)'
+                              : 'Arrêter la séquence d’amélioration auto')
+                        : 'Lance automatiquement la suite de tâches IA du chat SuperDesigner : '
+                              'Préparer depuis la spec → Compléter → Améliorer → Audit & correction → '
+                              'Rendre interactif → Données réalistes',
+                    child: autoRunning
+                        ? OutlinedButton.icon(
+                            key: const ValueKey('ux-preview-auto-improve-btn'),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              foregroundColor: colors.error,
+                              side: BorderSide(
+                                color: colors.error.withValues(alpha: 0.6),
+                              ),
+                            ),
+                            onPressed: _closing
+                                ? null
+                                : _sessionController.stopAutoImprove,
+                            icon: SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: colors.error,
+                              ),
+                            ),
+                            label: Text(
+                              autoProgress.totalSteps > 0
+                                  ? 'Arrêter (${autoProgress.displayStepNumber}/${autoProgress.totalSteps})'
+                                  : 'Arrêter…',
+                            ),
+                          )
+                        : FilledButton.tonalIcon(
+                            key: const ValueKey('ux-preview-auto-improve-btn'),
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: _loading || _closing || session == null
+                                ? null
+                                : _startAutoImprove,
+                            icon: const Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 16,
+                            ),
+                            label: const Text('Amélioration auto'),
+                          ),
+                  ),
+                  if (session != null && Platform.isWindows)
+                    IconButton(
+                      tooltip:
+                          'Ouvrir le dossier sandboxé (${session.applicationDirectory.path})',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.folder_open_rounded, size: 18),
+                      onPressed: _openSandboxInExplorer,
+                    ),
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('ux-preview-close-btn'),
+                    style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                     ),
-                    onPressed: _loading || _closing
-                        ? null
-                        : () => _confirmAndRegenerate(
-                            UxPreviewRegenerateScope.activeFeature,
-                          ),
-                    icon: const Icon(Icons.layers_outlined, size: 16),
-                    label: Text('Régénérer $_activeFeatureShortLabel'),
+                    onPressed: _closing ? null : _closeDialog,
+                    icon: const Icon(Icons.close_rounded, size: 16),
+                    label: const Text('Fermer'),
                   ),
-                ),
-              Tooltip(
-                message:
-                    'Réinitialiser et reconstruire intégralement le bac à sable (toutes les pages, cadres, thème et données seed)',
-                child: OutlinedButton.icon(
-                  key: const ValueKey('ux-preview-regenerate-project-btn'),
-                  style: OutlinedButton.styleFrom(
+                  IconButton.outlined(
+                    key: const ValueKey('ux-preview-fullscreen-btn'),
+                    tooltip: _fullscreen
+                        ? 'Quitter le plein écran'
+                        : 'Plein écran',
                     visualDensity: VisualDensity.compact,
-                    foregroundColor: colors.error,
-                    side: BorderSide(
-                      color: colors.error.withValues(alpha: 0.5),
+                    onPressed: _closing
+                        ? null
+                        : () => setState(() => _fullscreen = !_fullscreen),
+                    icon: Icon(
+                      _fullscreen
+                          ? Icons.fullscreen_exit_rounded
+                          : Icons.fullscreen_rounded,
+                      size: 18,
                     ),
                   ),
-                  onPressed: _loading || _closing
-                      ? null
-                      : () => _confirmAndRegenerate(
-                          UxPreviewRegenerateScope.wholeProject,
-                        ),
-                  icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                  label: const Text('Tout régénérer'),
-                ),
-              ),
-              if (session != null && Platform.isWindows)
-                IconButton(
-                  tooltip:
-                      'Ouvrir le dossier sandboxé (${session.applicationDirectory.path})',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.folder_open_rounded, size: 18),
-                  onPressed: _openSandboxInExplorer,
-                ),
-              FilledButton.tonalIcon(
-                key: const ValueKey('ux-preview-close-btn'),
-                style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-                onPressed: _closing ? null : _closeDialog,
-                icon: const Icon(Icons.close_rounded, size: 16),
-                label: const Text('Fermer'),
-              ),
-              IconButton.outlined(
-                key: const ValueKey('ux-preview-fullscreen-btn'),
-                tooltip: _fullscreen
-                    ? 'Quitter le plein écran'
-                    : 'Plein écran',
-                visualDensity: VisualDensity.compact,
-                onPressed: _closing
-                    ? null
-                    : () => setState(() => _fullscreen = !_fullscreen),
-                icon: Icon(
-                  _fullscreen
-                      ? Icons.fullscreen_exit_rounded
-                      : Icons.fullscreen_rounded,
-                  size: 18,
-                ),
-              ),
-            ],
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -716,6 +871,92 @@ class _UxSuperDesignerPreviewDialogState
       sessionController: _sessionController,
       customDesignGuide: session.customDesignGuide,
       pickDirectory: widget.pickDirectory,
+      aiResponseGenerator: widget.aiResponseGenerator,
+    );
+  }
+}
+
+class _RegenerateChoiceTile extends StatelessWidget {
+  const _RegenerateChoiceTile({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.onTap,
+    this.isDestructive = false,
+    super.key,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+  final bool isDestructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final accent = isDestructive ? colors.error : colors.primary;
+    final borderColor = isDestructive
+        ? colors.error.withValues(alpha: 0.45)
+        : colors.outlineVariant;
+    final bgColor = isDestructive
+        ? colors.errorContainer.withValues(alpha: 0.22)
+        : colors.surfaceContainerLow;
+
+    return Material(
+      color: bgColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: borderColor),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(icon, size: 18, color: accent),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: isDestructive ? colors.error : colors.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      description,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -402,6 +402,9 @@ class DesignDomainBreadcrumbBar extends StatefulWidget {
     required this.onDomainSelected,
     required this.segments,
     this.domainCrumbKey = const ValueKey('design-domain-crumb'),
+    this.allDomainsSelected = false,
+    this.onAllDomainsSelected,
+    this.allDomainsLabel = 'Tous les domaines',
     this.trailing,
     super.key,
   });
@@ -420,6 +423,15 @@ class DesignDomainBreadcrumbBar extends StatefulWidget {
 
   /// Clé de test du bouton de sélection du domaine.
   final Key? domainCrumbKey;
+
+  /// Indique que la vue affiche tous les domaines sans contrainte.
+  final bool allDomainsSelected;
+
+  /// Callback optionnelle activant l'option « Tous les domaines » dans le menu.
+  final VoidCallback? onAllDomainsSelected;
+
+  /// Libellé affiché lorsque [allDomainsSelected] est vrai.
+  final String allDomainsLabel;
 
   /// Action optionnelle affichée à droite de la barre.
   final Widget? trailing;
@@ -442,14 +454,16 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final selected = widget.selectedDomain;
+    final allSelected = widget.allDomainsSelected;
     final domains = widget.domains;
     final segments = widget.segments;
     final hasSegments = segments.isNotEmpty;
+    final canOpenMenu = domains.isNotEmpty && (selected != null || allSelected);
 
-    final domainBg = selected == null
+    final domainBg = !canOpenMenu
         ? colors.surfaceContainerHighest
         : colors.primary;
-    final domainFg = selected == null
+    final domainFg = !canOpenMenu
         ? colors.onSurfaceVariant
         : colors.onPrimary;
 
@@ -475,6 +489,20 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
                   _BreadcrumbChipMenuPanel(
                     maxWidth: maxMenuWidth,
                     children: [
+                      if (widget.onAllDomainsSelected != null &&
+                          domains.isNotEmpty)
+                        ChoiceChip(
+                          key: const ValueKey('design-domain-option-all'),
+                          avatar: const Icon(Icons.public_rounded, size: 15),
+                          label: Text(widget.allDomainsLabel),
+                          tooltip:
+                              'Afficher tous les éléments sans contrainte de domaine',
+                          selected: allSelected,
+                          onSelected: (_) {
+                            widget.onAllDomainsSelected!();
+                            _menu.close();
+                          },
+                        ),
                       for (final domain in domains)
                         ChoiceChip(
                           key: ValueKey('design-domain-option-${domain.id}'),
@@ -483,7 +511,7 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           tooltip: '${domain.name} · ${domain.domainCode}',
-                          selected: domain.id == selected?.id,
+                          selected: !allSelected && domain.id == selected?.id,
                           onSelected: (_) {
                             widget.onDomainSelected(domain);
                             _menu.close();
@@ -496,12 +524,12 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
                   message: 'Choisir un domaine applicatif',
                   child: InkWell(
                     key: widget.domainCrumbKey,
-                    mouseCursor: selected == null
+                    mouseCursor: !canOpenMenu
                         ? SystemMouseCursors.basic
                         : SystemMouseCursors.click,
                     hoverColor: domainFg.withValues(alpha: 0.10),
                     splashColor: domainFg.withValues(alpha: 0.16),
-                    onTap: selected == null
+                    onTap: !canOpenMenu
                         ? null
                         : () => menu.isOpen ? menu.close() : menu.open(),
                     child: Padding(
@@ -515,11 +543,20 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
                           mainAxisSize: MainAxisSize.min,
                           spacing: 6,
                           children: [
-                            Icon(Icons.domain_rounded, size: 16, color: domainFg),
+                            Icon(
+                              allSelected
+                                  ? Icons.public_rounded
+                                  : Icons.domain_rounded,
+                              size: 16,
+                              color: domainFg,
+                            ),
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 220),
                               child: Text(
-                                selected?.name ?? 'Aucun domaine applicatif',
+                                allSelected
+                                    ? widget.allDomainsLabel
+                                    : (selected?.name ??
+                                          'Aucun domaine applicatif'),
                                 style: theme.textTheme.labelLarge?.copyWith(
                                   color: domainFg,
                                   fontWeight: FontWeight.w600,
@@ -529,7 +566,7 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (selected != null)
+                            if (canOpenMenu)
                               Icon(
                                 Icons.arrow_drop_down_rounded,
                                 size: 18,

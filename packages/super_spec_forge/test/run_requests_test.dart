@@ -2053,7 +2053,7 @@ void main() {
           'Context Map',
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Urbanisme & Context Map DDD / C4'));
+        await tester.tap(find.text('Urbanisation & Context Map'));
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('request-editor-wizards-picker-confirm')),

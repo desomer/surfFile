@@ -8,11 +8,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/domain_catalog.dart';
+import '../../models/spec_forge_prism.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/system_capability.dart';
 import '../../models/usecase_orchestration_spec.dart';
 import '../../services/capability_links_resolver.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Onglet initial à afficher dans [CapabilityLinksDialog].
 enum CapabilityLinksTab {
@@ -102,21 +104,30 @@ Future<CapabilityLinksEditResult?> showCapabilityLinksDialog(
   ValueChanged<CapabilityUseCaseJumpTarget>? onJumpToUseCase,
   void Function(SystemSubCapability sub, CapabilityLinksTab tab)?
   onOpenSubCapabilityLinks,
-}) => showDialog<CapabilityLinksEditResult>(
-  context: context,
-  builder: (ctx) => CapabilityLinksDialog(
-    controller: controller,
-    domain: domain,
-    service: service,
-    capability: capability,
-    subCapability: subCapability,
-    initialTab: initialTab,
-    initialWorkspaceProjects: initialWorkspaceProjects,
-    onJumpToBusinessRule: onJumpToBusinessRule,
-    onJumpToUseCase: onJumpToUseCase,
-    onOpenSubCapabilityLinks: onOpenSubCapabilityLinks,
-  ),
-);
+  bool? canEdit,
+  SpecForgeInfoLevel? infoLevel,
+}) {
+  final inheritedPrism = SpecForgePrismScope.of(context);
+  final effectiveCanEdit = canEdit ?? inheritedPrism.canEdit;
+  final effectiveInfoLevel = infoLevel ?? inheritedPrism.infoLevel;
+  return showDialog<CapabilityLinksEditResult>(
+    context: context,
+    builder: (ctx) => CapabilityLinksDialog(
+      controller: controller,
+      domain: domain,
+      service: service,
+      capability: capability,
+      subCapability: subCapability,
+      initialTab: initialTab,
+      initialWorkspaceProjects: initialWorkspaceProjects,
+      onJumpToBusinessRule: onJumpToBusinessRule,
+      onJumpToUseCase: onJumpToUseCase,
+      onOpenSubCapabilityLinks: onOpenSubCapabilityLinks,
+      canEdit: effectiveCanEdit,
+      infoLevel: effectiveInfoLevel,
+    ),
+  );
+}
 
 /// Dialogue à 2 onglets permettant d'associer des RG (avec filtre promues / non promues)
 /// et des Use Cases Design à une fonction/sous-fonction applicative, et de sauter
@@ -134,6 +145,8 @@ class CapabilityLinksDialog extends StatefulWidget {
     this.onJumpToBusinessRule,
     this.onJumpToUseCase,
     this.onOpenSubCapabilityLinks,
+    this.canEdit,
+    this.infoLevel,
     super.key,
   });
 
@@ -169,6 +182,12 @@ class CapabilityLinksDialog extends StatefulWidget {
   final void Function(SystemSubCapability sub, CapabilityLinksTab tab)?
   onOpenSubCapabilityLinks;
 
+  /// Autorise l'édition des associations (`false` en mode Lecteur du prisme).
+  final bool? canEdit;
+
+  /// Niveau d'information IHM hérité du prisme actif.
+  final SpecForgeInfoLevel? infoLevel;
+
   @override
   State<CapabilityLinksDialog> createState() => _CapabilityLinksDialogState();
 }
@@ -200,7 +219,14 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
       widget.capability.hasSubCapabilities &&
       !_editingDirectL1;
 
-  bool get _isEditable => !_isAggregatedOverview;
+  bool _canEdit(BuildContext context) =>
+      widget.canEdit ?? SpecForgePrismScope.of(context).canEdit;
+
+  SpecForgeInfoLevel _infoLevel(BuildContext context) =>
+      widget.infoLevel ?? SpecForgePrismScope.of(context).infoLevel;
+
+  bool _isEditableIn(BuildContext context) =>
+      _canEdit(context) && !_isAggregatedOverview;
 
   @override
   void initState() {
@@ -320,6 +346,8 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
     final colors = theme.colorScheme;
     final sub = widget.subCapability;
     final cap = widget.capability;
+    final canEdit = _canEdit(context);
+    final isEditable = _isEditableIn(context);
 
     final displayedRuleIds = _isAggregatedOverview
         ? cap.aggregatedBusinessRuleIds.toSet()
@@ -407,15 +435,19 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                     ),
                     Expanded(
                       child: Text(
-                        'Les RG et Use Cases sont rattachés de préférence aux sous-fonctions (L2). '
-                        'Cliquez sur une sous-fonction pour modifier ses liens, ou utilisez le bouton de saut pour ouvrir la RG / le Use Case.',
+                        canEdit
+                            ? 'Les RG et Use Cases sont rattachés de préférence aux sous-fonctions (L2). '
+                                  'Cliquez sur une sous-fonction pour modifier ses liens, ou utilisez le bouton de saut pour ouvrir la RG / le Use Case.'
+                            : 'Mode Lecteur : les RG et Use Cases sont consolidés depuis les sous-fonctions (L2). '
+                                  'Utilisez le bouton d’ouverture pour consulter une RG ou un Use Case.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSecondaryContainer,
                         ),
                       ),
                     ),
-                    if (cap.linkedBusinessRuleIds.isNotEmpty ||
-                        cap.linkedUseCaseIds.isNotEmpty)
+                    if (canEdit &&
+                        (cap.linkedBusinessRuleIds.isNotEmpty ||
+                            cap.linkedUseCaseIds.isNotEmpty))
                       TextButton(
                         key: const ValueKey('capability-links-edit-direct-l1'),
                         style: TextButton.styleFrom(
@@ -473,7 +505,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
         ),
       ),
       actions: [
-        if (_isEditable) ...[
+        if (isEditable) ...[
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Annuler'),
@@ -503,12 +535,13 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isEditable = _isEditableIn(context);
     final query = _rgSearchCtrl.text.trim().toLowerCase();
     final subOwnersByRuleId = _isAggregatedOverview
         ? _subOwnersByRuleId()
         : const <String, List<SystemSubCapability>>{};
 
-    final basePool = _isAggregatedOverview
+    final basePool = !isEditable
         ? _linksCatalog.businessRules
               .where((opt) => activeRuleIds.contains(opt.rule.id))
               .toList()
@@ -519,7 +552,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
 
     final filtered = basePool.where((opt) {
       if (!opt.matchesPromotionFilter(_promotionFilter)) return false;
-      if (_isEditable &&
+      if (isEditable &&
           _onlyLinkedRules &&
           !_selectedRuleIds.contains(opt.rule.id)) {
         return false;
@@ -603,7 +636,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                 () => _promotionFilter = BusinessRulePromotionFilter.unpromoted,
               ),
             ),
-            if (_isEditable) ...[
+            if (isEditable) ...[
               const SizedBox(width: 8),
               FilterChip(
                 key: const ValueKey('capability-links-rg-filter-linked-only'),
@@ -625,6 +658,8 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                       Text(
                         _isAggregatedOverview
                             ? 'Aucune règle de gestion liée sur les sous-fonctions (L2) pour ce filtre.'
+                            : !isEditable
+                            ? 'Aucune règle de gestion liée pour ce filtre.'
                             : basePool.isEmpty
                             ? 'Aucune règle de gestion trouvée dans le workspace.'
                             : _onlyLinkedRules && _selectedRuleIds.isEmpty
@@ -635,7 +670,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                           color: colors.onSurfaceVariant,
                         ),
                       ),
-                      if (_isEditable &&
+                      if (isEditable &&
                           _onlyLinkedRules &&
                           basePool.isNotEmpty)
                         FilledButton.tonal(
@@ -658,7 +693,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                       _buildOrphanTile(
                         context,
                         label: 'RG introuvable ($orphanId)',
-                        onRemove: _isEditable
+                        onRemove: isEditable
                             ? () => setState(
                                 () => _selectedRuleIds.remove(orphanId),
                               )
@@ -668,6 +703,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                       _buildBusinessRuleRow(
                         context,
                         opt,
+                        isEditable: isEditable,
                         isSelected: _selectedRuleIds.contains(opt.rule.id),
                         subOwners:
                             subOwnersByRuleId[opt.rule.id] ??
@@ -688,12 +724,14 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
   Widget _buildBusinessRuleRow(
     BuildContext context,
     CapabilityBusinessRuleOption opt, {
+    required bool isEditable,
     required bool isSelected,
     required List<SystemSubCapability> subOwners,
     required bool isDirectL1,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isLight = _infoLevel(context).isLight;
     final rule = opt.rule;
     final canJump =
         widget.onJumpToBusinessRule != null &&
@@ -706,12 +744,12 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: isSelected && _isEditable
+        color: isSelected && isEditable
             ? colors.primaryContainer.withValues(alpha: 0.25)
             : colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isSelected && _isEditable
+          color: isSelected && isEditable
               ? colors.primary.withValues(alpha: 0.5)
               : colors.outlineVariant.withValues(alpha: 0.6),
         ),
@@ -720,7 +758,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
         children: [
-          if (_isEditable)
+          if (isEditable)
             Checkbox(
               key: ValueKey('capability-links-rg-check-${rule.id}'),
               visualDensity: VisualDensity.compact,
@@ -735,7 +773,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
             ),
           Expanded(
             child: InkWell(
-              onTap: _isEditable
+              onTap: isEditable
                   ? () => setState(() {
                       if (isSelected) {
                         _selectedRuleIds.remove(rule.id);
@@ -767,22 +805,24 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      _badge(
-                        context,
-                        opt.isPromoted ? 'Promue' : 'Non promue',
-                        bg: (opt.isPromoted ? promotedColor : unpromotedColor)
-                            .withValues(alpha: 0.14),
-                        fg: opt.isPromoted ? promotedColor : unpromotedColor,
-                        bold: true,
-                      ),
-                      _badge(
-                        context,
-                        rule.category.label,
-                        bg: colors.surfaceContainerHighest.withValues(
-                          alpha: 0.7,
+                      if (!isLight) ...[
+                        _badge(
+                          context,
+                          opt.isPromoted ? 'Promue' : 'Non promue',
+                          bg: (opt.isPromoted ? promotedColor : unpromotedColor)
+                              .withValues(alpha: 0.14),
+                          fg: opt.isPromoted ? promotedColor : unpromotedColor,
+                          bold: true,
                         ),
-                        fg: colors.onSurfaceVariant,
-                      ),
+                        _badge(
+                          context,
+                          rule.category.label,
+                          bg: colors.surfaceContainerHighest.withValues(
+                            alpha: 0.7,
+                          ),
+                          fg: colors.onSurfaceVariant,
+                        ),
+                      ],
                     ],
                   ),
                   if (rule.description.isNotEmpty)
@@ -794,58 +834,65 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                         color: colors.onSurfaceVariant,
                       ),
                     ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      if (opt.hasSpecOrigin)
-                        _badge(
-                          context,
-                          'Spec : ${opt.specOriginLabel}',
-                          bg: colors.secondaryContainer.withValues(alpha: 0.5),
-                          fg: colors.onSecondaryContainer,
-                        ),
-                      for (final loc in opt.promotedLocations.take(2))
-                        _badge(
-                          context,
-                          'Design : ${loc.label}',
-                          bg: promotedColor.withValues(alpha: 0.1),
-                          fg: promotedColor,
-                        ),
-                      if (opt.promotedLocations.length > 2)
-                        _badge(
-                          context,
-                          '+${opt.promotedLocations.length - 2} contrat(s)',
-                          bg: promotedColor.withValues(alpha: 0.1),
-                          fg: promotedColor,
-                        ),
-                      if (isDirectL1)
-                        _badge(
-                          context,
-                          'Lien direct L1',
-                          bg: colors.tertiaryContainer.withValues(alpha: 0.55),
-                          fg: colors.onTertiaryContainer,
-                        ),
-                      for (final ownerSub in subOwners)
-                        ActionChip(
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          label: Text(
-                            'L2 · ${ownerSub.name}',
-                            style: theme.textTheme.labelSmall,
+                  if (!isLight || isDirectL1 || subOwners.isNotEmpty)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (!isLight && opt.hasSpecOrigin)
+                          _badge(
+                            context,
+                            'Spec : ${opt.specOriginLabel}',
+                            bg: colors.secondaryContainer.withValues(
+                              alpha: 0.5,
+                            ),
+                            fg: colors.onSecondaryContainer,
                           ),
-                          onPressed: widget.onOpenSubCapabilityLinks == null
-                              ? null
-                              : () {
-                                  Navigator.of(context).pop();
-                                  widget.onOpenSubCapabilityLinks!(
-                                    ownerSub,
-                                    CapabilityLinksTab.businessRules,
-                                  );
-                                },
-                        ),
-                    ],
-                  ),
+                        if (!isLight) ...[
+                          for (final loc in opt.promotedLocations.take(2))
+                            _badge(
+                              context,
+                              'Design : ${loc.label}',
+                              bg: promotedColor.withValues(alpha: 0.1),
+                              fg: promotedColor,
+                            ),
+                          if (opt.promotedLocations.length > 2)
+                            _badge(
+                              context,
+                              '+${opt.promotedLocations.length - 2} contrat(s)',
+                              bg: promotedColor.withValues(alpha: 0.1),
+                              fg: promotedColor,
+                            ),
+                        ],
+                        if (isDirectL1)
+                          _badge(
+                            context,
+                            'Lien direct L1',
+                            bg: colors.tertiaryContainer.withValues(
+                              alpha: 0.55,
+                            ),
+                            fg: colors.onTertiaryContainer,
+                          ),
+                        for (final ownerSub in subOwners)
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            label: Text(
+                              'L2 · ${ownerSub.name}',
+                              style: theme.textTheme.labelSmall,
+                            ),
+                            onPressed: widget.onOpenSubCapabilityLinks == null
+                                ? null
+                                : () {
+                                    Navigator.of(context).pop();
+                                    widget.onOpenSubCapabilityLinks!(
+                                      ownerSub,
+                                      CapabilityLinksTab.businessRules,
+                                    );
+                                  },
+                          ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -872,12 +919,13 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isEditable = _isEditableIn(context);
     final query = _ucSearchCtrl.text.trim().toLowerCase();
     final subOwnersByUcId = _isAggregatedOverview
         ? _subOwnersByUseCaseId()
         : const <String, List<SystemSubCapability>>{};
 
-    final basePool = _isAggregatedOverview
+    final basePool = !isEditable
         ? _linksCatalog.useCases
               .where((opt) => activeUseCaseIds.contains(opt.useCase.id))
               .toList()
@@ -892,7 +940,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
       if (_onlyCurrentServiceUseCases && !opt.matchesCurrentService) {
         return false;
       }
-      if (_isEditable &&
+      if (isEditable &&
           _onlyLinkedUseCases &&
           !_selectedUseCaseIds.contains(opt.useCase.id)) {
         return false;
@@ -935,7 +983,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
           ),
           onChanged: (_) => setState(() {}),
         ),
-        if (hasOtherServiceUcs || _isEditable)
+        if (hasOtherServiceUcs || isEditable)
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -959,7 +1007,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                       setState(() => _onlyCurrentServiceUseCases = true),
                 ),
               ],
-              if (_isEditable)
+              if (isEditable)
                 FilterChip(
                   key: const ValueKey('capability-links-uc-filter-linked-only'),
                   visualDensity: VisualDensity.compact,
@@ -979,6 +1027,8 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                       Text(
                         _isAggregatedOverview
                             ? 'Aucun Use Case lié sur les sous-fonctions (L2).'
+                            : !isEditable
+                            ? 'Aucun Use Case lié pour ce filtre.'
                             : basePool.isEmpty
                             ? 'Aucun Use Case Design déclaré sur le domaine « ${widget.domain.name} ».'
                             : _onlyLinkedUseCases && _selectedUseCaseIds.isEmpty
@@ -989,7 +1039,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                           color: colors.onSurfaceVariant,
                         ),
                       ),
-                      if (_isEditable &&
+                      if (isEditable &&
                           _onlyLinkedUseCases &&
                           basePool.isNotEmpty)
                         FilledButton.tonal(
@@ -1012,7 +1062,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                       _buildOrphanTile(
                         context,
                         label: 'Use Case introuvable ($orphanId)',
-                        onRemove: _isEditable
+                        onRemove: isEditable
                             ? () => setState(
                                 () => _selectedUseCaseIds.remove(orphanId),
                               )
@@ -1022,6 +1072,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                       _buildUseCaseRow(
                         context,
                         opt,
+                        isEditable: isEditable,
                         isSelected: _selectedUseCaseIds.contains(
                           opt.useCase.id,
                         ),
@@ -1044,12 +1095,14 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
   Widget _buildUseCaseRow(
     BuildContext context,
     CapabilityUseCaseOption opt, {
+    required bool isEditable,
     required bool isSelected,
     required List<SystemSubCapability> subOwners,
     required bool isDirectL1,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isLight = _infoLevel(context).isLight;
     final uc = opt.useCase;
     final cqrsColor = uc.cqrsType == UseCaseCqrsType.command
         ? colors.primary
@@ -1060,12 +1113,12 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: isSelected && _isEditable
+        color: isSelected && isEditable
             ? colors.primaryContainer.withValues(alpha: 0.25)
             : colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isSelected && _isEditable
+          color: isSelected && isEditable
               ? colors.primary.withValues(alpha: 0.5)
               : colors.outlineVariant.withValues(alpha: 0.6),
         ),
@@ -1074,7 +1127,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
         children: [
-          if (_isEditable)
+          if (isEditable)
             Checkbox(
               key: ValueKey('capability-links-uc-check-${uc.id}'),
               visualDensity: VisualDensity.compact,
@@ -1089,7 +1142,7 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
             ),
           Expanded(
             child: InkWell(
-              onTap: _isEditable
+              onTap: isEditable
                   ? () => setState(() {
                       if (isSelected) {
                         _selectedUseCaseIds.remove(uc.id);
@@ -1116,20 +1169,22 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                           mono: true,
                           bold: true,
                         ),
-                      _badge(
-                        context,
-                        uc.cqrsType.label,
-                        bg: cqrsColor.withValues(alpha: 0.14),
-                        fg: cqrsColor,
-                        bold: true,
-                      ),
+                      if (!isLight)
+                        _badge(
+                          context,
+                          uc.cqrsType.label,
+                          bg: cqrsColor.withValues(alpha: 0.14),
+                          fg: cqrsColor,
+                          bold: true,
+                        ),
                       Text(
                         uc.title.trim().isNotEmpty ? uc.title : uc.name,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (uc.title.trim().isNotEmpty &&
+                      if (!isLight &&
+                          uc.title.trim().isNotEmpty &&
                           uc.name.trim().isNotEmpty &&
                           uc.title.trim() != uc.name.trim())
                         _badge(
@@ -1152,51 +1207,56 @@ class _CapabilityLinksDialogState extends State<CapabilityLinksDialog>
                         color: colors.onSurfaceVariant,
                       ),
                     ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      if (uc.boundedContext.trim().isNotEmpty)
-                        _badge(
-                          context,
-                          uc.boundedContext,
-                          bg: colors.secondaryContainer.withValues(alpha: 0.5),
-                          fg: colors.onSecondaryContainer,
-                        ),
-                      if (opt.serviceName.isNotEmpty)
-                        _badge(
-                          context,
-                          opt.serviceName,
-                          bg: colors.surfaceContainerHighest,
-                          fg: colors.onSurfaceVariant,
-                        ),
-                      if (isDirectL1)
-                        _badge(
-                          context,
-                          'Lien direct L1',
-                          bg: colors.tertiaryContainer.withValues(alpha: 0.55),
-                          fg: colors.onTertiaryContainer,
-                        ),
-                      for (final ownerSub in subOwners)
-                        ActionChip(
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          label: Text(
-                            'L2 · ${ownerSub.name}',
-                            style: theme.textTheme.labelSmall,
+                  if (!isLight || isDirectL1 || subOwners.isNotEmpty)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (!isLight && uc.boundedContext.trim().isNotEmpty)
+                          _badge(
+                            context,
+                            uc.boundedContext,
+                            bg: colors.secondaryContainer.withValues(
+                              alpha: 0.5,
+                            ),
+                            fg: colors.onSecondaryContainer,
                           ),
-                          onPressed: widget.onOpenSubCapabilityLinks == null
-                              ? null
-                              : () {
-                                  Navigator.of(context).pop();
-                                  widget.onOpenSubCapabilityLinks!(
-                                    ownerSub,
-                                    CapabilityLinksTab.useCases,
-                                  );
-                                },
-                        ),
-                    ],
-                  ),
+                        if (!isLight && opt.serviceName.isNotEmpty)
+                          _badge(
+                            context,
+                            opt.serviceName,
+                            bg: colors.surfaceContainerHighest,
+                            fg: colors.onSurfaceVariant,
+                          ),
+                        if (isDirectL1)
+                          _badge(
+                            context,
+                            'Lien direct L1',
+                            bg: colors.tertiaryContainer.withValues(
+                              alpha: 0.55,
+                            ),
+                            fg: colors.onTertiaryContainer,
+                          ),
+                        for (final ownerSub in subOwners)
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            label: Text(
+                              'L2 · ${ownerSub.name}',
+                              style: theme.textTheme.labelSmall,
+                            ),
+                            onPressed: widget.onOpenSubCapabilityLinks == null
+                                ? null
+                                : () {
+                                    Navigator.of(context).pop();
+                                    widget.onOpenSubCapabilityLinks!(
+                                      ownerSub,
+                                      CapabilityLinksTab.useCases,
+                                    );
+                                  },
+                          ),
+                      ],
+                    ),
                 ],
               ),
             ),

@@ -14,6 +14,8 @@ import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/ux/ux_forge_spec.dart';
+import '../services/context_map_coherence_analyzer.dart';
+import '../services/context_map_moderation_tracker.dart';
 import '../services/glossary_governance_analyzer.dart';
 import 'design/design_domain_breadcrumb.dart';
 import 'quote_illustrations.dart';
@@ -283,28 +285,8 @@ class DesignLinksView extends StatefulWidget {
           },
         ),
         DesignLinkItem(
-          id: 'systems_services',
-          label: 'Applicatifs',
-          icon: Icons.apps_rounded,
-          subtitle: 'Application Components & Fonctions applicatives',
-          roles: <SpecForgeRole>{
-            SpecForgeRole.product,
-            SpecForgeRole.architect,
-            SpecForgeRole.dev,
-          },
-        ),
-        DesignLinkItem(
-          id: 'architecture_decisions',
-          label: 'Décisions d’architecture (ADR)',
-          icon: Icons.gavel_rounded,
-          subtitle: 'Registre MADR · Transverse & domaines applicatifs',
-          tooltip:
-              'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine applicatif)',
-          roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
-        ),
-        DesignLinkItem(
           id: 'context_map',
-          label: 'Urbanisme & Cartographie SI',
+          label: 'Urbanisation & Context Map',
           icon: Icons.account_tree_rounded,
           subtitle: 'Capability Map, Bounded Contexts, Relations DDD & C4',
           tooltip:
@@ -316,8 +298,19 @@ class DesignLinksView extends StatefulWidget {
           },
         ),
         DesignLinkItem(
+          id: 'systems_services',
+          label: 'Applicatifs',
+          icon: Icons.apps_rounded,
+          subtitle: 'Application Components & Fonctions applicatives',
+          roles: <SpecForgeRole>{
+            SpecForgeRole.product,
+            SpecForgeRole.architect,
+            SpecForgeRole.dev,
+          },
+        ),
+        DesignLinkItem(
           id: 'architecture_plan',
-          label: 'Plan',
+          label: 'Plan interactif du SI',
           icon: Icons.layers_rounded,
           subtitle: 'Vue IcePanel en poupées russes · Domaines, BC, Apps & Modèles',
           tooltip:
@@ -327,6 +320,15 @@ class DesignLinksView extends StatefulWidget {
             SpecForgeRole.product,
             SpecForgeRole.dev,
           },
+        ),
+        DesignLinkItem(
+          id: 'architecture_decisions',
+          label: 'Décisions d’architecture (ADR)',
+          icon: Icons.gavel_rounded,
+          subtitle: 'Registre MADR · Transverse & domaines applicatifs',
+          tooltip:
+              'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine applicatif)',
+          roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
         ),
       ],
     ),
@@ -712,6 +714,7 @@ class DesignLinksView extends StatefulWidget {
           (s) =>
               s.kind == DomainSystemKind.microservice ||
               s.kind == DomainSystemKind.monolith ||
+              s.kind == DomainSystemKind.worker ||
               s.kind.isExternal,
         )
         .length;
@@ -805,31 +808,69 @@ class DesignLinksView extends StatefulWidget {
     }
     final sharedVosCount = catalog?.sharedValueObjects.length ?? 0;
 
+    final bcCount = catalog?.boundedContexts.length ?? 0;
+    final dddRelCount = catalog?.contextMapRelations.length ?? 0;
+    final entCapCount = catalog?.enterpriseCapabilities.length ?? 0;
+    final c4Count = catalog?.c4Architecture.containers.length ?? 0;
+    final orphanInternalAppsCount = catalog == null || bcCount == 0
+        ? 0
+        : catalog.microservices
+              .where(
+                (s) =>
+                    s.isActive &&
+                    !s.kind.isExternal &&
+                    catalog.boundedContextsForService(s.id).isEmpty,
+              )
+              .length;
+    final auditIssues = catalog == null
+        ? const <ContextMapCoherenceIssue>[]
+        : ContextMapCoherenceAnalyzer.analyze(catalog);
+    final auditAlertsCount = auditIssues
+        .where((i) => i.severity != ContextMapIssueSeverity.info)
+        .length;
+    final pendingUrbanModerationCount = catalog == null
+        ? 0
+        : ContextMapModerationTracker.pruneToExisting(
+            catalog,
+          ).pendingCountForKinds(ContextMapModerationTracker.allWizardKinds);
+    final overdueAdrs =
+        adrCatalog?.records.where((r) => r.isReviewOverdue()).length ?? 0;
+
     final domainSubtitle = domainsCount > 0
         ? '$domainsCount domaine(s) applicatif(s) · $envsCount env. · $appsCount app.'
         : 'Domaines applicatifs, env., applicatifs & secrets';
 
     final systemsSubtitle = appsCount > 0
-        ? (extAppsCount > 0
-              ? '$appsCount applicatif(s) · $extAppsCount ext./OSS'
-              : '$appsCount applicatif(s) recensé(s)')
+        ? (extAppsCount == 0 && orphanInternalAppsCount == 0
+              ? '$appsCount applicatif(s) recensé(s)'
+              : [
+                  '$appsCount applicatif(s)',
+                  if (extAppsCount > 0) '$extAppsCount ext./OSS',
+                  if (orphanInternalAppsCount > 0)
+                    '$orphanInternalAppsCount non rattaché(s)',
+                ].join(' · '))
         : 'Fronts, BFF, services & apps externes';
 
     final adrSubtitle = totalAdrs > 0
-        ? (acceptedAdrs > 0
-              ? '$totalAdrs ADR · $acceptedAdrs accepté(s)'
-              : (proposedAdrs > 0
-                    ? '$totalAdrs ADR · $proposedAdrs proposé(s)'
-                    : '$totalAdrs ADR enregistré(s)'))
+        ? [
+            '$totalAdrs ADR',
+            if (acceptedAdrs > 0) '$acceptedAdrs accepté(s)',
+            if (proposedAdrs > 0) '$proposedAdrs proposé(s)',
+            if (overdueAdrs > 0) '$overdueAdrs à réviser',
+          ].join(' · ')
         : 'Registre MADR · Transverse & domaines applicatifs';
 
-    final bcCount = catalog?.boundedContexts.length ?? 0;
-    final dddRelCount = catalog?.contextMapRelations.length ?? 0;
-    final entCapCount = catalog?.enterpriseCapabilities.length ?? 0;
-    final c4Count = catalog?.c4Architecture.containers.length ?? 0;
-    final contextMapSubtitle =
-        (bcCount + dddRelCount + entCapCount + c4Count) > 0
-        ? '$bcCount BC · $dddRelCount rel. DDD · $entCapCount cap. · $c4Count C4'
+    final contextMapBaseParts = <String>[
+      if (entCapCount > 0) '$entCapCount cap.',
+      if (bcCount > 0) '$bcCount BC',
+      if (dddRelCount > 0) '$dddRelCount rel. DDD',
+      if (c4Count > 0) '$c4Count C4',
+      if (auditAlertsCount > 0) '$auditAlertsCount alerte(s)',
+      if (pendingUrbanModerationCount > 0)
+        '$pendingUrbanModerationCount à modérer',
+    ];
+    final contextMapSubtitle = contextMapBaseParts.isNotEmpty
+        ? contextMapBaseParts.join(' · ')
         : 'Capability Map, Bounded Contexts, Relations DDD & C4';
     final planSubtitle = (domainsCount + bcCount + appsCount) > 0
         ? '$domainsCount dom. · $bcCount BC · $appsCount app. · Poupées russes'
@@ -1055,33 +1096,12 @@ class DesignLinksView extends StatefulWidget {
             },
           ),
           DesignLinkItem(
-            id: 'systems_services',
-            label: 'Applicatifs',
-            icon: Icons.apps_rounded,
-            subtitle: systemsSubtitle,
-            roles: const <SpecForgeRole>{
-              SpecForgeRole.product,
-              SpecForgeRole.architect,
-              SpecForgeRole.dev,
-            },
-          ),
-          DesignLinkItem(
-            id: 'architecture_decisions',
-            label: 'Décisions d’architecture (ADR)',
-            icon: Icons.gavel_rounded,
-            subtitle: adrSubtitle,
-            tooltip:
-                'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine applicatif)',
-            roles: const <SpecForgeRole>{
-              SpecForgeRole.architect,
-              SpecForgeRole.dev,
-            },
-          ),
-          DesignLinkItem(
             id: 'context_map',
-            label: 'Urbanisme & Cartographie SI',
+            label: 'Urbanisation & Context Map',
             icon: Icons.account_tree_rounded,
             subtitle: contextMapSubtitle,
+            highlightSubtitle:
+                auditAlertsCount > 0 || pendingUrbanModerationCount > 0,
             tooltip:
                 'Cartographier Capability Map → Bounded Contexts (Owner Team, Core/Supporting/Generic, APIs, Events) → Context Map (Relations DDD & Dépendances) → Modèle C4',
             roles: const <SpecForgeRole>{
@@ -1091,8 +1111,20 @@ class DesignLinksView extends StatefulWidget {
             },
           ),
           DesignLinkItem(
+            id: 'systems_services',
+            label: 'Applicatifs',
+            icon: Icons.apps_rounded,
+            subtitle: systemsSubtitle,
+            highlightSubtitle: orphanInternalAppsCount > 0,
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+              SpecForgeRole.dev,
+            },
+          ),
+          DesignLinkItem(
             id: 'architecture_plan',
-            label: 'Plan',
+            label: 'Plan interactif du SI',
             icon: Icons.layers_rounded,
             subtitle: planSubtitle,
             tooltip:
@@ -1100,6 +1132,19 @@ class DesignLinksView extends StatefulWidget {
             roles: const <SpecForgeRole>{
               SpecForgeRole.architect,
               SpecForgeRole.product,
+              SpecForgeRole.dev,
+            },
+          ),
+          DesignLinkItem(
+            id: 'architecture_decisions',
+            label: 'Décisions d’architecture (ADR)',
+            icon: Icons.gavel_rounded,
+            subtitle: adrSubtitle,
+            highlightSubtitle: overdueAdrs > 0,
+            tooltip:
+                'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine applicatif)',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.architect,
               SpecForgeRole.dev,
             },
           ),

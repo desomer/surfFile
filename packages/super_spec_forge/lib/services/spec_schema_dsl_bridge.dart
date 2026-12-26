@@ -61,6 +61,7 @@ abstract final class SpecSchemaDslBridge {
         _enrichRootNode(
           root,
           objectsByTech[root.name],
+          project: project,
           objectsById: objectsById,
           objectsByTech: objectsByTech,
           valueObjects: valueObjects,
@@ -148,6 +149,7 @@ abstract final class SpecSchemaDslBridge {
         name: prev?.name ?? root.name,
         technicalName: root.name,
         repositoryAlias: prev?.repositoryAlias,
+        extendsObjectId: prev?.extendsObjectId,
         description: prev?.description ?? '',
         aggregateRoot: prev?.aggregateRoot ?? true,
         attributes: attrs,
@@ -164,11 +166,17 @@ abstract final class SpecSchemaDslBridge {
   /// Parse et applique une source YAML « JSON Schemas Light » sur un unique modèle
   /// de domaine [current], en résolvant les références vers [referenceTargets]
   /// (`entryId -> technicalName`) et les Value Objects [valueObjects].
+  ///
+  /// Lorsque [inheritedAttributes] est fourni (attributs hérités d'un parent via
+  /// `extends`), les champs strictement identiques à un attribut hérité qui
+  /// n'étaient pas déjà propres à [current] ne sont pas recopiés en dur sur
+  /// l'enfant.
   static BusinessObjectSpec applySingleObjectYamlSource(
     String yaml, {
     required BusinessObjectSpec current,
     required Map<String, String> referenceTargets,
     List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
+    List<BusinessAttribute> inheritedAttributes = const <BusinessAttribute>[],
   }) {
     final externalTypes = <String>{
       ...referenceTargets.values,
@@ -207,46 +215,120 @@ abstract final class SpecSchemaDslBridge {
           technicalName: techName,
         ),
     ];
+    final currentWithInherited = inheritedAttributes.isEmpty
+        ? current
+        : current.copyWith(
+            attributes: <BusinessAttribute>[
+              for (final attr in inheritedAttributes)
+                if (!current.attributes.any(
+                  (own) => own.name.toLowerCase() == attr.name.toLowerCase(),
+                ))
+                  attr,
+              ...current.attributes,
+            ],
+          );
     final parsed = fromYamlLight(
       yaml,
-      existing: <BusinessObjectSpec>[current, ...stubs],
+      existing: <BusinessObjectSpec>[currentWithInherited, ...stubs],
       externalTypes: externalTypes,
       valueObjects: valueObjects,
     );
-    final updated = current.copyWith(attributes: parsed.single.attributes);
+    var nextAttributes = parsed.single.attributes;
+    if (inheritedAttributes.isNotEmpty) {
+      final ownNames = <String>{
+        for (final a in current.attributes) a.name.toLowerCase(),
+      };
+      final inheritedByName = <String, BusinessAttribute>{
+        for (final a in inheritedAttributes) a.name.toLowerCase(): a,
+      };
+      nextAttributes = [
+        for (final attr in nextAttributes)
+          if (ownNames.contains(attr.name.toLowerCase()) ||
+              !_sameAttributeSignature(
+                attr,
+                inheritedByName[attr.name.toLowerCase()],
+              ))
+            attr,
+      ];
+    }
+    final updated = current.copyWith(attributes: nextAttributes);
     updated.validate();
     return updated;
+  }
+
+  static bool _sameAttributeSignature(
+    BusinessAttribute a,
+    BusinessAttribute? b,
+  ) {
+    if (b == null) return false;
+    if (a.name.toLowerCase() != b.name.toLowerCase() ||
+        a.type != b.type ||
+        a.required != b.required ||
+        a.nullable != b.nullable ||
+        a.isArray != b.isArray ||
+        a.referenceObjectId.toLowerCase() != b.referenceObjectId.toLowerCase() ||
+        a.valueObjectId.toLowerCase() != b.valueObjectId.toLowerCase() ||
+        a.enumValues.length != b.enumValues.length ||
+        a.children.length != b.children.length) {
+      return false;
+    }
+    for (var i = 0; i < a.enumValues.length; i++) {
+      if (a.enumValues[i] != b.enumValues[i]) return false;
+    }
+    for (var i = 0; i < a.children.length; i++) {
+      if (!_sameAttributeSignature(a.children[i], b.children[i])) return false;
+    }
+    return true;
   }
 
   static Map<String, Object?> _enrichRootNode(
     JsonNode root,
     BusinessObjectSpec? obj, {
+    required SpecForgeProject project,
     required Map<String, BusinessObjectSpec> objectsById,
     required Map<String, BusinessObjectSpec> objectsByTech,
     List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
   }) {
     final base = root.toJson();
-    final attrByName = <String, BusinessAttribute>{
+    final effectiveAttrs = obj != null
+        ? SpecSuperDesignerExporter.resolveEffectiveAttributes(project, obj)
+        : const <BusinessAttribute>[];
+    final effectiveRels = obj != null
+        ? SpecSuperDesignerExporter.resolveEffectiveRelations(
+            project,
+            obj,
+            excludedAttributeNames: {for (final a in effectiveAttrs) a.name},
+          )
+        : const <BusinessRelation>[];
+    final ownAttrNames = <String>{
       if (obj != null)
-        for (final a in obj.attributes) a.name: a,
+        for (final a in obj.attributes) a.name.toLowerCase(),
+    };
+    final attrByName = <String, BusinessAttribute>{
+      for (final a in effectiveAttrs) a.name: a,
     };
     final relByName = <String, BusinessRelation>{
-      if (obj != null)
-        for (final r in obj.relations) r.name: r,
+      for (final r in effectiveRels) r.name: r,
     };
+    final totalEffectiveCount = effectiveAttrs.fold<int>(
+      0,
+      (sum, attr) => sum + attr.totalAttributeCount,
+    );
 
     base['objectId'] = obj?.id ?? '';
     base['isRootObject'] = true;
     base['displayName'] =
         obj != null ? '${obj.name} (${obj.technicalName})' : root.name;
     base['businessName'] = obj?.name ?? root.name;
-    base['totalAttributes'] = obj?.totalAttributeCount ?? root.children.length;
+    base['totalAttributes'] = obj != null
+        ? totalEffectiveCount
+        : root.children.length;
     base['maxAttributes'] = BusinessObjectSpec.maxAttributesPerObject;
     base['displayType'] = obj != null
-        ? '${obj.totalAttributeCount}/${BusinessObjectSpec.maxAttributesPerObject} attr.'
+        ? '$totalEffectiveCount/${BusinessObjectSpec.maxAttributesPerObject} attr.'
         : 'Objet';
     base['businessType'] = obj != null
-        ? '${obj.totalAttributeCount} champ${obj.totalAttributeCount > 1 ? 's' : ''}'
+        ? '$totalEffectiveCount champ${totalEffectiveCount > 1 ? 's' : ''}'
         : 'Objet';
     base['attributePath'] = const <String>[];
     base['children'] = [
@@ -257,6 +339,9 @@ abstract final class SpecSchemaDslBridge {
           attr: attrByName[root.children[i].name],
           rel: relByName[root.children[i].name],
           pathIds: const <String>[],
+          isInherited:
+              attrByName.containsKey(root.children[i].name) &&
+              !ownAttrNames.contains(root.children[i].name.toLowerCase()),
           objectsById: objectsById,
           objectsByTech: objectsByTech,
           valueObjects: valueObjects,
@@ -272,12 +357,15 @@ abstract final class SpecSchemaDslBridge {
     required BusinessAttribute? attr,
     required BusinessRelation? rel,
     required List<String> pathIds,
+    bool isInherited = false,
     required Map<String, BusinessObjectSpec> objectsById,
     required Map<String, BusinessObjectSpec> objectsByTech,
     List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
   }) {
     final map = node.toJson();
-    final nextPath = attr != null ? [...pathIds, attr.id] : pathIds;
+    final nextPath = (!isInherited && attr != null)
+        ? [...pathIds, attr.id]
+        : const <String>[];
     final childByName = <String, BusinessAttribute>{
       if (attr != null)
         for (final c in attr.children) c.name: c,
@@ -331,6 +419,10 @@ abstract final class SpecSchemaDslBridge {
       }
     }
 
+    if (isInherited) {
+      typeLabel.write(' · hérité');
+    }
+
     final businessTypeLabel = _formatBusinessNodeType(
       node: node,
       attr: attr,
@@ -351,6 +443,7 @@ abstract final class SpecSchemaDslBridge {
     map['valueObjectId'] = matchedVo?.id ?? attr?.valueObjectId ?? '';
     map['hasConstraints'] = attr?.schemaConstraints.isNotEmpty ?? false;
     map['isRootObject'] = false;
+    map['isInherited'] = isInherited;
     map['isArray'] = isArray;
     map['isRequired'] = isRequired;
     map['isNullable'] = isNullable;
@@ -359,7 +452,9 @@ abstract final class SpecSchemaDslBridge {
     map['displayName'] = node.name;
     map['businessName'] = businessName;
     map['displayType'] = typeLabel.toString();
-    map['businessType'] = businessTypeLabel;
+    map['businessType'] = isInherited
+        ? '$businessTypeLabel · hérité'
+        : businessTypeLabel;
 
     if (node.children.isNotEmpty) {
       map['typeIcon'] = 'container';
@@ -371,6 +466,7 @@ abstract final class SpecSchemaDslBridge {
             attr: childByName[child.name],
             rel: null,
             pathIds: nextPath,
+            isInherited: isInherited,
             objectsById: objectsById,
             objectsByTech: objectsByTech,
             valueObjects: valueObjects,

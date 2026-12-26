@@ -30,17 +30,25 @@ String buildReverseEngineeringPrompt({
   List<String> existingCapabilities = const <String>[],
   List<String> existingBoundedContexts = const <String>[],
   List<String> existingSystems = const <String>[],
+  List<String> existingInitiatives = const <String>[],
+  List<String> existingFeatures = const <String>[],
+  List<String> existingBusinessRules = const <String>[],
   List<String> companyGlossaryTerms = const <String>[],
 }) {
   final normalizedOutputDir = normalizeReverseEngineeringOutputDirectory(
     outputDirectory,
   );
-  final hasExistingSiContext =
-      existingDomains.isNotEmpty ||
-      existingCapabilities.isNotEmpty ||
-      existingBoundedContexts.isNotEmpty ||
-      existingSystems.isNotEmpty ||
-      companyGlossaryTerms.isNotEmpty;
+  final providedExistingKeys = <String>[
+    if (existingDomains.isNotEmpty) '`existingDomains`',
+    if (existingCapabilities.isNotEmpty) '`existingCapabilities`',
+    if (existingBoundedContexts.isNotEmpty) '`existingBoundedContexts`',
+    if (existingSystems.isNotEmpty) '`existingSystems`',
+    if (existingInitiatives.isNotEmpty) '`existingInitiatives`',
+    if (existingFeatures.isNotEmpty) '`existingFeatures`',
+    if (existingBusinessRules.isNotEmpty) '`existingBusinessRules`',
+    if (companyGlossaryTerms.isNotEmpty) '`companyGlossaryTerms`',
+  ];
+  final hasExistingSiContext = providedExistingKeys.isNotEmpty;
   final request = const JsonEncoder.withIndent('  ').convert({
     'repository': repository.trim(),
     'revision': revision.trim(),
@@ -54,14 +62,24 @@ String buildReverseEngineeringPrompt({
     if (existingBoundedContexts.isNotEmpty)
       'existingBoundedContexts': existingBoundedContexts,
     if (existingSystems.isNotEmpty) 'existingSystems': existingSystems,
+    if (existingInitiatives.isNotEmpty)
+      'existingInitiatives': existingInitiatives,
+    if (existingFeatures.isNotEmpty) 'existingFeatures': existingFeatures,
+    if (existingBusinessRules.isNotEmpty)
+      'existingBusinessRules': existingBusinessRules,
     if (companyGlossaryTerms.isNotEmpty)
       'companyGlossaryTerms': companyGlossaryTerms,
   });
+  final providedKeysText = providedExistingKeys.isEmpty
+      ? ''
+      : (providedExistingKeys.length == 1
+            ? providedExistingKeys.single
+            : '${providedExistingKeys.sublist(0, providedExistingKeys.length - 1).join(', ')} et ${providedExistingKeys.last}');
   final existingContextGuidance = hasExistingSiContext
       ? '''
-Référentiel SI & Glossaire déjà présents dans SuperSpecForge :
-- Des `existingDomains`, `existingCapabilities`, `existingBoundedContexts`, `existingSystems` et/ou `companyGlossaryTerms` sont fournis ci-dessus.
-- **Réutilisation prioritaire (audit multi-dépôts / incrémental)** : lorsqu'un domaine, une Business Capability, un Bounded Context, un applicatif ou un terme métier observé dans le dépôt correspond à un élément déjà recensé, réutilise **exactement** son code/nom (et son vocabulaire canonique) afin d'éviter tout doublon lors de l'import non destructif.
+Référentiel SI, Projet & Glossaire déjà présents dans SuperSpecForge :
+- Les listes suivantes sont fournies ci-dessus : $providedKeysText.
+- **Réutilisation prioritaire (audit multi-dépôts / incrémental)** : lorsqu'un domaine, une Business Capability, un Bounded Context, un applicatif, une initiative, une feature, une règle de gestion (`code` existant) ou un terme métier observé dans le dépôt correspond à un élément déjà recensé, réutilise **exactement** son code/nom (et son vocabulaire canonique) afin d'éviter tout doublon ou renommage lors de l'import non destructif.
 - **Vérité du code avant tout** : ne force jamais un rattachement artificiel ; crée de nouveaux éléments si le dépôt porte réellement un périmètre distinct, et signale dans `openQuestions` toute divergence entre le référentiel existant et l'implémentation observée.
 '''
       : '';
@@ -93,15 +111,20 @@ si celui-ci est accessible. Une revision vide signifie : relever la branche et
 le commit effectivement inspectés, ainsi que la présence de modifications locales.
 includedPaths vide signifie tout le dépôt hors exclusions. Les listes de chemins
 sont séparées par des lignes ; les exclusions priment. Exclus toujours le dossier
-de sortie `$normalizedOutputDir/` du périmètre audité afin de ne jamais ré-auditer
-d'anciens artefacts générés. Si le dépôt ou une partie est inaccessible,
-signale-le explicitement : ne prétends jamais l'avoir inspecté.
+de sortie `$normalizedOutputDir/` **ainsi que `reverse-design-backend/`** du
+périmètre audité afin de ne jamais ré-auditer d'anciens artefacts générés ni
+prendre des exports Reverse Design Backend pour du code source. Si le dépôt ou
+une partie est inaccessible, signale-le explicitement : ne prétends jamais
+l'avoir inspecté.
 $existingContextGuidance
 
 ## Garde-fous
 - **Lecture seule sur le code source** : ne modifie aucun fichier du dépôt audité,
-  n'installe rien et n'exécute ni code du dépôt, ni scripts, ni migrations, ni
-  tests. Lis les tests existants comme preuves.
+  n'installe rien et n'exécute ni code du dépôt, ni migrations, ni tests. Lis
+  les tests existants comme preuves.
+- **Scripts de contrôle** : les scripts de contrôle (validation JSON, références
+  croisées, compteurs) sont autorisés uniquement dans un dossier temporaire hors
+  du dépôt ; ils n'exécutent jamais le code audité.
 - **Seule écriture autorisée** : créer ou mettre à jour les fichiers JSON d'audit
   uniquement dans `$normalizedOutputDir/`. Si ton environnement ne permet aucune
   écriture sur disque, signale-le explicitement dans `audit.summary` et restitue
@@ -159,7 +182,7 @@ $existingContextGuidance
      fonctionnalité ou sous-fonctionnalité interne **portée par un applicatif /
      microservice** (`systemId`, préfixe d'id `appfn-`), décomposable en
      `subFunctions[]`, qui **réalise** une ou plusieurs Business Capabilities
-     (`realizedCapabilityIds[]`).
+     (`realizedCapabilityIds[]`, acceptant soit un `id` de `index.json -> capabilities[]`, soit le `code` exact d'une capability de `existingCapabilities`).
    - **Use case / Commande / Flux Event Storming / Exigence BDD** = opérations
      unitaires qui vivent **à l'intérieur** d'une feature (une feature regroupe
      normalement plusieurs endpoints, plusieurs flux et plusieurs exigences).
@@ -261,11 +284,15 @@ $existingContextGuidance
     13. **Résultat attendu observable et vérifiable** : précise la valeur, le
         statut, l'ordre, le fichier ou le message métier exact ; jamais de
         jugement vague tel que « correctement » ou « rapidement » sans seuil.
-    14. **Couverture des états et erreurs** : pour chaque information affichée,
-        produis si étayé par le code le cas vide (`empty`), le cas nominal
-        (`nominal`) et le cas limite (`edge`) ; pour chaque geste, le succès
-        (`nominal`), chaque refus métier (`refusal`) et chaque erreur (`error`).
-        Ne fabrique aucun cas non prouvé : consigne les manques en `openQuestions`.
+    14. **Couverture des états, erreurs et règles micro** : pour chaque
+        information affichée, produis si étayé par le code le cas vide (`empty`),
+        le cas nominal (`nominal`) et le cas limite (`edge`) ; pour chaque geste,
+        le succès (`nominal`), chaque refus métier (`refusal`) et chaque erreur
+        (`error`). **Chaque règle micro (`level: "micro"`) doit être couverte
+        par au moins un scénario BDD** ; si une règle ne peut pas l'être
+        (comportement non testable ou manque de preuve), justifie-le
+        explicitement dans `openQuestions`. Ne fabrique aucun cas non prouvé :
+        consigne les manques en `openQuestions`.
     15. **Nom du scénario** : résume la situation en quelques mots, unique au
         sein de son exigence et stable (c'est le nom du test cible).
 
@@ -324,19 +351,27 @@ environnement le permet.
      d'étapes dans `$normalizedOutputDir/bdd/step-catalog.json` (réutilisation
      mot pour mot, paramètres typés), puis écrit chaque
      `$normalizedOutputDir/bdd/<slug-bc>.bdd.json` conforme aux 15 règles BDD ;
-   - **Vérificateur** : contrôle la présence et la validité JSON de tous les
-     fichiers sous `$normalizedOutputDir/`, toutes les références `*Id` / `*Ids`,
-     `stepCatalogId`, `glossaryTermIds`, l'unicité des identifiants, la
-     cohérence du `manifest` de `index.json`, **la séparation ArchiMate stricte**
-     entre `index.json -> capabilities[]` (Business Capabilities L1/L2 nominales,
-     1 à 3 par BC, zéro verbe d'action ni détail technique) et
-     `bounded-contexts/*.json -> applicationFunctions[]` (Application Functions
-     rattachées à un `systemId` et réalisant `realizedCapabilityIds`), **la
-     granularité des initiatives et features** (aucun mapping 1:1 endpoint =
-     feature, pas de paires symétriques scindées, pas de features squelettiques
-     ≤ 2 RG et 0 événement sans justification), **le respect strict des types et
-     l'absence des clés interdites listées ci-dessous**, l'absence de détails UI
-     dans le BDD, les preuves et la couverture.
+   - **Vérificateur (relecture indépendante face au code)** : confié en mode
+     `multiAgent` à un ou plusieurs sous-agents qui **n'ont pas rédigé** les
+     fichiers JSON audités (en mode `sequential`, une passe dédiée de relecture
+     critique joue ce rôle). Il contrôle la présence et la validité JSON de tous
+     les fichiers sous `$normalizedOutputDir/`, toutes les références `*Id` /
+     `*Ids`, `stepCatalogId`, `glossaryTermIds`, l'unicité globale des
+     identifiants et des codes `RG-*`, la cohérence du `manifest` de
+     `index.json`, **la séparation ArchiMate stricte** entre `index.json ->
+     capabilities[]` (Business Capabilities L1/L2 nominales, 1 à 3 par BC, zéro
+     verbe d'action ni détail technique) et `bounded-contexts/*.json ->
+     applicationFunctions[]` (Application Functions rattachées à un `systemId`
+     et réalisant `realizedCapabilityIds`), **la granularité des initiatives et
+     features** (aucun mapping 1:1 endpoint = feature, pas de paires symétriques
+     scindées, pas de features squelettiques ≤ 2 RG et 0 événement sans
+     justification), **le respect strict des types et l'absence des clés
+     interdites listées ci-dessous** (y compris `attributes` pur, préfixe
+     `targetAttributes` dans `technicalNames`, `systems[].code`, `featureIds`
+     des règles macro multi-contextes et couverture BDD de chaque règle micro),
+     l'absence de détails UI dans le BDD, ainsi que **les preuves, règles et
+     contradictions relues face au code source**. Chaque écart confirmé est
+     corrigé, puis les contrôles sont relancés avant conclusion.
 4. **Consolidation par le coordinateur** : fusionne et déduplique les résultats
    transverses, conserve les ids réservés, résout les références inter-contextes,
    vérifie le budget d'initiatives et de features par contexte (en fusionnant
@@ -350,8 +385,8 @@ environnement le permet.
 - **Règles de typage strictes & clés interdites (impératives pour TOUS les sous-agents)** :
   - `eventStormings[].flows[].steps[]` : **INTERDICTION absolue** du format « 1 post-it par étape » (`kind`, `type`, `label`, `order`, `refId`, `roleId`, `aggregateId`, `eventIds`, `ruleIds`, `domainEventId`). Chaque step est TOUJOURS un objet complet `{step (entier >= 1), command: {name, inputFields}, actor: {type, id} | null, aggregateObjectId, externalSystemId, triggeredByEventIds, emittedEventIds, businessRuleIds, noEventReason, openQuestionIds, assessment, evidenceIds}`. Ne mets jamais `command` ni `actor` sous forme de chaîne simple.
   - `domainEvents[].data` : **TOUJOURS un tableau `string[]`** de noms d'attributs métier (JAMAIS une phrase `string` ; place le texte explicatif dans `description`).
-  - `businessObjects[]` : utilise UNIQUEMENT `kind` (`"aggregateRoot"`, `"entity"` ou `"valueObject"`), `attributes` (`string[]`), `lifecycleStates` (`string[]`), `relations` (`[{targetObjectId, type, description}]`) et `invariants` (`string[]`). **Clés interdites** : `dddType`, `objectType`, `keyAttributes`, `states`, `relationships`. **Nommage obligatoire** : renseigne TOUJOURS `technicalNames` (`string[]`) avec les **vrais noms techniques anglais** des classes, entités, schémas ou tables observés dans le code en `PascalCase` (ex. `["Sale"]`, `["EnhancementOrder"]`, `["AfterSalesOfOrder"]`, **JAMAIS** traduits en français) ; mets uniquement le libellé métier français propre dans `name` (**JAMAIS** de libellé hybride avec le nom anglais entre parenthèses comme `"Vente / Commande (Sale)"`).
-  - `businessRules[]` et `macroBusinessRules[]` : `"title"` est **OBLIGATOIRE** sur chaque règle et doit être un titre métier lisible en français de **6 à 20 mots** résumant clairement la règle (**JAMAIS** vide, **JAMAIS** égal à `id` ou `code`, ni un slug technique comme `rg-fab-08`). `targetObjectIds` doit être non vide (sinon consigne la règle candidate dans `openQuestions`) et `targetAttributes` (`Objet.attribut`) doit être renseigné dès qu'un champ précis est vérifié dans le code.
+  - `businessObjects[]` : utilise UNIQUEMENT `kind` (`"aggregateRoot"`, `"entity"` ou `"valueObject"`), `attributes` (`string[]`), `lifecycleStates` (`string[]`), `relations` (`[{targetObjectId, type, description}]`) et `invariants` (`string[]`). **Clés interdites** : `dddType`, `objectType`, `keyAttributes`, `states`, `relationships`. **Format strict de `attributes`** : uniquement le nom technique brut de chaque attribut (ex. `"type"`, `"identity.email"`, `"orderId"` — **JAMAIS** de type, d'énumération ou de texte explicatif comme `"type : INDIVIDUAL ou ORGANISATION"` ; place les valeurs possibles et contraintes dans `description` ou `invariants`). **Nommage obligatoire** : renseigne TOUJOURS `technicalNames` (`string[]`) avec les **vrais noms techniques anglais** des classes, entités, schémas ou tables observés dans le code en `PascalCase` (ex. `["Sale"]`, `["EnhancementOrder"]`, `["AfterSalesOfOrder"]`, **JAMAIS** traduits en français) ; mets uniquement le libellé métier français propre dans `name` (**JAMAIS** de libellé hybride avec le nom anglais entre parenthèses comme `"Vente / Commande (Sale)"`).
+  - `businessRules[]` et `macroBusinessRules[]` : `"title"` est **OBLIGATOIRE** sur chaque règle et doit être un titre métier lisible en français de **6 à 20 mots** résumant clairement la règle (**JAMAIS** vide, **JAMAIS** égal à `id` ou `code`, ni un slug technique comme `rg-fab-08`). `code` est **unique dans tout le dépôt** : `RG-M-NNN` pour les règles macro, `RG-<CONTEXTE>-NNN` pour les règles micro (ex. `RG-M-001`, `RG-ORD-001`) ; ne renumérote jamais par feature et reprends les codes déjà fournis dans `existingBusinessRules` lorsqu'une règle existe déjà. Pour une règle macro présente dans plusieurs contextes, utilise exactement les mêmes `id`, `code` et `title` partout, et ne liste dans `featureIds` de chaque `bounded-contexts/<slug-bc>.json` que les features du contexte réellement concernées. `targetObjectIds` doit être non vide (sinon consigne la règle candidate dans `openQuestions`) et `targetAttributes` utilise strictement le format `Objet.attribut`, où `Objet` figure dans les `technicalNames` d'un objet présent dans `targetObjectIds`.
   - `openQuestions[]` : renseigne `question`, `impact`, `context`, `relatedIds` et `evidenceIds`.
 - Un sous-agent ne modifie jamais le code source du dépôt, n'invente aucune
   preuve et n'écrit que les fichiers JSON de son périmètre sous
@@ -387,10 +422,11 @@ français ; conserve les noms techniques exacts du code.
   Les éléments d'exemple ci-dessous sont ILLUSTRATIFS : remplace-les par les
   seuls résultats de ton inspection.
 - Les `id` sont des chaînes uniques, stables et déterministes en kebab-case :
-  préfixes `dom-`, `bc-`, `sys-`, `init-`, `feat-`, `persona-`, `role-`, `cap-`,
-  `appfn-`, `obj-`, `rg-`, `evt-`, `es-`, `flow-`, `ev-`, `q-`, `api-`, `rel-`,
-  `dep-`, `c4-`, `c4rel-`, `ccflow-`, `term-`, `step-`, `req-`, `scn-`. Conserve
-  les mêmes `id` d'un fichier à l'autre et lors d'une reprise.
+  préfixes `dom-`, `bc-`, `sys-`, `init-`, `feat-`, `persona-`, `role-`,
+  `actor-`, `cap-`, `appfn-`, `obj-`, `rg-`, `evt-`, `es-`, `flow-`, `ev-`,
+  `q-`, `api-`, `rel-`, `dep-`, `c4-`, `c4rel-`, `ccflow-`, `xref-`, `term-`,
+  `step-`, `bdd-cap-`, `req-`, `scn-`. Conserve les mêmes `id` d'un fichier à
+  l'autre et lors d'une reprise.
 - Toutes les références `*Id` / `*Ids` doivent résoudre un `id` existant du bon
   tableau (notamment `boundedContextId`, `emittedEventIds`, `triggeredByEventIds`,
   `aggregateObjectId`, `externalSystemId`, `businessRuleIds`, `featureIds`,
@@ -409,9 +445,14 @@ français ; conserve les noms techniques exacts du code.
 - `audit.status` vaut `"complete"`, `"partial"` ou `"blocked"`. `"complete"`
   signifie couverture du périmètre demandé, pas absence de questions.
   `audit.executionMode` vaut `"multiAgent"` ou `"sequential"`.
-- `systems.kind` vaut `"externalApp"`, `"openSourceTool"`, `"webFront"`,
-  `"mobileApp"`, `"bff"`, `"microservice"`, `"monolith"` ou `null`.
-  Pour les systèmes externes (`externalApp`) et outils open-source (`openSourceTool`),
+- `coverage[].status` vaut `"inspected"`, `"partial"`, `"notInspected"` ou
+  `"excluded"`.
+- `systems[]` porte toujours un champ `code` stable en kebab-case (repris
+  exactement de `existingSystems` lorsqu'il existe). `systems[].kind` vaut
+  `"webFront"`, `"mobileApp"`, `"bff"`, `"microservice"`, `"monolith"`, `"worker"`,
+  `"dataStore"`, `"messaging"`, `"externalApp"`, `"openSourceTool"` ou `null`.
+  Pour les systèmes externes (`externalApp`), bases de données/stockages (`dataStore`),
+  brokers/bus (`messaging`) et outils open-source (`openSourceTool`),
   utilise toujours un **nom produit canonique** (ex. `Google Pub/Sub`, `Google Cloud Storage`,
   `MongoDB`, `Stripe`, `Salesforce`) et un `id`/`code` stable plutôt qu’un nom de classe
   adapter interne (`GcpPubSub`, `GcpBucket`), et réutilise `existingSystems` lorsqu’ils existent.
@@ -559,11 +600,16 @@ $_bddContextExample
    fichier `bounded-contexts/<slug-bc>.json` ET son fichier `bdd/<slug-bc>.bdd.json`,
    et que `bdd/glossary.json` + `bdd/step-catalog.json` existent et sont cohérents.
 3. Vérifie l'unicité et la résolution de tous les identifiants (`*Id`, `*Ids`,
-   `stepCatalogId`, `glossaryTermIds`) et l'exactitude des compteurs `manifest`.
+   `stepCatalogId`, `glossaryTermIds`), l'unicité globale des codes `RG-M-NNN` /
+   `RG-<CONTEXTE>-NNN`, la cohérence de `systems[].code`, `attributes` (noms
+   techniques purs), `targetAttributes` (`Objet.attribut` présent dans
+   `technicalNames`) et l'exactitude des compteurs `manifest`.
 4. Vérifie que les exigences et scénarios BDD ne contiennent **aucun détail UI**
    (bouton, menu, écran, couleur), aucun jugement vague (« correctement »), une
-   seule action/fait par étape, des données explicites et une réutilisation
-   effective du catalogue d'étapes.
+   seule exigence par comportement, une seule action/fait par étape, des données
+   explicites, une réutilisation effective du catalogue d'étapes, et que chaque
+   règle micro est couverte par au moins un scénario (sinon justifiée dans
+   `openQuestions`).
 5. Vérifie la **granularité des initiatives et features** (2 à 6 initiatives
    globales, 2 à 6 features par Bounded Context sauf justification explicite dans
    `audit.summary`, aucun mapping 1:1 endpoint = feature, regroupement des CRUD,
@@ -608,7 +654,7 @@ const _indexOutputExample = r'''{
           "eventStormingFlows": 1,
           "applicationFunctions": 1,
           "capabilities": 2,
-          "requirements": 1,
+          "requirements": 2,
           "scenarios": 2,
           "openQuestions": 1
         }
@@ -623,7 +669,7 @@ const _indexOutputExample = r'''{
           "slug": "gestion-commandes",
           "path": "bdd/gestion-commandes.bdd.json",
           "capabilitiesCount": 1,
-          "requirementsCount": 1,
+          "requirementsCount": 2,
           "scenariosCount": 2
         }
       ]
@@ -649,7 +695,7 @@ const _indexOutputExample = r'''{
     ]
   },
   "systems": [
-    {"id":"sys-order-api","domainIds":["dom-orders"],"name":"API Commandes","kind":"microservice","description":"Responsabilité vérifiée","assessment":"observed","evidenceIds":["ev-order-submit"]}
+    {"id":"sys-order-api","code":"api-orders","domainIds":["dom-orders"],"name":"API Commandes","kind":"microservice","description":"Responsabilité vérifiée","assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "initiatives": [
     {"id":"init-ordering","name":"Prise de commande","description":"Objectif produit reconstruit à partir des parcours","domainIds":["dom-orders"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
@@ -665,7 +711,7 @@ const _indexOutputExample = r'''{
     {"id":"role-buyer","name":"Acheteur authentifié","description":"Périmètre de l'habilitation","permissions":["Soumettre sa propre commande"],"assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "macroBusinessRules": [
-    {"id":"rg-order-ownership","code":"RG-001","title":"Réserver les actions de commande à leur propriétaire","level":"macro","category":"permission","description":"Politique transverse à confirmer sur tous les parcours","boundedContextIds":["bc-ordering"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
+    {"id":"rg-order-ownership","code":"RG-M-001","title":"Réserver les actions de commande à leur propriétaire","level":"macro","category":"permission","description":"Politique transverse à confirmer sur tous les parcours","boundedContextIds":["bc-ordering"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
   ],
   "crossContextFlows": [],
   "evidence": [
@@ -700,7 +746,7 @@ const _contextOutputExample = r'''{
     {"id":"bc-ordering","slug":"gestion-commandes","domainIds":["dom-orders"],"name":"Gestion des commandes","description":"Frontière métier","ownerTeam":null,"strategicType":"core","systemIds":["sys-order-api"],"capabilityIds":["cap-ordering"],"exposedApis":[{"id":"api-orders-submit","name":"Soumission commande","protocol":"REST","endpoint":"POST /api/v1/orders","systemId":"sys-order-api","assessment":"observed","evidenceIds":["ev-order-submit"]}],"publishedEventIds":["evt-order-submitted"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
   ],
   "systems": [
-    {"id":"sys-order-api","domainIds":["dom-orders"],"name":"API Commandes","kind":"microservice","description":"Responsabilité vérifiée","assessment":"observed","evidenceIds":["ev-order-submit"]}
+    {"id":"sys-order-api","code":"api-orders","domainIds":["dom-orders"],"name":"API Commandes","kind":"microservice","description":"Responsabilité vérifiée","assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "initiatives": [
     {"id":"init-ordering","name":"Prise de commande","description":"Objectif produit","domainIds":["dom-orders"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
@@ -733,8 +779,8 @@ const _contextOutputExample = r'''{
     {"id":"obj-order","name":"Commande","technicalNames":["Order"],"kind":"aggregateRoot","description":"Objet métier et regroupements justifiés","domainIds":["dom-orders"],"attributes":["orderId","ownerId","status","submittedAt"],"lifecycleStates":["brouillon","soumise"],"relations":[],"invariants":["Une commande soumise ne peut plus être modifiée."],"assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "businessRules": [
-    {"id":"rg-order-ownership","code":"RG-001","title":"Réserver les actions de commande à leur propriétaire","level":"macro","parentRuleId":null,"category":"permission","description":"Politique reconstruite à confirmer sur les autres parcours","trigger":"Action sur une commande","condition":"L'acteur est propriétaire de la commande","effect":"Autoriser l'action","errorMessage":null,"targetObjectIds":["obj-order"],"targetAttributes":["Order.ownerId"],"featureIds":["feat-order-lifecycle"],"roleIds":["role-buyer"],"examples":[],"assessment":"inferred","evidenceIds":["ev-order-submit"]},
-    {"id":"rg-submit-order","code":"RG-002","title":"Autoriser la soumission","level":"micro","parentRuleId":"rg-order-ownership","category":"permission","description":"Restriction métier constatée","trigger":"Soumission d'une commande","condition":"L'acteur est propriétaire de la commande","effect":"Autoriser la soumission","errorMessage":"Seul le propriétaire peut soumettre la commande","targetObjectIds":["obj-order"],"targetAttributes":["Order.ownerId"],"featureIds":["feat-order-lifecycle"],"roleIds":["role-buyer"],"examples":[{"given":"Une commande appartenant à un autre acheteur","when":"L'acteur tente de la soumettre","then":"La soumission est refusée"}],"assessment":"observed","evidenceIds":["ev-order-submit"]}
+    {"id":"rg-order-ownership","code":"RG-M-001","title":"Réserver les actions de commande à leur propriétaire","level":"macro","parentRuleId":null,"category":"permission","description":"Politique reconstruite à confirmer sur les autres parcours","trigger":"Action sur une commande","condition":"L'acteur est propriétaire de la commande","effect":"Autoriser l'action","errorMessage":null,"targetObjectIds":["obj-order"],"targetAttributes":["Order.ownerId"],"featureIds":["feat-order-lifecycle"],"roleIds":["role-buyer"],"examples":[],"assessment":"inferred","evidenceIds":["ev-order-submit"]},
+    {"id":"rg-submit-order","code":"RG-ORD-001","title":"Autoriser la soumission d'une commande uniquement par son propriétaire","level":"micro","parentRuleId":"rg-order-ownership","category":"permission","description":"Restriction métier constatée","trigger":"Soumission d'une commande","condition":"L'acteur est propriétaire de la commande","effect":"Autoriser la soumission","errorMessage":"Seul le propriétaire peut soumettre la commande","targetObjectIds":["obj-order"],"targetAttributes":["Order.ownerId"],"featureIds":["feat-order-lifecycle"],"roleIds":["role-buyer"],"examples":[{"given":"Une commande appartenant à un autre acheteur","when":"L'acteur tente de la soumettre","then":"La soumission est refusée"}],"assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "domainEvents": [
     {"id":"evt-order-submitted","boundedContextId":"bc-ordering","name":"Commande soumise","description":"Émis lorsque le propriétaire soumet une commande brouillon valide.","data":["orderId","submittedAt"],"businessObjectIds":["obj-order"],"featureIds":["feat-order-lifecycle"],"systemIds":["sys-order-api"],"assessment":"observed","evidenceIds":["ev-order-submit"]}
@@ -900,8 +946,8 @@ const _bddContextExample = r'''{
       "requirements": [
         {
           "id": "req-ordering-submit",
-          "name": "Soumettre une commande",
-          "statement": "Le système DOIT permettre au propriétaire d'une commande brouillon de la soumettre et refuser la soumission par un autre acheteur.",
+          "name": "Soumettre une commande par son propriétaire",
+          "statement": "Le système DOIT permettre au propriétaire d'une commande brouillon de la soumettre.",
           "featureIds": ["feat-order-lifecycle"],
           "businessRuleIds": ["rg-order-ownership", "rg-submit-order"],
           "businessObjectIds": ["obj-order"],
@@ -935,7 +981,19 @@ const _bddContextExample = r'''{
                   "arguments": {"orderId": "CMD-2024-001", "status": "soumise"}
                 }
               ]
-            },
+            }
+          ]
+        },
+        {
+          "id": "req-ordering-refuse-other-buyer",
+          "name": "Refuser la soumission par un autre acheteur",
+          "statement": "Le système DOIT refuser la soumission d'une commande par un autre acheteur.",
+          "featureIds": ["feat-order-lifecycle"],
+          "businessRuleIds": ["rg-order-ownership", "rg-submit-order"],
+          "businessObjectIds": ["obj-order"],
+          "assessment": "observed",
+          "evidenceIds": ["ev-order-submit"],
+          "scenarios": [
             {
               "id": "scn-ordering-submit-refused-other-buyer",
               "name": "Refus de soumission par un acheteur non propriétaire",

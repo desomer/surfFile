@@ -353,10 +353,19 @@ void main() {
 
       expect(fakeAi.lastPrompt, contains('Boutique Omnicanale'));
       expect(find.text('Adyen Paiement'), findsOneWidget);
-      expect(find.text('Meilisearch'), findsOneWidget);
       expect(find.text('BFF Checkout Mobile'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Meilisearch'),
+        200,
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('systems-services-list')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Meilisearch'), findsOneWidget);
 
-      // 4. Filtre par catégorie Tools openSource puis BFF puis réaffiche Tous
+      // 4. Multi-filtre : combine Tools openSource + BFF, désélectionne Tools openSource, puis réaffiche Tous
       await tester.tap(
         find.byKey(const ValueKey('systems-services-filter-openSourceTool')),
       );
@@ -366,6 +375,14 @@ void main() {
 
       await tester.tap(
         find.byKey(const ValueKey('systems-services-filter-bff')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('BFF Checkout Mobile'), findsOneWidget);
+      expect(find.text('Meilisearch'), findsOneWidget);
+      expect(find.text('Stripe Connect'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey('systems-services-filter-openSourceTool')),
       );
       await tester.pumpAndSettle();
       expect(find.text('BFF Checkout Mobile'), findsOneWidget);
@@ -1170,6 +1187,9 @@ void main() {
           DomainSystemKind.bff,
           DomainSystemKind.microservice,
           DomainSystemKind.monolith,
+          DomainSystemKind.worker,
+          DomainSystemKind.dataStore,
+          DomainSystemKind.messaging,
           DomainSystemKind.externalApp,
           DomainSystemKind.openSourceTool,
         ],
@@ -1178,12 +1198,17 @@ void main() {
       // 1. Vérifie l'ordre des puces de filtrage de gauche à droite
       final expectedChipKeys = <ValueKey<String>>[
         const ValueKey('systems-services-filter-all'),
+        for (final family in DomainSystemFamily.values)
+          ValueKey('systems-services-family-${family.name}'),
         for (final kind in const [
           DomainSystemKind.webFront,
           DomainSystemKind.mobileApp,
           DomainSystemKind.bff,
           DomainSystemKind.microservice,
           DomainSystemKind.monolith,
+          DomainSystemKind.worker,
+          DomainSystemKind.dataStore,
+          DomainSystemKind.messaging,
           DomainSystemKind.externalApp,
           DomainSystemKind.openSourceTool,
         ])
@@ -1241,11 +1266,31 @@ void main() {
       // 3. Vérifie le sous-titre récapitulatif cohérent avec le nouvel ordre
       expect(
         find.text(
-          '1 front(s) Web/Mobile · 1 BFF / service(s) / monolithe(s) · '
-          '1 app(s) externe(s) (EXT-*) · 1 tool(s) openSource',
+          '1 front(s) Web/Mobile · 1 backend(s) / worker(s) · '
+          '1 donnée(s) / infra · 1 app(s) externe(s) (EXT-*)',
         ),
         findsOneWidget,
       );
+
+      // 4. Vérifie le filtre rapide par famille (Données & Infra)
+      await tester.tap(
+        find.byKey(const ValueKey('systems-services-family-dataAndInfra')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('systems-services-card-svc_mongo')),
+        findsOneWidget,
+      );
+      expect(find.text('API REST RCU'), findsNothing);
+      expect(find.text('CRM B2B'), findsNothing);
+
+      // Réinitialise via le bouton Effacer
+      await tester.tap(
+        find.byKey(const ValueKey('systems-services-filter-clear')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('API REST RCU'), findsOneWidget);
+      expect(find.text('CRM B2B'), findsOneWidget);
     },
   );
 }

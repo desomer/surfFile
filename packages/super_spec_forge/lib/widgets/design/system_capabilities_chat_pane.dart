@@ -13,6 +13,7 @@ import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Conversation dédiée avec l'Architecte Capacitaire pour cartographier,
 /// structurer et faire évoluer les Capabilities et Sous-capabilities d'un
@@ -95,7 +96,9 @@ class _SystemCapabilitiesChatPaneState
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool requestsMoreQuestions = false,
   }) {
-    if (_controller.isSending) return;
+    if (_controller.isSending || !SpecForgePrismScope.of(context).canEdit) {
+      return;
+    }
     unawaited(
       _controller.sendSystemCapabilitiesMessage(
         widget.domain.id,
@@ -119,6 +122,11 @@ class _SystemCapabilitiesChatPaneState
     }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
+    final showContextInspector = !isLight;
+    final showAskMore = messages.isNotEmpty && canEdit;
     final busy = _controller.isSending;
     final sendingThis = _controller.isSendingSystemCapabilities(
       widget.domain.id,
@@ -156,18 +164,20 @@ class _SystemCapabilitiesChatPaneState
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        Text(
-                          '${widget.service.kind.shortLabel} · ${widget.service.serviceCode}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
+                        if (!isLight)
+                          Text(
+                            '${widget.service.kind.shortLabel} · ${widget.service.serviceCode}',
+                            key: const ValueKey('$_keyPrefix-scope-subtitle'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
-                  if (messages.isNotEmpty)
+                  if (messages.isNotEmpty && canEdit)
                     IconButton(
                       key: const ValueKey('$_keyPrefix-clear'),
                       tooltip: 'Effacer la conversation',
@@ -187,43 +197,46 @@ class _SystemCapabilitiesChatPaneState
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SpecChatContextButton(
-                    keyPrefix: _keyPrefix,
-                    onPressed: () {
-                      final inspection = _controller
-                          .inspectSystemCapabilitiesAiContext(
-                            widget.domain.id,
-                            widget.service.id,
-                          );
-                      if (inspection != null) {
-                        showSpecAiContextDialog(
-                          context,
-                          inspection: inspection,
-                        );
-                      }
-                    },
-                  ),
-                  if (messages.isNotEmpty)
-                    OutlinedButton.icon(
-                      key: const ValueKey('$_keyPrefix-ask-more'),
-                      onPressed: busy
-                          ? null
-                          : () => _send('', requestsMoreQuestions: true),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
+              if (showContextInspector || showAskMore) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (showContextInspector)
+                      SpecChatContextButton(
+                        keyPrefix: _keyPrefix,
+                        onPressed: () {
+                          final inspection = _controller
+                              .inspectSystemCapabilitiesAiContext(
+                                widget.domain.id,
+                                widget.service.id,
+                              );
+                          if (inspection != null) {
+                            showSpecAiContextDialog(
+                              context,
+                              inspection: inspection,
+                            );
+                          }
+                        },
                       ),
-                      icon: const Icon(Icons.quiz_outlined, size: 15),
-                      label: const Text('+ Questions'),
-                    ),
-                ],
-              ),
+                    if (showAskMore)
+                      OutlinedButton.icon(
+                        key: const ValueKey('$_keyPrefix-ask-more'),
+                        onPressed: busy
+                            ? null
+                            : () => _send('', requestsMoreQuestions: true),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.quiz_outlined, size: 15),
+                        label: const Text('+ Questions'),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -237,26 +250,32 @@ class _SystemCapabilitiesChatPaneState
                     spacing: 12,
                     children: [
                       Text(
-                        'Dialoguez avec l’Architecte Applicatif pour créer, affiner ou restructurer '
-                        'les Fonctions applicatives (Application Functions L1) et Sous-fonctions (L2) '
-                        'de « ${widget.service.name} » (classification Core / Supporting / Generic, '
-                        'maturité, équipes responsables et applicatifs collaborateurs).',
+                        !canEdit
+                            ? 'Aucun échange enregistré avec l’Architecte Applicatif pour « ${widget.service.name} ».'
+                            : isLight
+                            ? 'Dialoguez avec l’Architecte Applicatif pour structurer ou affiner '
+                                  'les fonctions et sous-fonctions de « ${widget.service.name} ».'
+                            : 'Dialoguez avec l’Architecte Applicatif pour créer, affiner ou restructurer '
+                                  'les Fonctions applicatives (Application Functions L1) et Sous-fonctions (L2) '
+                                  'de « ${widget.service.name} » (classification Core / Supporting / Generic, '
+                                  'maturité, équipes responsables et applicatifs collaborateurs).',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
                       ),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final (i, prompt) in prompts.indexed)
-                            ActionChip(
-                              key: ValueKey('$_keyPrefix-quick-$i'),
-                              label: Text(prompt),
-                              onPressed: busy ? null : () => _send(prompt),
-                            ),
-                        ],
-                      ),
+                      if (canEdit)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final (i, prompt) in prompts.indexed)
+                              ActionChip(
+                                key: ValueKey('$_keyPrefix-quick-$i'),
+                                label: Text(prompt),
+                                onPressed: busy ? null : () => _send(prompt),
+                              ),
+                          ],
+                        ),
                     ],
                   ),
                 )
@@ -315,33 +334,61 @@ class _SystemCapabilitiesChatPaneState
                   },
                 ),
         ),
-        SpecChatComposer(
-          conversationUsages: messages.map((m) => m.usage),
-          workshopCollab: WorkshopCollabTargetFactory.build(
-            controller: _controller,
-            scopeKey:
-                'system_capabilities:${widget.domain.id}:${widget.service.id}',
-            workshopKind: SpecWorkshopKind.systemCapabilities,
-            title: 'Fonctions applicatives · ${widget.service.name}',
-            subtitle: widget.domain.name,
-            contextInspectionBuilder: () =>
-                _controller.inspectSystemCapabilitiesAiContext(
-                  widget.domain.id,
-                  widget.service.id,
+        if (canEdit)
+          SpecChatComposer(
+            conversationUsages: messages.map((m) => m.usage),
+            workshopCollab: WorkshopCollabTargetFactory.build(
+              controller: _controller,
+              scopeKey:
+                  'system_capabilities:${widget.domain.id}:${widget.service.id}',
+              workshopKind: SpecWorkshopKind.systemCapabilities,
+              title: 'Fonctions applicatives · ${widget.service.name}',
+              subtitle: widget.domain.name,
+              contextInspectionBuilder: () =>
+                  _controller.inspectSystemCapabilitiesAiContext(
+                    widget.domain.id,
+                    widget.service.id,
+                  ),
+              onApplyToNativeAgent: (prompt) async => _send(prompt),
+            ),
+            keyPrefix: _keyPrefix,
+            sending: busy,
+            hintText:
+                'Affiner les fonctions applicatives de ${widget.service.name}…',
+            onSend: (text, attachments) => _send(text, attachments: attachments),
+            onStop: _controller.stopAiGeneration,
+            pickAttachments: widget.pickAttachments,
+            pasteAttachments: widget.pasteAttachments,
+            hasClipboardMedia: widget.hasClipboardMedia,
+            pasteClipboardMedia: widget.pasteClipboardMedia,
+          )
+        else
+          Container(
+            key: const ValueKey('$_keyPrefix-readonly-banner'),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLow,
+              border: Border(top: BorderSide(color: colors.outlineVariant)),
+            ),
+            child: Row(
+              spacing: 8,
+              children: [
+                Icon(
+                  Icons.visibility_outlined,
+                  size: 16,
+                  color: colors.onSurfaceVariant,
                 ),
-            onApplyToNativeAgent: (prompt) async => _send(prompt),
+                Expanded(
+                  child: Text(
+                    'Mode Lecteur actif — passez en mode Éditeur dans le Prisme d’affichage pour solliciter l’architecte IA.',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          keyPrefix: _keyPrefix,
-          sending: busy,
-          hintText:
-              'Affiner les fonctions applicatives de ${widget.service.name}…',
-          onSend: (text, attachments) => _send(text, attachments: attachments),
-          onStop: _controller.stopAiGeneration,
-          pickAttachments: widget.pickAttachments,
-          pasteAttachments: widget.pasteAttachments,
-          hasClipboardMedia: widget.hasClipboardMedia,
-          pasteClipboardMedia: widget.pasteClipboardMedia,
-        ),
       ],
     );
   }

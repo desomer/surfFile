@@ -1551,14 +1551,19 @@ void main() {
           findsOneWidget,
         );
 
-        // L'explication Architect Hub & Domains Spec Repository s'affiche avant le schéma.
+        // L'explication Architect Hub & Domains Spec Repository s'affiche avant
+        // le schéma du workflow idéal IA-first, lui-même placé avant le schéma global.
         final rationaleBox = find.byKey(
           const ValueKey('overview-enterprise-rationale'),
+        );
+        final idealWorkflowBox = find.byKey(
+          const ValueKey('overview-ideal-workflow'),
         );
         final firstDiagramNode = find.byKey(
           const ValueKey('overview-node-miro_icepanel'),
         );
         expect(rationaleBox, findsOneWidget);
+        expect(idealWorkflowBox, findsOneWidget);
         expect(
           find.byKey(const ValueKey('overview-rationale-architect-hub')),
           findsOneWidget,
@@ -1569,21 +1574,87 @@ void main() {
         );
         expect(
           tester.getBottomLeft(rationaleBox).dy,
+          lessThan(tester.getTopLeft(idealWorkflowBox).dy),
+        );
+        expect(
+          tester.getBottomLeft(idealWorkflowBox).dy,
           lessThan(tester.getTopLeft(firstDiagramNode).dy),
         );
 
-        // Le bandeau d'explication peut être replié puis redéplié.
-        await tester.tap(
-          find.byKey(const ValueKey('overview-rationale-toggle')),
+        // Vérifie les 2 phases, le bandeau IA-first, le jalon Prêt, la boucle
+        // continue et les 6 étapes du workflow idéal.
+        expect(
+          find.byKey(const ValueKey('overview-ideal-workflow-ai-ribbon')),
+          findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey('overview-ideal-workflow-phase-foundation')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('overview-ideal-workflow-ready-gate')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('overview-ideal-workflow-phase-delivery')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('overview-ideal-workflow-feedback-loop')),
+          findsOneWidget,
+        );
+        for (final step in SpecForgeIdealWorkflowSchema.steps) {
+          expect(
+            find.byKey(ValueKey('overview-ideal-workflow-step-${step.id}')),
+            findsOneWidget,
+            reason: 'L’étape ${step.id} doit être affichée dans le schéma du workflow idéal',
+          );
+        }
+
+        // Le raccourci d'une étape du workflow idéal ouvre la destination cible.
+        final impactWorkflowAction = find.byKey(
+          const ValueKey(
+            'overview-ideal-workflow-action-detailed_impact_analysis',
+          ),
+        );
+        await tester.ensureVisible(impactWorkflowAction);
+        await tester.pumpAndSettle();
+        await tester.tap(impactWorkflowAction);
+        await tester.pumpAndSettle();
+        expect(openedDestination, SpecForgeSolutionDestination.specSiImpact);
+
+        // Le schéma du workflow idéal peut être replié puis redéplié.
+        final workflowToggle = find.byKey(
+          const ValueKey('overview-ideal-workflow-toggle'),
+        );
+        await tester.ensureVisible(workflowToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(workflowToggle);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('overview-ideal-workflow-ready-gate')),
+          findsNothing,
+        );
+        await tester.tap(workflowToggle);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('overview-ideal-workflow-ready-gate')),
+          findsOneWidget,
+        );
+
+        // Le bandeau d'explication peut être replié puis redéplié.
+        final rationaleToggle = find.byKey(
+          const ValueKey('overview-rationale-toggle'),
+        );
+        await tester.ensureVisible(rationaleToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(rationaleToggle);
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('overview-rationale-architect-hub')),
           findsNothing,
         );
-        await tester.tap(
-          find.byKey(const ValueKey('overview-rationale-toggle')),
-        );
+        await tester.tap(rationaleToggle);
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('overview-rationale-architect-hub')),
@@ -1780,6 +1851,36 @@ void main() {
           findsNothing,
         );
         expect(find.textContaining('Serveur MCP'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'le schéma du workflow idéal reste sans erreur de mise en page sur largeur étroite',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(700, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: SpecForgeOverviewDiagramView(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('overview-ideal-workflow')),
+          findsOneWidget,
+        );
+        for (final step in SpecForgeIdealWorkflowSchema.steps) {
+          expect(
+            find.byKey(ValueKey('overview-ideal-workflow-step-${step.id}')),
+            findsOneWidget,
+          );
+        }
       },
     );
   });

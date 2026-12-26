@@ -541,6 +541,25 @@ class OutboundResiliencePolicy {
   );
 }
 
+List<String> _normalizeOutboundLinkIds(Iterable<String> raw) {
+  final out = <String>[];
+  final seen = <String>{};
+  for (final item in raw) {
+    final clean = item.trim();
+    if (clean.isNotEmpty && seen.add(clean)) {
+      out.add(clean);
+    }
+  }
+  return List<String>.unmodifiable(out);
+}
+
+List<String> _parseOutboundLinkIdsJson(Object? raw) {
+  if (raw is! List) return const <String>[];
+  return _normalizeOutboundLinkIds(
+    raw.where((e) => e != null).map((e) => '$e'),
+  );
+}
+
 /// Détails complets d'un appel sortant (contrat API externe, liens vers le
 /// système externe / port sortant / modèles du domaine, mappings ACL et résilience).
 @immutable
@@ -575,6 +594,8 @@ class OutboundCallDetails {
     this.environmentId,
     List<EndpointVersionEntry> versions = const [],
     this.serviceId,
+    List<String> linkedUseCaseIds = const <String>[],
+    List<String> linkedBusinessRuleIds = const <String>[],
   }) : states = Map.unmodifiable(states),
        tags = List.unmodifiable(tags),
        requestPropertyMeta = Map.unmodifiable({
@@ -589,7 +610,11 @@ class OutboundCallDetails {
        responseMappings = List.unmodifiable(responseMappings),
        errorMappings = List.unmodifiable(errorMappings),
        resilience = resilience ?? OutboundResiliencePolicy.defaults,
-       versions = List.unmodifiable(versions) {
+       versions = List.unmodifiable(versions),
+       linkedUseCaseIds = _normalizeOutboundLinkIds(linkedUseCaseIds),
+       linkedBusinessRuleIds = _normalizeOutboundLinkIds(
+         linkedBusinessRuleIds,
+       ) {
     validate();
   }
 
@@ -709,6 +734,12 @@ class OutboundCallDetails {
   /// Identifiant optionnel du service backend propriétaire émettant cet appel (`null` = partagé sur tout le domaine).
   final String? serviceId;
 
+  /// Identifiants des Use Cases Design ([ApplicationUseCaseSpec.id]) explicitement liés à cet appel sortant.
+  final List<String> linkedUseCaseIds;
+
+  /// Identifiants des règles de gestion ([BusinessRuleSpec.id]) explicitement liées à cet appel sortant.
+  final List<String> linkedBusinessRuleIds;
+
   /// Indique si cet appel sortant est visible pour le service [targetServiceId].
   bool matchesService(String? targetServiceId) =>
       targetServiceId == null ||
@@ -756,6 +787,8 @@ class OutboundCallDetails {
     environmentId: environmentId,
     versions: versions,
     serviceId: serviceId,
+    linkedUseCaseIds: linkedUseCaseIds,
+    linkedBusinessRuleIds: linkedBusinessRuleIds,
   );
 
   /// Vérifie les invariants.
@@ -818,6 +851,8 @@ class OutboundCallDetails {
     List<EndpointVersionEntry>? versions,
     String? serviceId,
     bool clearServiceId = false,
+    List<String>? linkedUseCaseIds,
+    List<String>? linkedBusinessRuleIds,
   }) => OutboundCallDetails(
     title: title ?? this.title,
     description: description ?? this.description,
@@ -855,6 +890,8 @@ class OutboundCallDetails {
         : (environmentId ?? this.environmentId),
     versions: versions ?? this.versions,
     serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
+    linkedUseCaseIds: linkedUseCaseIds ?? this.linkedUseCaseIds,
+    linkedBusinessRuleIds: linkedBusinessRuleIds ?? this.linkedBusinessRuleIds,
   );
 
   /// Sérialise les détails en JSON.
@@ -904,6 +941,9 @@ class OutboundCallDetails {
     if (versions.isNotEmpty)
       'versions': [for (final v in versions) v.toJson()],
     if (serviceId != null) 'serviceId': serviceId,
+    if (linkedUseCaseIds.isNotEmpty) 'linkedUseCaseIds': linkedUseCaseIds,
+    if (linkedBusinessRuleIds.isNotEmpty)
+      'linkedBusinessRuleIds': linkedBusinessRuleIds,
   };
 
   /// Désérialise depuis JSON.
@@ -988,6 +1028,10 @@ class OutboundCallDetails {
           ? [for (final v in rawVersions) EndpointVersionEntry.fromJson(v)]
           : const [],
       serviceId: nonEmptyString(raw['serviceId']),
+      linkedUseCaseIds: _parseOutboundLinkIdsJson(raw['linkedUseCaseIds']),
+      linkedBusinessRuleIds: _parseOutboundLinkIdsJson(
+        raw['linkedBusinessRuleIds'],
+      ),
     );
   }
 
@@ -1022,7 +1066,9 @@ class OutboundCallDetails {
           other.resilience == resilience &&
           other.environmentId == environmentId &&
           listEquals(other.versions, versions) &&
-          other.serviceId == serviceId;
+          other.serviceId == serviceId &&
+          listEquals(other.linkedUseCaseIds, linkedUseCaseIds) &&
+          listEquals(other.linkedBusinessRuleIds, linkedBusinessRuleIds);
 
   @override
   int get hashCode => Object.hashAll([
@@ -1060,6 +1106,8 @@ class OutboundCallDetails {
     environmentId,
     Object.hashAll(versions),
     serviceId,
+    Object.hashAll(linkedUseCaseIds),
+    Object.hashAll(linkedBusinessRuleIds),
   ]);
 }
 

@@ -36,6 +36,172 @@ typedef ReverseDesignBackendImportCallback =
       required String? openWizardId,
     });
 
+/// Contexte complet (non tronqué) injecté dans le prompt Reverse Design Backend
+/// à partir du [DomainCatalog] et du [SpecForgeProject] actif.
+typedef ReverseDesignBackendPromptContext = ({
+  List<String> existingValueObjects,
+  List<String> existingSystems,
+  List<String> existingBoundedContexts,
+  List<String> existingApplicationFunctions,
+  List<String> existingContracts,
+  List<String> specBusinessObjects,
+  List<String> specBusinessRules,
+  List<String> specLexiconTerms,
+});
+
+/// Collecte les listes complètes (sans troncature) de contexte Design et Spec
+/// à transmettre à [buildReverseDesignBackendPrompt].
+///
+/// Les règles de gestion (`specBusinessRules`) sont agrégées sur toutes les
+/// features du projet sans écraser les codes homonymes issus de plusieurs
+/// features : lorsqu'un même code `RG-xxx` porte plusieurs libellés distincts
+/// selon les features, chaque entrée est préfixée par le code ou nom de sa
+/// feature (`[FEAT-01] RG-001 : ...`), tandis que les règles strictement
+/// identiques (`code` + `title`) ne sont émises qu'une fois.
+ReverseDesignBackendPromptContext collectReverseDesignBackendPromptContext({
+  required DomainCatalog catalog,
+  FunctionalDomain? contextDomain,
+  Microservice? contextService,
+  SpecForgeProject? specProject,
+}) {
+  final seenVos = <String>{};
+  final existingVos = <String>[];
+  for (final vo in catalog.sharedValueObjects) {
+    if (seenVos.add(vo.technicalName.trim().toLowerCase())) {
+      existingVos.add(vo.technicalName);
+    }
+  }
+  if (contextDomain != null) {
+    for (final vo in contextDomain.valueObjects) {
+      if (seenVos.add(vo.technicalName.trim().toLowerCase())) {
+        existingVos.add(vo.technicalName);
+      }
+    }
+  }
+
+  final existingSystems = <String>[
+    for (final svc in catalog.microservices)
+      if (contextDomain == null ||
+          svc.domainId == contextDomain.id ||
+          svc.kind.isOffTheShelf)
+        '${svc.serviceCode} | ${svc.name} | ${svc.kind.name}'
+            '${svc.vendor.trim().isNotEmpty ? ' | vendor:${svc.vendor.trim()}' : ''}',
+  ];
+
+  final existingBcs = <String>[
+    for (final bc in catalog.boundedContexts)
+      if (contextDomain == null || bc.domainId == contextDomain.id)
+        '${bc.code} (${bc.name})'
+            '${bc.exposedApis.isNotEmpty ? ' [APIs: ${bc.exposedApis.map((a) => a.endpoint.isNotEmpty ? a.endpoint : a.name).join(', ')}]' : ''}'
+            '${bc.publishedEvents.isNotEmpty ? ' [Events: ${bc.publishedEvents.map((e) => e.name).join(', ')}]' : ''}',
+  ];
+
+  final existingAppFunctions = <String>[];
+  final targetFunctionServices = contextService != null
+      ? <Microservice>[contextService]
+      : <Microservice>[
+          for (final svc in catalog.microservices)
+            if (svc.isActive &&
+                !svc.kind.isExternal &&
+                (contextDomain == null || svc.domainId == contextDomain.id))
+              svc,
+        ];
+  for (final svc in targetFunctionServices) {
+    for (final cap in svc.capabilities) {
+      if (!cap.isActive) continue;
+      if (cap.subCapabilities.isEmpty) {
+        existingAppFunctions.add('${svc.serviceCode}:${cap.code} (${cap.name})');
+      } else {
+        existingAppFunctions.add(
+          '${svc.serviceCode}:${cap.code} (${cap.name}) [L1]',
+        );
+        for (final sub in cap.subCapabilities) {
+          if (!sub.isActive) continue;
+          existingAppFunctions.add(
+            '${svc.serviceCode}:${cap.code}/${sub.code} (${sub.name}) [L2]',
+          );
+        }
+      }
+    }
+  }
+
+  final existingContracts = <String>[
+    if (contextDomain?.contracts != null)
+      for (final group in contextDomain!.contracts!.groups)
+        for (final node in group.children)
+          '${DomainContracts.technicalNameOf(node)} (${node.type})',
+  ];
+
+  final specObjects = <String>[];
+  final specRules = <String>[];
+  final specLexicon = <String>[];
+  if (specProject != null) {
+    final seenObj = <String>{};
+    // Repérer les codes RG associés à plusieurs libellés distincts selon les features.
+    final titlesByRuleCode = <String, Set<String>>{};
+    for (final feat in specProject.allFeatures) {
+      for (final rule in feat.businessRules) {
+        final codeKey = rule.code.trim().toLowerCase();
+        if (codeKey.isEmpty) continue;
+        titlesByRuleCode
+            .putIfAbsent(codeKey, () => <String>{})
+            .add(rule.title.trim().toLowerCase());
+      }
+    }
+
+    final seenRules = <String>{};
+    for (final feat in specProject.allFeatures) {
+      for (final obj in feat.businessObjects) {
+        final key = obj.technicalName.trim().toLowerCase();
+        if (key.isNotEmpty && seenObj.add(key)) {
+          final attrs = obj.attributes.take(5).map((a) => a.name).join(', ');
+          specObjects.add(
+            '${obj.technicalName} (${obj.name})${attrs.isNotEmpty ? ' : $attrs' : ''}',
+          );
+        }
+      }
+      final featTag = feat.code.trim().isNotEmpty
+          ? feat.code.trim()
+          : feat.name.trim();
+      for (final rule in feat.businessRules) {
+        final codeKey = rule.code.trim().toLowerCase();
+        if (codeKey.isEmpty) continue;
+        final titleKey = rule.title.trim().toLowerCase();
+        final hasCodeCollision = (titlesByRuleCode[codeKey]?.length ?? 0) > 1;
+        final dedupKey = hasCodeCollision
+            ? '$codeKey|$titleKey|${featTag.toLowerCase()}'
+            : '$codeKey|$titleKey';
+        if (!seenRules.add(dedupKey)) continue;
+        if (hasCodeCollision && featTag.isNotEmpty) {
+          specRules.add('[$featTag] ${rule.code} : ${rule.title}');
+        } else {
+          specRules.add('${rule.code} : ${rule.title}');
+        }
+      }
+    }
+    for (final term in specProject.lexicon.terms) {
+      specLexicon.add(
+        term.definition.trim().isNotEmpty
+            ? '${term.term} — ${term.definition.trim()}'
+            : term.term,
+      );
+    }
+  }
+
+  return (
+    existingValueObjects: List<String>.unmodifiable(existingVos),
+    existingSystems: List<String>.unmodifiable(existingSystems),
+    existingBoundedContexts: List<String>.unmodifiable(existingBcs),
+    existingApplicationFunctions: List<String>.unmodifiable(
+      existingAppFunctions,
+    ),
+    existingContracts: List<String>.unmodifiable(existingContracts),
+    specBusinessObjects: List<String>.unmodifiable(specObjects),
+    specBusinessRules: List<String>.unmodifiable(specRules),
+    specLexiconTerms: List<String>.unmodifiable(specLexicon),
+  );
+}
+
 /// Étapes ordonnées du wizard Reverse Design — API Backend.
 enum ReverseDesignBackendStep {
   /// Étape 1 : préparation et copie du prompt d'audit IA backend.
@@ -146,7 +312,8 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
   );
   final _includedPaths = TextEditingController();
   final _excludedPaths = TextEditingController(
-    text: '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool\ntarget\nbin\nobj',
+    text:
+        '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool\ntarget\nbin\nobj\nreverse-spec',
   );
   final _instructions = TextEditingController();
   final _reverseSpecDirectory = TextEditingController();
@@ -285,69 +452,12 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
   String get _prompt {
     final ctxDomain = _promptContextDomain;
     final ctxService = _promptContextService;
-    final existingVos = <String>[
-      for (final vo in _catalog.sharedValueObjects) vo.technicalName,
-      if (ctxDomain != null)
-        for (final vo in ctxDomain.valueObjects) vo.technicalName,
-    ];
-    final existingSystems = <String>[
-      for (final svc in _catalog.microservices)
-        if (ctxDomain == null ||
-            svc.domainId == ctxDomain.id ||
-            svc.kind.isOffTheShelf)
-          '${svc.serviceCode} | ${svc.name} | ${svc.kind.name}'
-              '${svc.vendor.trim().isNotEmpty ? ' | vendor:${svc.vendor.trim()}' : ''}',
-    ];
-    final existingBcs = <String>[
-      for (final bc in _catalog.boundedContexts)
-        if (ctxDomain == null || bc.domainId == ctxDomain.id)
-          '${bc.code} (${bc.name})'
-              '${bc.exposedApis.isNotEmpty ? ' [APIs: ${bc.exposedApis.take(4).map((a) => a.endpoint.isNotEmpty ? a.endpoint : a.name).join(', ')}]' : ''}'
-              '${bc.publishedEvents.isNotEmpty ? ' [Events: ${bc.publishedEvents.take(4).map((e) => e.name).join(', ')}]' : ''}',
-    ].take(30).toList(growable: false);
-
-    final existingContracts = <String>[
-      if (ctxDomain?.contracts != null)
-        for (final group in ctxDomain!.contracts!.groups)
-          for (final node in group.children)
-            '${DomainContracts.technicalNameOf(node)} (${node.type})',
-    ].take(60).toList(growable: false);
-
-    final specObjects = <String>[];
-    final specRules = <String>[];
-    final specLexicon = <String>[];
-    final specProject = _includeSpecContext ? _activeSpecProject : null;
-    if (specProject != null) {
-      final seenObj = <String>{};
-      final seenRules = <String>{};
-      for (final feat in specProject.allFeatures) {
-        for (final obj in feat.businessObjects) {
-          final key = obj.technicalName.trim().toLowerCase();
-          if (key.isNotEmpty && seenObj.add(key)) {
-            final attrs = obj.attributes
-                .take(5)
-                .map((a) => a.name)
-                .join(', ');
-            specObjects.add(
-              '${obj.technicalName} (${obj.name})${attrs.isNotEmpty ? ' : $attrs' : ''}',
-            );
-          }
-        }
-        for (final rule in feat.businessRules) {
-          final key = rule.code.trim().toLowerCase();
-          if (key.isNotEmpty && seenRules.add(key)) {
-            specRules.add('${rule.code} : ${rule.title}');
-          }
-        }
-      }
-      for (final term in specProject.lexicon.terms.take(40)) {
-        specLexicon.add(
-          term.definition.trim().isNotEmpty
-              ? '${term.term} — ${term.definition.trim()}'
-              : term.term,
-        );
-      }
-    }
+    final ctx = collectReverseDesignBackendPromptContext(
+      catalog: _catalog,
+      contextDomain: ctxDomain,
+      contextService: ctxService,
+      specProject: _includeSpecContext ? _activeSpecProject : null,
+    );
 
     return buildReverseDesignBackendPrompt(
       outputDirectory: _outputDirectory.text,
@@ -359,13 +469,14 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
       targetServiceName: ctxService?.name ?? '',
       targetServiceCode: ctxService?.serviceCode ?? '',
       reverseSpecDirectory: _reverseSpecDirectory.text,
-      existingValueObjects: existingVos,
-      existingSystems: existingSystems,
-      existingBoundedContexts: existingBcs,
-      existingContracts: existingContracts,
-      specBusinessObjects: specObjects.take(50).toList(growable: false),
-      specBusinessRules: specRules.take(50).toList(growable: false),
-      specLexiconTerms: specLexicon,
+      existingValueObjects: ctx.existingValueObjects,
+      existingSystems: ctx.existingSystems,
+      existingBoundedContexts: ctx.existingBoundedContexts,
+      existingApplicationFunctions: ctx.existingApplicationFunctions,
+      existingContracts: ctx.existingContracts,
+      specBusinessObjects: ctx.specBusinessObjects,
+      specBusinessRules: ctx.specBusinessRules,
+      specLexiconTerms: ctx.specLexiconTerms,
     );
   }
 

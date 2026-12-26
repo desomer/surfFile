@@ -9472,12 +9472,18 @@ void main() {
           );
         }
 
-        // « Compléter » apparaît en premier dans la barre d'actions rapides.
+        // « Préparer depuis la spec » apparaît en premier lorsqu'une spec est active,
+        // suivi de « Compléter ».
         final quickBarWidget = tester.widget<VibeQuickActionsBar>(
           bottomQuickBar,
         );
-        expect(quickBarWidget.actions.first.id, 'vibe-chat-quick-complete');
-        expect(quickBarWidget.actions.first.label, 'Compléter');
+        expect(
+          quickBarWidget.actions.first.id,
+          'vibe-chat-build-from-spec-chip',
+        );
+        expect(quickBarWidget.actions.first.label, 'Préparer depuis la spec');
+        expect(quickBarWidget.actions[1].id, 'vibe-chat-quick-complete');
+        expect(quickBarWidget.actions[1].label, 'Compléter');
 
         // La barre d'actions rapides se situe sous la liste de messages et au-dessus du champ de saisie.
         final quickBarRect = tester.getRect(bottomQuickBar);
@@ -9497,6 +9503,7 @@ void main() {
           allOf(
             contains('Améliore l’ergonomie'),
             contains('le périmètre « Zone principale »'),
+            contains('marge du titre'),
           ),
         );
 
@@ -9550,6 +9557,390 @@ void main() {
         await tester.pumpAndSettle();
         expect(sentPrompts, hasLength(1));
         expect(sentPrompts.single, contains('Accueil CRM'));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'VibeChatAutomationController exécute les 6 actions rapides dans l’ordre (y compris les lots d’Audit & correction) et supporte l’arrêt',
+      (tester) async {
+        final registry = Registry()..bootstrap();
+        final appearance = ValueNotifier(Appearance());
+        registry.bindAppearance(appearance);
+        registry.layoutController('mainLayout');
+        addTearDown(registry.unbindAppearance);
+        addTearDown(appearance.dispose);
+
+        final specController = SpecBridgeSessionController();
+        addTearDown(specController.dispose);
+        final pageSpec = SpecBridgePageSpec(
+          pageId: 'root',
+          slug: 'accueil',
+          name: 'Accueil CRM',
+          technicalName: 'HomeCrmScreen',
+          routePath: '/',
+          code: 'SCR-001',
+          specMarkdown: '# SCR-001 — Accueil CRM\nTableau de bord.\n',
+        );
+        await specController.setLoadedBundle(
+          directory: Directory.systemTemp,
+          bundle: SpecBridgeBundle(
+            manifest: SpecBridgeManifest(
+              domainId: 'dom-crm',
+              domainCode: 'crm',
+              domainName: 'CRM',
+              generatedAt: DateTime.utc(2026, 12, 5),
+              pages: [pageSpec.toRef()],
+            ),
+            repositories: const <String, SpecBridgeRepositorySpec>{},
+            pages: [pageSpec],
+          ),
+          persistLink: false,
+        );
+
+        final automation = VibeChatAutomationController();
+        addTearDown(automation.dispose);
+        final observedSteps = <VibeAutoImproveStep>[];
+        automation.addListener(() {
+          final step = automation.progress.currentStep;
+          if (step != null &&
+              (observedSteps.isEmpty || observedSteps.last != step)) {
+            observedSteps.add(step);
+          }
+        });
+
+        final sentPrompts = <String>[];
+        await tester.pumpWidget(
+          AppearanceScope(
+            controller: appearance,
+            child: MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 680,
+                    height: 640,
+                    child: DefaultAssetBundle(
+                      bundle: _GuideBundle(),
+                      child: VibeChatDialog(
+                        controller: appearance,
+                        registry: registry,
+                        specBridgeController: specController,
+                        automationController: automation,
+                        codec: const AppearanceCodec(),
+                        initialQuestioningLevel: VibeQuestioningLevel.balanced,
+                        onClose: () {},
+                        onDrag: (_) {},
+                        generate: (prompt) async {
+                          sentPrompts.add(prompt);
+                          if (prompt.contains('MODE « AUDIT & CORRECTION »')) {
+                            return jsonEncode(<String, Object?>{
+                              'message': 'Audit prêt : 1 lot.',
+                              'plan': <String, Object?>{
+                                'title': 'Plan d’audit et correction',
+                                'lots': <Map<String, Object?>>[
+                                  <String, Object?>{
+                                    'id': 'lot-1',
+                                    'title': 'Corriger les espacements',
+                                    'description': 'Ajuster les marges.',
+                                  },
+                                ],
+                              },
+                              'vibe': null,
+                            });
+                          }
+                          if (prompt.contains('PHASE 2 — EXÉCUTION DU LOT')) {
+                            return jsonEncode(<String, Object?>{
+                              'message': 'Lot d’audit appliqué.',
+                              'vibe': <String, Object?>{
+                                'styles': <String, Object?>{
+                                  'background': <String, Object?>{
+                                    'padding': 0,
+                                  },
+                                },
+                              },
+                            });
+                          }
+                          return '{"message":"Étape appliquée.","vibe":null}';
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final runFuture = automation.startAutoImprove();
+        await tester.pumpAndSettle();
+        final succeeded = await runFuture;
+
+        expect(succeeded, isTrue);
+        expect(automation.isRunning, isFalse);
+        expect(observedSteps, VibeAutoImproveStep.defaultSequence);
+        // 6 étapes + 1 exécution de lot généré par Audit & correction = 7 tours IA.
+        expect(sentPrompts, hasLength(7));
+        expect(sentPrompts[0], contains('Construis et finalise la page « Accueil CRM »'));
+        expect(sentPrompts[1], contains('indicateurs clés (KPI)'));
+        expect(sentPrompts[2], contains('Améliore l’ergonomie'));
+        expect(sentPrompts[3], contains('MODE « AUDIT & CORRECTION »'));
+        expect(sentPrompts[4], contains('PHASE 2 — EXÉCUTION DU LOT'));
+        expect(sentPrompts[5], contains('pleinement interactif'));
+        expect(sentPrompts[6], contains('jeu de données métier cohérent'));
+        expect(
+          find.textContaining('Amélioration auto terminée (6/6 étapes appliquées).'),
+          findsWidgets,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'VibeChatAutomationController.stopAutoImprove interrompt proprement la séquence en cours',
+      (tester) async {
+        final registry = Registry()..bootstrap();
+        final appearance = ValueNotifier(Appearance());
+        registry.bindAppearance(appearance);
+        registry.layoutController('mainLayout');
+        addTearDown(registry.unbindAppearance);
+        addTearDown(appearance.dispose);
+
+        final automation = VibeChatAutomationController();
+        addTearDown(automation.dispose);
+
+        final secondStepGate = Completer<String>();
+        final sentPrompts = <String>[];
+        await tester.pumpWidget(
+          AppearanceScope(
+            controller: appearance,
+            child: MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 680,
+                    height: 640,
+                    child: DefaultAssetBundle(
+                      bundle: _GuideBundle(),
+                      child: VibeChatDialog(
+                        controller: appearance,
+                        registry: registry,
+                        automationController: automation,
+                        codec: const AppearanceCodec(),
+                        onClose: () {},
+                        onDrag: (_) {},
+                        generate: (prompt) {
+                          sentPrompts.add(prompt);
+                          if (sentPrompts.length == 2) {
+                            return secondStepGate.future;
+                          }
+                          return Future<String>.value(
+                            '{"message":"OK","vibe":null}',
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final runFuture = automation.startAutoImprove();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(automation.isRunning, isTrue);
+        expect(
+          find.byKey(const ValueKey('vibe-chat-auto-improve-banner')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('vibe-chat-auto-improve-stop-btn')),
+        );
+        secondStepGate.complete('{"message":"Annulé","vibe":null}');
+        await tester.pumpAndSettle();
+        final succeeded = await runFuture;
+
+        expect(succeeded, isFalse);
+        expect(automation.isRunning, isFalse);
+        expect(sentPrompts, hasLength(2));
+        expect(
+          find.textContaining('Amélioration auto arrêtée (1/5 étape(s) appliquée(s)).'),
+          findsWidgets,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'VibeChatAutomationController désactive « Vérif. rendu » et « Valeur réactif » sur les étapes intermédiaires puis les réactive uniquement pour la dernière étape',
+      (tester) async {
+        final registry = Registry()..bootstrap();
+        final appearance = ValueNotifier(Appearance());
+        registry.bindAppearance(appearance);
+        registry.layoutController('mainLayout');
+        addTearDown(registry.unbindAppearance);
+        addTearDown(appearance.dispose);
+
+        final automation = VibeChatAutomationController();
+        addTearDown(automation.dispose);
+
+        final capturedPrompts = <String>[];
+        final stepOptionStates = <({bool verify, bool reactive})>[];
+        final stepGates = <Completer<String>>[
+          Completer<String>(),
+          Completer<String>(),
+          Completer<String>(),
+        ];
+        var callCount = 0;
+
+        await tester.pumpWidget(
+          AppearanceScope(
+            controller: appearance,
+            child: MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 680,
+                    height: 640,
+                    child: DefaultAssetBundle(
+                      bundle: _GuideBundle(),
+                      child: VibeChatDialog(
+                        controller: appearance,
+                        registry: registry,
+                        automationController: automation,
+                        codec: const AppearanceCodec(),
+                        initialVerifyRenderEnabled: true,
+                        initialReactiveValuesEnabled: true,
+                        smartVerifyLocalGate: false,
+                        onClose: () {},
+                        onDrag: (_) {},
+                        generate: (prompt) async {
+                          capturedPrompts.add(prompt);
+                          if (prompt.contains('PHASE FINALE — VALEURS RÉACTIVES') ||
+                              prompt.contains('VÉRIFICATION POST-RENDU')) {
+                            return '{"message":"Vérification finale OK.","vibe":null}';
+                          }
+                          final idx = callCount++;
+                          return stepGates[idx].future;
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        bool chipSelected(String key) => tester
+            .widget<Semantics>(
+              find
+                  .ancestor(
+                    of: find.byKey(ValueKey(key)),
+                    matching: find.byType(Semantics),
+                  )
+                  .first,
+            )
+            .properties
+            .selected!;
+
+        // Avant lancement : les deux options sont actives.
+        expect(chipSelected('vibe-chat-verify-render'), isTrue);
+        expect(chipSelected('vibe-chat-reactive-values'), isTrue);
+
+        final runFuture = automation.startAutoImprove(
+          steps: const <VibeAutoImproveStep>[
+            VibeAutoImproveStep.complete,
+            VibeAutoImproveStep.improve,
+            VibeAutoImproveStep.realisticData,
+          ],
+        );
+
+        // Étape 1/3 (intermédiaire) : les deux options doivent être désactivées.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        stepOptionStates.add((
+          verify: chipSelected('vibe-chat-verify-render'),
+          reactive: chipSelected('vibe-chat-reactive-values'),
+        ));
+        stepGates[0].complete(
+          jsonEncode(<String, Object?>{
+            'message': 'Étape 1 appliquée.',
+            'verifyRender': true,
+            'vibe': <String, Object?>{
+              'styles': <String, Object?>{
+                'background': <String, Object?>{'padding': 0},
+              },
+            },
+          }),
+        );
+
+        // Étape 2/3 (intermédiaire) : les deux options restent désactivées.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        stepOptionStates.add((
+          verify: chipSelected('vibe-chat-verify-render'),
+          reactive: chipSelected('vibe-chat-reactive-values'),
+        ));
+        stepGates[1].complete(
+          jsonEncode(<String, Object?>{
+            'message': 'Étape 2 appliquée.',
+            'verifyRender': true,
+            'vibe': <String, Object?>{
+              'styles': <String, Object?>{
+                'background': <String, Object?>{'padding': 0},
+              },
+            },
+          }),
+        );
+
+        // Étape 3/3 (dernière) : les deux options doivent être réactivées.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        stepOptionStates.add((
+          verify: chipSelected('vibe-chat-verify-render'),
+          reactive: chipSelected('vibe-chat-reactive-values'),
+        ));
+        stepGates[2].complete(
+          jsonEncode(<String, Object?>{
+            'message': 'Étape 3 appliquée.',
+            'verifyRender': true,
+            'vibe': <String, Object?>{
+              'styles': <String, Object?>{
+                'background': <String, Object?>{'padding': 0},
+              },
+            },
+          }),
+        );
+
+        await tester.pumpAndSettle();
+        final succeeded = await runFuture;
+
+        expect(succeeded, isTrue);
+        expect(stepOptionStates, const <({bool verify, bool reactive})>[
+          (verify: false, reactive: false),
+          (verify: false, reactive: false),
+          (verify: true, reactive: true),
+        ]);
+        // Après la séquence : les préférences initiales restent restaurées.
+        expect(chipSelected('vibe-chat-verify-render'), isTrue);
+        expect(chipSelected('vibe-chat-reactive-values'), isTrue);
+
+        // Les passes « Valeurs réactives » et « Vérif. rendu » n'ont tourné qu'à la fin (1 fois chacune).
+        final reactivePasses = capturedPrompts
+            .where((p) => p.contains('PHASE FINALE — VALEURS RÉACTIVES'))
+            .length;
+        final verifyPasses = capturedPrompts
+            .where((p) => p.contains('VÉRIFICATION POST-RENDU'))
+            .length;
+        expect(reactivePasses, 1);
+        expect(verifyPasses, 1);
         expect(tester.takeException(), isNull);
       },
     );

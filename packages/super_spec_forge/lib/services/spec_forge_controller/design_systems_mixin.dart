@@ -9,13 +9,18 @@ String _systemCapabilitiesContextKey(String domainId, String serviceId) =>
 /// Systèmes & services applicatifs et capacités systèmes avec découverte et chats IA.
 mixin _SpecForgeDesignSystemsMixin
     on _SpecForgeControllerBase, _SpecForgeAiCoreMixin {
-  /// Historique du chat IA « Systèmes & Services » du domaine [domainId].
-  List<SpecChatMessage> systemsServicesChat(String domainId) =>
-      _domainCatalog.domains
-          .where((d) => d.id == domainId)
-          .firstOrNull
-          ?.systemsServicesChat ??
-      const <SpecChatMessage>[];
+  /// Historique du chat IA « Systèmes & Services » du domaine [domainId]
+  /// (ou du mode « Tous les domaines » pour [SystemsServicesAiAgent.allDomainsScopeId]).
+  List<SpecChatMessage> systemsServicesChat(String domainId) {
+    if (domainId == SystemsServicesAiAgent.allDomainsScopeId) {
+      return _allDomainsSystemsServicesChat;
+    }
+    return _domainCatalog.domains
+            .where((d) => d.id == domainId)
+            .firstOrNull
+            ?.systemsServicesChat ??
+        const <SpecChatMessage>[];
+  }
 
   /// Vrai lorsqu'un tour IA « Systèmes & Services » est en cours pour [domainId].
   bool isSendingSystemsServices(String domainId) =>
@@ -38,24 +43,94 @@ mixin _SpecForgeDesignSystemsMixin
       _sendingSystemCapabilitiesKey ==
           _systemCapabilitiesKey(domainId, serviceId);
 
-  /// Filtre de catégorie actif sur la page « Systèmes & Services » de [domainId].
-  DomainSystemKind? systemsServicesActiveFilter(String domainId) =>
-      _systemsServicesActiveFilter[domainId];
+  /// Filtres de catégories actifs (multi-sélection, vide = toutes) sur la page
+  /// « Systèmes & Services » de [domainId].
+  Set<DomainSystemKind> systemsServicesActiveFilters(String domainId) =>
+      Set<DomainSystemKind>.unmodifiable(
+        _systemsServicesActiveFilters[domainId] ?? const <DomainSystemKind>{},
+      );
 
-  /// Mémorise le filtre de catégorie actif de « Systèmes & Services » pour [domainId].
+  /// Filtre unique actif (ou `null` si vide ou multiple) sur « Systèmes & Services ».
+  DomainSystemKind? systemsServicesActiveFilter(String domainId) {
+    final active = _systemsServicesActiveFilters[domainId];
+    if (active == null || active.length != 1) return null;
+    return active.first;
+  }
+
+  /// Mémorise l'ensemble des catégories filtrées de « Systèmes & Services » pour [domainId].
+  void setSystemsServicesActiveFilters(
+    String domainId,
+    Set<DomainSystemKind> filterKinds,
+  ) {
+    final normalized =
+        filterKinds.isEmpty ||
+            filterKinds.length >= DomainSystemKind.values.length
+        ? const <DomainSystemKind>{}
+        : Set<DomainSystemKind>.unmodifiable(filterKinds);
+    final current =
+        _systemsServicesActiveFilters[domainId] ?? const <DomainSystemKind>{};
+    if (setEquals(current, normalized)) return;
+    if (normalized.isEmpty) {
+      _systemsServicesActiveFilters.remove(domainId);
+    } else {
+      _systemsServicesActiveFilters[domainId] = normalized;
+    }
+    notifyListeners();
+  }
+
+  /// Bascule une catégorie individuelle dans le multi-filtre « Systèmes & Services ».
+  void toggleSystemsServicesFilter(String domainId, DomainSystemKind kind) {
+    final next = Set<DomainSystemKind>.of(
+      _systemsServicesActiveFilters[domainId] ?? const <DomainSystemKind>{},
+    );
+    if (!next.add(kind)) {
+      next.remove(kind);
+    }
+    setSystemsServicesActiveFilters(domainId, next);
+  }
+
+  /// Bascule toute une famille [DomainSystemFamily] dans le multi-filtre « Systèmes & Services ».
+  void toggleSystemsServicesFamilyFilter(
+    String domainId,
+    DomainSystemFamily family,
+  ) {
+    final familyKinds = family.kinds;
+    final next = Set<DomainSystemKind>.of(
+      _systemsServicesActiveFilters[domainId] ?? const <DomainSystemKind>{},
+    );
+    final allSelected = familyKinds.every(next.contains);
+    if (allSelected) {
+      next.removeAll(familyKinds);
+    } else {
+      next.addAll(familyKinds);
+    }
+    setSystemsServicesActiveFilters(domainId, next);
+  }
+
+  /// Mémorise un filtre de catégorie unique (ou `null` pour tout afficher) pour [domainId].
   void setSystemsServicesActiveFilter(
     String domainId,
     DomainSystemKind? filterKind,
   ) {
-    if (_systemsServicesActiveFilter[domainId] == filterKind) return;
-    _systemsServicesActiveFilter[domainId] = filterKind;
-    notifyListeners();
+    setSystemsServicesActiveFilters(
+      domainId,
+      filterKind == null
+          ? const <DomainSystemKind>{}
+          : <DomainSystemKind>{filterKind},
+    );
   }
 
   Future<bool> _updateSystemsServicesChat(
     String domainId,
     List<SpecChatMessage> Function(List<SpecChatMessage> chat) update,
   ) async {
+    if (domainId == SystemsServicesAiAgent.allDomainsScopeId) {
+      _allDomainsSystemsServicesChat = List<SpecChatMessage>.unmodifiable(
+        update(_allDomainsSystemsServicesChat),
+      );
+      notifyListeners();
+      return true;
+    }
     final domain = _domainCatalog.domains
         .where((d) => d.id == domainId)
         .firstOrNull;
@@ -72,34 +147,40 @@ mixin _SpecForgeDesignSystemsMixin
         ],
         updatedAt: DateTime.now().toUtc(),
       ),
+      recordUndo: false,
     );
     return true;
   }
 
-  /// Envoie un message à l'agent IA « Systèmes & Services » pour [domainId].
+  /// Envoie un message à l'agent IA « Systèmes & Services » pour [domainId]
+  /// (ou [SystemsServicesAiAgent.allDomainsScopeId] pour tous les domaines).
   Future<void> sendSystemsServicesMessage(
     String domainId,
     String text, {
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool requestsMoreQuestions = false,
+    List<String> focusedServiceIds = const <String>[],
   }) async {
     if (_isSending) return;
     final trimmed = text.trim();
     if (trimmed.isEmpty && attachments.isEmpty && !requestsMoreQuestions) {
       return;
     }
-    final filterKind = systemsServicesActiveFilter(domainId);
+    final filterKinds = systemsServicesActiveFilters(domainId);
+    final filterFocusText = filterKinds.isEmpty
+        ? 'applicatifs'
+        : filterKinds.map((k) => k.pluralLabel.toLowerCase()).join(', ');
     final effectiveText = trimmed.isNotEmpty
         ? trimmed
         : (requestsMoreQuestions
-              ? 'Pose-moi des questions complémentaires pour affiner les '
-                    '${filterKind == null ? 'applicatifs du domaine applicatif' : filterKind.pluralLabel.toLowerCase()}.'
-              : 'Analyse les pièces jointes et complète les applicatifs du domaine applicatif.');
+              ? 'Pose-moi des questions complémentaires pour affiner les $filterFocusText.'
+              : 'Analyse les pièces jointes et complète les applicatifs.');
     await _runSystemsServicesTurn(
       domainId,
       userDisplayText: effectiveText,
       promptInput: effectiveText,
       attachments: attachments,
+      focusedServiceIds: focusedServiceIds,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
     );
@@ -112,6 +193,7 @@ mixin _SpecForgeDesignSystemsMixin
     Map<String, Object?> answers, {
     bool usedDefaults = false,
     bool askMore = false,
+    List<String> focusedServiceIds = const <String>[],
   }) async {
     if (_isSending) return;
     final target = systemsServicesChat(domainId)
@@ -127,6 +209,7 @@ mixin _SpecForgeDesignSystemsMixin
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
       promptInput: _buildAskUserPromptInput(summary, answers),
+      focusedServiceIds: focusedServiceIds,
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -140,8 +223,9 @@ mixin _SpecForgeDesignSystemsMixin
   /// Ignore un questionnaire du chat « Systèmes & Services » avec les valeurs par défaut.
   Future<void> skipSystemsServicesAskUser(
     String domainId,
-    String messageId,
-  ) async {
+    String messageId, {
+    List<String> focusedServiceIds = const <String>[],
+  }) async {
     if (_isSending) return;
     final target = systemsServicesChat(domainId)
         .where((m) => m.id == messageId)
@@ -154,6 +238,7 @@ mixin _SpecForgeDesignSystemsMixin
       userDisplayText: 'Valeurs par défaut appliquées.',
       promptInput:
           'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      focusedServiceIds: focusedServiceIds,
       afterAskUserReply: true,
       answered: target.copyWith(
         askUserAnswers: defaults,
@@ -164,7 +249,10 @@ mixin _SpecForgeDesignSystemsMixin
   }
 
   /// Relance le dernier tour en erreur du chat « Systèmes & Services ».
-  Future<void> retryLastSystemsServicesTurn(String domainId) async {
+  Future<void> retryLastSystemsServicesTurn(
+    String domainId, {
+    List<String> focusedServiceIds = const <String>[],
+  }) async {
     if (_isSending) return;
     final lastUser = systemsServicesChat(domainId).lastWhere(
       (m) => m.isUser,
@@ -180,6 +268,7 @@ mixin _SpecForgeDesignSystemsMixin
       promptInput:
           '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
       attachments: lastUser.attachments,
+      focusedServiceIds: focusedServiceIds,
       afterAskUserReply: false,
     );
   }
@@ -198,27 +287,33 @@ mixin _SpecForgeDesignSystemsMixin
     required bool afterAskUserReply,
     bool forceFollowUpQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    List<String> focusedServiceIds = const <String>[],
     SpecChatMessage? answered,
   }) async {
-    final initialDomain = _domainCatalog.domains
-        .where((d) => d.id == domainId)
-        .firstOrNull;
-    if (initialDomain == null) return;
+    final isAllDomains = domainId == SystemsServicesAiAgent.allDomainsScopeId;
+    final FunctionalDomain? initialDomain = isAllDomains
+        ? null
+        : _domainCatalog.domains.where((d) => d.id == domainId).firstOrNull;
+    if (!isAllDomains && initialDomain == null) return;
+    final scopeDisplayName = initialDomain?.name ?? 'Tous les domaines';
 
-    String buildPrompt(FunctionalDomain domain, {required bool afterReply}) =>
-        SystemsServicesAiAgent.buildTurnPrompt(
-          domain: domain,
-          catalog: _domainCatalog,
-          activeFilterKind: systemsServicesActiveFilter(domainId),
-          history: domain.systemsServicesChat,
-          userInput: promptInput,
-          questioningLevel: _questioningLevel,
-          afterAskUserReply: afterReply,
-          forceFollowUpQuestions: forceFollowUpQuestions,
-          activeProject: _project,
-          companyGlossary: _companyGlossary,
-          adrCatalog: _adrCatalog,
-        );
+    String buildPrompt(
+      FunctionalDomain? domain, {
+      required bool afterReply,
+    }) => SystemsServicesAiAgent.buildTurnPrompt(
+      domain: domain,
+      catalog: _domainCatalog,
+      activeFilterKinds: systemsServicesActiveFilters(domainId),
+      focusedServiceIds: focusedServiceIds,
+      history: systemsServicesChat(domainId),
+      userInput: promptInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: afterReply,
+      forceFollowUpQuestions: forceFollowUpQuestions,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+    );
 
     var currentPrompt = buildPrompt(
       initialDomain,
@@ -265,12 +360,13 @@ mixin _SpecForgeDesignSystemsMixin
     _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
-    _streamingStatus = 'Cartographie Applicatifs (${initialDomain.name})…';
+    _streamingStatus = 'Cartographie Applicatifs ($scopeDisplayName)…';
     _streamingToolTraces = const <VibeToolTrace>[];
     _lastError = null;
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       final started = await _updateSystemsServicesChat(
         domainId,
         (chat) => [
@@ -307,7 +403,7 @@ mixin _SpecForgeDesignSystemsMixin
             staticGuideOverride: SystemsServicesAiAgent.staticGuide,
             allowedToolNames: activeTools,
             contextScopeKey: _systemsServicesContextKey(domainId),
-            contextTitle: 'Architecte Urbaniste · ${initialDomain.name}',
+            contextTitle: 'Architecte Urbaniste · $scopeDisplayName',
           );
           final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
           if (response == null) {
@@ -327,10 +423,12 @@ mixin _SpecForgeDesignSystemsMixin
           }
           parsedResponse = response;
 
-          final currentDomain = _domainCatalog.domains
-              .where((d) => d.id == domainId)
-              .firstOrNull;
-          if (currentDomain == null) return;
+          final FunctionalDomain? currentDomain = isAllDomains
+              ? null
+              : _domainCatalog.domains
+                    .where((d) => d.id == domainId)
+                    .firstOrNull;
+          if (!isAllDomains && currentDomain == null) return;
           var nextCatalog = _domainCatalog;
           final catalogBeforePatch = nextCatalog;
           var patchSummary = '';
@@ -338,14 +436,14 @@ mixin _SpecForgeDesignSystemsMixin
           if (patch != null && patch.isNotEmpty) {
             final applied = SystemsServicesAiAgent.applyPatch(
               nextCatalog,
-              domainId: domainId,
+              domainId: isAllDomains ? null : domainId,
               patch: patch,
             );
             nextCatalog = ContextMapModerationTracker.recordCatalogChanges(
               before: catalogBeforePatch,
               after: applied.catalog,
               origin: ReverseSpecModerationOrigin.ai,
-              sourceContext: 'IA · Applicatifs (${currentDomain.name})',
+              sourceContext: 'IA · Applicatifs ($scopeDisplayName)',
               assessment: ReverseSpecAssessment.inferred,
             );
             patchSummary = applied.summary;
@@ -359,23 +457,30 @@ mixin _SpecForgeDesignSystemsMixin
             askUser: response.askUser,
             appliedPatchSummary: patchSummary,
           );
-          await updateDomainCatalog(
-            nextCatalog.copyWith(
-              domains: [
-                for (final item in nextCatalog.domains)
-                  if (item.id == domainId)
-                    item.copyWith(
-                      systemsServicesChat: [
-                        ...item.systemsServicesChat,
-                        assistantMessage,
-                      ],
-                    )
-                  else
-                    item,
-              ],
-              updatedAt: DateTime.now().toUtc(),
-            ),
-          );
+          if (isAllDomains) {
+            if (nextCatalog != _domainCatalog) {
+              await updateDomainCatalog(nextCatalog);
+            }
+            await append(assistantMessage);
+          } else {
+            await updateDomainCatalog(
+              nextCatalog.copyWith(
+                domains: [
+                  for (final item in nextCatalog.domains)
+                    if (item.id == domainId)
+                      item.copyWith(
+                        systemsServicesChat: [
+                          ...item.systemsServicesChat,
+                          assistantMessage,
+                        ],
+                      )
+                    else
+                      item,
+                ],
+                updatedAt: DateTime.now().toUtc(),
+              ),
+            );
+          }
           return;
         } catch (error, stack) {
           final cause = _describeErrorCause(error);
@@ -390,17 +495,19 @@ mixin _SpecForgeDesignSystemsMixin
               error is FormatException ||
               error is ArgumentError ||
               error is StateError;
-          final latestDomain = _domainCatalog.domains
-              .where((d) => d.id == domainId)
-              .firstOrNull;
+          final FunctionalDomain? latestDomain = isAllDomains
+              ? null
+              : _domainCatalog.domains
+                    .where((d) => d.id == domainId)
+                    .firstOrNull;
           if (attempt < SpecForgeController.maxRecoveryAttempts - 1 &&
               isValidationError &&
-              latestDomain != null) {
+              (isAllDomains || latestDomain != null)) {
             final retryProject =
                 _project ??
                 SpecForgeProject.fromIdea(
-                  idea: latestDomain.name,
-                  name: latestDomain.name,
+                  idea: latestDomain?.name ?? scopeDisplayName,
+                  name: latestDomain?.name ?? scopeDisplayName,
                   id: 'sys_retry_$domainId',
                 );
             currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
@@ -437,6 +544,7 @@ mixin _SpecForgeDesignSystemsMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
@@ -473,6 +581,7 @@ mixin _SpecForgeDesignSystemsMixin
         ],
         updatedAt: DateTime.now().toUtc(),
       ),
+      recordUndo: false,
     );
     return true;
   }
@@ -709,6 +818,7 @@ mixin _SpecForgeDesignSystemsMixin
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       final started = await _updateSystemCapabilitiesChat(
         domainId,
         serviceId,
@@ -881,6 +991,7 @@ mixin _SpecForgeDesignSystemsMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;

@@ -1,5 +1,5 @@
 /// Bouton et boîte de dialogue pédagogique expliquant les notions clés de
-/// chaque étape de l'atelier « Urbanisme & Cartographie SI » et leur impact
+/// chaque étape de l'atelier « Urbanisation & Context Map » et leur impact
 /// concret dans `SpecForge` ([ContextMapNotionsHelpButton],
 /// [ContextMapNotionsHelpDialog], [showContextMapNotionsHelpDialog]).
 library;
@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'context_map_wizard_stepper.dart';
 
 /// Bouton « Aide » réutilisable dans l'en-tête de l'atelier
-/// « Urbanisme & Cartographie SI ».
+/// « Urbanisation & Context Map ».
 ///
 /// Ouvre [ContextMapNotionsHelpDialog] pré-positionné sur [stage] afin
 /// d'expliquer les notions de l'étape et leur impact dans tout le processus.
@@ -50,7 +50,7 @@ class ContextMapNotionsHelpButton extends StatelessWidget {
 }
 
 /// Affiche le guide interactif des notions et impacts de l'atelier
-/// « Urbanisme & Cartographie SI ».
+/// « Urbanisation & Context Map ».
 ///
 /// Lorsque [initialStage] est renseigné, le dialogue s'ouvre directement sur la
 /// fiche de cette étape tout en permettant de consulter la vue d'ensemble et
@@ -104,7 +104,7 @@ class _ContextMapStageGuideData {
 }
 
 /// Boîte de dialogue interactive détaillant les notions de chaque étape de
-/// l'atelier « Urbanisme & Cartographie SI » et leurs impacts amont/aval.
+/// l'atelier « Urbanisation & Context Map » et leurs impacts amont/aval.
 class ContextMapNotionsHelpDialog extends StatefulWidget {
   /// Crée le dialogue d'aide, optionnellement focalisé sur [initialStage].
   const ContextMapNotionsHelpDialog({this.initialStage, super.key});
@@ -169,7 +169,7 @@ class _ContextMapNotionsHelpDialogState
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('Aide — Urbanisme & Cartographie SI'),
+                const Text('Aide — Urbanisation & Context Map'),
                 Text(
                   'Comprendre chaque couche d’architecture (Capabilities, DDD, Applicatifs, C4) et son impact dans SpecForge.',
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -372,7 +372,7 @@ class _ContextMapNotionsHelpDialogState
     })>[
       (
         icon: Icons.layers_rounded,
-        title: 'Plan (Vue IcePanel en poupées russes)',
+        title: 'Plan interactif du SI (Vue IcePanel en poupées russes)',
         feedsFrom: 'Capabilities, Bounded Contexts, Applicatifs & C4',
         description:
             'Permet de naviguer par zoom progressif depuis les Domaines et Capabilities jusqu’aux Services, APIs et Agrégats.',
@@ -418,7 +418,7 @@ class _ContextMapNotionsHelpDialogState
             spacing: 6,
             children: [
               Text(
-                'Comment fonctionne l’atelier Urbanisme & Cartographie SI ?',
+                'Comment fonctionne l’atelier Urbanisation & Context Map ?',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),

@@ -351,6 +351,121 @@ abstract final class ReverseSpecProjectImporter {
     final createdInitiatives = <SpecInitiative>[];
     String? firstFeatureId;
 
+    // Conservation du code d'origine des règles (ex. RG-M-001, RG-ORD-001)
+    // avec repli sans collision en séquence globale RG-NNN lorsque le code est
+    // absent, générique ("RG") ou déjà attribué à une autre règle.
+    var nextRuleSeq = 1;
+    final rgNumericPattern = RegExp(r'^RG-(\d+)$', caseSensitive: false);
+    void bumpNextRuleSeq(String rawCode) {
+      final m = rgNumericPattern.firstMatch(rawCode.trim());
+      if (m != null) {
+        final numVal = int.tryParse(m.group(1)!) ?? 0;
+        if (numVal >= nextRuleSeq) nextRuleSeq = numVal + 1;
+      }
+    }
+
+    final usedRuleCodes = <String>{};
+    final existingTitlesByCodeLower = <String, Set<String>>{};
+    if (isMerge) {
+      for (final existingFeat in existingProject.allFeatures) {
+        for (final existingRule in existingFeat.businessRules) {
+          final codeTrimmed = existingRule.code.trim();
+          if (codeTrimmed.isEmpty) continue;
+          final codeLower = codeTrimmed.toLowerCase();
+          usedRuleCodes.add(codeLower);
+          bumpNextRuleSeq(codeTrimmed);
+          final titleLower = existingRule.title.trim().toLowerCase();
+          if (titleLower.isNotEmpty) {
+            existingTitlesByCodeLower
+                .putIfAbsent(codeLower, () => <String>{})
+                .add(titleLower);
+          }
+        }
+      }
+    }
+    // Réserver la plage numérique des codes RG-NNN déjà présents dans le bundle
+    // pour qu'un repli n'entre pas en collision avec une règle visitée plus tard.
+    for (final macroRule in bundle.macroBusinessRules) {
+      bumpNextRuleSeq(macroRule.code);
+    }
+    for (final ctx in bundle.contextFilesByBcId.values) {
+      for (final rule in ctx.businessRules) {
+        bumpNextRuleSeq(rule.code);
+      }
+    }
+
+    final globalRuleCodeByReverseId = <String, String>{};
+    final globalRuleCodeByNormalizedTitle = <String, String>{};
+    final allocatedOwnerByCodeLower = <String, String>{};
+
+    String allocateGlobalRuleCode(ReverseSpecBusinessRule rule) {
+      final idKey = rule.id.trim();
+      final existingById = idKey.isNotEmpty
+          ? globalRuleCodeByReverseId[idKey]
+          : null;
+      if (existingById != null) return existingById;
+
+      final titleKey = rule.title.trim().toLowerCase();
+      if (titleKey.isNotEmpty &&
+          globalRuleCodeByNormalizedTitle.containsKey(titleKey)) {
+        final existingByTitle = globalRuleCodeByNormalizedTitle[titleKey]!;
+        if (idKey.isNotEmpty) {
+          globalRuleCodeByReverseId[idKey] = existingByTitle;
+        }
+        return existingByTitle;
+      }
+
+      final rawCode = rule.code.trim();
+      final rawCodeLower = rawCode.toLowerCase();
+      final hasExplicitCode = rawCode.isNotEmpty && rawCodeLower != 'rg';
+      final matchesExistingSameRule =
+          hasExplicitCode &&
+          titleKey.isNotEmpty &&
+          (existingTitlesByCodeLower[rawCodeLower]?.contains(titleKey) ??
+              false);
+      final alreadyOwnedByAnother =
+          allocatedOwnerByCodeLower.containsKey(rawCodeLower) &&
+          allocatedOwnerByCodeLower[rawCodeLower] != idKey;
+      final canPreserveOriginalCode =
+          hasExplicitCode &&
+          !alreadyOwnedByAnother &&
+          (!usedRuleCodes.contains(rawCodeLower) || matchesExistingSameRule);
+
+      String code;
+      if (canPreserveOriginalCode) {
+        code = rawCode;
+      } else {
+        do {
+          code = 'RG-${nextRuleSeq.toString().padLeft(3, '0')}';
+          nextRuleSeq++;
+        } while (usedRuleCodes.contains(code.toLowerCase()));
+      }
+
+      final finalLower = code.toLowerCase();
+      usedRuleCodes.add(finalLower);
+      if (idKey.isNotEmpty) {
+        globalRuleCodeByReverseId[idKey] = code;
+        allocatedOwnerByCodeLower[finalLower] = idKey;
+      } else {
+        allocatedOwnerByCodeLower[finalLower] = titleKey;
+      }
+      if (titleKey.isNotEmpty) {
+        globalRuleCodeByNormalizedTitle[titleKey] = code;
+      }
+      return code;
+    }
+
+    // Pré-allouer les codes des règles macro pour résoudre parentRuleCode dès
+    // la première feature, même si la règle macro ne s'applique pas à toutes.
+    for (final macroRule in bundle.macroBusinessRules) {
+      allocateGlobalRuleCode(macroRule);
+    }
+
+    // Réunir les featureIds explicites de chaque règle macro à travers tous
+    // les fichiers bounded-contexts/*.json (et index.json s'il en déclare).
+    final explicitMacroFeatureIdsByRuleId =
+        _collectExplicitMacroFeatureIds(bundle);
+
     for (final initPlan in plan.initiatives) {
       if (initPlan.features.isEmpty) continue;
       final createdFeatures = <SpecFeatureSpec>[];
@@ -361,6 +476,9 @@ abstract final class ReverseSpecProjectImporter {
           initPlan: initPlan,
           featPlan: featPlan,
           options: options,
+          allocateRuleCode: allocateGlobalRuleCode,
+          globalRuleCodeByReverseId: globalRuleCodeByReverseId,
+          explicitMacroFeatureIdsByRuleId: explicitMacroFeatureIdsByRuleId,
         );
         firstFeatureId ??= built.feature.id;
         totalPersonas += built.personasCount;
@@ -583,6 +701,18 @@ abstract final class ReverseSpecProjectImporter {
         }
       }
     }
+    final explicitMacroFeatureIdsByRuleId =
+        _collectExplicitMacroFeatureIds(bundle);
+    for (final macroRule in bundle.macroBusinessRules) {
+      if (_macroRuleAppliesToFeature(
+        macroRule: macroRule,
+        bcIds: bcIds,
+        sourceFeatIds: sourceFeatIds,
+        explicitMacroFeatureIdsByRuleId: explicitMacroFeatureIdsByRuleId,
+      )) {
+        ruleIds.add(macroRule.id);
+      }
+    }
     for (final q in _collectIndexQuestionsForScope(
       bundle,
       bcIds: bcIds,
@@ -619,6 +749,9 @@ abstract final class ReverseSpecProjectImporter {
     required ReverseSpecInitiativePlan initPlan,
     required ReverseSpecFeaturePlan featPlan,
     required ReverseSpecImportOptions options,
+    required String Function(ReverseSpecBusinessRule rule) allocateRuleCode,
+    required Map<String, String> globalRuleCodeByReverseId,
+    required Map<String, Set<String>> explicitMacroFeatureIdsByRuleId,
   }) {
     final bcIds = featPlan.boundedContextIds.isNotEmpty
         ? featPlan.boundedContextIds
@@ -1013,22 +1146,22 @@ abstract final class ReverseSpecProjectImporter {
     final reverseRuleIdToCode = <String, String>{};
     if (options.importBusinessRules) {
       final seenRuleIds = <String>{};
+      final seenRuleCodesInFeature = <String>{};
       final stagedRules =
           <({ReverseSpecBusinessRule rule, String sourceCtx, String code, String specRuleId})>[];
-      var ruleSeq = 1;
 
       void stageRule(ReverseSpecBusinessRule rule, {required String sourceCtx}) {
         if (!seenRuleIds.add(rule.id)) return;
-        final code = 'RG-${ruleSeq.toString().padLeft(3, '0')}';
-        final specRuleId = _safeId('rg', rule.id);
+        final code = allocateRuleCode(rule);
         reverseRuleIdToCode[rule.id] = code;
+        if (!seenRuleCodesInFeature.add(code.toLowerCase())) return;
+        final specRuleId = _safeId('rg', rule.id);
         stagedRules.add((
           rule: rule,
           sourceCtx: sourceCtx,
           code: code,
           specRuleId: specRuleId,
         ));
-        ruleSeq++;
       }
 
       for (final ctx in ctxFiles) {
@@ -1042,11 +1175,15 @@ abstract final class ReverseSpecProjectImporter {
         }
       }
 
-      // Inclure les RG macro transverses de index.json couvrant ces Bounded Contexts
+      // Inclure les RG macro transverses de index.json en respectant la réunion
+      // des featureIds explicites déclarés dans les fichiers de contexte.
       for (final macroRule in bundle.macroBusinessRules) {
-        final applies =
-            macroRule.boundedContextIds.isEmpty ||
-            macroRule.boundedContextIds.any(bcIdSet.contains);
+        final applies = _macroRuleAppliesToFeature(
+          macroRule: macroRule,
+          bcIds: bcIdSet,
+          sourceFeatIds: sourceFeatIds,
+          explicitMacroFeatureIdsByRuleId: explicitMacroFeatureIdsByRuleId,
+        );
         if (applies) {
           stageRule(macroRule, sourceCtx: 'Index global (RG macro)');
         }
@@ -1055,7 +1192,9 @@ abstract final class ReverseSpecProjectImporter {
       for (final staged in stagedRules) {
         final rule = staged.rule;
         final parentCode = rule.parentRuleId.isNotEmpty
-            ? (reverseRuleIdToCode[rule.parentRuleId] ?? '')
+            ? (reverseRuleIdToCode[rule.parentRuleId] ??
+                  globalRuleCodeByReverseId[rule.parentRuleId] ??
+                  '')
             : '';
         final baseEvidenceMd = _buildEvidenceMarkdown(
           bundle,
@@ -2702,6 +2841,57 @@ abstract final class ReverseSpecProjectImporter {
       return true;
     }
     return artifactFeatureIds.any(planSourceFeatureIds.contains);
+  }
+
+  /// Réunit pour chaque règle (`rule.id`) l'ensemble des `featureIds` explicites
+  /// déclarés dans `index.json -> macroBusinessRules` et dans l'ensemble des
+  /// fichiers `bounded-contexts/*.json`.
+  static Map<String, Set<String>> _collectExplicitMacroFeatureIds(
+    ReverseSpecBundle bundle,
+  ) {
+    final byRuleId = <String, Set<String>>{};
+    void collect(ReverseSpecBusinessRule rule) {
+      final id = rule.id.trim();
+      if (id.isEmpty || rule.featureIds.isEmpty) return;
+      final bucket = byRuleId.putIfAbsent(id, () => <String>{});
+      for (final fid in rule.featureIds) {
+        final trimmed = fid.trim();
+        if (trimmed.isNotEmpty) bucket.add(trimmed);
+      }
+    }
+
+    for (final macro in bundle.macroBusinessRules) {
+      collect(macro);
+    }
+    for (final ctx in bundle.contextFilesByBcId.values) {
+      for (final rule in ctx.businessRules) {
+        collect(rule);
+      }
+    }
+    return byRuleId;
+  }
+
+  /// Détermine si une règle macro transverse de `index.json` s'applique à une
+  /// feature cible en respectant la réunion des `featureIds` explicites lorsqu'ils
+  /// sont renseignés dans les fichiers du bundle.
+  static bool _macroRuleAppliesToFeature({
+    required ReverseSpecBusinessRule macroRule,
+    required Set<String> bcIds,
+    required Set<String> sourceFeatIds,
+    required Map<String, Set<String>> explicitMacroFeatureIdsByRuleId,
+  }) {
+    final matchesBc =
+        macroRule.boundedContextIds.isEmpty ||
+        macroRule.boundedContextIds.any(bcIds.contains);
+    if (!matchesBc) return false;
+    final explicitFeatureIds =
+        explicitMacroFeatureIdsByRuleId[macroRule.id.trim()];
+    if (explicitFeatureIds != null &&
+        explicitFeatureIds.isNotEmpty &&
+        sourceFeatIds.isNotEmpty) {
+      return sourceFeatIds.any(explicitFeatureIds.contains);
+    }
+    return true;
   }
 
   /// Filtre [items] selon [sourceFeatIds] :

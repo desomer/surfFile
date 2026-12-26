@@ -41,6 +41,7 @@ String buildReverseDesignBackendPrompt({
   List<String> existingValueObjects = const <String>[],
   List<String> existingSystems = const <String>[],
   List<String> existingBoundedContexts = const <String>[],
+  List<String> existingApplicationFunctions = const <String>[],
   List<String> existingContracts = const <String>[],
   List<String> specBusinessObjects = const <String>[],
   List<String> specBusinessRules = const <String>[],
@@ -74,6 +75,8 @@ String buildReverseDesignBackendPrompt({
     if (existingSystems.isNotEmpty) 'existingSystems': existingSystems,
     if (existingBoundedContexts.isNotEmpty)
       'existingBoundedContexts': existingBoundedContexts,
+    if (existingApplicationFunctions.isNotEmpty)
+      'existingApplicationFunctions': existingApplicationFunctions,
     if (existingContracts.isNotEmpty) 'existingContracts': existingContracts,
     if (specBusinessObjects.isNotEmpty)
       'specBusinessObjects': specBusinessObjects,
@@ -90,6 +93,10 @@ String buildReverseDesignBackendPrompt({
       '  - Pour `index.json -> services[].serviceCode` et `outbound-mapping.json -> calls[].targetService` (et `group`), **réutilise IMPÉRATIVEMENT le `serviceCode` exact** (ou `name` exact) d’un système déjà recensé dans `existingSystems` (format `serviceCode | name | kind`) ou dans `$normalizedReverseSpecDir/index.json -> systems[]` lorsqu’il correspond au système utilisé dans le code.\n'
       '  - **INTERDICTION d’inventer un nouveau nom de système tiré du nom d’une classe adapter/client** (ex. si le code contient `GcpPubSubPublisher`, `SageClient` ou `StripeAdapter` et que `existingSystems` contient `google-pubsub | Google Pub/Sub`, mets `"targetService": "google-pubsub"` — jamais `"GcpPubSub"` ; réserve `GcpPubSubPublisher` à `outboundPortName` ou `description`).\n'
       '  - Pour tout nouveau système externe ou outil open-source non présent dans `existingSystems`, utilise son **nom produit canonique** (ex. `Google Pub/Sub` / `google-pubsub`, `Google Cloud Storage` / `google-cloud-storage`, `MongoDB` / `mongodb`, `PostgreSQL` / `postgresql`, `Redis` / `redis`, `Stripe` / `stripe`, `Salesforce` / `salesforce`) et non un sigle interne variable (`GcpPubSub`, `GcpBucket`, `MongoClient`), de manière homogène entre tous les sous-agents.';
+
+  final appFunctionsGuidance = existingApplicationFunctions.isNotEmpty
+      ? '\n- **Liaison Use Cases ↔ Fonctions applicatives (`existingApplicationFunctions`)** : les fonctions et sous-fonctions applicatives déjà recensées sur l’applicatif/domaine sont fournies au format `serviceCode:capCode` (L1) ou `serviceCode:capCode/subCode` (L2). Sur chaque entrée de `usecases-orchestration.json -> useCases[]`, renseigne `"applicationFunctionCodes": [...]` avec le(s) code(s) correspondant(s) (en privilégiant la sous-fonction L2 lorsqu’elle existe) afin de lier automatiquement les Use Cases aux Fonctions applicatives lors de l’import.'
+      : '';
 
   final hasRichContext =
       existingBoundedContexts.isNotEmpty ||
@@ -128,13 +135,16 @@ $request
 Un `repository` vide signifie : auditer le dépôt de l'espace de travail courant.
 Une `revision` vide signifie : relever la branche et le commit inspectés, ainsi que d'éventuelles modifications locales.
 `includedPaths` vide signifie tout le code backend du dépôt hors exclusions. Les exclusions priment.
-Exclus TOUJOURS `$normalizedOutputDir/` du périmètre audité afin de ne jamais ré-auditer d'anciens artefacts.
+Exclus TOUJOURS `$normalizedOutputDir/` et `reverse-spec/` du périmètre de code
+audité afin de ne jamais ré-auditer d'anciens artefacts ni prendre des exports
+Reverse Spec pour du code source.
 Si un `targetDomainName` / `targetServiceName` (`targetServiceCode`) est précisé, concentre l'audit sur ce périmètre ; sinon audite le backend principal (ou regroupe clairement les modules dans les rubriques).
-Si des `existingValueObjects` ou `existingSystems` sont fournis, réutilise exactement leurs noms techniques / codes lorsqu'ils correspondent au code inspecté.$reverseSpecGuidance$systemReuseGuidance$richContextGuidance
+Si des `existingValueObjects` ou `existingSystems` sont fournis, réutilise exactement leurs noms techniques / codes lorsqu'ils correspondent au code inspecté.$reverseSpecGuidance$systemReuseGuidance$appFunctionsGuidance$richContextGuidance
 
 ## Garde-fous absolus
 - **Lecture seule sur le code source** : ne modifie aucun fichier du dépôt audité, n'installe rien et n'exécute ni code, ni migrations, ni tests. Lis les tests unitaires/d'intégration et les fichiers OpenAPI/AsyncAPI existants comme preuves.
 - **Seule écriture autorisée** : créer ou mettre à jour les 6 fichiers JSON uniquement dans `$normalizedOutputDir/`. Si ton environnement interdit l'écriture sur disque, signale-le dans `audit.summary` et restitue un unique bloc JSON regroupant `audit`, `manifest`, `valueObjects`, `contracts`, `outboundCalls`, `orchestration`, `inboundEndpoints`, `openQuestions`, `evidence` (format monolithique accepté par l'importeur).
+- **Scripts de contrôle** : les scripts de contrôle sont autorisés dans un dossier temporaire hors du dépôt ; ils n'exécutent jamais le code audité.
 - **Aucun secret** : ne lis ni ne restitue aucun `.env`, mot de passe, clé privée, jeton API ou donnée personnelle réelle. Pour les secrets utilisés en sortie (`resilience.secretConfigKey`), ne donne que le NOM de la variable d'environnement en `UPPER_SNAKE_CASE` (ex. `STRIPE_API_KEY`).
 - **Preuves & niveau de certitude (`assessment`)** : chaque élément majeur doit s'appuyer sur du code réel (fichiers/symboles cités dans `evidence` ou `evidenceRefs`) et renseigner `"assessment": "observed|inferred|documentedOnly"` (`observed` = prouvé par le code inspecté, `inferred` = déduit/incomplet à confirmer, `documentedOnly` = trouvé uniquement en doc/spec OpenAPI non confirmé par le code). Ne fabrique jamais d'endpoints, de sagas ni de champs fictifs ; consigne toute incertitude dans `openQuestions`.
 
@@ -148,7 +158,7 @@ Si des `existingValueObjects` ou `existingSystems` sont fournis, réutilise exac
      - `dto` (`createxdto`, `updatexdto`, `xresponsedto`, `xlistitemdto`, `xquerydto`, `flatfile`) : DTOs de commandes, réponses, listes, filtres ;
      - `message` (`eventxpayloaddto`, `eventxenvelopedto`) : payloads et enveloppes d'événements/messages.
    - **Source de vérité Domaine > Persistence > DTO** : les modèles `model`/`part` doivent refléter la structure riche du **Domaine** (polymorphisme, Value Objects et invariants inclus), jamais un schéma de persistance aplati (ex. entité Mongoose/ORM plate avec champs rendus optionnels). Consigne les divergences avec le schéma BDD (aplatissement, colonnes techniques) ou avec les DTOs (variantes/champs exclus à la création ou à l'exposition) dans `description` (ou `domainLayer.persistencePolicy.consistencyNotes`) et dans `openQuestions` en cas d'ambiguïté.
-   - **Polymorphisme, héritage & unions discriminées** : dès qu'un discriminateur ou une hiérarchie existe dans le code (`@Type(..., { discriminator })`, `@Schema({ discriminatorKey })`, `oneOf`, classes abstraites/scellées), n'aplatis pas tout dans une seule entité : crée un contrat `part` (ou `component` pour un DTO) pour la base commune et **un contrat `part` (ou `component`) concret par sous-type**, renseigne `"discriminator"` / `"extends"` / `"discriminatorValue"` ainsi que les `relations` d'héritage correspondantes vers la base ou les sous-types.
+   - **Polymorphisme, héritage & unions discriminées** : dès qu'un discriminateur ou une hiérarchie existe dans le code (`@Type(..., { discriminator })`, `@Schema({ discriminatorKey })`, `oneOf`, classes abstraites/scellées), n'aplatis pas tout dans une seule entité : crée un contrat `part` (ou `component` pour un DTO) pour la base commune et **un contrat `part` (ou `component`) concret par sous-type**, renseigne `"discriminator"` / `"extends"` / `"discriminatorValue"`.
    - **Complétude 1:1 des DTOs, Messages et `enum`** : inventorie **tous** les DTOs, messages et sous-objets exposés ou consommés (jamais un simple échantillon) et détaille toutes les `enumValues` réelles (promeus en Value Object `enum` si l'énumération est partagée et porte une contrainte métier).
    - Pour chaque `model`/`part` métier, reconstitue sa **Couche Domain Hexagonale** (`domainLayer`) à partir des méthodes de l'entité/agrégat, des services de domaine, des constructeurs/factories, des événements émis (y compris bus internes in-process) et de l'interface Repository (`persistencePolicy`).
    - Recense les règles de gestion (`businessRules`) appliquées sur le modèle.
@@ -184,7 +194,7 @@ Si ton environnement ne supporte pas les sous-agents, exécute ces rôles séque
 - **Types d'attributs (`BusinessAttributeType`)** : UNIQUEMENT parmi `"string"`, `"int"`, `"number"`, `"bool"`, `"date"`, `"datetime"`, `"uuid"`, `"email"`, `"url"`, `"enum"`, `"ref"`, `"vo"`, `"object"`, `"json"`.
 - **Contraintes & booléen tableau sur `attributes[]` / `fields[]`** : utilise `"isArray"` (`true|false`, pas `"array"`), `"schemaConstraints": { ... }` pour les contraintes structurées JSON Schema (`minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `format`), `"defaultValue"` (chaîne) pour la valeur par défaut et `"constraints"` UNIQUEMENT comme chaîne de texte libre (JAMAIS un objet JSON `{...}`).
 - **Interdiction du type fourre-tout `json`** : n'utilise **`json`** (en `BusinessAttributeType` comme dans `requestSource`/`responsesSource`) que pour les payloads véritablement dynamiques et non typés (`Record<string, unknown>`, `Map<String, dynamic>`, `Schema.Types.Mixed`, `JsonNode`). Tout objet typé par une classe/interface dans le code DOIT être déplié via **`ref`** (`referenceObject` vers un `part`/`component`) ou **`object`** avec **`children`** — jamais résumé en `json` pour compacter le fichier.
-- **Complétude 1:1 des types référencés** : tout type nommé référencé dans `inbound-endpoints.json` ou `outbound-mapping.json` (`requestSource`, `responsesSource`, `requestDomainModel`, `responseDomainModel`) DOIT exister dans `models-contracts.json` (ou `value-objects.json`) avec tous ses champs typés, et aucune route REST/GraphQL/AsyncAPI ne doit utiliser `json` pour son `body`/`payload` si un DTO ou schéma existe dans le code.
+- **Complétude 1:1 des types référencés** : tout type nommé référencé dans `inbound-endpoints.json` ou `outbound-mapping.json` (`requestSource`, `responsesSource`, `requestDomainModel`, `responseDomainModel`) DOIT exister dans `models-contracts.json` (ou `value-objects.json`) avec tous ses champs typés, propres ou hérités via `extends`, et aucune route REST/GraphQL/AsyncAPI ne doit utiliser `json` pour son `body`/`payload` si un DTO ou schéma existe dans le code.
 - **Types de contrats (`contractType`)** : UNIQUEMENT parmi `"model"`, `"part"`, `"component"`, `"createxdto"`, `"updatexdto"`, `"xresponsedto"`, `"xlistitemdto"`, `"xquerydto"`, `"eventxpayloaddto"`, `"eventxenvelopedto"`, `"flatfile"`.
 - **Rubriques de contrats (`group`)** : `"models"`, `"components"`, `"dto"`, `"message"` (ou nom ASCII snake_case).
 - **Syntaxe YAML DSL dans `requestSource` / `responsesSource`** :
@@ -205,9 +215,11 @@ STRUCTURE
   `attributes` et `relations`, ni deux fois dans la même liste (y compris `children` et `fields`).
 - Champ réellement présent dans la classe → `attributes` (`type: "ref"` + `referenceObject`,
   `isArray` si liste). Ne crée PAS de relation équivalente.
-- `relations` = uniquement les liens sans attribut `ref` : référence logique par identifiant
-  ou héritage. Toujours `required: false`.
-- Héritage : avec `extends`, ne déclare que les champs ajoutés ou modifiés, jamais les champs hérités.
+- `relations` = uniquement les références logiques par identifiant, sans attribut `ref`.
+  Toujours `required: false`. Jamais de relation d'héritage : `extends` suffit.
+- Héritage : avec `extends`, ne déclare que les champs ajoutés ou redéfinis, jamais les champs
+  hérités. `attributes: []` est valide si la sous-classe n'ajoute rien. `targetAttributes`,
+  `relatedAttributes`, `payloadFields` et `discriminator.propertyName` peuvent citer un champ hérité.
 - DSL : un tableau racine s'écrit `200: Type[]!` ou `body: Type[]!`.
 - Base de données : à décrire dans `persistencePolicy`, jamais dans `outbound-mapping.json`.
 - Règle absente de `specBusinessRules` : code `RG-<CONTEXTE>-NNN`, sans réutiliser un code existant.
@@ -275,7 +287,7 @@ Le compte-rendu indique ce qui n'a pas été vérifié.
     {
       "serviceCode": "orders-api",
       "name": "Orders API",
-      "kind": "microservice|monolith|bff",
+      "kind": "microservice|monolith|bff|worker",
       "description": "Responsabilité du service backend audité",
       "baseUrl": "/api/v1"
     }
@@ -328,7 +340,7 @@ Le compte-rendu indique ce qui n'a pas été vérifié.
         "minLength": 5,
         "maxLength": 254,
         "format": "email",
-        "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+\$"
+        "pattern": "^[^@\\\\s]+@[^@\\\\s]+\\\\.[^@\\\\s]+\$"
       },
       "normalizationRules": ["trim", "lowercase"],
       "constraints": "Immuable, comparé en minuscules.",
@@ -561,12 +573,14 @@ Règles strictes pour `models-contracts.json` (pièges fréquents à éviter) :
       "outboundPortMethod": "createIntent",
       "requestDomainModel": "Order",
       "responseDomainModel": "Payment",
+      "linkedUseCaseCodes": ["UC-001"],
+      "linkedBusinessRuleCodes": ["RG-001"],
       "asyncProtocol": "",
       "messageName": "",
       "contentType": "application/json",
       "correlationId": "",
-      "requestSource": "path:\nquery:\nheader:\n  Idempotency-Key: string!\ncookie:\nbody:\n  amount_cents: int!\n  currency: string!\n  customer_email: email?\n",
-      "responsesSource": "200:\n  id: string!\n  status: enum(requires_payment_method, succeeded, canceled)!\n402:\n  code: string!\n  message: string!\n",
+      "requestSource": "path:\\nquery:\\nheader:\\n  Idempotency-Key: string!\\ncookie:\\nbody:\\n  amount_cents: int!\\n  currency: string!\\n  customer_email: email?\\n",
+      "responsesSource": "200:\\n  id: string!\\n  status: enum(requires_payment_method, succeeded, canceled)!\\n402:\\n  code: string!\\n  message: string!\\n",
       "requestMappings": [
         {
           "sourceKind": "domainField|constant|envSecret|context",
@@ -620,6 +634,7 @@ Règles pour `outbound-mapping.json` :
 - `resilience.timeoutMs` : `0` si aucun timeout n'est configuré dans le code, sinon un entier entre `50` et `600000`.
 - `resilience.failureThreshold` : `0` si `circuitBreakerEnabled == false`, sinon un entier entre `1` et `1000`.
 - `errorMappings` : renseigne `domainErrorName` ou `fallbackStrategy` (si le code externe est absorbé par un repli idempotent).
+- `linkedUseCaseCodes` / `linkedBusinessRuleCodes` (optionnels mais recommandés) : liste les codes exacts des Use Cases (`UC-xxx` présents dans `usecases-orchestration.json`) et des règles de gestion (`RG-xxx` présentes dans `models-contracts.json` ou `specBusinessRules`) qui invoquent ou contraignent cet appel sortant.
 - Le DSL Mapping sortant n'autorise qu'une entrée par couple `(method, path)` : si plusieurs méthodes de port appellent exactement la même route externe, consolide leurs champs et règles ACL dans une unique entrée ou documente les variantes dans `description` et `requestMappings`.
 
 ### 5. `$normalizedOutputDir/usecases-orchestration.json`
@@ -689,6 +704,7 @@ Règles pour `outbound-mapping.json` :
       "acceptanceCriteria": ["Idempotent en cas de double soumission sur une commande déjà confirmée"],
       "nonGoals": ["Ne déclenche pas l'expédition physique"],
       "concurrencyAndIdempotency": "Verrouillage optimiste sur Order.version + clé d'idempotence",
+      "applicationFunctionCodes": ["orders-api:manage-orders/confirm-order"],
       "linkedSpecRefs": ["RG-001"],
       "assessment": "observed|inferred|documentedOnly",
       "evidenceRefs": ["src/orders/application/confirm-order.usecase.ts"]
@@ -743,12 +759,14 @@ Règles pour `outbound-mapping.json` :
       "deprecated": false,
       "security": "public|bearerAuth|apiKey|oauth2|basicAuth",
       "tags": ["orders"],
+      "linkedUseCaseCodes": ["UC-001"],
+      "linkedBusinessRuleCodes": ["RG-001"],
       "asyncProtocol": "",
       "messageName": "",
       "contentType": "application/json",
       "correlationId": "",
-      "requestSource": "path:\n  orderId: uuid!\nquery:\nheader:\n  Idempotency-Key: string?\ncookie:\nbody:\n",
-      "responsesSource": "200:\n  orderId: uuid!\n  status: string!\n404:\n  code: string!\n  message: string!\n422:\n  code: string!\n  message: string!\n",
+      "requestSource": "path:\\n  orderId: uuid!\\nquery:\\nheader:\\n  Idempotency-Key: string?\\ncookie:\\nbody:\\n",
+      "responsesSource": "200:\\n  orderId: uuid!\\n  status: string!\\n404:\\n  code: string!\\n  message: string!\\n422:\\n  code: string!\\n  message: string!\\n",
       "requestPropertyMeta": {
         "path.orderId": {
           "description": "Identifiant UUID de la commande à confirmer",
@@ -776,6 +794,7 @@ Règles strictes pour `usecases-orchestration.json` et `inbound-endpoints.json` 
 - Dans `inbound-endpoints.json` :
   - Utilise `"title"` et `"description"` (pas `"name"` ni `"summary"`).
   - `"security"` DOIT être une **CHAÎNE simple** parmi `"public"`, `"bearerAuth"`, `"apiKey"`, `"oauth2"`, `"basicAuth"` (**JAMAIS** un objet `{ "type": ... }`).
+  - `linkedUseCaseCodes` / `linkedBusinessRuleCodes` (optionnels mais recommandés) : liste les codes exacts des Use Cases (`UC-xxx`) déclenchés par cet endpoint et des règles de gestion (`RG-xxx`) associées.
 
 Commence l'investigation du dépôt en lecture seule, écris les 6 fichiers JSON dans `$normalizedOutputDir/`, vérifie leur cohérence croisée (y compris que chaque `domainLayer.*`, `businessRules`, `requestMappings`, `responseMappings`, `errorMappings`, `triggerInputs`, `outputs` et `security` respecte exactement les types et noms de clés ci-dessus), puis rends un compte-rendu synthétique (fichiers créés, compteurs par assistant, points d'attention et questions ouvertes).
 ''';

@@ -716,7 +716,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'context_map_wizard',
-          title: 'Wizard Urbanisme & Cartographie SI (5 étapes)',
+          title: 'Wizard Urbanisation & Context Map (5 étapes)',
           category: WorkshopCategory.multiStepWizard,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.architect,
@@ -731,7 +731,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.account_tree_rounded,
           action: SolutionQuickAction(
-            label: 'Ouvrir Urbanisme SI',
+            label: 'Ouvrir Urbanisation & Context Map',
             destination: SpecForgeSolutionDestination.designContextMap,
             icon: Icons.account_tree_rounded,
             primary: true,

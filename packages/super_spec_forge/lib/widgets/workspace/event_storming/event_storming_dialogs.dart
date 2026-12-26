@@ -35,8 +35,9 @@ class EventStormExternalSystemCandidate {
   /// faux pour un `Tools openSource` ou un service d'un autre domaine.
   final bool isDirectExternalApp;
 
-  /// Vrai lorsqu'il s'agit d'un `Tools openSource` (`DomainSystemKind.openSourceTool`).
-  bool get isOpenSourceTool => service.kind.isOpenSourceTool;
+  /// Vrai lorsqu'il s'agit d'une brique d'infrastructure ou d'un outil
+  /// open-source (`openSourceTool`, `dataStore` ou `messaging`).
+  bool get isOpenSourceTool => service.kind.isInfrastructure;
 
   /// Libellé de badge affiché dans les puces et dialogues d'import.
   String get badgeLabel {
@@ -52,7 +53,7 @@ class EventStormExternalSystemCandidate {
           ? ' · ${service.vendor}'
           : '';
       final domainPart = domain != null ? ' (${domain!.name})' : '';
-      return 'Tools openSource$vendorPart$domainPart';
+      return '${service.kind.shortLabel}$vendorPart$domainPart';
     }
     return '${service.kind.shortLabel}'
         '${domain != null ? ' · Domaine applicatif ${domain!.name}' : ''}';
@@ -121,7 +122,7 @@ List<EventStormExternalSystemCandidate> resolveEventStormExternalCandidates(
           isDirectExternalApp: true,
         ),
       );
-    } else if (svc.kind.isOpenSourceTool) {
+    } else if (svc.kind.isInfrastructure) {
       openSourceTools.add(
         EventStormExternalSystemCandidate(
           service: svc,

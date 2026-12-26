@@ -51,6 +51,7 @@ class StyleEditBanner extends StatefulWidget {
     this.replaceDefaultDesignGuide = false,
     this.customDesignSystemStore,
     this.specBridgeController,
+    this.vibeAutomationController,
     this.pickDirectory,
     this.initialAlignment,
     super.key,
@@ -74,6 +75,9 @@ class StyleEditBanner extends StatefulWidget {
 
   /// Contrôleur optionnel du pont Spec ↔ SuperDesigner (specs par page).
   final SpecBridgeSessionController? specBridgeController;
+
+  /// Contrôleur optionnel pilotant la séquence « Amélioration auto » dans [VibeChatDialog].
+  final VibeChatAutomationController? vibeAutomationController;
 
   /// Sélecteur de dossier injectable pour charger un dossier de specs SuperSpecForge.
   final DirectoryPickerCallback? pickDirectory;
@@ -190,6 +194,21 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
         _expandedChatPosition = null;
         _chatLayout = _newChatLayout(null, available);
       }
+    });
+  }
+
+  void _openChatForAutoImprove() {
+    if (!mounted) return;
+    final available = LayoutSelection.editorViewport.value;
+    _dismissBannerCompletion();
+    setState(() {
+      _chatOpen = true;
+      _chatScope = null;
+      _chatInitialPrompt = null;
+      _chatVisibleOnlyMode = false;
+      _chatExpanded = true;
+      _expandedChatPosition = null;
+      _chatLayout = _newChatLayout(null, available);
     });
   }
 
@@ -343,6 +362,7 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
     LayoutSelection.bannerBounds = _bannerRect;
     VibeChatScope.onOpenRequested = _openScopedChat;
     VibeChatDialog.onOpenScopedRequested = _openScopedChat;
+    widget.vibeAutomationController?.attachBanner(_openChatForAutoImprove);
     HardwareKeyboard.instance.addHandler(_onKey);
     LayoutSelection.editorViewport.addListener(_reposition);
     LayoutSelection.path.addListener(_onPathChanged);
@@ -378,6 +398,10 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
         _activeChatPosition,
         LayoutSelection.editorViewport.value,
       );
+    }
+    if (oldWidget.vibeAutomationController != widget.vibeAutomationController) {
+      oldWidget.vibeAutomationController?.detachBanner(_openChatForAutoImprove);
+      widget.vibeAutomationController?.attachBanner(_openChatForAutoImprove);
     }
   }
 
@@ -486,6 +510,7 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
     if (identical(VibeChatDialog.onOpenScopedRequested, _openScopedChat)) {
       VibeChatDialog.onOpenScopedRequested = null;
     }
+    widget.vibeAutomationController?.detachBanner(_openChatForAutoImprove);
     HardwareKeyboard.instance.removeHandler(_onKey);
     LayoutSelection.editorViewport.removeListener(_reposition);
     LayoutSelection.path.removeListener(_onPathChanged);
@@ -991,6 +1016,7 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
                     specBridgeController:
                         widget.specBridgeController ??
                         SpecBridgeScope.maybeOf(context),
+                    automationController: widget.vibeAutomationController,
                     initialPromptText: _chatInitialPrompt,
                     controller: appearance,
                     codec: codec,

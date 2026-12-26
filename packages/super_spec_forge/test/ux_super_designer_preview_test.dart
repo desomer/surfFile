@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -903,7 +904,7 @@ void main() {
   );
 
   testWidgets(
-    'UxSuperDesignerPreviewDialog exposes 3 regeneration buttons with dedicated confirmation dialogs',
+    'UxSuperDesignerPreviewDialog groups regeneration into 1 button opening a choices dialog with dedicated confirmations',
     (tester) async {
       tester.view.physicalSize = const Size(1600, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -997,22 +998,36 @@ void main() {
         );
       });
 
-      final currentBtn = find.byKey(const ValueKey('ux-preview-regenerate-btn'));
-      final featBtn = find.byKey(
-        const ValueKey('ux-preview-regenerate-feature-btn'),
+      final regenBtn = find.byKey(const ValueKey('ux-preview-regenerate-btn'));
+      expect(regenBtn, findsOneWidget);
+      expect(find.text('Régénérer'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ux-preview-regenerate-feature-btn')),
+        findsNothing,
       );
-      final projectBtn = find.byKey(
-        const ValueKey('ux-preview-regenerate-project-btn'),
+      expect(
+        find.byKey(const ValueKey('ux-preview-regenerate-project-btn')),
+        findsNothing,
       );
-      expect(currentBtn, findsOneWidget);
-      expect(featBtn, findsOneWidget);
-      expect(projectBtn, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ux-preview-auto-improve-btn')),
+        findsOneWidget,
+      );
+
+      // 1. Open choices dialog -> verify all 3 options -> select current screen + cancel
+      await tester.tap(regenBtn);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-preview-regenerate-choices-dialog')),
+        findsOneWidget,
+      );
       expect(find.text('Régénérer cet écran'), findsOneWidget);
       expect(find.text('Régénérer FEAT-001'), findsOneWidget);
       expect(find.text('Tout régénérer'), findsOneWidget);
 
-      // 1. Current screen confirmation dialog + cancel
-      await tester.tap(currentBtn);
+      await tester.tap(
+        find.byKey(const ValueKey('ux-preview-regenerate-choice-currentTarget')),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(
@@ -1025,8 +1040,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 2. Active feature confirmation dialog + cancel
-      await tester.tap(featBtn);
+      // 2. Open choices dialog -> active feature confirmation dialog + cancel
+      await tester.tap(regenBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('ux-preview-regenerate-choice-activeFeature')),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(
@@ -1039,9 +1058,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 3. Whole project confirmation dialog + confirm
+      // 3. Open choices dialog -> whole project confirmation dialog + confirm
       await tester.runAsync(() async {
-        await tester.tap(projectBtn);
+        await tester.tap(regenBtn);
+        await tester.pump();
+      });
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(
+          find.byKey(const ValueKey('ux-preview-regenerate-choice-wholeProject')),
+        );
         await tester.pump();
       });
       await tester.pumpAndSettle();
@@ -1063,6 +1089,114 @@ void main() {
       );
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.byType(SuperDesignerApp), findsOneWidget);
+
+      await pumpReal(() async {
+        await tester.tap(find.byKey(const ValueKey('ux-preview-close-btn')));
+      });
+    },
+  );
+
+  testWidgets(
+    'UxSuperDesignerPreviewDialog Amélioration auto button runs the 6 SuperDesigner AI quick actions sequentially',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      Future<void> pumpReal(Future<void> Function() action) async {
+        await tester.runAsync(() async {
+          await action();
+          for (var i = 0; i < 40; i++) {
+            await tester.pump();
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+        });
+        await tester.pumpAndSettle();
+      }
+
+      final wsDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}ws_auto_improve',
+      );
+      final project = _buildSampleUxProject();
+      final ordersScreen = project.uxSpec.screens.last;
+      final capturedPrompts = <String>[];
+
+      await pumpReal(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UxSuperDesignerPreviewDialog(
+                workspaceRoot: wsDir,
+                project: project,
+                screen: ordersScreen,
+                aiResponseGenerator: (prompt) async {
+                  capturedPrompts.add(prompt);
+                  if (prompt.contains('MODE « AUDIT & CORRECTION »')) {
+                    return jsonEncode(<String, Object?>{
+                      'message': 'Audit OK : 1 lot correctif.',
+                      'plan': <String, Object?>{
+                        'title': 'Plan d’audit et correction',
+                        'lots': <Map<String, Object?>>[
+                          <String, Object?>{
+                            'id': 'lot-1',
+                            'title': 'Harmoniser les marges',
+                            'description': 'Ajuster les espacements.',
+                          },
+                        ],
+                      },
+                      'vibe': null,
+                    });
+                  }
+                  if (prompt.contains('PHASE 2 — EXÉCUTION DU LOT')) {
+                    return jsonEncode(<String, Object?>{
+                      'message': 'Lot appliqué.',
+                      'vibe': <String, Object?>{
+                        'styles': <String, Object?>{
+                          'background': <String, Object?>{
+                            'padding': 0,
+                          },
+                        },
+                      },
+                    });
+                  }
+                  return jsonEncode(<String, Object?>{
+                    'message': 'Étape appliquée.',
+                    'vibe': null,
+                  });
+                },
+              ),
+            ),
+          ),
+        );
+      });
+
+      final autoImproveBtn = find.byKey(
+        const ValueKey('ux-preview-auto-improve-btn'),
+      );
+      expect(autoImproveBtn, findsOneWidget);
+      expect(find.text('Amélioration auto'), findsOneWidget);
+
+      await pumpReal(() async {
+        await tester.tap(autoImproveBtn);
+      });
+
+      // All 6 quick actions + 1 audit plan lot execution ran in exact order
+      expect(capturedPrompts, hasLength(7));
+      expect(
+        capturedPrompts[0],
+        contains('Construis et finalise la page « Explorateur des commandes »'),
+      );
+      expect(capturedPrompts[1], contains('indicateurs clés (KPI)'));
+      expect(capturedPrompts[2], contains('Améliore l’ergonomie'));
+      expect(capturedPrompts[3], contains('MODE « AUDIT & CORRECTION »'));
+      expect(capturedPrompts[4], contains('PHASE 2 — EXÉCUTION DU LOT'));
+      expect(capturedPrompts[5], contains('pleinement interactif'));
+      expect(capturedPrompts[6], contains('jeu de données métier cohérent'));
+
+      // Chat dialog was opened and displays the completion summary
+      expect(find.byKey(const ValueKey('vibe-chat-dialog')), findsOneWidget);
+      expect(find.text('Amélioration auto'), findsOneWidget);
 
       await pumpReal(() async {
         await tester.tap(find.byKey(const ValueKey('ux-preview-close-btn')));

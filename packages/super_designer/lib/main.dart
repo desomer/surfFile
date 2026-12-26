@@ -105,6 +105,10 @@ Appearance _resetBackgroundStyle(Appearance appearance) =>
 /// d'un [SuperDesignerApp] avant fermeture ou bascule de session, et d'inspecter
 /// la route courante ainsi que le contexte IA `SpecBridge` actif.
 class SuperDesignerSessionController {
+  /// Contrôleur de la séquence « Amélioration auto » du chat Vibe IA embarqué.
+  final VibeChatAutomationController vibeAutomation =
+      VibeChatAutomationController();
+
   Future<void> Function()? _flushDelegate;
   String? Function()? _currentLocationDelegate;
   SpecBridgeSessionController? Function()? _specBridgeControllerDelegate;
@@ -152,12 +156,24 @@ class SuperDesignerSessionController {
     return controller.buildVibeContextForPage(page);
   }
 
+  /// Ouvre le chat Vibe IA si besoin et lance la séquence « Amélioration auto ».
+  Future<bool> startAutoImprove({List<VibeAutoImproveStep>? steps}) =>
+      vibeAutomation.startAutoImprove(steps: steps);
+
+  /// Interrompt immédiatement la séquence « Amélioration auto » en cours.
+  void stopAutoImprove() => vibeAutomation.stopAutoImprove();
+
   /// Enregistre immédiatement sur disque l'apparence et les liaisons de repositories en attente.
   Future<void> flush() async {
     final delegate = _flushDelegate;
     if (delegate != null) {
       await delegate();
     }
+  }
+
+  /// Libère les ressources associées au contrôleur de session.
+  void dispose() {
+    vibeAutomation.dispose();
   }
 }
 
@@ -177,6 +193,7 @@ class SuperDesignerApp extends StatefulWidget {
     this.sessionController,
     this.customDesignGuide,
     this.replaceDefaultDesignGuide = false,
+    this.aiResponseGenerator,
   });
 
   /// Active la restauration et l'enregistrement automatique des données.
@@ -216,6 +233,9 @@ class SuperDesignerApp extends StatefulWidget {
 
   /// Indique si [customDesignGuide] remplace le guide de design par défaut au lieu de le compléter.
   final bool replaceDefaultDesignGuide;
+
+  /// Générateur de réponse IA injectable transmis à [SuperApp] (principalement pour les tests).
+  final Future<String> Function(String prompt)? aiResponseGenerator;
 
   @override
   State<SuperDesignerApp> createState() => _SuperDesignerAppState();
@@ -661,6 +681,8 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     replaceDefaultDesignGuide: widget.replaceDefaultDesignGuide,
     customDesignSystemStore: _globalDesignSystemStore,
     specBridgeController: _specBridgeController,
+    vibeAutomationController: widget.sessionController?.vibeAutomation,
+    aiResponseGenerator: widget.aiResponseGenerator,
     pickDirectory: widget.pickDirectory,
     eventBus: _eventBus,
     editorBannerAlignment: Alignment.bottomCenter,

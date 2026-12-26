@@ -962,6 +962,47 @@ void main() {
       );
       expect(DomainSystemKind.openSourceTool.label, 'Tools openSource');
 
+      // Nouvelles catégories (worker, dataStore, messaging) et familles associées
+      expect(DomainSystemKind.fromJson('batch'), DomainSystemKind.worker);
+      expect(DomainSystemKind.fromJson('cli'), DomainSystemKind.worker);
+      expect(DomainSystemKind.fromJson('database'), DomainSystemKind.dataStore);
+      expect(DomainSystemKind.fromJson('bdd'), DomainSystemKind.dataStore);
+      expect(DomainSystemKind.fromJson('broker'), DomainSystemKind.messaging);
+      expect(DomainSystemKind.fromJson('gateway'), DomainSystemKind.messaging);
+
+      expect(DomainSystemKind.worker.isWorker, isTrue);
+      expect(DomainSystemKind.worker.isBackend, isTrue);
+      expect(DomainSystemKind.worker.isOffTheShelf, isFalse);
+      expect(DomainSystemKind.worker.family, DomainSystemFamily.backend);
+
+      expect(DomainSystemKind.dataStore.isDataStore, isTrue);
+      expect(DomainSystemKind.dataStore.isInfrastructure, isTrue);
+      expect(DomainSystemKind.dataStore.isOffTheShelf, isTrue);
+      expect(DomainSystemKind.dataStore.isBackend, isFalse);
+      expect(DomainSystemKind.dataStore.family, DomainSystemFamily.dataAndInfra);
+
+      expect(DomainSystemKind.messaging.isMessaging, isTrue);
+      expect(DomainSystemKind.messaging.isInfrastructure, isTrue);
+      expect(DomainSystemKind.messaging.isOffTheShelf, isTrue);
+      expect(DomainSystemKind.messaging.family, DomainSystemFamily.dataAndInfra);
+
+      expect(
+        DomainSystemFamily.dataAndInfra.kinds,
+        equals(const <DomainSystemKind>{
+          DomainSystemKind.dataStore,
+          DomainSystemKind.messaging,
+          DomainSystemKind.openSourceTool,
+        }),
+      );
+      expect(
+        DomainSystemFamily.backend.kinds,
+        equals(const <DomainSystemKind>{
+          DomainSystemKind.microservice,
+          DomainSystemKind.monolith,
+          DomainSystemKind.worker,
+        }),
+      );
+
       for (final kind in DomainSystemKind.values) {
         final svc = Microservice(
           id: 'svc_${kind.name}',

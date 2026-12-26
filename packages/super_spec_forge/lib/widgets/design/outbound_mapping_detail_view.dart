@@ -19,14 +19,18 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_outbound_mappings.dart';
+import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
+import '../../services/endpoint_usecase_links_resolver.dart';
 import '../../services/exporters/endpoint_openapi_exporter.dart';
 import '../../services/exporters/outbound_acl_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_split_handle.dart';
+import 'capability_links_dialog.dart';
 import 'contract_entry_view.dart';
 import 'domain_inbound_endpoints_editor.dart'
     show HttpMethodBadge, httpStatusCodeColor;
+import 'endpoint_usecases_rules_tab.dart';
 import 'outbound_dual_tree_mapper.dart';
 
 /// Page de détail d'un appel sortant ouverte depuis [DomainOutboundMappingsEditor].
@@ -37,6 +41,8 @@ class OutboundMappingDetailView extends StatefulWidget {
     required this.domainId,
     required this.document,
     required this.call,
+    this.onJumpToUseCase,
+    this.onJumpToBusinessRule,
     super.key,
   });
 
@@ -51,6 +57,12 @@ class OutboundMappingDetailView extends StatefulWidget {
 
   /// Nœud de l'appel sortant affiché.
   final JsonNode call;
+
+  /// Callback de navigation directe vers un Use Case Design.
+  final ValueChanged<CapabilityUseCaseJumpTarget>? onJumpToUseCase;
+
+  /// Callback de navigation directe vers une règle de gestion.
+  final ValueChanged<CapabilityBusinessRuleJumpTarget>? onJumpToBusinessRule;
 
   @override
   State<OutboundMappingDetailView> createState() =>
@@ -82,6 +94,8 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
   double _resCodeFraction = 0.32;
   _PreviewFormat _previewFormat = _PreviewFormat.aclMarkdown;
   String _syncedCallId = '';
+  List<SpecForgeProject> _workspaceProjects = const <SpecForgeProject>[];
+  bool _loadingWorkspaceProjects = false;
 
   FunctionalDomain? get _domain => widget.controller.domainCatalog.domains
       .where((d) => d.id == widget.domainId)
@@ -170,7 +184,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
   @override
   void initState() {
     super.initState();
-    _topTabs = TabController(length: 4, vsync: this);
+    _topTabs = TabController(length: 5, vsync: this);
     _contractSubTabs = TabController(length: 3, vsync: this);
     _titleCtrl = TextEditingController();
     _portNameCtrl = TextEditingController();
@@ -184,8 +198,31 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
     _cbThresholdCtrl = TextEditingController();
     _idempotencyCtrl = TextEditingController();
     _versionCtrl = TextEditingController();
+    _workspaceProjects = <SpecForgeProject>[
+      if (widget.controller.project != null) widget.controller.project!,
+      ...widget.controller.cachedWorkspaceProjects,
+    ];
     _syncControllers(force: true);
     widget.controller.addListener(_onControllerChanged);
+    unawaited(_loadWorkspaceProjects());
+  }
+
+  Future<void> _loadWorkspaceProjects() async {
+    if (mounted) setState(() => _loadingWorkspaceProjects = true);
+    try {
+      final loaded = await widget.controller.loadAllWorkspaceProjects();
+      if (!mounted) return;
+      setState(() {
+        _workspaceProjects = <SpecForgeProject>[
+          if (widget.controller.project != null) widget.controller.project!,
+          ...loaded,
+        ];
+        _loadingWorkspaceProjects = false;
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() => _loadingWorkspaceProjects = false);
+    }
   }
 
   @override
@@ -351,6 +388,15 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
     final activeEnv = _activeEnvironment;
     final reqSections = _parseSafely(detail.requestSource);
     final resSections = _parseSafely(detail.responsesSource);
+    final dependenciesSummary = EndpointUseCaseLinksResolver.resolveForOutbound(
+      catalog: widget.controller.domainCatalog,
+      domain: domain,
+      call: call,
+      details: detail,
+      activeProject: widget.controller.project,
+      workspaceProjects: _workspaceProjects,
+      externalTypes: _externalTypes,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -398,6 +444,12 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                       : (isGraphQl
                             ? 'Aperçu ACL & GraphQL'
                             : 'Aperçu ACL & OpenAPI'),
+                ),
+                Tab(
+                  key: const ValueKey('outbound-tab-usecases-rules'),
+                  height: 36,
+                  text:
+                      'Use Cases & RG (${dependenciesSummary.useCases.length} UC · ${dependenciesSummary.totalRulesCount} RG)',
                 ),
               ],
             ),
@@ -675,6 +727,22 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                 activeEnv,
                 isAsync: isAsync,
                 isGraphQl: isGraphQl,
+              ),
+              EndpointUseCasesRulesTab(
+                key: ValueKey('outbound-usecases-rules-tab-${call.id}'),
+                keyPrefix: 'outbound-links',
+                summary: dependenciesSummary,
+                explicitUseCaseIds: detail.linkedUseCaseIds,
+                explicitBusinessRuleIds: detail.linkedBusinessRuleIds,
+                loadingProjects: _loadingWorkspaceProjects,
+                onJumpToUseCase: widget.onJumpToUseCase,
+                onJumpToBusinessRule: widget.onJumpToBusinessRule,
+                onSaveLinks: (nextUseCaseIds, nextRuleIds) => _saveDetails(
+                  detail.copyWith(
+                    linkedUseCaseIds: nextUseCaseIds,
+                    linkedBusinessRuleIds: nextRuleIds,
+                  ),
+                ),
               ),
             ],
           ),
@@ -1685,12 +1753,24 @@ class _QuickCreateExternalSystemDialogState
                     child: Text('Application externe (API tierce / SaaS)'),
                   ),
                   DropdownMenuItem(
+                    value: DomainSystemKind.dataStore,
+                    child: Text('Base de données / Stockage (MongoDB, Postgres…)'),
+                  ),
+                  DropdownMenuItem(
+                    value: DomainSystemKind.messaging,
+                    child: Text('Broker / Bus / Gateway (Kafka, RabbitMQ…)'),
+                  ),
+                  DropdownMenuItem(
                     value: DomainSystemKind.openSourceTool,
-                    child: Text('Tools openSource (Kafka, Keycloak…)'),
+                    child: Text('Tools openSource (Keycloak, Camunda…)'),
                   ),
                   DropdownMenuItem(
                     value: DomainSystemKind.microservice,
                     child: Text('(Micro)Service interne'),
+                  ),
+                  DropdownMenuItem(
+                    value: DomainSystemKind.worker,
+                    child: Text('Batch / Worker / CLI interne'),
                   ),
                 ],
                 onChanged: (v) {

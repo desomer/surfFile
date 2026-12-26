@@ -11,6 +11,7 @@ import 'package:super_spec_forge/models/business_object_model_preferences.dart';
 import 'package:super_spec_forge/models/c4_architecture_spec.dart';
 import 'package:super_spec_forge/models/company_glossary.dart';
 import 'package:super_spec_forge/models/context_map_spec.dart';
+import 'package:super_spec_forge/models/context_map_view_profile.dart';
 import 'package:super_spec_forge/models/domain_catalog.dart';
 import 'package:super_spec_forge/models/domain_inbound_endpoints.dart';
 import 'package:super_spec_forge/models/domain_outbound_mappings.dart';
@@ -39,6 +40,7 @@ import 'package:super_spec_forge/services/spec_forge_prism_controller.dart';
 import 'package:super_spec_forge/services/spec_project_store.dart';
 import 'package:super_spec_forge/widgets/design/context_map/architecture_context_map_chat_pane.dart';
 import 'package:super_spec_forge/widgets/design/context_map/architecture_context_map_view.dart';
+import 'package:super_spec_forge/widgets/design/context_map/context_map_canvas_tab.dart';
 import 'package:super_spec_forge/widgets/spec_forge_prism_scope.dart';
 import 'package:super_spec_forge/widgets/spec_forge_shell.dart';
 import 'package:super_spec_forge/widgets/spec_split_handle.dart';
@@ -331,32 +333,63 @@ void main() {
         find.byKey(const ValueKey('context-map-step-tile-contextMap')),
       );
       await tester.pumpAndSettle();
-      // Vue Relations & Dépendances affichée par défaut et placée avant Graphe interactif
+      // Vue Relations DDD affichée par défaut et placée avant Dépendances et Graphe interactif
       expect(
         find.byKey(const ValueKey('context-map-matrix-view')),
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey('context-map-interactive-viewer')),
+        find.byKey(const ValueKey('context-map-dependencies-view')),
         findsNothing,
       );
       expect(
-        tester.getTopLeft(find.text('Relations & Dépendances')).dx,
-        lessThan(tester.getTopLeft(find.text('Graphe interactif')).dx),
+        find.byKey(const ValueKey('context-map-interactive-viewer')),
+        findsNothing,
+      );
+      final relLabelFinder = find.byKey(
+        const ValueKey('context-map-mode-relations-label'),
+      );
+      final depLabelFinder = find.byKey(
+        const ValueKey('context-map-mode-dependencies-label'),
+      );
+      final canvasLabelFinder = find.byKey(
+        const ValueKey('context-map-mode-canvas-label'),
+      );
+      expect(relLabelFinder, findsOneWidget);
+      expect(depLabelFinder, findsOneWidget);
+      expect(canvasLabelFinder, findsOneWidget);
+      expect(
+        tester.getTopLeft(relLabelFinder).dx,
+        lessThan(tester.getTopLeft(depLabelFinder).dx),
+      );
+      expect(
+        tester.getTopLeft(depLabelFinder).dx,
+        lessThan(tester.getTopLeft(canvasLabelFinder).dx),
       );
       expect(
         find.byKey(const ValueKey('context-map-chat-contextMap-quick-actions')),
         findsOneWidget,
       );
 
-      // Bascule vers le Graphe interactif puis retour sur Relations & Dépendances
-      await tester.tap(find.text('Graphe interactif'));
+      // Bascule vers Dépendances, puis Graphe interactif, puis retour sur Relations DDD
+      await tester.tap(depLabelFinder);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('context-map-dependencies-view')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('context-map-matrix-view')),
+        findsNothing,
+      );
+
+      await tester.tap(canvasLabelFinder);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('context-map-interactive-viewer')),
         findsOneWidget,
       );
-      await tester.tap(find.text('Relations & Dépendances'));
+      await tester.tap(relLabelFinder);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('context-map-matrix-view')),
@@ -542,7 +575,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('Comment fonctionne l’atelier Urbanisme & Cartographie SI ?'),
+        find.text('Comment fonctionne l’atelier Urbanisation & Context Map ?'),
         findsOneWidget,
       );
 
@@ -660,6 +693,165 @@ void main() {
         ('dom_sales', 'svc_orders'),
         ('dom_sales', 'svc_mailjet'),
       ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ApplicationsMappingTab permet d’éditer un applicatif et ses Bounded Contexts uniquement depuis le dialogue d’édition',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final initialCatalog = DomainCatalog(
+        domains: const [
+          FunctionalDomain(
+            id: 'dom_sales',
+            domainCode: 'sales',
+            name: 'Ventes',
+          ),
+        ],
+        microservices: const [
+          Microservice(
+            id: 'svc_orders',
+            domainId: 'dom_sales',
+            serviceCode: 'orders-api',
+            name: 'Orders API',
+            description: 'Ancienne description',
+          ),
+        ],
+        boundedContexts: [
+          BoundedContext(
+            id: 'bc_orders',
+            domainId: 'dom_sales',
+            code: 'orders-bc',
+            name: 'Commandes',
+            systemIds: const ['svc_orders'],
+          ),
+          BoundedContext(
+            id: 'bc_billing',
+            domainId: 'dom_sales',
+            code: 'billing-bc',
+            name: 'Facturation',
+          ),
+        ],
+      );
+
+      final tempDir = Directory.systemTemp.createTempSync('ctx_map_edit_app_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final controller = SpecForgeController(
+        store: _MemProjectStore(tempDir),
+        glossaryStore: _MemGlossaryStore(tempDir),
+        modelDictionaryStore: _MemModelDictStore(tempDir),
+        domainCatalogStore: _MemDomainStore(initialCatalog, tempDir),
+        enterpriseRateCardStore: _MemRateCardStore(tempDir),
+        adrCatalogStore: _MemAdrStore(tempDir),
+        aiService: _FakeAiService(),
+        initialQuestioningLevel: VibeQuestioningLevel.none,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+
+      final prismController = SpecForgePrismController(persist: false);
+      addTearDown(prismController.dispose);
+
+      await tester.pumpWidget(
+        SpecForgePrismScope(
+          controller: prismController,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ArchitectureContextMapView(
+                controller: controller,
+                initialTabIndex: 3,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Sur la carte : aucun FilterChip d'édition directe ; seul le BC rattaché est affiché.
+      expect(
+        find.byKey(const ValueKey('app-map-toggle-svc_orders-bc_orders')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('app-map-bc-svc_orders-bc_orders')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('app-map-bc-svc_orders-bc_billing')),
+        findsNothing,
+      );
+
+      final editBtn = find.byKey(
+        const ValueKey('app-mapping-edit-btn-svc_orders'),
+      );
+      expect(editBtn, findsOneWidget);
+
+      await tester.tap(editBtn);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('systems-services-dialog-name')),
+        'Orders API v2',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('systems-services-dialog-description')),
+        'API REST de gestion des commandes',
+      );
+      // Bascule les Bounded Contexts dans le dialogue : retire Commandes, ajoute Facturation.
+      final bcOrdersChip = find.byKey(
+        const ValueKey('systems-services-dialog-bc-bc_orders'),
+      );
+      final bcBillingChip = find.byKey(
+        const ValueKey('systems-services-dialog-bc-bc_billing'),
+      );
+      await tester.ensureVisible(bcOrdersChip);
+      await tester.tap(bcOrdersChip);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(bcBillingChip);
+      await tester.tap(bcBillingChip);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('systems-services-dialog-save-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      final updated = controller.domainCatalog.microservices.single;
+      expect(updated.name, 'Orders API v2');
+      expect(updated.description, 'API REST de gestion des commandes');
+      final nextOrdersBc = controller.domainCatalog.boundedContexts.firstWhere(
+        (bc) => bc.id == 'bc_orders',
+      );
+      final nextBillingBc = controller.domainCatalog.boundedContexts.firstWhere(
+        (bc) => bc.id == 'bc_billing',
+      );
+      expect(nextOrdersBc.systemIds, isNot(contains('svc_orders')));
+      expect(nextBillingBc.systemIds, contains('svc_orders'));
+      expect(find.text('Orders API v2'), findsOneWidget);
+      expect(find.text('API REST de gestion des commandes'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('app-map-bc-svc_orders-bc_orders')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('app-map-bc-svc_orders-bc_billing')),
+        findsOneWidget,
+      );
+
+      // En mode lecteur, le bouton d'édition doit être masqué.
+      prismController.setInteractionMode(SpecForgeInteractionMode.reader);
+      await tester.pumpAndSettle();
+      expect(editBtn, findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -878,23 +1070,67 @@ void main() {
         findsOneWidget,
       );
 
+      // Multi-sélection Criticité : « Aucun » puis « Critique »
       await tester.tap(
-        find.byKey(const ValueKey('context-map-filter-criticality-null')),
+        find.byKey(const ValueKey('context-map-filter-criticality-trigger')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Critique').last);
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-criticality-none')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          const ValueKey('context-map-filter-criticality-opt-critical'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Fermer le menu en cliquant à nouveau sur le déclencheur
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-criticality-trigger')),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('ddd-relation-rel_1')), findsOneWidget);
       expect(find.byKey(const ValueKey('ddd-relation-rel_2')), findsNothing);
 
-      // Replier les filtres avancés : un chip de rappel reste visible
+      // Ajouter une 2e criticité (« Faible ») dans le même filtre (logique OU)
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-criticality-trigger')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          const ValueKey('context-map-filter-criticality-opt-low'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-criticality-trigger')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ddd-relation-rel_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ddd-relation-rel_2')), findsOneWidget);
+
+      // Replier les filtres avancés : 2 chips de rappel restent visibles
       await tester.tap(
         find.byKey(const ValueKey('context-map-more-filters-btn')),
       );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('context-map-active-advanced-chips')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('context-map-active-criticality-chip-critical'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('context-map-active-criticality-chip-low'),
+        ),
         findsOneWidget,
       );
 
@@ -907,10 +1143,20 @@ void main() {
 
       // 3. Filtrer par Équipe (Squad Finance) et vérifier la synchronisation sur Capability Map et Modèle C4
       await tester.tap(
-        find.byKey(const ValueKey('context-map-filter-team-null')),
+        find.byKey(const ValueKey('context-map-filter-team-trigger')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Squad Finance').last);
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-team-none')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-team-opt-Squad Finance')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-team-trigger')),
+      );
       await tester.pumpAndSettle();
 
       // Étape 1 : Capability Map ne montre que Facturation cible (Squad Finance)
@@ -975,19 +1221,73 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(const ValueKey('context-map-filter-c4-kind-null')),
+        find.byKey(const ValueKey('context-map-filter-c4-kind-trigger')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Base de données').last);
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-c4-kind-none')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-c4-kind-opt-database')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-c4-kind-trigger')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('c4-container-c4_db')), findsOneWidget);
+      expect(find.byKey(const ValueKey('c4-container-c4_api')), findsNothing);
+
+      // Ajouter « API / Microservice » en multi-sélection sur Type C4 : les 2 conteneurs apparaissent
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-c4-kind-trigger')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-c4-kind-opt-apiService')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-c4-kind-trigger')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('c4-container-c4_db')), findsOneWidget);
+      expect(find.byKey(const ValueKey('c4-container-c4_api')), findsOneWidget);
+
+      // Retirer « API / Microservice » pour revenir à Base de données uniquement
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-c4-kind-trigger')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-c4-kind-opt-apiService')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-c4-kind-trigger')),
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('c4-container-c4_db')), findsOneWidget);
       expect(find.byKey(const ValueKey('c4-container-c4_api')), findsNothing);
 
       await tester.tap(
-        find.byKey(const ValueKey('context-map-filter-dep-mode-null')),
+        find.byKey(const ValueKey('context-map-filter-dep-mode-trigger')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Événement Asynchrone').last);
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-dep-mode-none')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          const ValueKey('context-map-filter-dep-mode-opt-asyncEvent'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-filter-dep-mode-trigger')),
+      );
       await tester.pumpAndSettle();
       expect(find.textContaining('Publie event commande'), findsOneWidget);
       expect(find.textContaining('Lit factures'), findsNothing);
@@ -996,7 +1296,7 @@ void main() {
     },
   );
 
-  group('Prisme d’affichage — Wizard Urbanisme & Cartographie SI', () {
+  group('Prisme d’affichage — Wizard Urbanisation & Context Map', () {
     test('ContextMapWizardNotions default visibility per profile and catalog lookup', () {
       const catalogDesc = SpecForgePageVisibilityCatalog.contextMapWizard;
       expect(
@@ -1316,6 +1616,10 @@ void main() {
           find.byKey(const ValueKey('context-map-step-tile-applications')),
         );
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('app-mapping-edit-btn-svc_orders')),
+          findsNothing,
+        );
         expect(
           find.byKey(const ValueKey('app-map-toggle-svc_orders-bc_orders')),
           findsNothing,
@@ -1741,7 +2045,7 @@ google_pub_sub:
       );
       await tester.pumpAndSettle();
 
-      // Aller dans Design -> Urbanisme & Cartographie SI -> Bounded Contexts -> 2e BC
+      // Aller dans Design -> Urbanisation & Context Map -> Bounded Contexts -> 2e BC
       await tester.tap(find.text('Design'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('design-link-context_map')));
@@ -1873,15 +2177,35 @@ google_pub_sub:
           ]),
         );
 
-        // Simple drag canvasX/canvasY sur bc_1 -> aucun marquage
-        final draggedOnly = before.copyWith(
+        // Simple drag canvasX/canvasY sur bc_1 et un applicatif -> aucun marquage
+        final beforeWithSvc = before.copyWith(
+          microservices: const [
+            Microservice(
+              id: 'svc_ext_1',
+              domainId: 'dom_1',
+              serviceCode: 'mongo-db',
+              name: 'MongoDB',
+              kind: DomainSystemKind.externalApp,
+            ),
+          ],
+        );
+        final draggedOnly = beforeWithSvc.copyWith(
           boundedContexts: [
-            before.boundedContexts.first.copyWith(canvasX: 120, canvasY: 240),
-            before.boundedContexts[1],
+            beforeWithSvc.boundedContexts.first.copyWith(
+              canvasX: 120,
+              canvasY: 240,
+            ),
+            beforeWithSvc.boundedContexts[1],
+          ],
+          microservices: [
+            beforeWithSvc.microservices.first.copyWith(
+              canvasX: 320,
+              canvasY: 420,
+            ),
           ],
         );
         final afterDrag = ContextMapModerationTracker.recordCatalogChanges(
-          before: before,
+          before: beforeWithSvc,
           after: draggedOnly,
           origin: ReverseSpecModerationOrigin.ai,
         );
@@ -1889,6 +2213,13 @@ google_pub_sub:
           afterDrag.reverseSpecModeration.entryFor(
             ReverseSpecArtifactKind.boundedContext,
             'bc_1',
+          ),
+          isNull,
+        );
+        expect(
+          afterDrag.reverseSpecModeration.entryFor(
+            ReverseSpecArtifactKind.system,
+            'svc_ext_1',
           ),
           isNull,
         );
@@ -2335,17 +2666,25 @@ google_pub_sub:
         );
         await tester.pumpAndSettle();
 
-        // Avant le tour IA : 1 dépendance Reverse Spec en attente sur Context Map
+        // Avant le tour IA : 1 dépendance Reverse Spec en attente sur Context Map (dans l'onglet dédié Dépendances)
         expect(
           find.byKey(const ValueKey('context-map-step-pending-contextMap')),
           findsOneWidget,
         );
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-mode-dependencies-label')),
+        );
+        await tester.pumpAndSettle();
         expect(
           find.byKey(
             const ValueKey('reverse-mod-badge-contextDependency:dep_rev_1'),
           ),
           findsOneWidget,
         );
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-mode-relations-label')),
+        );
+        await tester.pumpAndSettle();
 
         // Tour IA ajoutant rel_ai_new (étape 3) et modifiant ecap_order (étape 1)
         await controller.sendArchitectureChatMessage(
@@ -2550,7 +2889,1317 @@ google_pub_sub:
         );
       },
     );
+
+    testWidgets(
+      'ContextMapCanvasTab isole les dépendances dans le sélecteur dédié et se replie si la notion est masquée',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final initialCatalog = DomainCatalog(
+          domains: const [
+            FunctionalDomain(
+              id: 'dom_sales',
+              domainCode: 'sales',
+              name: 'Ventes',
+            ),
+          ],
+          boundedContexts: [
+            BoundedContext(
+              id: 'bc_orders',
+              domainId: 'dom_sales',
+              code: 'orders',
+              name: 'Commandes',
+              strategicType: CapabilityStrategicType.core,
+            ),
+            BoundedContext(
+              id: 'bc_billing',
+              domainId: 'dom_sales',
+              code: 'billing',
+              name: 'Facturation',
+              strategicType: CapabilityStrategicType.supporting,
+            ),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_pubsub',
+              domainId: 'dom_sales',
+              serviceCode: 'pubsub',
+              name: 'Google Pub/Sub',
+              kind: DomainSystemKind.externalApp,
+            ),
+          ],
+          contextMapRelations: [
+            ContextMapRelation(
+              id: 'rel_1',
+              upstreamContextId: 'bc_orders',
+              downstreamContextId: 'bc_billing',
+              relationType: DddRelationType.customerSupplier,
+              dependencyMode: ContextDependencyMode.asyncEvent,
+              criticality: ContextDependencyCriticality.high,
+            ),
+          ],
+          contextDependencies: const [
+            ContextDependency(
+              id: 'dep_1',
+              sourceContextId: 'bc_orders',
+              targetSystemId: 'svc_pubsub',
+              mode: ContextDependencyMode.asyncEvent,
+              criticality: ContextDependencyCriticality.high,
+              contractOrEvent: 'order.created',
+            ),
+          ],
+        );
+
+        final tempDir = Directory.systemTemp.createTempSync('ctx_map_dep_tab_');
+        addTearDown(() {
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        });
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(tempDir),
+          glossaryStore: _MemGlossaryStore(tempDir),
+          modelDictionaryStore: _MemModelDictStore(tempDir),
+          domainCatalogStore: _MemDomainStore(initialCatalog, tempDir),
+          enterpriseRateCardStore: _MemRateCardStore(tempDir),
+          adrCatalogStore: _MemAdrStore(tempDir),
+          aiService: _FakeAiService(),
+          initialQuestioningLevel: VibeQuestioningLevel.none,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+
+        final prismController = SpecForgePrismController(persist: false);
+        addTearDown(prismController.dispose);
+        final visibilityController = SpecForgePageVisibilityController(
+          persist: false,
+        );
+        addTearDown(visibilityController.dispose);
+
+        await tester.pumpWidget(
+          SpecForgePrismScope(
+            controller: prismController,
+            child: SpecForgePageVisibilityScope(
+              controller: visibilityController,
+              child: MaterialApp(
+                home: Scaffold(
+                  body: ArchitectureContextMapView(
+                    controller: controller,
+                    initialTabIndex: 2,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Par défaut sur Relations DDD : seule la relation apparaît
+        expect(find.text('Relations DDD (1)'), findsNWidgets(2));
+        expect(find.text('Dépendances (1)'), findsOneWidget);
+        expect(find.byKey(const ValueKey('ddd-relation-rel_1')), findsOneWidget);
+        expect(find.byKey(const ValueKey('context-dep-dep_1')), findsNothing);
+
+        // Sélectionner le sélecteur dédié Dépendances : seule la dépendance apparaît
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-mode-dependencies-label')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('context-map-dependencies-view')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('context-dep-dep_1')), findsOneWidget);
+        expect(find.byKey(const ValueKey('ddd-relation-rel_1')), findsNothing);
+
+        // Masquer la notion Dépendances : le sélecteur disparaît et bascule sur Relations DDD
+        visibilityController.setNotionVisible(
+          descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+          profile: SpecForgeProfileKey.fromPrism(prismController.value),
+          notionId: ContextMapWizardNotions.contextMapDependencies,
+          visible: false,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('context-map-mode-dependencies-label')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('context-map-matrix-view')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('ddd-relation-rel_1')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'ContextMapCanvasTab permet de déplacer les applications externes, persiste leur position et les réaligne via Auto-disposition',
+      (tester) async {
+        tester.view.physicalSize = const Size(1600, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final initialCatalog = DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'dom_oms', domainCode: 'oms', name: 'OMS'),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_mongo',
+              domainId: 'dom_oms',
+              serviceCode: 'mongodb',
+              name: 'MongoDB',
+              kind: DomainSystemKind.openSourceTool,
+            ),
+            Microservice(
+              id: 'svc_pubsub',
+              domainId: 'dom_oms',
+              serviceCode: 'google-pubsub',
+              name: 'Google Pub/Sub',
+              kind: DomainSystemKind.externalApp,
+            ),
+          ],
+          boundedContexts: [
+            BoundedContext(
+              id: 'bc_oms',
+              domainId: 'dom_oms',
+              code: 'gestion-commandes',
+              name: 'Gestion Commandes',
+              canvasX: 120,
+              canvasY: 60,
+            ),
+          ],
+          contextDependencies: const [
+            ContextDependency(
+              id: 'dep_mongo',
+              sourceContextId: 'bc_oms',
+              targetSystemId: 'svc_mongo',
+              mode: ContextDependencyMode.sharedDatabase,
+            ),
+            ContextDependency(
+              id: 'dep_pubsub',
+              sourceContextId: 'bc_oms',
+              targetSystemId: 'svc_pubsub',
+              mode: ContextDependencyMode.asyncEvent,
+            ),
+          ],
+        );
+
+        final tempDir = Directory.systemTemp.createTempSync('ctx_map_ext_drag_');
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(tempDir),
+          domainCatalogStore: _MemDomainStore(initialCatalog, tempDir),
+          glossaryStore: _MemGlossaryStore(tempDir),
+          modelDictionaryStore: _MemModelDictStore(tempDir),
+          enterpriseRateCardStore: _MemRateCardStore(tempDir),
+          adrCatalogStore: _MemAdrStore(tempDir),
+          aiService: _FakeAiService(),
+          initialQuestioningLevel: VibeQuestioningLevel.none,
+        );
+        await controller.initialize(restoreLastProject: false);
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitectureContextMapView(
+                controller: controller,
+                initialTabIndex: 2, // Étape 3 : Context Map
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Avant l'affichage du graphe, les apps externes n'ont pas de position persistée
+        expect(controller.domainCatalog.serviceById('svc_mongo')!.canvasX, isNull);
+
+        // Bascule sur l'onglet Graphe interactif -> déclenche l'auto-disposition immédiatement
+        await tester.tap(find.text('Graphe interactif'));
+        await tester.pumpAndSettle();
+
+        final autoMongo = controller.domainCatalog.serviceById('svc_mongo')!;
+        final autoPubsub = controller.domainCatalog.serviceById('svc_pubsub')!;
+        expect(autoMongo.canvasX, isNotNull);
+        expect(autoMongo.canvasY, isNotNull);
+        expect(autoPubsub.canvasX, isNotNull);
+        expect(autoPubsub.canvasY, isNotNull);
+
+        final mongoFinder = find.byKey(
+          const ValueKey('context-map-ext-node-svc_mongo'),
+        );
+        expect(mongoFinder, findsOneWidget);
+
+        final initialTopLeft = tester.getTopLeft(mongoFinder);
+
+        // Glisser-déposer l'application externe MongoDB
+        await tester.drag(mongoFinder, const Offset(180, 95));
+        await tester.pumpAndSettle();
+
+        final movedTopLeft = tester.getTopLeft(mongoFinder);
+        expect(movedTopLeft.dx, greaterThan(initialTopLeft.dx + 100));
+        expect(movedTopLeft.dy, greaterThan(initialTopLeft.dy + 50));
+
+        // Position persistée sur le Microservice et sérialisable en JSON
+        final persistedSvc = controller.domainCatalog.serviceById('svc_mongo')!;
+        expect(persistedSvc.canvasX, isNotNull);
+        expect(persistedSvc.canvasY, isNotNull);
+        final roundTrip = Microservice.fromJson(persistedSvc.toJson());
+        expect(roundTrip.canvasX, persistedSvc.canvasX);
+        expect(roundTrip.canvasY, persistedSvc.canvasY);
+
+        // Auto-disposition réaligne également les applications externes
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-auto-layout-btn')),
+        );
+        await tester.pumpAndSettle();
+        final resetSvc = controller.domainCatalog.serviceById('svc_mongo')!;
+        expect(resetSvc.canvasX, closeTo(60.0, 0.01));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
+
+  group('Undo / Redo — DomainCatalog, Urbanisme IA & AppBar contextuelle', () {
+    test(
+      'un tour IA mergeSystems crée 1 point Undo atomique, préserve les messages de chat lors du Undo/Redo et ignore un tour purement conversationnel',
+      () async {
+        final initialCatalog = DomainCatalog(
+          domains: const [
+            FunctionalDomain(
+              id: 'dom_cards',
+              domainCode: 'cards',
+              name: 'Cartes & Partenaires',
+            ),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'sys-card-manager',
+              domainId: 'dom_cards',
+              serviceCode: 'card-manager',
+              name: 'CardManager (HPS / Oney)',
+              kind: DomainSystemKind.externalApp,
+            ),
+            Microservice(
+              id: 'sys-powercard',
+              domainId: 'dom_cards',
+              serviceCode: 'powercard',
+              name: 'PowerCard',
+              kind: DomainSystemKind.externalApp,
+            ),
+          ],
+          c4Architecture: C4ArchitectureSpec(
+            containers: const [
+              C4ContainerNode(
+                id: 'c4-cardmanager',
+                name: 'CardManager',
+                kind: C4ContainerKind.externalSystem,
+                linkedMicroserviceId: 'sys-card-manager',
+              ),
+              C4ContainerNode(
+                id: 'c4-powercard',
+                name: 'PowerCard',
+                kind: C4ContainerKind.externalSystem,
+                linkedMicroserviceId: 'sys-powercard',
+              ),
+            ],
+          ),
+        );
+
+        final tempDir = Directory.systemTemp.createTempSync('ctx_map_undo_ai_');
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+
+        final aiService = _QueuedFakeAiService([
+          jsonEncode({
+            'message': 'Regroupement appliqué.',
+            'askUser': null,
+            'specPatch': {
+              'mergeSystems': [
+                {
+                  'sourceSystemId': 'sys-card-manager',
+                  'targetSystemId': 'sys-powercard',
+                },
+              ],
+              'upsertSystems': [
+                {
+                  'id': 'sys-powercard',
+                  'domainId': 'dom_cards',
+                  'serviceCode': 'powercard',
+                  'name': 'PowerCard',
+                  'vendor': 'HPS (Hightech Payment Systems)',
+                  'description': 'Description consolidée',
+                  'kind': 'externalApp',
+                },
+              ],
+              'c4Architecture': {
+                'removeContainerIds': ['c4-cardmanager'],
+              },
+            },
+          }),
+          jsonEncode({
+            'message': 'PowerCard porte désormais les flux de fabrication.',
+            'askUser': null,
+            'specPatch': null,
+          }),
+        ]);
+
+        final domainStore = _MemDomainStore(initialCatalog, tempDir);
+        final controller = SpecForgeController(
+          store: _MemProjectStore(tempDir),
+          domainCatalogStore: domainStore,
+          glossaryStore: _MemGlossaryStore(tempDir),
+          modelDictionaryStore: _MemModelDictStore(tempDir),
+          enterpriseRateCardStore: _MemRateCardStore(tempDir),
+          adrCatalogStore: _MemAdrStore(tempDir),
+          aiService: aiService,
+          initialQuestioningLevel: VibeQuestioningLevel.none,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+
+        expect(controller.canUndoDomainCatalog, isFalse);
+        expect(controller.canRedoDomainCatalog, isFalse);
+
+        // 1. Tour IA avec mergeSystems + suppression C4
+        await controller.sendArchitectureChatMessage(
+          'regroupe HPS et PowerCard en PowerCard',
+          activeTabLabel: 'Applicatifs',
+        );
+
+        expect(controller.domainCatalog.microservices.length, 1);
+        expect(controller.domainCatalog.microservices.single.id, 'sys-powercard');
+        expect(controller.domainCatalog.c4Architecture.containers.length, 1);
+        expect(controller.domainCatalog.reverseSpecModeration.pendingCount, greaterThan(0));
+        expect(controller.architectureChatMessages.length, 2);
+        expect(controller.canUndoDomainCatalog, isTrue);
+
+        // 2. Tour purement conversationnel (aucune mutation structurelle) -> ne pousse PAS d'entrée Undo
+        await controller.sendArchitectureChatMessage(
+          'Explique le résultat',
+          activeTabLabel: 'Applicatifs',
+        );
+        expect(controller.architectureChatMessages.length, 4);
+
+        // 3. Undo : restaure les 2 applicatifs, les 2 conteneurs C4 et la modération précédente,
+        // tout en conservant les 4 messages de la conversation !
+        await controller.undoDomainCatalog();
+        expect(controller.canUndoDomainCatalog, isFalse);
+        expect(controller.canRedoDomainCatalog, isTrue);
+        expect(controller.domainCatalog.microservices.length, 2);
+        expect(
+          controller.domainCatalog.microservices.map((m) => m.id).toSet(),
+          {'sys-card-manager', 'sys-powercard'},
+        );
+        expect(controller.domainCatalog.c4Architecture.containers.length, 2);
+        expect(controller.domainCatalog.reverseSpecModeration.pendingCount, 0);
+        expect(controller.architectureChatMessages.length, 4);
+
+        // 4. Redo : réapplique le regroupement et conserve les messages
+        await controller.redoDomainCatalog();
+        expect(controller.canUndoDomainCatalog, isTrue);
+        expect(controller.canRedoDomainCatalog, isFalse);
+        expect(controller.domainCatalog.microservices.length, 1);
+        expect(controller.domainCatalog.c4Architecture.containers.length, 1);
+        expect(controller.domainCatalog.reverseSpecModeration.pendingCount, greaterThan(0));
+        expect(controller.architectureChatMessages.length, 4);
+      },
+    );
+
+    testWidgets(
+      'SpecForgeShell branche les boutons Undo / Redo de l’AppBar sur DomainCatalog dans le wizard Urbanisme (même sans projet Spec actif)',
+      (tester) async {
+        tester.view.physicalSize = const Size(1600, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final initialCatalog = DomainCatalog(
+          domains: const [
+            FunctionalDomain(
+              id: 'dom_cards',
+              domainCode: 'cards',
+              name: 'Cartes',
+            ),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'sys-card-manager',
+              domainId: 'dom_cards',
+              serviceCode: 'card-manager',
+              name: 'CardManager (HPS / Oney)',
+              kind: DomainSystemKind.externalApp,
+            ),
+            Microservice(
+              id: 'sys-powercard',
+              domainId: 'dom_cards',
+              serviceCode: 'powercard',
+              name: 'PowerCard',
+              kind: DomainSystemKind.externalApp,
+            ),
+          ],
+        );
+
+        final tempDir = Directory.systemTemp.createTempSync('ctx_map_shell_undo_');
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+
+        final aiService = _PatchingFakeAiService(
+          patchPayload: jsonEncode({
+            'message': 'Regroupement effectué.',
+            'askUser': null,
+            'specPatch': {
+              'mergeSystems': [
+                {
+                  'sourceSystemId': 'sys-card-manager',
+                  'targetSystemId': 'sys-powercard',
+                },
+              ],
+            },
+          }),
+        );
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(tempDir),
+          domainCatalogStore: _MemDomainStore(initialCatalog, tempDir),
+          glossaryStore: _MemGlossaryStore(tempDir),
+          modelDictionaryStore: _MemModelDictStore(tempDir),
+          enterpriseRateCardStore: _MemRateCardStore(tempDir),
+          adrCatalogStore: _MemAdrStore(tempDir),
+          aiService: aiService,
+          initialQuestioningLevel: VibeQuestioningLevel.none,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+        expect(controller.project, isNull);
+
+        await tester.pumpWidget(
+          MaterialApp(home: SpecForgeShell(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+
+        // Aller dans Design -> Urbanisation & Context Map -> Applicatifs
+        await tester.tap(find.text('Design'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('design-link-context_map')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-step-tile-applications')),
+        );
+        await tester.pumpAndSettle();
+
+        final undoBtnFinder = find.byKey(const ValueKey('spec-appbar-undo-btn'));
+        final redoBtnFinder = find.byKey(const ValueKey('spec-appbar-redo-btn'));
+        expect(undoBtnFinder, findsOneWidget);
+        expect(redoBtnFinder, findsOneWidget);
+        expect(tester.widget<IconButton>(undoBtnFinder).onPressed, isNull);
+        expect(tester.widget<IconButton>(redoBtnFinder).onPressed, isNull);
+
+        // Exécuter la modification via IA
+        await controller.sendArchitectureChatMessage(
+          'regroupe CardManager et PowerCard',
+          activeTabLabel: 'Applicatifs',
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.domainCatalog.microservices.length, 1);
+        expect(
+          find.byKey(const ValueKey('app-mapping-card-sys-card-manager')),
+          findsNothing,
+        );
+        expect(tester.widget<IconButton>(undoBtnFinder).onPressed, isNotNull);
+        expect(tester.widget<IconButton>(redoBtnFinder).onPressed, isNull);
+
+        // Cliquer sur Undo dans l'AppBar
+        await tester.tap(undoBtnFinder);
+        await tester.pumpAndSettle();
+
+        expect(controller.domainCatalog.microservices.length, 2);
+        expect(
+          find.byKey(const ValueKey('app-mapping-card-sys-card-manager')),
+          findsOneWidget,
+        );
+        expect(tester.widget<IconButton>(undoBtnFinder).onPressed, isNull);
+        expect(tester.widget<IconButton>(redoBtnFinder).onPressed, isNotNull);
+
+        // Cliquer sur Redo dans l'AppBar
+        await tester.tap(redoBtnFinder);
+        await tester.pumpAndSettle();
+
+        expect(controller.domainCatalog.microservices.length, 1);
+        expect(
+          find.byKey(const ValueKey('app-mapping-card-sys-card-manager')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  testWidgets(
+    'ContextMapCanvasTab ouvre le dialogue de dépendance sans overflow RenderFlex avec des noms longs',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final initialCatalog = DomainCatalog(
+        domains: const [
+          FunctionalDomain(
+            id: 'dom_long',
+            domainCode: 'long',
+            name: 'Domaine',
+          ),
+        ],
+        boundedContexts: [
+          BoundedContext(
+            id: 'bc_long_src',
+            domainId: 'dom_long',
+            code: 'bc-long-src',
+            name:
+                'Contexte Métier Extrêmement Long Source Pour Gestion Des Commandes Et Facturation Internationale',
+          ),
+          BoundedContext(
+            id: 'bc_long_dst',
+            domainId: 'dom_long',
+            code: 'bc-long-dst',
+            name:
+                'Contexte Métier Extrêmement Long Cible Pour Réconciliation Comptable Et Paiements Temps Réel',
+          ),
+        ],
+        microservices: const [
+          Microservice(
+            id: 'svc_long_ext',
+            domainId: 'dom_long',
+            serviceCode: 'long-ext-gateway',
+            name:
+                'Passerelle Externe De Paiement Internationale Multi-Devises Et Conformité Réglementaire',
+            kind: DomainSystemKind.externalApp,
+          ),
+        ],
+      );
+
+      final tempDir = Directory.systemTemp.createTempSync('ctx_map_dep_dlg_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final controller = SpecForgeController(
+        store: _MemProjectStore(tempDir),
+        domainCatalogStore: _MemDomainStore(initialCatalog, tempDir),
+        glossaryStore: _MemGlossaryStore(tempDir),
+        modelDictionaryStore: _MemModelDictStore(tempDir),
+        enterpriseRateCardStore: _MemRateCardStore(tempDir),
+        adrCatalogStore: _MemAdrStore(tempDir),
+        aiService: _FakeAiService(),
+        initialQuestioningLevel: VibeQuestioningLevel.none,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ArchitectureContextMapView(
+              controller: controller,
+              initialTabIndex: 2,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-mode-dependencies-label')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-add-dependency-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nouvelle dépendance'), findsOneWidget);
+
+      await tester.tap(
+        find.text('Applicatif / Système externe cible (optionnel)'),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find
+            .textContaining(
+              'Passerelle Externe De Paiement Internationale Multi-Devises',
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ContextMapCanvasTab sépare visuellement source et destination en colonnes (large) et en pile verticale (étroit) sans overflow',
+    (tester) async {
+      final catalog = DomainCatalog(
+        domains: const [
+          FunctionalDomain(
+            id: 'dom_core',
+            domainCode: 'core',
+            name: 'Cœur métier',
+          ),
+        ],
+        boundedContexts: [
+          BoundedContext(
+            id: 'bc_profiles',
+            domainId: 'dom_core',
+            code: 'profiles',
+            name: 'Gestion des Profils Clients',
+            strategicType: CapabilityStrategicType.core,
+          ),
+          BoundedContext(
+            id: 'bc_ciam',
+            domainId: 'dom_core',
+            code: 'ciam',
+            name: 'Identité CIAM & Convergence de Comptes',
+            strategicType: CapabilityStrategicType.supporting,
+          ),
+        ],
+        microservices: const [
+          Microservice(
+            id: 'svc_idp',
+            domainId: 'dom_core',
+            serviceCode: 'ext-idp',
+            name: 'Passerelle Identité Externe OIDC',
+            kind: DomainSystemKind.externalApp,
+          ),
+        ],
+        contextMapRelations: [
+          ContextMapRelation(
+            id: 'rel_asym',
+            upstreamContextId: 'bc_profiles',
+            downstreamContextId: 'bc_ciam',
+            relationType: DddRelationType.ohsPublishedLanguage,
+            dependencyMode: ContextDependencyMode.asyncEvent,
+          ),
+          ContextMapRelation(
+            id: 'rel_sym',
+            upstreamContextId: 'bc_profiles',
+            downstreamContextId: 'bc_ciam',
+            relationType: DddRelationType.sharedKernel,
+            dependencyMode: ContextDependencyMode.syncApi,
+          ),
+        ],
+        contextDependencies: const [
+          ContextDependency(
+            id: 'dep_ext',
+            sourceContextId: 'bc_profiles',
+            targetSystemId: 'svc_idp',
+            mode: ContextDependencyMode.syncApi,
+            criticality: ContextDependencyCriticality.high,
+          ),
+        ],
+      );
+
+      final prismController = SpecForgePrismController(persist: false);
+      addTearDown(prismController.dispose);
+
+      Widget buildUnderTest(double width) => SpecForgePrismScope(
+        controller: prismController,
+        child: MaterialApp(
+          theme: ThemeData(
+            useMaterial3: true,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: Colors.deepPurple,
+              brightness: Brightness.dark,
+            ),
+          ),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: width,
+                height: 800,
+                child: ContextMapCanvasTab(
+                  catalog: catalog,
+                  onCatalogChanged: (_) async {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // 1. Mode large (>= 680 px) : colonnes alignées source à gauche, destination à droite
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildUnderTest(1050));
+      await tester.pumpAndSettle();
+
+      final asymSource = find.byKey(const ValueKey('ddd-relation-source-rel_asym'));
+      final asymTarget = find.byKey(const ValueKey('ddd-relation-target-rel_asym'));
+      final symSource = find.byKey(const ValueKey('ddd-relation-source-rel_sym'));
+      final symTarget = find.byKey(const ValueKey('ddd-relation-target-rel_sym'));
+      expect(asymSource, findsOneWidget);
+      expect(asymTarget, findsOneWidget);
+      expect(symSource, findsOneWidget);
+      expect(symTarget, findsOneWidget);
+
+      // Source et destination alignées horizontalement sur chaque ligne et alignées verticalement entre lignes
+      expect(
+        tester.getTopLeft(asymSource).dx,
+        lessThan(tester.getTopLeft(asymTarget).dx),
+      );
+      expect(
+        tester.getTopLeft(asymSource).dx,
+        closeTo(tester.getTopLeft(symSource).dx, 0.5),
+      );
+      expect(
+        tester.getTopLeft(asymTarget).dx,
+        closeTo(tester.getTopLeft(symTarget).dx, 0.5),
+      );
+      expect(find.text('U'), findsOneWidget);
+      expect(find.text('D'), findsOneWidget);
+      expect(find.text('PAIR'), findsNWidgets(2));
+
+      // Bascule vers Dépendances : pastilles SRC et EXT pour cible externe
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-mode-dependencies-label')),
+      );
+      await tester.pumpAndSettle();
+
+      final depSource = find.byKey(const ValueKey('context-dep-source-dep_ext'));
+      final depTarget = find.byKey(const ValueKey('context-dep-target-dep_ext'));
+      expect(depSource, findsOneWidget);
+      expect(depTarget, findsOneWidget);
+      expect(
+        tester.getTopLeft(depSource).dx,
+        lessThan(tester.getTopLeft(depTarget).dx),
+      );
+      expect(find.text('SRC'), findsOneWidget);
+      expect(find.text('EXT'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 2. Mode étroit (< 680 px) : pile verticale sans overflow
+      await tester.pumpWidget(buildUnderTest(600));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(depSource).dy,
+        lessThan(tester.getTopLeft(depTarget).dy),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'BoundedContextsTab expose un split horizontal redimensionnable entre la liste et le détail avec réinitialisation au double-clic',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final initialCatalog = DomainCatalog(
+        domains: const [
+          FunctionalDomain(
+            id: 'dom_sales',
+            domainCode: 'sales',
+            name: 'Ventes',
+          ),
+        ],
+        boundedContexts: [
+          BoundedContext(
+            id: 'bc_orders',
+            domainId: 'dom_sales',
+            code: 'orders',
+            name: 'Commandes',
+            strategicType: CapabilityStrategicType.core,
+          ),
+          BoundedContext(
+            id: 'bc_billing',
+            domainId: 'dom_sales',
+            code: 'billing',
+            name: 'Facturation',
+            strategicType: CapabilityStrategicType.supporting,
+          ),
+        ],
+      );
+
+      final tempDir = Directory.systemTemp.createTempSync('ctx_map_bc_split_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final controller = SpecForgeController(
+        store: _MemProjectStore(tempDir),
+        glossaryStore: _MemGlossaryStore(tempDir),
+        modelDictionaryStore: _MemModelDictStore(tempDir),
+        domainCatalogStore: _MemDomainStore(initialCatalog, tempDir),
+        enterpriseRateCardStore: _MemRateCardStore(tempDir),
+        adrCatalogStore: _MemAdrStore(tempDir),
+        aiService: _FakeAiService(),
+        initialQuestioningLevel: VibeQuestioningLevel.none,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ArchitectureContextMapView(
+              controller: controller,
+              initialTabIndex: 1,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final masterFinder = find.byKey(
+        const ValueKey('bounded-contexts-master-pane'),
+      );
+      final handleFinder = find.byKey(
+        const ValueKey('bounded-contexts-master-split-handle'),
+      );
+      expect(masterFinder, findsOneWidget);
+      expect(handleFinder, findsOneWidget);
+      expect(tester.getSize(masterFinder).width, closeTo(320.0, 0.5));
+      expect(
+        controller.panelWidth(
+          SpecForgeController.boundedContextsMasterPanelKey,
+        ),
+        isNull,
+      );
+
+      await tester.drag(handleFinder, const Offset(110, 0));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(masterFinder).width, closeTo(430.0, 1.0));
+      expect(
+        controller.panelWidth(
+          SpecForgeController.boundedContextsMasterPanelKey,
+        ),
+        closeTo(430.0, 1.0),
+      );
+
+      await tester.tap(handleFinder);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(handleFinder);
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(masterFinder).width, closeTo(320.0, 0.5));
+      expect(
+        controller.panelWidth(
+          SpecForgeController.boundedContextsMasterPanelKey,
+        ),
+        isNull,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  group('Profils de vue — Urbanisation & Context Map', () {
+    test(
+      'DomainCatalogStore persiste et recharge contextMapViewProfiles avec filtres multi-sélection',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync(
+          'ctx_map_profiles_store_',
+        );
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+
+        final profile = ContextMapViewProfile(
+          id: 'ctx_profile_core_ops',
+          name: 'Core · Critiques',
+          description: 'Suivi hebdo des flux critiques',
+          filters: const ContextMapFilterState(
+            searchQuery: 'orders',
+            domainIds: <String>{'dom_sales'},
+            boundedContextIds: <String>{'bc_orders'},
+            strategicTypes: <CapabilityStrategicType>{
+              CapabilityStrategicType.core,
+              CapabilityStrategicType.supporting,
+            },
+            ownerTeams: <String>{'Squad Ventes', 'Squad Finance'},
+            maturities: <CapabilityMaturity>{CapabilityMaturity.target},
+            relationTypes: <DddRelationType>{
+              DddRelationType.customerSupplier,
+              DddRelationType.antiCorruptionLayer,
+            },
+            dependencyModes: <ContextDependencyMode>{
+              ContextDependencyMode.asyncEvent,
+            },
+            criticalities: <ContextDependencyCriticality>{
+              ContextDependencyCriticality.critical,
+              ContextDependencyCriticality.high,
+            },
+            systemKinds: <DomainSystemKind>{
+              DomainSystemKind.microservice,
+              DomainSystemKind.webFront,
+            },
+            c4ContainerKinds: <C4ContainerKind>{
+              C4ContainerKind.apiService,
+              C4ContainerKind.database,
+            },
+            unlinkedOnly: true,
+            onlyPendingModeration: true,
+          ),
+          isDefault: true,
+          updatedAt: DateTime.utc(2026, 12, 24, 21, 0),
+        );
+
+        final catalog = DomainCatalog(
+          domains: const [
+            FunctionalDomain(
+              id: 'dom_sales',
+              domainCode: 'sales',
+              name: 'Ventes',
+            ),
+          ],
+          boundedContexts: [
+            BoundedContext(
+              id: 'bc_orders',
+              domainId: 'dom_sales',
+              code: 'orders',
+              name: 'Commandes',
+            ),
+          ],
+          contextMapViewProfiles: [profile],
+        );
+
+        final store = DomainCatalogStore(tempDir);
+        await store.save(catalog);
+
+        final profilesFile = File(
+          '${tempDir.path}${Platform.pathSeparator}domains'
+          '${Platform.pathSeparator}architecture'
+          '${Platform.pathSeparator}context_map_view_profiles.json',
+        );
+        expect(profilesFile.existsSync(), isTrue);
+
+        final reloaded = await store.load();
+        expect(reloaded.contextMapViewProfiles, [profile]);
+        expect(
+          reloaded.contextMapViewProfiles.single.matchesState(
+            filters: profile.filters,
+            catalog: reloaded,
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'ArchitectureContextMapView gère la création, modification, mise à jour, réapplication, chargement par défaut et suppression d’un profil',
+      (tester) async {
+        tester.view.physicalSize = const Size(1600, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final initialCatalog = DomainCatalog(
+          domains: const [
+            FunctionalDomain(
+              id: 'dom_sales',
+              domainCode: 'sales',
+              name: 'Ventes',
+            ),
+            FunctionalDomain(
+              id: 'dom_fin',
+              domainCode: 'finance',
+              name: 'Finance',
+            ),
+          ],
+          boundedContexts: [
+            BoundedContext(
+              id: 'bc_orders',
+              domainId: 'dom_sales',
+              code: 'orders',
+              name: 'Commandes',
+              strategicType: CapabilityStrategicType.core,
+              ownerTeam: 'Squad Ventes',
+            ),
+            BoundedContext(
+              id: 'bc_billing',
+              domainId: 'dom_fin',
+              code: 'billing',
+              name: 'Facturation',
+              strategicType: CapabilityStrategicType.supporting,
+              ownerTeam: 'Squad Finance',
+            ),
+          ],
+          contextMapRelations: [
+            ContextMapRelation(
+              id: 'rel_1',
+              upstreamContextId: 'bc_orders',
+              downstreamContextId: 'bc_billing',
+              relationType: DddRelationType.customerSupplier,
+              dependencyMode: ContextDependencyMode.asyncEvent,
+              criticality: ContextDependencyCriticality.critical,
+            ),
+            ContextMapRelation(
+              id: 'rel_2',
+              upstreamContextId: 'bc_billing',
+              downstreamContextId: 'bc_orders',
+              relationType: DddRelationType.antiCorruptionLayer,
+              dependencyMode: ContextDependencyMode.syncApi,
+              criticality: ContextDependencyCriticality.low,
+            ),
+          ],
+        );
+
+        final tempDir = Directory.systemTemp.createTempSync(
+          'ctx_map_profiles_ui_',
+        );
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(tempDir),
+          glossaryStore: _MemGlossaryStore(tempDir),
+          modelDictionaryStore: _MemModelDictStore(tempDir),
+          domainCatalogStore: _MemDomainStore(initialCatalog, tempDir),
+          enterpriseRateCardStore: _MemRateCardStore(tempDir),
+          adrCatalogStore: _MemAdrStore(tempDir),
+          aiService: _FakeAiService(),
+          initialQuestioningLevel: VibeQuestioningLevel.none,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitectureContextMapView(
+                controller: controller,
+                initialTabIndex: 2,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Appliquer un filtre Criticité = Critique
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-more-filters-btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-filter-criticality-trigger')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-filter-criticality-none')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(
+            const ValueKey('context-map-filter-criticality-opt-critical'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-filter-criticality-trigger')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('ddd-relation-rel_1')), findsOneWidget);
+        expect(find.byKey(const ValueKey('ddd-relation-rel_2')), findsNothing);
+
+        // 2. Ouvrir le panneau Profils et enregistrer le profil (par défaut coché car 1er profil)
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-view-profiles-btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-profile-save-new-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey('context-map-profile-name-field')),
+          'Flux Critiques',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('context-map-profile-description-field')),
+          'Revue architecture critique',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-profile-dialog-save-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.domainCatalog.contextMapViewProfiles, hasLength(1));
+        final saved = controller.domainCatalog.contextMapViewProfiles.single;
+        expect(saved.name, 'Flux Critiques');
+        expect(saved.isDefault, isTrue);
+        expect(saved.filters.criticalities, {
+          ContextDependencyCriticality.critical,
+        });
+        expect(
+          find.byKey(const ValueKey('context-map-profile-dirty-dot')),
+          findsNothing,
+        );
+
+        // 3. Modifier un filtre -> le profil actif passe en état « modifié »
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-filter-criticality-trigger')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-filter-criticality-opt-low')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-filter-criticality-trigger')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('context-map-profile-dirty-dot')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('ddd-relation-rel_2')), findsOneWidget);
+
+        // 4. Mettre à jour le profil actif avec les 2 criticités
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-view-profiles-btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-profile-update-active-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('context-map-profile-dirty-dot')),
+          findsNothing,
+        );
+        expect(
+          controller
+              .domainCatalog
+              .contextMapViewProfiles
+              .single
+              .filters
+              .criticalities,
+          {
+            ContextDependencyCriticality.critical,
+            ContextDependencyCriticality.low,
+          },
+        );
+
+        // 5. Réinitialiser depuis le popover puis réappliquer le profil en 1 clic
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-view-profiles-btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-profile-reset-view-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Profils (1)'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-view-profiles-btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(ValueKey('context-map-profile-item-${saved.id}')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Flux Critiques'), findsOneWidget);
+
+        // 6. Remonter une nouvelle instance : le profil par défaut est automatiquement appliqué
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitectureContextMapView(
+                key: const ValueKey('reopened-context-map-view'),
+                controller: controller,
+                initialTabIndex: 2,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Flux Critiques'), findsOneWidget);
+
+        // 7. Supprimer le profil avec confirmation
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-view-profiles-btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(ValueKey('context-map-profile-delete-${saved.id}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('context-map-profile-confirm-delete-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.domainCatalog.contextMapViewProfiles, isEmpty);
+        expect(find.text('Profils'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}
+
+class _QueuedFakeAiService implements SpecAiService {
+  _QueuedFakeAiService(List<String> payloads) : _payloads = List.of(payloads);
+
+  final List<String> _payloads;
+
+  @override
+  Future<void> warmUp(
+    SpecForgeStage stage, {
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+  }) async {}
+
+  @override
+  Stream<GeminiStreamEvent> streamTurn({
+    required SpecForgeStage stage,
+    required String prompt,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    List<Map<String, Object?>>? conversationContents,
+    bool enforceJsonResponse = true,
+    String? systemInstructionOverride,
+    String? staticGuideOverride,
+  }) async* {
+    final payload = _payloads.removeAt(0);
+    yield GeminiStreamEvent(
+      deltaText: payload,
+      accumulatedText: payload,
+      isDone: true,
+      usedContextCache: false,
+    );
+  }
 }
 
 class _PatchingFakeAiService implements SpecAiService {

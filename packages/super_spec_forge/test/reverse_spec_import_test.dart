@@ -1128,10 +1128,10 @@ void main() {
         }),
       };
 
-      final tempDir = await Directory.systemTemp.createTemp('ssf_iso_widget_');
-      addTearDown(() async {
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
+      final tempDir = Directory.systemTemp.createTempSync('ssf_iso_widget_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
         }
       });
 
@@ -1161,20 +1161,26 @@ void main() {
       await tester.pumpAndSettle();
 
       // Aller à l'étape 2 puis 3
-      await tester.tap(
-        find.byKey(const ValueKey('reverse-engineering-next-to-import')),
+      final nextToImport = find.byKey(
+        const ValueKey('reverse-engineering-next-to-import'),
       );
+      await tester.ensureVisible(nextToImport);
+      await tester.tap(nextToImport);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('reverse-engineering-next-to-mapping')),
+      final nextToMapping = find.byKey(
+        const ValueKey('reverse-engineering-next-to-mapping'),
       );
+      await tester.ensureVisible(nextToMapping);
+      await tester.tap(nextToMapping);
       await tester.pumpAndSettle();
 
       // Lancer l'import réel (3 features => Isolate.run dans le widget + Isolate.run dans SpecProjectStore)
+      final execImport = find.byKey(
+        const ValueKey('reverse-engineering-execute-import'),
+      );
+      await tester.ensureVisible(execImport);
       await tester.runAsync(() async {
-        await tester.tap(
-          find.byKey(const ValueKey('reverse-engineering-execute-import')),
-        );
+        await tester.tap(execImport);
         await tester.pump();
         for (var i = 0; i < 40 && importedResult == null; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -1347,6 +1353,358 @@ void main() {
         (t) => t.term == 'Vente / Commande (Sale)',
       );
       expect(saleTerm.codeTerm, 'Sale');
+    },
+  );
+
+  test(
+    'assigns continuous global RG codes across features and reuses a single code for shared macroBusinessRules',
+    () {
+      final files = <String, String>{
+        'index.json': jsonEncode(<String, Object?>{
+          'format': 'super_spec_forge.reverse_engineering.index',
+          'schemaVersion': 2,
+          'audit': <String, Object?>{
+            'repository': 'multi-feat-rg-repo',
+            'status': 'complete',
+            'summary': 'Audit multi-features avec RG macro.',
+          },
+          'manifest': <String, Object?>{
+            'indexFile': 'index.json',
+            'boundedContextFiles': <Object?>[
+              <String, Object?>{
+                'boundedContextId': 'bc-sales',
+                'slug': 'sales',
+                'name': 'Ventes',
+                'path': 'bounded-contexts/sales.json',
+                'status': 'complete',
+              },
+            ],
+          },
+          'boundedContexts': <Object?>[
+            <String, Object?>{'id': 'bc-sales', 'slug': 'sales', 'name': 'Ventes'},
+          ],
+          'initiatives': <Object?>[
+            <String, Object?>{'id': 'init-sales', 'name': 'Ventes'},
+          ],
+          'macroBusinessRules': <Object?>[
+            <String, Object?>{
+              'id': 'rg-macro-currency',
+              'title': 'Devise ISO 4217 obligatoire',
+              'level': 'macro',
+              'category': 'validation',
+              'boundedContextIds': <String>['bc-sales'],
+              'description': 'Toute opération monétaire doit porter un code devise ISO.',
+              'assessment': 'observed',
+            },
+          ],
+        }),
+        'bounded-contexts/sales.json': jsonEncode(<String, Object?>{
+          'format': 'super_spec_forge.reverse_engineering.context',
+          'schemaVersion': 2,
+          'audit': <String, Object?>{'boundedContextId': 'bc-sales', 'slug': 'sales'},
+          'features': <Object?>[
+            <String, Object?>{
+              'id': 'feat-orders',
+              'initiativeId': 'init-sales',
+              'name': 'Créer commande',
+            },
+            <String, Object?>{
+              'id': 'feat-invoices',
+              'initiativeId': 'init-sales',
+              'name': 'Émettre facture',
+            },
+          ],
+          'businessObjects': <Object?>[
+            <String, Object?>{
+              'id': 'obj-order',
+              'name': 'Commande (Order)',
+              'featureIds': <String>['feat-orders'],
+            },
+            <String, Object?>{
+              'id': 'obj-invoice',
+              'name': 'Facture (Invoice)',
+              'featureIds': <String>['feat-invoices'],
+            },
+          ],
+          'businessRules': <Object?>[
+            <String, Object?>{
+              'id': 'rg-order-non-empty',
+              'title': 'Commande non vide',
+              'featureIds': <String>['feat-orders'],
+              'parentRuleId': 'rg-macro-currency',
+              'assessment': 'observed',
+            },
+            <String, Object?>{
+              'id': 'rg-invoice-locked',
+              'title': 'Facture verrouillée après émission',
+              'featureIds': <String>['feat-invoices'],
+              'parentRuleId': 'rg-macro-currency',
+              'assessment': 'observed',
+            },
+          ],
+        }),
+      };
+
+      final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+      final plan = ReverseSpecProjectImporter.buildDefaultPlan(
+        bundle,
+        selectedBoundedContextIds: const {'bc-sales'},
+      );
+      final result = ReverseSpecProjectImporter.buildProject(
+        bundle: bundle,
+        plan: plan,
+        options: const ReverseSpecImportOptions(),
+      );
+
+      final features = result.project.allFeatures;
+      final featOrders = features.firstWhere((f) => f.name == 'Créer commande');
+      final featInvoices = features.firstWhere((f) => f.name == 'Émettre facture');
+
+      final orderRule = featOrders.businessRules.firstWhere(
+        (r) => r.title == 'Commande non vide',
+      );
+      final invoiceRule = featInvoices.businessRules.firstWhere(
+        (r) => r.title == 'Facture verrouillée après émission',
+      );
+      final macroInOrders = featOrders.businessRules.firstWhere(
+        (r) => r.title == 'Devise ISO 4217 obligatoire',
+      );
+      final macroInInvoices = featInvoices.businessRules.firstWhere(
+        (r) => r.title == 'Devise ISO 4217 obligatoire',
+      );
+
+      // Aucune collision entre les règles propres des deux features.
+      expect(orderRule.code, isNot(equals(invoiceRule.code)));
+      // La règle macro partagée porte exactement le même code RG-xxx dans les deux features.
+      expect(macroInOrders.code, equals(macroInInvoices.code));
+      expect(orderRule.parentRuleCode, equals(macroInOrders.code));
+      expect(invoiceRule.parentRuleCode, equals(macroInInvoices.code));
+    },
+  );
+
+  test(
+    'preserves original RG codes with collision fallback and respects macro rule featureIds union across multiple contexts',
+    () {
+      final files = <String, String>{
+        'index.json': jsonEncode(<String, Object?>{
+          'format': 'super_spec_forge.reverse_engineering.index',
+          'schemaVersion': 2,
+          'audit': <String, Object?>{
+            'repository': 'multi-bc-macro-repo',
+            'status': 'complete',
+            'summary': 'Audit multi-BC avec RG-M-001 et codes RG par contexte.',
+          },
+          'manifest': <String, Object?>{
+            'indexFile': 'index.json',
+            'boundedContextFiles': <Object?>[
+              <String, Object?>{
+                'boundedContextId': 'bc-rcu',
+                'slug': 'rcu',
+                'name': 'RCU',
+                'path': 'bounded-contexts/rcu.json',
+                'status': 'complete',
+              },
+              <String, Object?>{
+                'boundedContextId': 'bc-billing',
+                'slug': 'billing',
+                'name': 'Facturation',
+                'path': 'bounded-contexts/billing.json',
+                'status': 'complete',
+              },
+            ],
+          },
+          'boundedContexts': <Object?>[
+            <String, Object?>{'id': 'bc-rcu', 'slug': 'rcu', 'name': 'RCU'},
+            <String, Object?>{
+              'id': 'bc-billing',
+              'slug': 'billing',
+              'name': 'Facturation',
+            },
+          ],
+          'initiatives': <Object?>[
+            <String, Object?>{'id': 'init-core', 'name': 'Socle métier'},
+          ],
+          'macroBusinessRules': <Object?>[
+            <String, Object?>{
+              'id': 'rg-m-tenant',
+              'code': 'RG-M-001',
+              'title': 'Isolation multi-tenant stricte sur les écritures',
+              'level': 'macro',
+              'category': 'permission',
+              'boundedContextIds': <String>['bc-rcu', 'bc-billing'],
+              'description': 'Applicable uniquement aux features listées dans featureIds.',
+              'assessment': 'observed',
+            },
+          ],
+        }),
+        'bounded-contexts/rcu.json': jsonEncode(<String, Object?>{
+          'format': 'super_spec_forge.reverse_engineering.context',
+          'schemaVersion': 2,
+          'audit': <String, Object?>{
+            'boundedContextId': 'bc-rcu',
+            'slug': 'rcu',
+            'status': 'complete',
+          },
+          'features': <Object?>[
+            <String, Object?>{
+              'id': 'feat-rcu-write',
+              'initiativeId': 'init-core',
+              'name': 'Édition profil client',
+            },
+            <String, Object?>{
+              'id': 'feat-rcu-public-ref',
+              'initiativeId': 'init-core',
+              'name': 'Référentiel pays public',
+            },
+          ],
+          'businessObjects': <Object?>[
+            <String, Object?>{
+              'id': 'obj-profile',
+              'name': 'Profil client',
+              'technicalNames': <String>['CustomerProfileData'],
+            },
+          ],
+          'businessRules': <Object?>[
+            <String, Object?>{
+              'id': 'rg-m-tenant',
+              'code': 'RG-M-001',
+              'title': 'Isolation multi-tenant stricte sur les écritures',
+              'level': 'macro',
+              'category': 'permission',
+              'targetObjectIds': <String>['obj-profile'],
+              'featureIds': <String>['feat-rcu-write'],
+              'assessment': 'observed',
+            },
+            <String, Object?>{
+              'id': 'rg-rcu-1',
+              'code': 'RG-RCU-001',
+              'title': 'Unicité de l’email par organisation cliente',
+              'level': 'micro',
+              'parentRuleId': 'rg-m-tenant',
+              'targetObjectIds': <String>['obj-profile'],
+              'featureIds': <String>['feat-rcu-write'],
+              'assessment': 'observed',
+            },
+            <String, Object?>{
+              'id': 'rg-rcu-dup',
+              'code': 'RG-DUP-01',
+              'title': 'Format code ISO pays sur deux lettres',
+              'level': 'micro',
+              'targetObjectIds': <String>['obj-profile'],
+              'featureIds': <String>['feat-rcu-public-ref'],
+              'assessment': 'observed',
+            },
+          ],
+        }),
+        'bounded-contexts/billing.json': jsonEncode(<String, Object?>{
+          'format': 'super_spec_forge.reverse_engineering.context',
+          'schemaVersion': 2,
+          'audit': <String, Object?>{
+            'boundedContextId': 'bc-billing',
+            'slug': 'billing',
+            'status': 'complete',
+          },
+          'features': <Object?>[
+            <String, Object?>{
+              'id': 'feat-bill-issue',
+              'initiativeId': 'init-core',
+              'name': 'Émission de facture',
+            },
+            <String, Object?>{
+              'id': 'feat-bill-vat',
+              'initiativeId': 'init-core',
+              'name': 'Barème TVA public',
+            },
+          ],
+          'businessObjects': <Object?>[
+            <String, Object?>{
+              'id': 'obj-invoice',
+              'name': 'Facture',
+              'technicalNames': <String>['Invoice'],
+            },
+          ],
+          'businessRules': <Object?>[
+            <String, Object?>{
+              'id': 'rg-m-tenant',
+              'code': 'RG-M-001',
+              'title': 'Isolation multi-tenant stricte sur les écritures',
+              'level': 'macro',
+              'category': 'permission',
+              'targetObjectIds': <String>['obj-invoice'],
+              'featureIds': <String>['feat-bill-issue'],
+              'assessment': 'observed',
+            },
+            <String, Object?>{
+              'id': 'rg-bill-1',
+              'code': 'RG-BILL-001',
+              'title': 'Numérotation séquentielle sans trou des factures',
+              'level': 'micro',
+              'parentRuleId': 'rg-m-tenant',
+              'targetObjectIds': <String>['obj-invoice'],
+              'featureIds': <String>['feat-bill-issue'],
+              'assessment': 'observed',
+            },
+            <String, Object?>{
+              // Collision volontaire de code avec rg-rcu-dup pour vérifier le fallback sûr
+              'id': 'rg-bill-dup',
+              'code': 'RG-DUP-01',
+              'title': 'Taux de TVA positif ou nul obligatoire',
+              'level': 'micro',
+              'targetObjectIds': <String>['obj-invoice'],
+              'featureIds': <String>['feat-bill-vat'],
+              'assessment': 'observed',
+            },
+          ],
+        }),
+      };
+
+      final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+      final plan = ReverseSpecProjectImporter.buildDefaultPlan(
+        bundle,
+        selectedBoundedContextIds: const {'bc-rcu', 'bc-billing'},
+      );
+
+      // Vérifier aussi que previewCountsForFeature respecte les featureIds des macros
+      final featPlans = plan.initiatives.expand((i) => i.features).toList();
+      final rcuWritePlan = featPlans.firstWhere((f) => f.name == 'Édition profil client');
+      final rcuPublicPlan = featPlans.firstWhere((f) => f.name == 'Référentiel pays public');
+      final billIssuePlan = featPlans.firstWhere((f) => f.name == 'Émission de facture');
+      final billVatPlan = featPlans.firstWhere((f) => f.name == 'Barème TVA public');
+      expect(ReverseSpecProjectImporter.previewCountsForFeature(bundle, rcuWritePlan).rules, 2);
+      expect(ReverseSpecProjectImporter.previewCountsForFeature(bundle, rcuPublicPlan).rules, 1);
+      expect(ReverseSpecProjectImporter.previewCountsForFeature(bundle, billIssuePlan).rules, 2);
+      expect(ReverseSpecProjectImporter.previewCountsForFeature(bundle, billVatPlan).rules, 1);
+
+      final result = ReverseSpecProjectImporter.buildProject(
+        bundle: bundle,
+        plan: plan,
+        options: const ReverseSpecImportOptions(),
+      );
+
+      final features = result.project.allFeatures;
+      final rcuWrite = features.firstWhere((f) => f.name == 'Édition profil client');
+      final rcuPublic = features.firstWhere((f) => f.name == 'Référentiel pays public');
+      final billIssue = features.firstWhere((f) => f.name == 'Émission de facture');
+      final billVat = features.firstWhere((f) => f.name == 'Barème TVA public');
+
+      // 1. RG-M-001 n'est rattachée qu'aux 2 features explicitement listées (jamais aux 2 autres).
+      expect(rcuWrite.businessRules.map((r) => r.code).toSet(), {'RG-M-001', 'RG-RCU-001'});
+      expect(billIssue.businessRules.map((r) => r.code).toSet(), {'RG-M-001', 'RG-BILL-001'});
+      expect(rcuPublic.businessRules.any((r) => r.code == 'RG-M-001'), isFalse);
+      expect(billVat.businessRules.any((r) => r.code == 'RG-M-001'), isFalse);
+
+      // 2. Codes d'origine conservés et parentRuleCode cohérent.
+      final rcuMicro = rcuWrite.businessRules.firstWhere((r) => r.code == 'RG-RCU-001');
+      final billMicro = billIssue.businessRules.firstWhere((r) => r.code == 'RG-BILL-001');
+      expect(rcuMicro.parentRuleCode, 'RG-M-001');
+      expect(billMicro.parentRuleCode, 'RG-M-001');
+
+      // 3. Collision de code entre 2 règles distinctes résolue par repli unique.
+      final firstDupCode = rcuPublic.businessRules.single.code;
+      final secondDupCode = billVat.businessRules.single.code;
+      expect(firstDupCode, 'RG-DUP-01');
+      expect(secondDupCode, isNot('RG-DUP-01'));
+      expect(secondDupCode, startsWith('RG-'));
     },
   );
 }

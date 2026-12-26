@@ -3,6 +3,9 @@
 /// ([ArchitecturePlanBuilder]).
 library;
 
+import 'dart:collection';
+import 'dart:math' as math;
+
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
 import '../models/architecture_plan_graph.dart';
@@ -28,6 +31,30 @@ class ArchitecturePlanBuilder {
   /// Libellé fixe du nœud racine entreprise.
   static const String enterpriseRootTitle = 'Entreprise · Architecture SI';
 
+  /// Clé canonique d'un domaine applicatif.
+  static String domainKey(String id) => 'dom:$id';
+
+  /// Clé canonique d'une Business Capability.
+  static String capabilityKey(String id) => 'cap:$id';
+
+  /// Clé canonique d'une fonction métier.
+  static String businessFunctionKey(String id) => 'fn:$id';
+
+  /// Clé canonique d'un produit.
+  static String productKey(String id) => 'prod:$id';
+
+  /// Clé canonique d'un Bounded Context.
+  static String boundedContextKey(String id) => 'bc:$id';
+
+  /// Clé canonique d'une application / microservice.
+  static String serviceKey(String id) => 'app:$id';
+
+  /// Clé canonique d'un conteneur C4 autonome.
+  static String c4ContainerKey(String id) => 'c4:$id';
+
+  /// Clé canonique d'un acteur C4.
+  static String actorKey(String id) => 'actor:$id';
+
   /// Construit le graphe hiérarchique complet pour [catalog].
   static ArchitecturePlanGraph build(
     DomainCatalog catalog, {
@@ -37,6 +64,8 @@ class ArchitecturePlanBuilder {
     CapabilityStrategicType? filterStrategicType,
     String searchQuery = '',
     bool hideEmptyContainers = false,
+    String? activeFlowId,
+    Set<String> projectImpactedKeys = const <String>{},
   }) {
     final baseFilter = filter ?? ArchitecturePlanFilter.empty;
     final effectiveFilter = baseFilter.copyWith(
@@ -55,30 +84,61 @@ class ArchitecturePlanBuilder {
       for (final id in effectiveFilter.domainIds)
         if (id.isNotEmpty) id,
     };
-    final hasScopeRestriction =
-        effectiveDomainIds.isNotEmpty ||
-        effectiveFilter.boundedContextIds.any((id) => id.isNotEmpty);
 
-    final registry = _PlanBuildRegistry(catalog: catalog);
+    // Ne coupe pas les domaines au stade de construction si on a besoin du contexte
+    // global (mode Surligner, Ego-Graph, Chemin A->B, voisins externes, épinglés, exclusion).
+    final deferScopeToPostFilter =
+        effectiveFilter.displayMode == PlanFilterDisplayMode.highlight ||
+        effectiveFilter.hasPivotScope ||
+        effectiveFilter.hasPathScope ||
+        effectiveFilter.includeDirectNeighbors ||
+        effectiveFilter.pinnedEntityKeys.isNotEmpty ||
+        effectiveFilter.expandedNeighborKeys.isNotEmpty ||
+        effectiveFilter.excludeDomainIds ||
+        effectiveFilter.excludeBoundedContextIds;
+
+    final buildDomainFilter = deferScopeToPostFilter
+        ? const <String>{}
+        : effectiveDomainIds;
+    final hasBuildScopeRestriction =
+        !deferScopeToPostFilter &&
+        (effectiveDomainIds.isNotEmpty ||
+            effectiveFilter.boundedContextIds.any((id) => id.isNotEmpty));
+
+    final deduplicate =
+        groupingMode == PlanGroupingMode.byApplication ||
+        effectiveFilter.deduplicationMode ==
+            PlanDeduplicationMode.uniqueCanonical;
+
+    final registry = _PlanBuildRegistry(
+      catalog: catalog,
+      deduplicate: deduplicate,
+    );
 
     final children = <PlanNode>[];
     switch (groupingMode) {
       case PlanGroupingMode.byDomain:
         children.addAll(
-          _buildByDomain(registry, filterDomainIds: effectiveDomainIds),
+          _buildByDomain(registry, filterDomainIds: buildDomainFilter),
         );
       case PlanGroupingMode.byCapability:
         children.addAll(
-          _buildByCapability(registry, filterDomainIds: effectiveDomainIds),
+          _buildByCapability(registry, filterDomainIds: buildDomainFilter),
         );
       case PlanGroupingMode.byProduct:
         children.addAll(
-          _buildByProduct(registry, filterDomainIds: effectiveDomainIds),
+          _buildByProduct(registry, filterDomainIds: buildDomainFilter),
+        );
+      case PlanGroupingMode.byApplication:
+        children.addAll(
+          _buildByApplication(registry, filterDomainIds: buildDomainFilter),
         );
     }
 
     // Shared Kernel (Value Objects transverses)
-    if (catalog.sharedValueObjects.isNotEmpty && !hasScopeRestriction) {
+    if (groupingMode != PlanGroupingMode.byApplication &&
+        catalog.sharedValueObjects.isNotEmpty &&
+        !hasBuildScopeRestriction) {
       final voNodes = <PlanNode>[
         for (final vo in catalog.sharedValueObjects)
           _buildValueObjectNode(
@@ -108,7 +168,7 @@ class ArchitecturePlanBuilder {
 
     // Acteurs C4 (au niveau Entreprise ; filtrés si portée domaine/BC restreinte)
     for (final actor in catalog.c4Architecture.actors) {
-      if (hasScopeRestriction) {
+      if (hasBuildScopeRestriction) {
         final touchesPlaced = catalog.c4Architecture.relations.any((rel) {
           final otherId = rel.sourceId == actor.id
               ? rel.targetId
@@ -130,6 +190,7 @@ class ArchitecturePlanBuilder {
           subtitle: actor.isExternal ? 'Acteur externe' : 'Acteur interne',
           description: actor.description,
           depth: 1,
+          canonicalEntityKey: actorKey(actor.id),
           badges: <String>[
             actor.isExternal ? 'Externe' : 'Interne',
             if (actor.linkedPersonaName.isNotEmpty) actor.linkedPersonaName,
@@ -140,7 +201,8 @@ class ArchitecturePlanBuilder {
     }
 
     // Conteneurs C4 sans domaine ni BC identifié
-    if (!hasScopeRestriction) {
+    if (groupingMode != PlanGroupingMode.byApplication &&
+        !hasBuildScopeRestriction) {
       final orphanC4 = catalog.c4Architecture.containers
           .where((c) => !registry.placedC4ContainerIds.contains(c.id))
           .toList();
@@ -182,33 +244,143 @@ class ArchitecturePlanBuilder {
       children: children,
     );
 
-    final allEdges = _buildEdges(registry);
-    var edges = _filterEdges(allEdges, effectiveFilter);
+    final allEdges = _buildEdges(registry, groupingMode: groupingMode);
+    final allFlows = _buildFlows(registry);
+
+    // Statistiques avant filtrage (calculées directement sur le catalogue complet
+    // pour rester exactes même lorsqu'un filtre Domaine est actif).
+    final linkedC4Ids = <String>{
+      for (final c4 in catalog.c4Architecture.containers)
+        if (c4.linkedMicroserviceId != null &&
+            catalog.serviceById(c4.linkedMicroserviceId!) != null)
+          c4.id,
+    };
+    final totalCatalogApps =
+        catalog.microservices.length +
+        catalog.c4Architecture.containers
+            .where((c) => !linkedC4Ids.contains(c.id))
+            .length;
+    final totalCatalogBcs = catalog.boundedContexts.length;
+
+    final rawParentOf = <String, String>{};
+    final rawCanonicalOf = <String, String>{};
+    _indexTreeMetadata(root, null, rawParentOf, rawCanonicalOf);
+
+    // Adjacence canonique complète (sur toutes les arêtes du catalogue)
+    final fullOutAdj = <String, Set<String>>{};
+    final fullInAdj = <String, Set<String>>{};
+    _populateCanonicalAdjacency(
+      allEdges,
+      rawCanonicalOf,
+      rawParentOf,
+      fullOutAdj,
+      fullInAdj,
+    );
+
+    var edges = _filterEdges(
+      allEdges,
+      effectiveFilter,
+      parentOf: rawParentOf,
+    );
+
     final matchingEdgeEndpoints = effectiveFilter.hasEdgeFilter
         ? <String>{
             for (final e in edges) ...<String>[e.sourceNodeId, e.targetNodeId],
           }
         : const <String>{};
 
+    // Adjacence canonique filtrée (pour Ego-Graph, Chemin A->B et + Voisins directs)
+    final filteredOutAdj = <String, Set<String>>{};
+    final filteredInAdj = <String, Set<String>>{};
+    _populateCanonicalAdjacency(
+      edges,
+      rawCanonicalOf,
+      rawParentOf,
+      filteredOutAdj,
+      filteredInAdj,
+    );
+
+    // Calcul Ego-Graph (pivots ±N sauts + colonnes orientées Amont ← Pivot → Aval)
+    Map<String, int>? egoDistances;
+    Map<String, int>? egoSignedColumns;
+    if (effectiveFilter.hasPivotScope) {
+      final ego = _computeEgoGraphDistances(
+        pivots: effectiveFilter.pivotEntityKeys,
+        maxHops: effectiveFilter.neighborhoodHops,
+        direction: effectiveFilter.neighborhoodDirection,
+        outAdj: filteredOutAdj,
+        inAdj: filteredInAdj,
+        catalog: catalog,
+      );
+      egoDistances = ego.distances;
+      egoSignedColumns = ego.signedColumns;
+    }
+
+    // Calcul Chemin A -> B (corridor + indicateur pathFound)
+    Map<String, int>? pathDistances;
+    Map<String, int>? pathSignedColumns;
+    Set<String>? pathIncludedKeys;
+    bool? pathFound;
+    if (effectiveFilter.hasPathScope) {
+      final pathRes = _computePathCorridorDistances(
+        sourceKey: effectiveFilter.pathSourceEntityKey!.trim(),
+        targetKey: effectiveFilter.pathTargetEntityKey!.trim(),
+        maxHops: effectiveFilter.pathMaxHops,
+        outAdj: filteredOutAdj,
+        inAdj: filteredInAdj,
+        catalog: catalog,
+      );
+      pathDistances = pathRes.distances;
+      pathSignedColumns = pathRes.signedColumns;
+      pathIncludedKeys = pathRes.includedKeys;
+      pathFound = pathRes.found;
+    }
+
+    // Parcours actif isolé
+    Set<String>? isolatedFlowNodeIds;
+    if (effectiveFilter.isolateActiveFlow &&
+        activeFlowId != null &&
+        activeFlowId.trim().isNotEmpty) {
+      final matchedFlow = allFlows
+          .where((f) => f.id == activeFlowId)
+          .firstOrNull;
+      if (matchedFlow != null) {
+        isolatedFlowNodeIds = matchedFlow.involvedNodeIds;
+      }
+    }
+
+    // Voisins dépliés incrémentalement depuis les cartes (+N voisins)
+    final expandedResolvedKeys = <String>{};
+    for (final expKey in effectiveFilter.expandedNeighborKeys) {
+      expandedResolvedKeys.add(expKey);
+      expandedResolvedKeys.addAll(fullOutAdj[expKey] ?? const <String>{});
+      expandedResolvedKeys.addAll(fullInAdj[expKey] ?? const <String>{});
+    }
+
     final needsTreeFilter =
-        effectiveFilter.hasSearch ||
-        effectiveFilter.boundedContextIds.any((id) => id.isNotEmpty) ||
-        effectiveFilter.strategicTypes.isNotEmpty ||
-        effectiveFilter.ownerTeams.any((t) => t.trim().isNotEmpty) ||
-        effectiveFilter.maturities.isNotEmpty ||
-        effectiveFilter.systemKinds.isNotEmpty ||
-        effectiveFilter.c4ContainerKinds.isNotEmpty ||
-        effectiveFilter.nodeKinds.isNotEmpty ||
-        effectiveFilter.unlinkedOnly ||
-        effectiveFilter.hasEdgeFilter ||
-        hideEmptyContainers;
+        effectiveFilter.hasAnyFilter ||
+        hideEmptyContainers ||
+        isolatedFlowNodeIds != null ||
+        projectImpactedKeys.isNotEmpty;
 
     if (needsTreeFilter) {
-      root = _filterTree(
-        root,
+      root = _applyFullFilterPipeline(
+        root: root,
         filter: effectiveFilter,
+        edges: edges,
         matchingEdgeEndpoints: matchingEdgeEndpoints,
+        egoDistances: egoDistances,
+        egoSignedColumns: egoSignedColumns,
+        pathDistances: pathDistances,
+        pathSignedColumns: pathSignedColumns,
+        pathIncludedKeys: pathIncludedKeys,
+        isolatedFlowNodeIds: isolatedFlowNodeIds,
+        expandedResolvedKeys: expandedResolvedKeys,
+        projectImpactedKeys: projectImpactedKeys,
+        filteredOutAdj: filteredOutAdj,
+        filteredInAdj: filteredInAdj,
         hideEmptyContainers: hideEmptyContainers,
+        applyDomainFilterInTree: deferScopeToPostFilter,
       );
     }
 
@@ -221,14 +393,127 @@ class ArchitecturePlanBuilder {
         )
         .toList();
 
-    var flows = _buildFlows(registry);
+    var flows = allFlows;
     if (effectiveFilter.hasAnyFilter || hideEmptyContainers) {
       flows = flows
           .where((f) => f.steps.any((s) => survivingIds.contains(s.nodeId)))
           .toList();
     }
 
-    return ArchitecturePlanGraph(root: root, edges: edges, flows: flows);
+    // Statistiques finales et voisins masqués par entité visible
+    final visibleAppKeys = <String>{};
+    final visibleBcKeys = <String>{};
+    final visibleCanonicalKeys = <String>{};
+    _collectCanonicalCounts(
+      root,
+      visibleAppKeys,
+      visibleBcKeys,
+      allVisibleKeys: visibleCanonicalKeys,
+    );
+
+    final hiddenNeighborCounts = <String, PlanNeighborCounts>{};
+    for (final key in visibleCanonicalKeys) {
+      final hiddenIn = (fullInAdj[key] ?? const <String>{})
+          .where((k) => k != key && !visibleCanonicalKeys.contains(k))
+          .length;
+      final hiddenOut = (fullOutAdj[key] ?? const <String>{})
+          .where((k) => k != key && !visibleCanonicalKeys.contains(k))
+          .length;
+      if (hiddenIn > 0 || hiddenOut > 0) {
+        hiddenNeighborCounts[key] = PlanNeighborCounts(
+          incoming: hiddenIn,
+          outgoing: hiddenOut,
+        );
+      }
+    }
+
+    final stats = PlanGraphStats(
+      totalApplications: math.max(totalCatalogApps, visibleAppKeys.length),
+      visibleApplications: visibleAppKeys.length,
+      totalBoundedContexts: math.max(totalCatalogBcs, visibleBcKeys.length),
+      visibleBoundedContexts: visibleBcKeys.length,
+      totalEdges: allEdges.length,
+      visibleEdges: edges.length,
+      pathFound: pathFound,
+      hiddenNeighborCounts: hiddenNeighborCounts,
+    );
+
+    return ArchitecturePlanGraph(
+      root: root,
+      edges: edges,
+      flows: flows,
+      stats: stats,
+    );
+  }
+
+  static List<PlanNode> _buildByApplication(
+    _PlanBuildRegistry registry, {
+    Set<String> filterDomainIds = const <String>{},
+  }) {
+    final catalog = registry.catalog;
+    final out = <PlanNode>[];
+    final domainById = <String, FunctionalDomain>{
+      for (final d in catalog.domains) d.id: d,
+    };
+
+    // Index des Bounded Contexts portant chaque applicatif
+    final bcsByServiceId = <String, List<BoundedContext>>{};
+    for (final bc in catalog.boundedContexts) {
+      for (final sysId in bc.systemIds) {
+        bcsByServiceId.putIfAbsent(sysId, () => <BoundedContext>[]).add(bc);
+      }
+    }
+
+    for (final svc in catalog.microservices) {
+      if (filterDomainIds.isNotEmpty &&
+          !filterDomainIds.contains(svc.domainId)) {
+        continue;
+      }
+      final domain = domainById[svc.domainId];
+      if (domain == null) continue;
+      final ownerBcs = bcsByServiceId[svc.id] ?? const <BoundedContext>[];
+      final primaryBc = ownerBcs.isNotEmpty ? ownerBcs.first : null;
+      final appNode = _buildApplicationNode(
+        registry: registry,
+        domain: domain,
+        service: svc,
+        parentBc: primaryBc,
+        idPrefix: 'plan_apps',
+        depth: 3,
+        extraContextLabels: <String>[
+          domain.name,
+          for (final bc in ownerBcs) bc.name,
+        ],
+      );
+      if (appNode != null) {
+        out.add(appNode);
+      }
+    }
+
+    // Conteneurs C4 autonomes (non liés à un Microservice déjà placé)
+    for (final c4 in catalog.c4Architecture.containers) {
+      if (registry.placedC4ContainerIds.contains(c4.id)) continue;
+      final bc = c4.boundedContextId != null
+          ? catalog.boundedContextById(c4.boundedContextId!)
+          : null;
+      if (filterDomainIds.isNotEmpty &&
+          bc != null &&
+          !filterDomainIds.contains(bc.domainId)) {
+        continue;
+      }
+      out.add(
+        _buildC4ContainerNode(
+          registry: registry,
+          c4: c4,
+          idPrefix: 'plan_apps',
+          depth: 3,
+          domainId: bc?.domainId,
+          boundedContextId: bc?.id,
+        ),
+      );
+    }
+
+    return out;
   }
 
   static List<PlanNode> _buildByDomain(
@@ -260,7 +545,9 @@ class ArchitecturePlanBuilder {
           depth: 2,
           placedServiceIds: placedServiceIds,
         );
-        domainChildren.add(bcNode);
+        if (bcNode != null) {
+          domainChildren.add(bcNode);
+        }
       }
 
       // Applicatifs du domaine non rattachés à un Bounded Context
@@ -268,16 +555,17 @@ class ArchitecturePlanBuilder {
           .where((s) => !placedServiceIds.contains(s.id))
           .toList();
       for (final svc in unattachedServices) {
-        domainChildren.add(
-          _buildApplicationNode(
-            registry: registry,
-            domain: domain,
-            service: svc,
-            parentBc: null,
-            idPrefix: domainNodeId,
-            depth: 2,
-          ),
+        final appNode = _buildApplicationNode(
+          registry: registry,
+          domain: domain,
+          service: svc,
+          parentBc: null,
+          idPrefix: domainNodeId,
+          depth: 2,
         );
+        if (appNode != null) {
+          domainChildren.add(appNode);
+        }
       }
 
       // Capabilities d'entreprise associées au domaine (résumé ou conteneur si sans BC)
@@ -292,6 +580,7 @@ class ArchitecturePlanBuilder {
       for (final cap in domainCaps) {
         domainChildren.add(
           _buildCapabilityLeafNode(
+            registry: registry,
             catalog: catalog,
             cap: cap,
             idPrefix: domainNodeId,
@@ -322,6 +611,7 @@ class ArchitecturePlanBuilder {
           description: domain.description,
           depth: 1,
           domainId: domain.id,
+          canonicalEntityKey: domainKey(domain.id),
           badges: <String>[
             if (!domain.isActive) 'Inactif',
             if (domain.techStackId != null) domain.techStackId!,
@@ -412,15 +702,17 @@ class ArchitecturePlanBuilder {
             .firstOrNull;
         if (domain == null) continue;
         placedBcIds.add(bc.id);
-        capChildren.add(
-          _buildBoundedContextNode(
-            registry: registry,
-            domain: domain,
-            bc: bc,
-            idPrefix: nodeId,
-            depth: depth + 1,
-          ),
+        final bcNode = _buildBoundedContextNode(
+          registry: registry,
+          domain: domain,
+          bc: bc,
+          idPrefix: nodeId,
+          depth: depth + 1,
+          parentContextLabel: cap.name,
         );
+        if (bcNode != null) {
+          capChildren.add(bcNode);
+        }
       }
 
       return PlanNode(
@@ -439,6 +731,8 @@ class ArchitecturePlanBuilder {
         maturity: cap.maturity,
         ownerTeam: cap.ownerTeam,
         domainId: cap.linkedDomainIds.firstOrNull,
+        capabilityId: cap.id,
+        canonicalEntityKey: capabilityKey(cap.id),
         badges: <String>[cap.strategicType.label, cap.maturity.shortLabel],
         designTarget: PlanDesignTarget.contextMap,
         isUnlinked: capChildren.isEmpty && cap.linkedBoundedContextIds.isEmpty,
@@ -494,15 +788,16 @@ class ArchitecturePlanBuilder {
             .where((d) => d.id == bc.domainId)
             .firstOrNull;
         if (domain == null) continue;
-        unmappedChildren.add(
-          _buildBoundedContextNode(
-            registry: registry,
-            domain: domain,
-            bc: bc,
-            idPrefix: 'plan_unmapped_bcs',
-            depth: 2,
-          ),
+        final bcNode = _buildBoundedContextNode(
+          registry: registry,
+          domain: domain,
+          bc: bc,
+          idPrefix: 'plan_unmapped_bcs',
+          depth: 2,
         );
+        if (bcNode != null) {
+          unmappedChildren.add(bcNode);
+        }
       }
       if (unmappedChildren.isNotEmpty) {
         out.add(
@@ -592,15 +887,16 @@ class ArchitecturePlanBuilder {
             .where((d) => d.id == bc.domainId)
             .firstOrNull;
         if (domain == null) continue;
-        unmappedChildren.add(
-          _buildBoundedContextNode(
-            registry: registry,
-            domain: domain,
-            bc: bc,
-            idPrefix: 'plan_unmapped_prod_bcs',
-            depth: 2,
-          ),
+        final bcNode = _buildBoundedContextNode(
+          registry: registry,
+          domain: domain,
+          bc: bc,
+          idPrefix: 'plan_unmapped_prod_bcs',
+          depth: 2,
         );
+        if (bcNode != null) {
+          unmappedChildren.add(bcNode);
+        }
       }
       if (unmappedChildren.isNotEmpty) {
         out.add(
@@ -671,15 +967,17 @@ class ArchitecturePlanBuilder {
       if (domain == null) continue;
       placedBcIds.add(bc.id);
       localBcIds.add(bc.id);
-      children.add(
-        _buildBoundedContextNode(
-          registry: registry,
-          domain: domain,
-          bc: bc,
-          idPrefix: fnNodeId,
-          depth: depth + 1,
-        ),
+      final bcNode = _buildBoundedContextNode(
+        registry: registry,
+        domain: domain,
+        bc: bc,
+        idPrefix: fnNodeId,
+        depth: depth + 1,
+        parentContextLabel: fn.name,
       );
+      if (bcNode != null) {
+        children.add(bcNode);
+      }
     }
 
     return PlanNode(
@@ -695,6 +993,8 @@ class ArchitecturePlanBuilder {
       depth: depth,
       ownerTeam: fn.ownerTeam,
       domainId: fn.linkedDomainIds.firstOrNull,
+      businessFunctionId: fn.id,
+      canonicalEntityKey: businessFunctionKey(fn.id),
       badges: <String>[
         'Fonction',
         if (fnProducts.isNotEmpty) '${fnProducts.length} prod.',
@@ -733,15 +1033,17 @@ class ArchitecturePlanBuilder {
       placedBcIds.add(bc.id);
       localBcIds?.add(bc.id);
       placedSysInProd.addAll(bc.systemIds);
-      children.add(
-        _buildBoundedContextNode(
-          registry: registry,
-          domain: domain,
-          bc: bc,
-          idPrefix: prodNodeId,
-          depth: depth + 1,
-        ),
+      final bcNode = _buildBoundedContextNode(
+        registry: registry,
+        domain: domain,
+        bc: bc,
+        idPrefix: prodNodeId,
+        depth: depth + 1,
+        parentContextLabel: prod.name,
       );
+      if (bcNode != null) {
+        children.add(bcNode);
+      }
     }
 
     // Applicatifs directement rattachés au produit sans être déjà placés via un BC du produit
@@ -757,16 +1059,18 @@ class ArchitecturePlanBuilder {
           .where((d) => d.id == svc.domainId)
           .firstOrNull;
       if (domain == null) continue;
-      children.add(
-        _buildApplicationNode(
-          registry: registry,
-          domain: domain,
-          service: svc,
-          parentBc: null,
-          idPrefix: prodNodeId,
-          depth: depth + 1,
-        ),
+      final appNode = _buildApplicationNode(
+        registry: registry,
+        domain: domain,
+        service: svc,
+        parentBc: null,
+        idPrefix: prodNodeId,
+        depth: depth + 1,
+        parentContextLabel: prod.name,
       );
+      if (appNode != null) {
+        children.add(appNode);
+      }
     }
 
     return PlanNode(
@@ -785,6 +1089,8 @@ class ArchitecturePlanBuilder {
       maturity: prod.maturity,
       ownerTeam: prod.productOwner,
       domainId: prod.linkedDomainIds.firstOrNull,
+      productId: prod.id,
+      canonicalEntityKey: productKey(prod.id),
       badges: <String>[
         'Produit',
         prod.strategicType.label,
@@ -800,16 +1106,19 @@ class ArchitecturePlanBuilder {
   }
 
   static PlanNode _buildCapabilityLeafNode({
+    required _PlanBuildRegistry registry,
     required DomainCatalog catalog,
     required EnterpriseCapability cap,
     required String idPrefix,
     required int depth,
   }) {
+    final nodeId = '${idPrefix}_cap_${cap.id}';
+    registry.capNodeIds.putIfAbsent(cap.id, () => nodeId);
     final subs = catalog.enterpriseCapabilities
         .where((c) => c.parentCapabilityId == cap.id)
         .toList();
     return PlanNode(
-      id: '${idPrefix}_cap_${cap.id}',
+      id: nodeId,
       kind: PlanNodeKind.capability,
       title: cap.name,
       subtitle: '${cap.strategicType.label} · ${cap.maturity.shortLabel}',
@@ -820,6 +1129,8 @@ class ArchitecturePlanBuilder {
       maturity: cap.maturity,
       ownerTeam: cap.ownerTeam,
       domainId: cap.linkedDomainIds.firstOrNull,
+      capabilityId: cap.id,
+      canonicalEntityKey: capabilityKey(cap.id),
       badges: <String>[cap.strategicType.label, cap.maturity.shortLabel],
       designTarget: PlanDesignTarget.contextMap,
       isUnlinked: subs.isEmpty && cap.linkedBoundedContextIds.isEmpty,
@@ -836,6 +1147,8 @@ class ArchitecturePlanBuilder {
             strategicType: sub.strategicType,
             maturity: sub.maturity,
             ownerTeam: sub.ownerTeam,
+            capabilityId: sub.id,
+            canonicalEntityKey: capabilityKey(sub.id),
             designTarget: PlanDesignTarget.contextMap,
             isUnlinked: sub.linkedBoundedContextIds.isEmpty,
           ),
@@ -843,14 +1156,18 @@ class ArchitecturePlanBuilder {
     );
   }
 
-  static PlanNode _buildBoundedContextNode({
+  static PlanNode? _buildBoundedContextNode({
     required _PlanBuildRegistry registry,
     required FunctionalDomain domain,
     required BoundedContext bc,
     required String idPrefix,
     required int depth,
     Set<String>? placedServiceIds,
+    String? parentContextLabel,
   }) {
+    if (registry.deduplicate && !registry.placedCanonicalBcIds.add(bc.id)) {
+      return null;
+    }
     final catalog = registry.catalog;
     final bcNodeId = '${idPrefix}_bc_${bc.id}';
     registry.bcNodeIds.putIfAbsent(bc.id, () => bcNodeId);
@@ -867,16 +1184,18 @@ class ArchitecturePlanBuilder {
 
     // Applications rattachées au Bounded Context
     for (final svc in linkedServices) {
-      bcChildren.add(
-        _buildApplicationNode(
-          registry: registry,
-          domain: domain,
-          service: svc,
-          parentBc: bc,
-          idPrefix: bcNodeId,
-          depth: depth + 1,
-        ),
+      final appNode = _buildApplicationNode(
+        registry: registry,
+        domain: domain,
+        service: svc,
+        parentBc: bc,
+        idPrefix: bcNodeId,
+        depth: depth + 1,
+        parentContextLabel: bc.name,
       );
+      if (appNode != null) {
+        bcChildren.add(appNode);
+      }
     }
 
     // Conteneurs C4 rattachés directement à ce BC sans Microservice lié
@@ -980,6 +1299,11 @@ class ArchitecturePlanBuilder {
           cap.name,
     ];
 
+    final sharedBcContexts = registry.sharedContextsForBc(
+      bc.id,
+      excluding: parentContextLabel,
+    );
+
     return PlanNode(
       id: bcNodeId,
       kind: PlanNodeKind.boundedContext,
@@ -998,10 +1322,17 @@ class ArchitecturePlanBuilder {
       ownerTeam: bc.ownerTeam,
       domainId: domain.id,
       boundedContextId: bc.id,
+      associatedCapabilityIds: registry.capIdsForBc(bc.id),
+      associatedProductIds: registry.prodIdsForBc(bc.id),
+      associatedBusinessFunctionIds: registry.fnIdsForBc(bc.id),
+      canonicalEntityKey: boundedContextKey(bc.id),
+      sharedInContexts: registry.deduplicate ? sharedBcContexts : const [],
       badges: <String>[
         bc.strategicType.label,
         if (bc.exposedApis.isNotEmpty) '${bc.exposedApis.length} API',
         if (bc.publishedEvents.isNotEmpty) '${bc.publishedEvents.length} Evt',
+        if (registry.deduplicate && sharedBcContexts.isNotEmpty)
+          'Partagé · ${sharedBcContexts.length + 1} ctx',
       ],
       attributes: capabilityNames.isEmpty
           ? const <String>[]
@@ -1012,14 +1343,20 @@ class ArchitecturePlanBuilder {
     );
   }
 
-  static PlanNode _buildApplicationNode({
+  static PlanNode? _buildApplicationNode({
     required _PlanBuildRegistry registry,
     required FunctionalDomain domain,
     required Microservice service,
     required BoundedContext? parentBc,
     required String idPrefix,
     required int depth,
+    String? parentContextLabel,
+    List<String> extraContextLabels = const <String>[],
   }) {
+    if (registry.deduplicate &&
+        !registry.placedCanonicalServiceIds.add(service.id)) {
+      return null;
+    }
     final appNodeId = '${idPrefix}_app_${service.id}';
     registry.serviceNodeIds.putIfAbsent(service.id, () => appNodeId);
 
@@ -1217,6 +1554,13 @@ class ArchitecturePlanBuilder {
               ? service.vendor.trim()
               : service.kind.shortLabel);
 
+    final sharedAppContexts = extraContextLabels.isNotEmpty
+        ? extraContextLabels
+        : registry.sharedContextsForService(
+            service.id,
+            excluding: parentContextLabel,
+          );
+
     return PlanNode(
       id: appNodeId,
       kind: PlanNodeKind.application,
@@ -1227,16 +1571,32 @@ class ArchitecturePlanBuilder {
           ? service.description
           : (linkedC4?.description ?? ''),
       depth: depth,
+      strategicType: extraContextLabels.isNotEmpty
+          ? parentBc?.strategicType
+          : null,
+      ownerTeam: extraContextLabels.isNotEmpty
+          ? (parentBc?.ownerTeam ?? '')
+          : '',
       protocolOrTech: tech,
       systemKind: service.kind,
       c4ContainerKind: linkedC4?.kind,
       domainId: domain.id,
       boundedContextId: parentBc?.id,
       serviceId: service.id,
+      associatedBoundedContextIds: registry.bcIdsForService(service.id),
+      associatedCapabilityIds: registry.capIdsForService(service.id),
+      associatedProductIds: registry.prodIdsForService(service.id),
+      associatedBusinessFunctionIds: registry.fnIdsForService(service.id),
+      canonicalEntityKey: serviceKey(service.id),
+      sharedInContexts: registry.deduplicate ? sharedAppContexts : const [],
       badges: <String>[
         service.kind.shortLabel,
         if (linkedC4 != null) 'C4',
         if (service.vendor.isNotEmpty) service.vendor,
+        if (extraContextLabels.isNotEmpty)
+          extraContextLabels.first
+        else if (registry.deduplicate && sharedAppContexts.isNotEmpty)
+          'Partagé · ${sharedAppContexts.length + 1} ctx',
       ],
       designTarget: PlanDesignTarget.systemsServices,
       isUnlinked: parentBc == null && !service.kind.isExternal,
@@ -1276,6 +1636,7 @@ class ArchitecturePlanBuilder {
       c4ContainerKind: c4.kind,
       domainId: domainId,
       boundedContextId: boundedContextId,
+      canonicalEntityKey: c4ContainerKey(c4.id),
       badges: <String>[c4.kind.shortLabel, 'C4'],
       designTarget: PlanDesignTarget.contextMap,
       isUnlinked:
@@ -1680,46 +2041,59 @@ class ArchitecturePlanBuilder {
     return out;
   }
 
-  static List<PlanEdge> _buildEdges(_PlanBuildRegistry registry) {
+  static List<PlanEdge> _buildEdges(
+    _PlanBuildRegistry registry, {
+    required PlanGroupingMode groupingMode,
+  }) {
     final catalog = registry.catalog;
     final edges = <PlanEdge>[];
 
-    for (final rel in catalog.contextMapRelations) {
-      final src = registry.bcNodeIds[rel.upstreamContextId];
-      final dst = registry.bcNodeIds[rel.downstreamContextId];
-      if (src == null || dst == null || src == dst) continue;
-      edges.add(
-        PlanEdge(
-          id: 'edge_ddd_${rel.id}',
-          sourceNodeId: src,
-          targetNodeId: dst,
-          kind: PlanEdgeKind.dddRelation,
-          label: '${rel.relationType.shortCode} · ${rel.dependencyMode.shortLabel}',
-          protocol: rel.protocol,
-          relationType: rel.relationType,
-          dependencyMode: rel.dependencyMode,
-          isAsync: rel.dependencyMode == ContextDependencyMode.asyncEvent,
-          isSymmetric: rel.relationType.isSymmetric,
-          criticality: rel.criticality,
-          description: rel.description,
-        ),
-      );
+    String? primaryServiceNodeForBc(String? bcId) {
+      if (bcId == null || bcId.isEmpty) return null;
+      final bc = catalog.boundedContextById(bcId);
+      if (bc == null) return null;
+      // Préférer un service backend/API non-front comme représentant principal du BC
+      String? fallback;
+      for (final sysId in bc.systemIds) {
+        final nodeId = registry.serviceNodeIds[sysId];
+        if (nodeId == null) continue;
+        fallback ??= nodeId;
+        final svc = catalog.serviceById(sysId);
+        if (svc != null && !svc.kind.isFrontend) return nodeId;
+      }
+      if (fallback != null) return fallback;
+      for (final c4 in catalog.c4Architecture.containers) {
+        if (c4.boundedContextId == bcId &&
+            registry.c4NodeIds.containsKey(c4.id)) {
+          return registry.c4NodeIds[c4.id];
+        }
+      }
+      return null;
     }
+
+    final directAppPairs = <String>{};
 
     for (final dep in catalog.contextDependencies) {
       final src =
           (dep.sourceServiceId != null
               ? registry.serviceNodeIds[dep.sourceServiceId]
               : null) ??
-          registry.bcNodeIds[dep.sourceContextId];
+          registry.bcNodeIds[dep.sourceContextId] ??
+          (groupingMode == PlanGroupingMode.byApplication
+              ? primaryServiceNodeForBc(dep.sourceContextId)
+              : null);
       final dst =
           (dep.targetSystemId != null
               ? registry.serviceNodeIds[dep.targetSystemId]
               : null) ??
           (dep.targetContextId != null
               ? registry.bcNodeIds[dep.targetContextId]
+              : null) ??
+          (groupingMode == PlanGroupingMode.byApplication
+              ? primaryServiceNodeForBc(dep.targetContextId)
               : null);
       if (src == null || dst == null || src == dst) continue;
+      directAppPairs.add('$src->$dst');
       edges.add(
         PlanEdge(
           id: 'edge_dep_${dep.id}',
@@ -1738,17 +2112,57 @@ class ArchitecturePlanBuilder {
       );
     }
 
+    for (final rel in catalog.contextMapRelations) {
+      final src =
+          registry.bcNodeIds[rel.upstreamContextId] ??
+          (groupingMode == PlanGroupingMode.byApplication
+              ? primaryServiceNodeForBc(rel.upstreamContextId)
+              : null);
+      final dst =
+          registry.bcNodeIds[rel.downstreamContextId] ??
+          (groupingMode == PlanGroupingMode.byApplication
+              ? primaryServiceNodeForBc(rel.downstreamContextId)
+              : null);
+      if (src == null || dst == null || src == dst) continue;
+      if (groupingMode == PlanGroupingMode.byApplication &&
+          directAppPairs.contains('$src->$dst')) {
+        continue;
+      }
+      edges.add(
+        PlanEdge(
+          id: 'edge_ddd_${rel.id}',
+          sourceNodeId: src,
+          targetNodeId: dst,
+          kind: PlanEdgeKind.dddRelation,
+          label: '${rel.relationType.shortCode} · ${rel.dependencyMode.shortLabel}',
+          protocol: rel.protocol,
+          relationType: rel.relationType,
+          dependencyMode: rel.dependencyMode,
+          isAsync: rel.dependencyMode == ContextDependencyMode.asyncEvent,
+          isSymmetric: rel.relationType.isSymmetric,
+          criticality: rel.criticality,
+          description: rel.description,
+        ),
+      );
+    }
+
     for (final rel in catalog.c4Architecture.relations) {
       final src =
           registry.actorNodeIds[rel.sourceId] ??
           registry.c4NodeIds[rel.sourceId] ??
           registry.c4ComponentNodeIds[rel.sourceId] ??
-          registry.bcNodeIds[rel.sourceId];
+          registry.bcNodeIds[rel.sourceId] ??
+          (groupingMode == PlanGroupingMode.byApplication
+              ? primaryServiceNodeForBc(rel.sourceId)
+              : null);
       final dst =
           registry.actorNodeIds[rel.targetId] ??
           registry.c4NodeIds[rel.targetId] ??
           registry.c4ComponentNodeIds[rel.targetId] ??
-          registry.bcNodeIds[rel.targetId];
+          registry.bcNodeIds[rel.targetId] ??
+          (groupingMode == PlanGroupingMode.byApplication
+              ? primaryServiceNodeForBc(rel.targetId)
+              : null);
       if (src == null || dst == null || src == dst) continue;
       edges.add(
         PlanEdge(
@@ -1764,6 +2178,34 @@ class ArchitecturePlanBuilder {
           isAsync: rel.isAsync,
         ),
       );
+    }
+
+    // Liaisons ArchiMate « Realization » : Application Component / Function → Business Capability
+    final emittedRealizations = <String>{};
+    for (final cap in catalog.enterpriseCapabilities) {
+      final capNodeId = registry.capNodeIds[cap.id];
+      if (capNodeId == null) continue;
+      for (final sysCapId in cap.linkedSystemCapabilityIds) {
+        final match = catalog.systemCapabilityById(sysCapId);
+        if (match == null) continue;
+        final svcNodeId = registry.serviceNodeIds[match.service.id];
+        if (svcNodeId == null || svcNodeId == capNodeId) continue;
+        final dedupeKey = '$svcNodeId->$capNodeId';
+        if (!emittedRealizations.add(dedupeKey)) continue;
+        edges.add(
+          PlanEdge(
+            id: 'edge_real_${match.service.id}_${cap.id}',
+            sourceNodeId: svcNodeId,
+            targetNodeId: capNodeId,
+            kind: PlanEdgeKind.realization,
+            label: 'Réalise · ${match.capability.name}',
+            protocol: 'ArchiMate Realization',
+            isAsync: true,
+            description:
+                'La fonction applicative « ${match.capability.name} » (${match.service.name}) réalise la Business Capability « ${cap.name} ».',
+          ),
+        );
+      }
     }
 
     return edges;
@@ -1981,10 +2423,17 @@ class ArchitecturePlanBuilder {
 
   static List<PlanEdge> _filterEdges(
     List<PlanEdge> edges,
-    ArchitecturePlanFilter filter,
-  ) {
+    ArchitecturePlanFilter filter, {
+    Map<String, String> parentOf = const <String, String>{},
+  }) {
     if (!filter.hasEdgeFilter) return edges;
     return edges.where((edge) {
+      if (filter.edgeKinds.isNotEmpty) {
+        final inSet = filter.edgeKinds.contains(edge.kind);
+        if (filter.excludeEdgeKinds ? inSet : !inSet) {
+          return false;
+        }
+      }
       if (filter.relationTypes.isNotEmpty &&
           (edge.relationType == null ||
               !filter.relationTypes.contains(edge.relationType))) {
@@ -1997,11 +2446,975 @@ class ArchitecturePlanBuilder {
       }
       if (filter.criticalities.isNotEmpty &&
           (edge.kind == PlanEdgeKind.c4Flow ||
+              edge.kind == PlanEdgeKind.realization ||
               !filter.criticalities.contains(edge.criticality))) {
         return false;
       }
+      if (filter.interContainerEdgesOnly) {
+        final srcParent = parentOf[edge.sourceNodeId];
+        final dstParent = parentOf[edge.targetNodeId];
+        if (srcParent != null &&
+            srcParent == dstParent &&
+            srcParent != enterpriseRootId) {
+          return false;
+        }
+      }
       return true;
     }).toList();
+  }
+
+  static void _collectCanonicalCounts(
+    PlanNode root,
+    Set<String> appKeys,
+    Set<String> bcKeys, {
+    Set<String>? allVisibleKeys,
+  }) {
+    void visit(PlanNode node) {
+      final key = node.canonicalEntityKey;
+      if (key != null && key.isNotEmpty) {
+        allVisibleKeys?.add(key);
+        if (node.kind == PlanNodeKind.application) {
+          appKeys.add(key);
+        } else if (node.kind == PlanNodeKind.boundedContext) {
+          bcKeys.add(key);
+        }
+      }
+      for (final child in node.children) {
+        visit(child);
+      }
+    }
+
+    visit(root);
+  }
+
+  static void _indexTreeMetadata(
+    PlanNode node,
+    String? parentId,
+    Map<String, String> parentOf,
+    Map<String, String> canonicalOf,
+  ) {
+    if (parentId != null) {
+      parentOf[node.id] = parentId;
+    }
+    final key = node.canonicalEntityKey;
+    if (key != null && key.isNotEmpty) {
+      canonicalOf[node.id] = key;
+    }
+    for (final child in node.children) {
+      _indexTreeMetadata(child, node.id, parentOf, canonicalOf);
+    }
+  }
+
+  static String? _resolveCanonicalKeyForNode(
+    String nodeId,
+    Map<String, String> canonicalOf,
+    Map<String, String> parentOf,
+  ) {
+    String? cursor = nodeId;
+    while (cursor != null) {
+      final key = canonicalOf[cursor];
+      if (key != null && key.isNotEmpty) return key;
+      cursor = parentOf[cursor];
+    }
+    return null;
+  }
+
+  static void _populateCanonicalAdjacency(
+    List<PlanEdge> edges,
+    Map<String, String> canonicalOf,
+    Map<String, String> parentOf,
+    Map<String, Set<String>> outAdj,
+    Map<String, Set<String>> inAdj,
+  ) {
+    for (final edge in edges) {
+      final srcKey = _resolveCanonicalKeyForNode(
+        edge.sourceNodeId,
+        canonicalOf,
+        parentOf,
+      );
+      final dstKey = _resolveCanonicalKeyForNode(
+        edge.targetNodeId,
+        canonicalOf,
+        parentOf,
+      );
+      if (srcKey == null || dstKey == null || srcKey == dstKey) continue;
+      outAdj.putIfAbsent(srcKey, () => <String>{}).add(dstKey);
+      inAdj.putIfAbsent(dstKey, () => <String>{}).add(srcKey);
+      if (edge.isSymmetric) {
+        outAdj.putIfAbsent(dstKey, () => <String>{}).add(srcKey);
+        inAdj.putIfAbsent(srcKey, () => <String>{}).add(dstKey);
+      }
+    }
+  }
+
+  /// Retourne les clés parentes / associées (BC d'une app) si un pivot applicatif
+  /// ne possède aucune arête directe au niveau applicatif.
+  static List<String> _fallbackParentKeysForEntity(
+    String key,
+    DomainCatalog catalog,
+  ) {
+    if (!key.startsWith('app:')) return const <String>[];
+    final svcId = key.substring(4);
+    return <String>[
+      for (final bc in catalog.boundedContexts)
+        if (bc.systemIds.contains(svcId)) boundedContextKey(bc.id),
+    ];
+  }
+
+  static ({Map<String, int> distances, Map<String, int> signedColumns})
+  _computeEgoGraphDistances({
+    required Set<String> pivots,
+    required int maxHops,
+    required PlanNeighborhoodDirection direction,
+    required Map<String, Set<String>> outAdj,
+    required Map<String, Set<String>> inAdj,
+    required DomainCatalog catalog,
+  }) {
+    final seedKeys = <String>{};
+    for (final raw in pivots) {
+      final key = raw.trim();
+      if (key.isEmpty) continue;
+      seedKeys.add(key);
+      final hasDirect =
+          (outAdj[key]?.isNotEmpty ?? false) ||
+          (inAdj[key]?.isNotEmpty ?? false);
+      if (!hasDirect && maxHops > 0) {
+        seedKeys.addAll(_fallbackParentKeysForEntity(key, catalog));
+      }
+    }
+
+    Map<String, int> bfs(Map<String, Set<String>> adj) {
+      final dist = <String, int>{};
+      final q = Queue<String>();
+      for (final s in seedKeys) {
+        dist[s] = 0;
+        q.add(s);
+      }
+      while (q.isNotEmpty) {
+        final cur = q.removeFirst();
+        final d = dist[cur]!;
+        if (d >= maxHops) continue;
+        for (final nxt in adj[cur] ?? const <String>{}) {
+          if (!dist.containsKey(nxt)) {
+            dist[nxt] = d + 1;
+            q.add(nxt);
+          }
+        }
+      }
+      return dist;
+    }
+
+    final outDist =
+        (direction == PlanNeighborhoodDirection.both ||
+            direction == PlanNeighborhoodDirection.outgoing)
+        ? bfs(outAdj)
+        : <String, int>{for (final s in seedKeys) s: 0};
+    final inDist =
+        (direction == PlanNeighborhoodDirection.both ||
+            direction == PlanNeighborhoodDirection.incoming)
+        ? bfs(inAdj)
+        : <String, int>{for (final s in seedKeys) s: 0};
+
+    final allKeys = <String>{...outDist.keys, ...inDist.keys};
+    final distances = <String, int>{};
+    final signedColumns = <String, int>{};
+
+    for (final key in allKeys) {
+      final dOut = outDist[key];
+      final dIn = inDist[key];
+      if (dOut == 0 || dIn == 0) {
+        distances[key] = 0;
+        signedColumns[key] = 0;
+      } else if (dOut != null && dIn != null) {
+        if (dIn < dOut) {
+          distances[key] = dIn;
+          signedColumns[key] = -dIn;
+        } else {
+          distances[key] = dOut;
+          signedColumns[key] = dOut;
+        }
+      } else if (dIn != null) {
+        distances[key] = dIn;
+        signedColumns[key] = -dIn;
+      } else if (dOut != null) {
+        distances[key] = dOut;
+        signedColumns[key] = dOut;
+      }
+    }
+    return (distances: distances, signedColumns: signedColumns);
+  }
+
+  static ({
+    Map<String, int> distances,
+    Map<String, int> signedColumns,
+    Set<String> includedKeys,
+    bool found,
+  })
+  _computePathCorridorDistances({
+    required String sourceKey,
+    required String targetKey,
+    required int maxHops,
+    required Map<String, Set<String>> outAdj,
+    required Map<String, Set<String>> inAdj,
+    required DomainCatalog catalog,
+  }) {
+    if (sourceKey == targetKey) {
+      return (
+        distances: <String, int>{sourceKey: 0},
+        signedColumns: <String, int>{sourceKey: 0},
+        includedKeys: <String>{sourceKey},
+        found: true,
+      );
+    }
+
+    Map<String, int>? runSearch({required bool undirected}) {
+      Iterable<String> neighborsOf(String u) {
+        final out = outAdj[u] ?? const <String>{};
+        if (!undirected) return out;
+        final inc = inAdj[u] ?? const <String>{};
+        if (inc.isEmpty) return out;
+        return <String>{...out, ...inc};
+      }
+
+      // BFS avant depuis sourceKey
+      final distFromSrc = <String, int>{sourceKey: 0};
+      final qFwd = Queue<String>()..add(sourceKey);
+      while (qFwd.isNotEmpty) {
+        final u = qFwd.removeFirst();
+        final du = distFromSrc[u]!;
+        if (du >= maxHops) continue;
+        for (final v in neighborsOf(u)) {
+          if (!distFromSrc.containsKey(v)) {
+            distFromSrc[v] = du + 1;
+            qFwd.add(v);
+          }
+        }
+      }
+
+      final shortest = distFromSrc[targetKey];
+      if (shortest == null) return null;
+
+      // BFS arrière depuis targetKey
+      final distToDst = <String, int>{targetKey: 0};
+      final qBwd = Queue<String>()..add(targetKey);
+      while (qBwd.isNotEmpty) {
+        final u = qBwd.removeFirst();
+        final du = distToDst[u]!;
+        if (du >= maxHops) continue;
+        final revNeighbors = undirected
+            ? <String>{
+                ...(outAdj[u] ?? const <String>{}),
+                ...(inAdj[u] ?? const <String>{}),
+              }
+            : (inAdj[u] ?? const <String>{});
+        for (final v in revNeighbors) {
+          if (!distToDst.containsKey(v)) {
+            distToDst[v] = du + 1;
+            qBwd.add(v);
+          }
+        }
+      }
+
+      final allowedLen = math.min(maxHops, shortest + 1);
+      final result = <String, int>{};
+      for (final entry in distFromSrc.entries) {
+        final toEnd = distToDst[entry.key];
+        if (toEnd != null && entry.value + toEnd <= allowedLen) {
+          result[entry.key] = entry.value;
+        }
+      }
+      return result;
+    }
+
+    // 1. Essayer en orienté, sinon non-orienté
+    final directed = runSearch(undirected: false);
+    if (directed != null && directed.isNotEmpty) {
+      return (
+        distances: directed,
+        signedColumns: directed,
+        includedKeys: directed.keys.toSet(),
+        found: true,
+      );
+    }
+    final undirected = runSearch(undirected: true);
+    if (undirected != null && undirected.isNotEmpty) {
+      return (
+        distances: undirected,
+        signedColumns: undirected,
+        includedKeys: undirected.keys.toSet(),
+        found: true,
+      );
+    }
+
+    // Aucun chemin trouvé : afficher source (Pivot) et cible (sans badge N+1
+    // trompeur) avec `found: false` pour afficher l'alerte explicite.
+    return (
+      distances: <String, int>{sourceKey: 0},
+      signedColumns: <String, int>{sourceKey: 0, targetKey: 1},
+      includedKeys: <String>{sourceKey, targetKey},
+      found: false,
+    );
+  }
+
+  static bool _matchesMultiSet<T>(
+    Set<T> selected,
+    Set<T> nodeValues, {
+    required bool exclude,
+    required bool inherited,
+  }) {
+    if (selected.isEmpty) return true;
+    if (nodeValues.isNotEmpty) {
+      final anyHit = nodeValues.any(selected.contains);
+      return exclude ? !anyHit : anyHit;
+    }
+    return exclude ? true : inherited;
+  }
+
+  static bool _matchesSet<T>(
+    Set<T> selected,
+    T? value, {
+    required bool exclude,
+    required bool inherited,
+  }) {
+    if (selected.isEmpty) return true;
+    if (value != null) {
+      final contains = selected.contains(value);
+      return exclude ? !contains : contains;
+    }
+    return exclude ? true : inherited;
+  }
+
+  static bool _matchesTechs(
+    Set<String> selectedNorms,
+    String rawTech, {
+    required bool exclude,
+    required bool inherited,
+  }) {
+    if (selectedNorms.isEmpty) return true;
+    final trimmed = rawTech.trim().toLowerCase();
+    if (trimmed.isEmpty) {
+      return exclude ? true : inherited;
+    }
+    final hit = selectedNorms.any(
+      (tech) => trimmed == tech || trimmed.contains(tech),
+    );
+    return exclude ? !hit : hit;
+  }
+
+  static PlanNode _applyFullFilterPipeline({
+    required PlanNode root,
+    required ArchitecturePlanFilter filter,
+    required List<PlanEdge> edges,
+    required Set<String> matchingEdgeEndpoints,
+    required Map<String, int>? egoDistances,
+    required Map<String, int>? egoSignedColumns,
+    required Map<String, int>? pathDistances,
+    required Map<String, int>? pathSignedColumns,
+    required Set<String>? pathIncludedKeys,
+    required Set<String>? isolatedFlowNodeIds,
+    required Set<String> expandedResolvedKeys,
+    required Set<String> projectImpactedKeys,
+    required Map<String, Set<String>> filteredOutAdj,
+    required Map<String, Set<String>> filteredInAdj,
+    required bool hideEmptyContainers,
+    required bool applyDomainFilterInTree,
+  }) {
+    final query = filter.searchQuery.trim().toLowerCase();
+    final domainIdsFilter = applyDomainFilterInTree
+        ? <String>{
+            for (final id in filter.domainIds)
+              if (id.isNotEmpty) id,
+          }
+        : const <String>{};
+    final bcIdsFilter = <String>{
+      for (final id in filter.boundedContextIds)
+        if (id.isNotEmpty) id,
+    };
+    final svcIdsFilter = <String>{
+      for (final id in filter.serviceIds)
+        if (id.isNotEmpty) id,
+    };
+    final capIdsFilter = <String>{
+      for (final id in filter.capabilityIds)
+        if (id.isNotEmpty) id,
+    };
+    final prodIdsFilter = <String>{
+      for (final id in filter.productIds)
+        if (id.isNotEmpty) id,
+    };
+    final fnIdsFilter = <String>{
+      for (final id in filter.businessFunctionIds)
+        if (id.isNotEmpty) id,
+    };
+    final teamNorms = <String>{
+      for (final t in filter.ownerTeams)
+        if (t.trim().isNotEmpty) t.trim().toLowerCase(),
+    };
+    final techNorms = <String>{
+      for (final t in filter.technologies)
+        if (t.trim().isNotEmpty) t.trim().toLowerCase(),
+    };
+
+    // Passe 1 : évaluer quels nœuds correspondent aux filtres attributaires & scope
+    final matchedNodeIds = <String>{};
+    final matchedCanonicalKeys = <String>{};
+
+    bool evaluateNode(
+      PlanNode node, {
+      required bool inheritedDomainMatch,
+      required bool inheritedBcMatch,
+      required bool inheritedSvcMatch,
+      required bool inheritedCapMatch,
+      required bool inheritedProdMatch,
+      required bool inheritedFnMatch,
+      required bool inheritedStrategicMatch,
+      required bool inheritedTeamMatch,
+      required bool inheritedMaturityMatch,
+      required bool inheritedTechMatch,
+      required bool inheritedSystemKindMatch,
+      required bool inheritedC4KindMatch,
+      required bool inheritedEdgeMatch,
+      required bool inheritedQueryMatch,
+      required bool inheritedScopeMatch,
+    }) {
+      final cKey = node.canonicalEntityKey;
+      final isPinned = cKey != null && filter.pinnedEntityKeys.contains(cKey);
+      final isExpanded = cKey != null && expandedResolvedKeys.contains(cKey);
+      final isHidden =
+          !isPinned && cKey != null && filter.hiddenEntityKeys.contains(cKey);
+      if (isHidden) return false;
+
+      final nodeBcIds = <String>{
+        if (node.boundedContextId != null && node.boundedContextId!.isNotEmpty)
+          node.boundedContextId!,
+        ...node.associatedBoundedContextIds,
+      };
+      final nodeCapIds = <String>{
+        if (node.capabilityId != null && node.capabilityId!.isNotEmpty)
+          node.capabilityId!,
+        ...node.associatedCapabilityIds,
+      };
+      final nodeProdIds = <String>{
+        if (node.productId != null && node.productId!.isNotEmpty)
+          node.productId!,
+        ...node.associatedProductIds,
+      };
+      final nodeFnIds = <String>{
+        if (node.businessFunctionId != null &&
+            node.businessFunctionId!.isNotEmpty)
+          node.businessFunctionId!,
+        ...node.associatedBusinessFunctionIds,
+      };
+
+      final explicitlyExcluded =
+          !isPinned &&
+          ((domainIdsFilter.isNotEmpty &&
+                  filter.excludeDomainIds &&
+                  node.domainId != null &&
+                  domainIdsFilter.contains(node.domainId)) ||
+              (bcIdsFilter.isNotEmpty &&
+                  filter.excludeBoundedContextIds &&
+                  nodeBcIds.any(bcIdsFilter.contains)) ||
+              (svcIdsFilter.isNotEmpty &&
+                  filter.excludeServiceIds &&
+                  node.serviceId != null &&
+                  svcIdsFilter.contains(node.serviceId)) ||
+              (capIdsFilter.isNotEmpty &&
+                  filter.excludeCapabilityIds &&
+                  nodeCapIds.any(capIdsFilter.contains)) ||
+              (prodIdsFilter.isNotEmpty &&
+                  filter.excludeProductIds &&
+                  nodeProdIds.any(prodIdsFilter.contains)) ||
+              (fnIdsFilter.isNotEmpty &&
+                  filter.excludeBusinessFunctionIds &&
+                  nodeFnIds.any(fnIdsFilter.contains)) ||
+              (filter.strategicTypes.isNotEmpty &&
+                  filter.excludeStrategicTypes &&
+                  node.strategicType != null &&
+                  filter.strategicTypes.contains(node.strategicType)) ||
+              (teamNorms.isNotEmpty &&
+                  filter.excludeOwnerTeams &&
+                  node.ownerTeam.trim().isNotEmpty &&
+                  teamNorms.contains(node.ownerTeam.trim().toLowerCase())) ||
+              (filter.maturities.isNotEmpty &&
+                  filter.excludeMaturities &&
+                  node.maturity != null &&
+                  filter.maturities.contains(node.maturity)) ||
+              (techNorms.isNotEmpty &&
+                  filter.excludeTechnologies &&
+                  node.protocolOrTech.trim().isNotEmpty &&
+                  techNorms.any(
+                    (t) => node.protocolOrTech.toLowerCase().contains(t),
+                  )) ||
+              (filter.systemKinds.isNotEmpty &&
+                  filter.excludeSystemKinds &&
+                  node.systemKind != null &&
+                  filter.systemKinds.contains(node.systemKind)) ||
+              (filter.c4ContainerKinds.isNotEmpty &&
+                  filter.excludeC4ContainerKinds &&
+                  node.c4ContainerKind != null &&
+                  filter.c4ContainerKinds.contains(node.c4ContainerKind)) ||
+              (filter.nodeKinds.isNotEmpty &&
+                  filter.excludeNodeKinds &&
+                  filter.nodeKinds.contains(node.kind)));
+      if (explicitlyExcluded) return false;
+
+      final domainMatch = _matchesSet(
+        domainIdsFilter,
+        (node.domainId != null && node.domainId!.isNotEmpty)
+            ? node.domainId
+            : null,
+        exclude: filter.excludeDomainIds,
+        inherited: inheritedDomainMatch,
+      );
+
+      final bcMatch = _matchesMultiSet(
+        bcIdsFilter,
+        nodeBcIds,
+        exclude: filter.excludeBoundedContextIds,
+        inherited: inheritedBcMatch,
+      );
+
+      final svcMatch = _matchesSet(
+        svcIdsFilter,
+        (node.serviceId != null && node.serviceId!.isNotEmpty)
+            ? node.serviceId
+            : null,
+        exclude: filter.excludeServiceIds,
+        inherited: inheritedSvcMatch,
+      );
+
+      final capMatch = _matchesMultiSet(
+        capIdsFilter,
+        nodeCapIds,
+        exclude: filter.excludeCapabilityIds,
+        inherited: inheritedCapMatch,
+      );
+
+      final prodMatch = _matchesMultiSet(
+        prodIdsFilter,
+        nodeProdIds,
+        exclude: filter.excludeProductIds,
+        inherited: inheritedProdMatch,
+      );
+
+      final fnMatch = _matchesMultiSet(
+        fnIdsFilter,
+        nodeFnIds,
+        exclude: filter.excludeBusinessFunctionIds,
+        inherited: inheritedFnMatch,
+      );
+
+      final strategicMatch = _matchesSet(
+        filter.strategicTypes,
+        node.strategicType,
+        exclude: filter.excludeStrategicTypes,
+        inherited: inheritedStrategicMatch,
+      );
+
+      final teamMatch = _matchesSet(
+        teamNorms,
+        node.ownerTeam.trim().isNotEmpty
+            ? node.ownerTeam.trim().toLowerCase()
+            : null,
+        exclude: filter.excludeOwnerTeams,
+        inherited: inheritedTeamMatch,
+      );
+
+      final maturityMatch = _matchesSet(
+        filter.maturities,
+        node.maturity,
+        exclude: filter.excludeMaturities,
+        inherited: inheritedMaturityMatch,
+      );
+
+      final techMatch = _matchesTechs(
+        techNorms,
+        node.protocolOrTech,
+        exclude: filter.excludeTechnologies,
+        inherited: inheritedTechMatch,
+      );
+
+      final systemKindMatch = _matchesSet(
+        filter.systemKinds,
+        node.systemKind,
+        exclude: filter.excludeSystemKinds,
+        inherited: inheritedSystemKindMatch,
+      );
+
+      final c4KindMatch = _matchesSet(
+        filter.c4ContainerKinds,
+        node.c4ContainerKind,
+        exclude: filter.excludeC4ContainerKinds,
+        inherited: inheritedC4KindMatch,
+      );
+
+      // Chaque nœud possède toujours son propre PlanNodeKind : ne jamais
+      // hériter du match parent (sinon décocher Service/API laisse visibles les
+      // APIs enfantes d'une Application cochée).
+      final nodeKindMatch = filter.nodeKinds.isEmpty
+          ? true
+          : (filter.excludeNodeKinds
+                ? !filter.nodeKinds.contains(node.kind)
+                : filter.nodeKinds.contains(node.kind));
+
+      final unlinkedMatch = !filter.unlinkedOnly || node.isUnlinked;
+
+      final edgeMatch = !filter.hasEdgeFilter
+          ? true
+          : (matchingEdgeEndpoints.contains(node.id) || inheritedEdgeMatch);
+
+      final ownQueryMatch =
+          query.isEmpty ||
+          node.title.toLowerCase().contains(query) ||
+          node.code.toLowerCase().contains(query) ||
+          node.subtitle.toLowerCase().contains(query) ||
+          node.description.toLowerCase().contains(query) ||
+          node.ownerTeam.toLowerCase().contains(query) ||
+          node.protocolOrTech.toLowerCase().contains(query) ||
+          node.badges.any((b) => b.toLowerCase().contains(query));
+      final queryMatch = ownQueryMatch || inheritedQueryMatch;
+
+      // Portée Ego-Graph / Chemin A->B / Parcours isolé / Impact Projet
+      bool nodeIsImpactedByProject(PlanNode n) {
+        if (projectImpactedKeys.isEmpty) return false;
+        if (n.canonicalEntityKey != null &&
+            projectImpactedKeys.contains(n.canonicalEntityKey)) {
+          return true;
+        }
+        if (n.serviceId != null &&
+            projectImpactedKeys.contains(serviceKey(n.serviceId!))) {
+          return true;
+        }
+        if (n.capabilityId != null &&
+            projectImpactedKeys.contains(capabilityKey(n.capabilityId!))) {
+          return true;
+        }
+        if (n.associatedCapabilityIds.any(
+          (id) => projectImpactedKeys.contains(capabilityKey(id)),
+        )) {
+          return true;
+        }
+        if (n.domainId != null &&
+            projectImpactedKeys.contains(domainKey(n.domainId!))) {
+          return true;
+        }
+        return false;
+      }
+
+      final projectImpactMatch =
+          !filter.projectImpactOnly ||
+          projectImpactedKeys.isEmpty ||
+          nodeIsImpactedByProject(node);
+
+      final hasGraphScope =
+          egoDistances != null ||
+          pathIncludedKeys != null ||
+          isolatedFlowNodeIds != null;
+      var ownScopeMatch = !hasGraphScope;
+      if (hasGraphScope) {
+        final inEgo =
+            egoDistances == null ||
+            (cKey != null && egoDistances.containsKey(cKey));
+        final inPath =
+            pathIncludedKeys == null ||
+            (cKey != null && pathIncludedKeys.contains(cKey));
+        final inFlow =
+            isolatedFlowNodeIds == null ||
+            isolatedFlowNodeIds.contains(node.id);
+        ownScopeMatch = inEgo && inPath && inFlow;
+      }
+      final scopeMatch = ownScopeMatch || inheritedScopeMatch;
+
+      final isSelfMatch =
+          isPinned ||
+          isExpanded ||
+          (domainMatch &&
+              bcMatch &&
+              svcMatch &&
+              capMatch &&
+              prodMatch &&
+              fnMatch &&
+              strategicMatch &&
+              teamMatch &&
+              maturityMatch &&
+              techMatch &&
+              systemKindMatch &&
+              c4KindMatch &&
+              nodeKindMatch &&
+              unlinkedMatch &&
+              edgeMatch &&
+              queryMatch &&
+              projectImpactMatch &&
+              scopeMatch);
+
+      var anyChildMatched = false;
+      for (final child in node.children) {
+        final childHit = evaluateNode(
+          child,
+          inheritedDomainMatch:
+              domainIdsFilter.isNotEmpty &&
+              !filter.excludeDomainIds &&
+              domainMatch,
+          inheritedBcMatch:
+              bcIdsFilter.isNotEmpty &&
+              !filter.excludeBoundedContextIds &&
+              bcMatch,
+          inheritedSvcMatch:
+              svcIdsFilter.isNotEmpty && !filter.excludeServiceIds && svcMatch,
+          inheritedCapMatch:
+              capIdsFilter.isNotEmpty &&
+              !filter.excludeCapabilityIds &&
+              capMatch,
+          inheritedProdMatch:
+              prodIdsFilter.isNotEmpty &&
+              !filter.excludeProductIds &&
+              prodMatch,
+          inheritedFnMatch:
+              fnIdsFilter.isNotEmpty &&
+              !filter.excludeBusinessFunctionIds &&
+              fnMatch,
+          inheritedStrategicMatch:
+              filter.strategicTypes.isNotEmpty &&
+              !filter.excludeStrategicTypes &&
+              strategicMatch,
+          inheritedTeamMatch:
+              teamNorms.isNotEmpty && !filter.excludeOwnerTeams && teamMatch,
+          inheritedMaturityMatch:
+              filter.maturities.isNotEmpty &&
+              !filter.excludeMaturities &&
+              maturityMatch,
+          inheritedTechMatch:
+              techNorms.isNotEmpty && !filter.excludeTechnologies && techMatch,
+          inheritedSystemKindMatch:
+              filter.systemKinds.isNotEmpty &&
+              !filter.excludeSystemKinds &&
+              systemKindMatch,
+          inheritedC4KindMatch:
+              filter.c4ContainerKinds.isNotEmpty &&
+              !filter.excludeC4ContainerKinds &&
+              c4KindMatch,
+          inheritedEdgeMatch: filter.hasEdgeFilter && edgeMatch,
+          inheritedQueryMatch: query.isNotEmpty && queryMatch,
+          inheritedScopeMatch: hasGraphScope && scopeMatch,
+        );
+        if (childHit) anyChildMatched = true;
+      }
+
+      if (isSelfMatch) {
+        matchedNodeIds.add(node.id);
+        if (cKey != null && cKey.isNotEmpty) {
+          matchedCanonicalKeys.add(cKey);
+        }
+      }
+      return isSelfMatch || anyChildMatched;
+    }
+
+    for (final child in root.children) {
+      evaluateNode(
+        child,
+        inheritedDomainMatch: false,
+        inheritedBcMatch: false,
+        inheritedSvcMatch: false,
+        inheritedCapMatch: false,
+        inheritedProdMatch: false,
+        inheritedFnMatch: false,
+        inheritedStrategicMatch: false,
+        inheritedTeamMatch: false,
+        inheritedMaturityMatch: false,
+        inheritedTechMatch: false,
+        inheritedSystemKindMatch: false,
+        inheritedC4KindMatch: false,
+        inheritedEdgeMatch: false,
+        inheritedQueryMatch: false,
+        inheritedScopeMatch: false,
+      );
+    }
+
+    // Passe 2 : + Voisins directs (contexte externe grisé)
+    final contextNeighborKeys = <String>{};
+    if (filter.includeDirectNeighbors && matchedCanonicalKeys.isNotEmpty) {
+      for (final key in matchedCanonicalKeys) {
+        for (final nb in filteredOutAdj[key] ?? const <String>{}) {
+          if (!matchedCanonicalKeys.contains(nb) &&
+              !filter.hiddenEntityKeys.contains(nb)) {
+            contextNeighborKeys.add(nb);
+          }
+        }
+        for (final nb in filteredInAdj[key] ?? const <String>{}) {
+          if (!matchedCanonicalKeys.contains(nb) &&
+              !filter.hiddenEntityKeys.contains(nb)) {
+            contextNeighborKeys.add(nb);
+          }
+        }
+      }
+    }
+
+    // Passe 3 : Filtres topologiques (masquer isolées / hubs >= N)
+    final degreeThreshold = filter.minConnections > 0
+        ? filter.minConnections
+        : (filter.hideIsolatedNodes ? 1 : 0);
+    Set<String>? topologyDroppedKeys;
+    if (degreeThreshold > 0) {
+      final activeKeys = <String>{
+        ...matchedCanonicalKeys,
+        ...contextNeighborKeys,
+      };
+      final degreeByKey = <String, int>{};
+      for (final key in activeKeys) {
+        final neighbors = <String>{
+          ...(filteredOutAdj[key] ?? const <String>{}),
+          ...(filteredInAdj[key] ?? const <String>{}),
+        };
+        neighbors.remove(key);
+        // Compter les voisins également actifs
+        final activeNeighbors = neighbors.where(activeKeys.contains).length;
+        degreeByKey[key] = activeNeighbors;
+      }
+      topologyDroppedKeys = <String>{};
+      for (final key in activeKeys) {
+        if (filter.pivotEntityKeys.contains(key) ||
+            filter.pinnedEntityKeys.contains(key)) {
+          continue;
+        }
+        if ((degreeByKey[key] ?? 0) < degreeThreshold) {
+          topologyDroppedKeys.add(key);
+        }
+      }
+    }
+
+    // Passe 4 : Reconstruction de l'arbre (Isoler vs Surligner) + annotations
+    final isHighlightMode =
+        filter.displayMode == PlanFilterDisplayMode.highlight &&
+        !filter.hasPivotScope &&
+        !filter.hasPathScope &&
+        isolatedFlowNodeIds == null;
+
+    int? hopFor(String? cKey, bool isContextNb) {
+      if (isContextNb) return -1;
+      if (cKey == null) return null;
+      if (egoDistances != null && egoDistances.containsKey(cKey)) {
+        return egoDistances[cKey];
+      }
+      if (pathDistances != null && pathDistances.containsKey(cKey)) {
+        return pathDistances[cKey];
+      }
+      return null;
+    }
+
+    int? signedColFor(String? cKey) {
+      if (cKey == null) return null;
+      if (egoSignedColumns != null && egoSignedColumns.containsKey(cKey)) {
+        return egoSignedColumns[cKey];
+      }
+      if (pathSignedColumns != null && pathSignedColumns.containsKey(cKey)) {
+        return pathSignedColumns[cKey];
+      }
+      return null;
+    }
+
+    bool isImpactedNode(PlanNode n) {
+      if (projectImpactedKeys.isEmpty) return false;
+      if (n.canonicalEntityKey != null &&
+          projectImpactedKeys.contains(n.canonicalEntityKey)) {
+        return true;
+      }
+      if (n.serviceId != null &&
+          projectImpactedKeys.contains(serviceKey(n.serviceId!))) {
+        return true;
+      }
+      if (n.capabilityId != null &&
+          projectImpactedKeys.contains(capabilityKey(n.capabilityId!))) {
+        return true;
+      }
+      if (n.domainId != null &&
+          projectImpactedKeys.contains(domainKey(n.domainId!))) {
+        return true;
+      }
+      return false;
+    }
+
+    PlanNode? rebuild(PlanNode node) {
+      final cKey = node.canonicalEntityKey;
+      final isPinned = cKey != null && filter.pinnedEntityKeys.contains(cKey);
+      if (!isPinned && cKey != null && filter.hiddenEntityKeys.contains(cKey)) {
+        return null;
+      }
+
+      final isDroppedByTopo =
+          topologyDroppedKeys != null &&
+          cKey != null &&
+          topologyDroppedKeys.contains(cKey);
+
+      final isContextNb =
+          !isDroppedByTopo &&
+          cKey != null &&
+          contextNeighborKeys.contains(cKey);
+      final isDirectMatch =
+          !isDroppedByTopo &&
+          (matchedNodeIds.contains(node.id) ||
+              isPinned ||
+              (cKey != null && expandedResolvedKeys.contains(cKey)));
+
+      final rebuiltChildren = <PlanNode>[];
+      for (final child in node.children) {
+        final kept = rebuild(child);
+        if (kept != null) rebuiltChildren.add(kept);
+      }
+
+      final hasMatchingDescendant = rebuiltChildren.any(
+        (c) => c.isFilterMatch || c.isContextNeighbor,
+      );
+
+      if (hideEmptyContainers &&
+          (node.kind == PlanNodeKind.domain ||
+              node.kind == PlanNodeKind.capability ||
+              node.kind == PlanNodeKind.businessFunction ||
+              node.kind == PlanNodeKind.product ||
+              node.kind == PlanNodeKind.boundedContext) &&
+          rebuiltChildren.isEmpty &&
+          node.attributes.isEmpty) {
+        if (query.isEmpty || !isDirectMatch) {
+          return null;
+        }
+      }
+
+      final impacted = isImpactedNode(node);
+
+      if (isHighlightMode) {
+        return _copyNodeWithChildren(
+          node,
+          rebuiltChildren,
+          hopDistance: hopFor(cKey, isContextNb),
+          hopSignedColumn: signedColFor(cKey),
+          isContextNeighbor: isContextNb,
+          isFilterMatch:
+              isDirectMatch || isContextNb || hasMatchingDescendant,
+          isProjectImpacted: impacted,
+        );
+      }
+
+      if (!isDirectMatch && !isContextNb && rebuiltChildren.isEmpty) {
+        return null;
+      }
+
+      return _copyNodeWithChildren(
+        node,
+        rebuiltChildren,
+        hopDistance: hopFor(cKey, isContextNb),
+        hopSignedColumn: signedColFor(cKey),
+        isContextNeighbor: isContextNb && !isDirectMatch,
+        isFilterMatch: isDirectMatch || hasMatchingDescendant,
+        isProjectImpacted: impacted,
+      );
+    }
+
+    final filteredRootChildren = <PlanNode>[];
+    for (final child in root.children) {
+      final kept = rebuild(child);
+      if (kept != null) filteredRootChildren.add(kept);
+    }
+    return _copyNodeWithChildren(root, filteredRootChildren);
   }
 
   static Set<String> _collectNodeIds(PlanNode root) {
@@ -2017,188 +3430,15 @@ class ArchitecturePlanBuilder {
     return ids;
   }
 
-  static PlanNode _filterTree(
-    PlanNode node, {
-    required ArchitecturePlanFilter filter,
-    required Set<String> matchingEdgeEndpoints,
-    required bool hideEmptyContainers,
-  }) {
-    final query = filter.searchQuery.trim().toLowerCase();
-    final bcIdsFilter = <String>{
-      for (final id in filter.boundedContextIds)
-        if (id.isNotEmpty) id,
-    };
-    final teamNorms = <String>{
-      for (final t in filter.ownerTeams)
-        if (t.trim().isNotEmpty) t.trim().toLowerCase(),
-    };
-    final filteredChildren = <PlanNode>[];
-    for (final child in node.children) {
-      final filtered = _filterTreeOrNull(
-        child,
-        filter: filter,
-        query: query,
-        bcIdsFilter: bcIdsFilter,
-        teamNorms: teamNorms,
-        matchingEdgeEndpoints: matchingEdgeEndpoints,
-        hideEmptyContainers: hideEmptyContainers,
-        inheritedBcMatch: false,
-        inheritedStrategicMatch: false,
-        inheritedTeamMatch: false,
-        inheritedMaturityMatch: false,
-        inheritedSystemKindMatch: false,
-        inheritedC4KindMatch: false,
-        inheritedNodeKindMatch: false,
-        inheritedEdgeMatch: false,
-        inheritedQueryMatch: false,
-      );
-      if (filtered != null) {
-        filteredChildren.add(filtered);
-      }
-    }
-    return _copyNodeWithChildren(node, filteredChildren);
-  }
-
-  static PlanNode? _filterTreeOrNull(
-    PlanNode node, {
-    required ArchitecturePlanFilter filter,
-    required String query,
-    required Set<String> bcIdsFilter,
-    required Set<String> teamNorms,
-    required Set<String> matchingEdgeEndpoints,
-    required bool hideEmptyContainers,
-    required bool inheritedBcMatch,
-    required bool inheritedStrategicMatch,
-    required bool inheritedTeamMatch,
-    required bool inheritedMaturityMatch,
-    required bool inheritedSystemKindMatch,
-    required bool inheritedC4KindMatch,
-    required bool inheritedNodeKindMatch,
-    required bool inheritedEdgeMatch,
-    required bool inheritedQueryMatch,
-  }) {
-    final hasBcFilter = bcIdsFilter.isNotEmpty;
-    final bcMatch = !hasBcFilter
-        ? true
-        : (node.boundedContextId != null && node.boundedContextId!.isNotEmpty
-              ? bcIdsFilter.contains(node.boundedContextId)
-              : inheritedBcMatch);
-
-    final strategicMatch = filter.strategicTypes.isEmpty
-        ? true
-        : (node.strategicType != null
-              ? filter.strategicTypes.contains(node.strategicType)
-              : inheritedStrategicMatch);
-
-    final teamMatch = teamNorms.isEmpty
-        ? true
-        : (node.ownerTeam.trim().isNotEmpty
-              ? teamNorms.contains(node.ownerTeam.trim().toLowerCase())
-              : inheritedTeamMatch);
-
-    final maturityMatch = filter.maturities.isEmpty
-        ? true
-        : (node.maturity != null
-              ? filter.maturities.contains(node.maturity)
-              : inheritedMaturityMatch);
-
-    final systemKindMatch = filter.systemKinds.isEmpty
-        ? true
-        : (node.systemKind != null
-              ? filter.systemKinds.contains(node.systemKind)
-              : inheritedSystemKindMatch);
-
-    final c4KindMatch = filter.c4ContainerKinds.isEmpty
-        ? true
-        : (node.c4ContainerKind != null
-              ? filter.c4ContainerKinds.contains(node.c4ContainerKind)
-              : inheritedC4KindMatch);
-
-    final nodeKindMatch = filter.nodeKinds.isEmpty
-        ? true
-        : (filter.nodeKinds.contains(node.kind) || inheritedNodeKindMatch);
-
-    final unlinkedMatch = !filter.unlinkedOnly || node.isUnlinked;
-
-    final edgeMatch = !filter.hasEdgeFilter
-        ? true
-        : (matchingEdgeEndpoints.contains(node.id) || inheritedEdgeMatch);
-
-    final ownQueryMatch =
-        query.isEmpty ||
-        node.title.toLowerCase().contains(query) ||
-        node.code.toLowerCase().contains(query) ||
-        node.subtitle.toLowerCase().contains(query) ||
-        node.description.toLowerCase().contains(query) ||
-        node.ownerTeam.toLowerCase().contains(query) ||
-        node.protocolOrTech.toLowerCase().contains(query) ||
-        node.badges.any((b) => b.toLowerCase().contains(query));
-    final queryMatch = ownQueryMatch || inheritedQueryMatch;
-
-    final filteredChildren = <PlanNode>[];
-    for (final child in node.children) {
-      final kept = _filterTreeOrNull(
-        child,
-        filter: filter,
-        query: query,
-        bcIdsFilter: bcIdsFilter,
-        teamNorms: teamNorms,
-        matchingEdgeEndpoints: matchingEdgeEndpoints,
-        hideEmptyContainers: hideEmptyContainers,
-        inheritedBcMatch: hasBcFilter && bcMatch,
-        inheritedStrategicMatch:
-            filter.strategicTypes.isNotEmpty && strategicMatch,
-        inheritedTeamMatch: teamNorms.isNotEmpty && teamMatch,
-        inheritedMaturityMatch: filter.maturities.isNotEmpty && maturityMatch,
-        inheritedSystemKindMatch:
-            filter.systemKinds.isNotEmpty && systemKindMatch,
-        inheritedC4KindMatch:
-            filter.c4ContainerKinds.isNotEmpty && c4KindMatch,
-        inheritedNodeKindMatch: filter.nodeKinds.isNotEmpty && nodeKindMatch,
-        inheritedEdgeMatch: filter.hasEdgeFilter && edgeMatch,
-        inheritedQueryMatch: query.isNotEmpty && queryMatch,
-      );
-      if (kept != null) {
-        filteredChildren.add(kept);
-      }
-    }
-
-    final isSelfMatch =
-        bcMatch &&
-        strategicMatch &&
-        teamMatch &&
-        maturityMatch &&
-        systemKindMatch &&
-        c4KindMatch &&
-        nodeKindMatch &&
-        unlinkedMatch &&
-        edgeMatch &&
-        queryMatch;
-
-    if (hideEmptyContainers &&
-        (node.kind == PlanNodeKind.domain ||
-            node.kind == PlanNodeKind.capability ||
-            node.kind == PlanNodeKind.businessFunction ||
-            node.kind == PlanNodeKind.product ||
-            node.kind == PlanNodeKind.boundedContext) &&
-        filteredChildren.isEmpty &&
-        node.attributes.isEmpty) {
-      if (query.isEmpty || !isSelfMatch) {
-        return null;
-      }
-    }
-
-    if (!isSelfMatch && filteredChildren.isEmpty) {
-      return null;
-    }
-
-    return _copyNodeWithChildren(node, filteredChildren);
-  }
-
   static PlanNode _copyNodeWithChildren(
     PlanNode node,
-    List<PlanNode> children,
-  ) => PlanNode(
+    List<PlanNode> children, {
+    int? hopDistance,
+    int? hopSignedColumn,
+    bool? isContextNeighbor,
+    bool? isFilterMatch,
+    bool? isProjectImpacted,
+  }) => PlanNode(
     id: node.id,
     kind: node.kind,
     title: node.title,
@@ -2217,6 +3457,20 @@ class ArchitecturePlanBuilder {
     domainId: node.domainId,
     boundedContextId: node.boundedContextId,
     serviceId: node.serviceId,
+    capabilityId: node.capabilityId,
+    productId: node.productId,
+    businessFunctionId: node.businessFunctionId,
+    associatedBoundedContextIds: node.associatedBoundedContextIds,
+    associatedCapabilityIds: node.associatedCapabilityIds,
+    associatedProductIds: node.associatedProductIds,
+    associatedBusinessFunctionIds: node.associatedBusinessFunctionIds,
+    canonicalEntityKey: node.canonicalEntityKey,
+    sharedInContexts: node.sharedInContexts,
+    hopDistance: hopDistance ?? node.hopDistance,
+    hopSignedColumn: hopSignedColumn ?? node.hopSignedColumn,
+    isContextNeighbor: isContextNeighbor ?? node.isContextNeighbor,
+    isFilterMatch: isFilterMatch ?? node.isFilterMatch,
+    isProjectImpacted: isProjectImpacted ?? node.isProjectImpacted,
     designTarget: node.designTarget,
     isVirtual: node.isVirtual,
     isUnlinked: node.isUnlinked,
@@ -2225,9 +3479,109 @@ class ArchitecturePlanBuilder {
 }
 
 class _PlanBuildRegistry {
-  _PlanBuildRegistry({required this.catalog});
+  _PlanBuildRegistry({required this.catalog, this.deduplicate = false}) {
+    // Pré-calcule les contextes parents et associations multi-axes pour chaque applicatif et BC
+    for (final bc in catalog.boundedContexts) {
+      for (final capId in bc.capabilityIds) {
+        _capIdsByBcId.putIfAbsent(bc.id, () => <String>{}).add(capId);
+      }
+      for (final sysId in bc.systemIds) {
+        _contextsByServiceId
+            .putIfAbsent(sysId, () => <String>[])
+            .add(bc.name);
+        _bcIdsByServiceId.putIfAbsent(sysId, () => <String>{}).add(bc.id);
+        for (final capId in bc.capabilityIds) {
+          _capIdsByServiceId.putIfAbsent(sysId, () => <String>{}).add(capId);
+        }
+      }
+    }
+    for (final prod in catalog.products) {
+      for (final sysId in prod.linkedSystemIds) {
+        final list = _contextsByServiceId.putIfAbsent(sysId, () => <String>[]);
+        if (!list.contains(prod.name)) list.add(prod.name);
+        _prodIdsByServiceId.putIfAbsent(sysId, () => <String>{}).add(prod.id);
+        if (prod.businessFunctionId != null) {
+          _fnIdsByServiceId
+              .putIfAbsent(sysId, () => <String>{})
+              .add(prod.businessFunctionId!);
+        }
+      }
+      for (final bcId in prod.linkedBoundedContextIds) {
+        final list = _contextsByBcId.putIfAbsent(bcId, () => <String>[]);
+        if (!list.contains(prod.name)) list.add(prod.name);
+        _prodIdsByBcId.putIfAbsent(bcId, () => <String>{}).add(prod.id);
+        if (prod.businessFunctionId != null) {
+          _fnIdsByBcId
+              .putIfAbsent(bcId, () => <String>{})
+              .add(prod.businessFunctionId!);
+        }
+        final bc = catalog.boundedContextById(bcId);
+        if (bc != null) {
+          for (final sysId in bc.systemIds) {
+            _prodIdsByServiceId
+                .putIfAbsent(sysId, () => <String>{})
+                .add(prod.id);
+            if (prod.businessFunctionId != null) {
+              _fnIdsByServiceId
+                  .putIfAbsent(sysId, () => <String>{})
+                  .add(prod.businessFunctionId!);
+            }
+          }
+        }
+      }
+    }
+    for (final fn in catalog.businessFunctions) {
+      for (final bcId in fn.linkedBoundedContextIds) {
+        final list = _contextsByBcId.putIfAbsent(bcId, () => <String>[]);
+        if (!list.contains(fn.name)) list.add(fn.name);
+        _fnIdsByBcId.putIfAbsent(bcId, () => <String>{}).add(fn.id);
+        final bc = catalog.boundedContextById(bcId);
+        if (bc != null) {
+          for (final sysId in bc.systemIds) {
+            _fnIdsByServiceId.putIfAbsent(sysId, () => <String>{}).add(fn.id);
+          }
+        }
+      }
+    }
+    for (final cap in catalog.enterpriseCapabilities) {
+      for (final bcId in cap.linkedBoundedContextIds) {
+        final list = _contextsByBcId.putIfAbsent(bcId, () => <String>[]);
+        if (!list.contains(cap.name)) list.add(cap.name);
+        _capIdsByBcId.putIfAbsent(bcId, () => <String>{}).add(cap.id);
+        final bc = catalog.boundedContextById(bcId);
+        if (bc != null) {
+          for (final sysId in bc.systemIds) {
+            _capIdsByServiceId.putIfAbsent(sysId, () => <String>{}).add(cap.id);
+          }
+        }
+      }
+      for (final sysCapId in cap.linkedSystemCapabilityIds) {
+        final match = catalog.systemCapabilityById(sysCapId);
+        if (match != null) {
+          _capIdsByServiceId
+              .putIfAbsent(match.service.id, () => <String>{})
+              .add(cap.id);
+        }
+      }
+    }
+  }
 
   final DomainCatalog catalog;
+  final bool deduplicate;
+
+  final Map<String, List<String>> _contextsByServiceId =
+      <String, List<String>>{};
+  final Map<String, List<String>> _contextsByBcId = <String, List<String>>{};
+  final Map<String, Set<String>> _bcIdsByServiceId = <String, Set<String>>{};
+  final Map<String, Set<String>> _capIdsByServiceId = <String, Set<String>>{};
+  final Map<String, Set<String>> _prodIdsByServiceId = <String, Set<String>>{};
+  final Map<String, Set<String>> _fnIdsByServiceId = <String, Set<String>>{};
+  final Map<String, Set<String>> _capIdsByBcId = <String, Set<String>>{};
+  final Map<String, Set<String>> _prodIdsByBcId = <String, Set<String>>{};
+  final Map<String, Set<String>> _fnIdsByBcId = <String, Set<String>>{};
+
+  final Set<String> placedCanonicalServiceIds = <String>{};
+  final Set<String> placedCanonicalBcIds = <String>{};
 
   final Map<String, String> capNodeIds = <String, String>{};
   final Map<String, String> bcNodeIds = <String, String>{};
@@ -2243,4 +3597,36 @@ class _PlanBuildRegistry {
   final Set<String> placedOutboundIds = <String>{};
   final Set<String> placedUseCaseIds = <String>{};
   final Set<String> placedContractIds = <String>{};
+
+  Set<String> bcIdsForService(String serviceId) =>
+      _bcIdsByServiceId[serviceId] ?? const <String>{};
+  Set<String> capIdsForService(String serviceId) =>
+      _capIdsByServiceId[serviceId] ?? const <String>{};
+  Set<String> prodIdsForService(String serviceId) =>
+      _prodIdsByServiceId[serviceId] ?? const <String>{};
+  Set<String> fnIdsForService(String serviceId) =>
+      _fnIdsByServiceId[serviceId] ?? const <String>{};
+  Set<String> capIdsForBc(String bcId) =>
+      _capIdsByBcId[bcId] ?? const <String>{};
+  Set<String> prodIdsForBc(String bcId) =>
+      _prodIdsByBcId[bcId] ?? const <String>{};
+  Set<String> fnIdsForBc(String bcId) => _fnIdsByBcId[bcId] ?? const <String>{};
+
+  List<String> sharedContextsForService(String serviceId, {String? excluding}) {
+    final all = _contextsByServiceId[serviceId];
+    if (all == null || all.length <= 1) return const <String>[];
+    return <String>[
+      for (final ctx in all)
+        if (excluding == null || ctx != excluding) ctx,
+    ];
+  }
+
+  List<String> sharedContextsForBc(String bcId, {String? excluding}) {
+    final all = _contextsByBcId[bcId];
+    if (all == null || all.length <= 1) return const <String>[];
+    return <String>[
+      for (final ctx in all)
+        if (excluding == null || ctx != excluding) ctx,
+    ];
+  }
 }

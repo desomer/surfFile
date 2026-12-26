@@ -4,6 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_spec_forge/ai/reverse_engineering_prompt.dart';
+import 'package:super_spec_forge/models/business_rule_spec.dart';
+import 'package:super_spec_forge/models/company_glossary.dart';
+import 'package:super_spec_forge/models/domain_catalog.dart';
+import 'package:super_spec_forge/models/spec_forge_project.dart';
+import 'package:super_spec_forge/models/spec_initiative.dart';
+import 'package:super_spec_forge/models/spec_lexicon.dart';
 import 'package:super_spec_forge/widgets/design/reverse_engineering_dialog.dart';
 
 Map<String, dynamic> _extractJsonExample(String prompt, String name) {
@@ -112,7 +118,17 @@ void main() {
       expect(prompt, contains('Réutiliser le catalogue d\'étapes'));
       expect(prompt, contains('Mêmes données, même place dans la phrase'));
       expect(prompt, contains('Pas de renommage silencieux'));
-      expect(prompt, contains('Couverture des états et erreurs'));
+      expect(prompt, contains('Couverture des états, erreurs et règles micro'));
+      expect(prompt, contains('reverse-design-backend/'));
+      expect(prompt, contains('dossier temporaire hors'));
+      expect(prompt, contains('Format strict de `attributes`'));
+      expect(prompt, contains('RG-M-NNN'));
+      expect(prompt, contains('RG-<CONTEXTE>-NNN'));
+      expect(prompt, contains('actor-'));
+      expect(prompt, contains('bdd-cap-'));
+      expect(prompt, contains('xref-'));
+      expect(prompt, contains('`"inspected"`, `"partial"`, `"notInspected"`'));
+      expect(prompt, contains('Vérificateur (relecture indépendante face au code)'));
 
       // Vérification de l'organisation en sous-agents
       expect(prompt, contains('## Organisation en sous-agents'));
@@ -147,12 +163,22 @@ void main() {
       expect(manifestBc['path'], 'bounded-contexts/gestion-commandes.json');
       expect(manifestBc['bddPath'], 'bdd/gestion-commandes.bdd.json');
       final stats = manifestBc['stats'] as Map<String, dynamic>;
+      expect(stats['requirements'], 2);
       expect(stats['scenarios'], 2);
 
       final manifestBdd = manifest['bddFiles'] as Map<String, dynamic>;
       expect(manifestBdd['glossaryPath'], 'bdd/glossary.json');
       expect(manifestBdd['stepCatalogPath'], 'bdd/step-catalog.json');
       expect(manifestBdd['contextFiles'], hasLength(1));
+      expect(
+        ((manifestBdd['contextFiles'] as List<dynamic>).single
+            as Map<String, dynamic>)['requirementsCount'],
+        2,
+      );
+      final indexSystems = indexJson['systems'] as List<dynamic>;
+      expect((indexSystems.single as Map<String, dynamic>)['code'], 'api-orders');
+      final indexMacroRules = indexJson['macroBusinessRules'] as List<dynamic>;
+      expect((indexMacroRules.single as Map<String, dynamic>)['code'], 'RG-M-001');
 
       final bcs = indexJson['boundedContexts'] as List<dynamic>;
       final bc = bcs.single as Map<String, dynamic>;
@@ -268,30 +294,34 @@ void main() {
       final cap = capabilities.single as Map<String, dynamic>;
       expect(cap['capabilityId'], 'cap-ordering');
       final requirements = cap['requirements'] as List<dynamic>;
-      expect(requirements, hasLength(1));
-      final req = requirements.single as Map<String, dynamic>;
-      expect(req['statement'] as String, contains('DOIT'));
-      for (final ruleId in (req['businessRuleIds'] as List<dynamic>)) {
-        expect(bcRuleIds.contains(ruleId), isTrue);
-      }
-      for (final featureId in (req['featureIds'] as List<dynamic>)) {
-        expect(bcFeatureIds.contains(featureId), isTrue);
-      }
-      final scenarios = req['scenarios'] as List<dynamic>;
-      expect(scenarios, hasLength(2));
-      expect(
-        scenarios.map((s) => (s as Map<String, dynamic>)['category']).toSet(),
-        {'nominal', 'refusal'},
-      );
-      for (final rawScenario in scenarios) {
-        final scenario = rawScenario as Map<String, dynamic>;
-        final steps = scenario['steps'] as List<dynamic>;
-        expect(steps, isNotEmpty);
-        for (final rawStep in steps) {
-          final step = rawStep as Map<String, dynamic>;
-          expect(catalogStepIds.contains(step['stepCatalogId']), isTrue);
+      expect(requirements, hasLength(2));
+      final allScenarioCategories = <String>{};
+      var totalScenarios = 0;
+      for (final rawReq in requirements) {
+        final req = rawReq as Map<String, dynamic>;
+        expect(req['statement'] as String, contains('DOIT'));
+        for (final ruleId in (req['businessRuleIds'] as List<dynamic>)) {
+          expect(bcRuleIds.contains(ruleId), isTrue);
+        }
+        for (final featureId in (req['featureIds'] as List<dynamic>)) {
+          expect(bcFeatureIds.contains(featureId), isTrue);
+        }
+        final scenarios = req['scenarios'] as List<dynamic>;
+        expect(scenarios, hasLength(1));
+        totalScenarios += scenarios.length;
+        for (final rawScenario in scenarios) {
+          final scenario = rawScenario as Map<String, dynamic>;
+          allScenarioCategories.add(scenario['category'] as String);
+          final steps = scenario['steps'] as List<dynamic>;
+          expect(steps, isNotEmpty);
+          for (final rawStep in steps) {
+            final step = rawStep as Map<String, dynamic>;
+            expect(catalogStepIds.contains(step['stepCatalogId']), isTrue);
+          }
         }
       }
+      expect(totalScenarios, 2);
+      expect(allScenarioCategories, {'nominal', 'refusal'});
     },
   );
 
@@ -504,7 +534,8 @@ void main() {
       final expected = buildReverseEngineeringPrompt(
         outputDirectory: 'audit/billing-spec',
         includedPaths: 'packages/billing',
-        excludedPaths: '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool',
+        excludedPaths:
+            '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool\nreverse-design-backend',
         instructions: 'Prioriser le calcul des taxes.',
       );
       expect(
@@ -547,6 +578,137 @@ void main() {
       expect(prompt, contains('rg-fab-08'));
       expect(prompt, contains('nom produit canonique'));
       expect(prompt, contains('Google Pub/Sub'));
+    },
+  );
+
+  test(
+    'only mentions provided existing context keys and collects active project initiatives, features, rules and merged glossary',
+    () {
+      final withoutGlossary = buildReverseEngineeringPrompt(
+        existingSystems: const <String>['api-rcu-v2 | API RCU v2 | microservice'],
+      );
+      expect(withoutGlossary, contains('`existingSystems`'));
+      expect(withoutGlossary, isNot(contains('companyGlossaryTerms')));
+
+      final project = SpecForgeProject(
+        id: 'proj_1',
+        name: 'RCU',
+        initialIdea: 'Référentiel client',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        lexicon: SpecLexicon(
+          terms: [
+            LexiconTerm(
+              id: 't1',
+              term: 'Profil client',
+              codeTerm: 'CustomerProfileData',
+              definition: 'Fiche consolidée du client.',
+            ),
+            LexiconTerm(
+              id: 't2',
+              term: 'Commande',
+              codeTerm: 'Order',
+              definition: 'Doublon du glossaire entreprise ignoré.',
+            ),
+          ],
+        ),
+        initiatives: [
+          SpecInitiative.create(
+            code: 'INIT-01',
+            name: 'Gestion RCU',
+            features: [
+              SpecFeatureSpec.create(
+                code: 'FEAT-01',
+                name: 'Cycle de vie profil',
+              ).copyWith(
+                businessRules: [
+                  BusinessRuleSpec(
+                    id: 'r_m1',
+                    code: 'RG-M-001',
+                    title: 'Isolation multi-tenant stricte',
+                  ),
+                  BusinessRuleSpec(
+                    id: 'r_p1',
+                    code: 'RG-RCU-001',
+                    title: 'Email unique par tenant',
+                  ),
+                ],
+              ),
+              SpecFeatureSpec.create(
+                code: 'FEAT-02',
+                name: 'Archivage profil',
+              ).copyWith(
+                businessRules: [
+                  // Même règle macro partagée : dédupliquée en une seule entrée
+                  BusinessRuleSpec(
+                    id: 'r_m1_dup',
+                    code: 'RG-M-001',
+                    title: 'Isolation multi-tenant stricte',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final ctx = collectReverseEngineeringPromptContext(
+        catalog: DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_1',
+              domainCode: 'rcu',
+              name: 'RCU',
+            ),
+          ],
+          microservices: [
+            Microservice(
+              id: 'svc_1',
+              domainId: 'dom_1',
+              serviceCode: 'api-rcu-v2',
+              name: 'API RCU v2',
+            ),
+          ],
+        ),
+        companyGlossary: CompanyGlossary(
+          terms: [
+            CompanyGlossaryTerm(
+              id: 'cg_1',
+              term: 'Commande',
+              definition: 'Engagement client canonique.',
+            ),
+          ],
+        ),
+        specProject: project,
+      );
+
+      expect(ctx.existingInitiatives, ['INIT-01 : Gestion RCU']);
+      expect(ctx.existingFeatures, [
+        'FEAT-01 : Cycle de vie profil (INIT-01)',
+        'FEAT-02 : Archivage profil (INIT-01)',
+      ]);
+      expect(ctx.existingBusinessRules, [
+        'RG-M-001 : Isolation multi-tenant stricte',
+        'RG-RCU-001 : Email unique par tenant',
+      ]);
+      expect(ctx.companyGlossaryTerms, [
+        'Commande — Engagement client canonique.',
+        'Profil client (CustomerProfileData) — Fiche consolidée du client.',
+      ]);
+
+      final prompt = buildReverseEngineeringPrompt(
+        existingDomains: ctx.existingDomains,
+        existingSystems: ctx.existingSystems,
+        existingInitiatives: ctx.existingInitiatives,
+        existingFeatures: ctx.existingFeatures,
+        existingBusinessRules: ctx.existingBusinessRules,
+        companyGlossaryTerms: ctx.companyGlossaryTerms,
+      );
+      expect(prompt, contains('"existingInitiatives"'));
+      expect(prompt, contains('"existingFeatures"'));
+      expect(prompt, contains('"existingBusinessRules"'));
+      expect(prompt, contains('RG-M-001 : Isolation multi-tenant stricte'));
+      expect(prompt, contains('Profil client (CustomerProfileData)'));
     },
   );
 }

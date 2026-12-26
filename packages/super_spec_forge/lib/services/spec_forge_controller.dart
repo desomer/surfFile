@@ -11,6 +11,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart' show JsonNode;
 
 import '../ai/adr_architect_ai.dart';
+import '../ai/architecture_plan_ai.dart';
 import '../ai/brief_summarizer_ai.dart';
 import '../ai/company_glossary_ai.dart';
 import '../ai/context_map_ai.dart';
@@ -55,6 +56,7 @@ import '../ai/ux_prompt_builder.dart';
 import '../ai/ux_stage_agent.dart';
 import '../ai/value_objects_ai.dart';
 import '../models/architecture_decision_record.dart';
+import '../models/architecture_plan_graph.dart';
 import '../models/collab/elicitation_lens.dart';
 import '../models/collab/workshop_collab_session.dart';
 import '../models/collab/workshop_collab_target.dart';
@@ -359,6 +361,10 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
       BusinessObjectModelPreferences.defaults;
   EnterpriseRateCard _enterpriseRateCard = EnterpriseRateCard.defaults;
   DomainCatalog _domainCatalog = DomainCatalog.empty;
+  final List<DomainCatalog> _domainCatalogUndoStack = <DomainCatalog>[];
+  final List<DomainCatalog> _domainCatalogRedoStack = <DomainCatalog>[];
+  int _domainCatalogUndoBatchDepth = 0;
+  DomainCatalog? _domainCatalogBatchSnapshot;
   AdrCatalog _adrCatalog = AdrCatalog.empty;
   List<RunRecurringTask> _runRecurringTasks = const <RunRecurringTask>[];
   RequestsBacklogRegistry _runBacklogRegistry =
@@ -508,6 +514,8 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   String _focusedContextMapSearchQuery = '';
   int _contextMapFocusRevision = 0;
 
+  ArchitecturePlanViewSnapshot? _architecturePlanSnapshot;
+
   /// Sélection et filtre de l'arbre de chaque fiche, indexés par `domaine/entrée`.
   final Map<String, ({List<String> attributePath, String filter})>
   _domainModelFocus = {};
@@ -550,8 +558,13 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   /// Clé `<domainId>:<mode>` dont le tour IA Conception Frontend est en cours.
   String? _sendingFrontendDesignKey;
 
-  /// Filtre de catégorie actif sur la page « Systèmes & Services », indexé par `domainId`.
-  final Map<String, DomainSystemKind?> _systemsServicesActiveFilter = {};
+  /// Filtres de catégories actifs (multi-sélection) sur la page « Systèmes & Services », indexés par `domainId`.
+  final Map<String, Set<DomainSystemKind>> _systemsServicesActiveFilters =
+      <String, Set<DomainSystemKind>>{};
+
+  /// Historique de session du chat IA « Applicatifs » en mode « Tous les domaines ».
+  List<SpecChatMessage> _allDomainsSystemsServicesChat =
+      const <SpecChatMessage>[];
   final Map<String, double> _panelWidths = <String, double>{};
   String? _lastError;
   final ValueNotifier<bool> _isSavingNotifier = ValueNotifier<bool>(false);
@@ -1020,8 +1033,21 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   /// Indique si un rétablissement Redo est disponible.
   bool get canRedo => _redoStack.isNotEmpty;
 
+  /// Indique si un retour arrière Undo est disponible sur le catalogue Design / Urbanisme.
+  bool get canUndoDomainCatalog => _domainCatalogUndoStack.isNotEmpty;
+
+  /// Indique si un rétablissement Redo est disponible sur le catalogue Design / Urbanisme.
+  bool get canRedoDomainCatalog => _domainCatalogRedoStack.isNotEmpty;
+
   /// Valide, persiste et publie le catalogue [updated].
-  Future<void> updateDomainCatalog(DomainCatalog updated) async {
+  ///
+  /// Lorsque [recordUndo] vaut `true` (et hors lot atomique d'un tour IA),
+  /// enregistre l'état précédent dans la pile Undo du catalogue Design / Urbanisme
+  /// dès qu'une modification structurelle est détectée.
+  Future<void> updateDomainCatalog(
+    DomainCatalog updated, {
+    bool recordUndo = true,
+  }) async {
     updated.validate();
     if (_domainCatalog == updated) return;
     for (final environment in _domainCatalog.environments.where(
@@ -1038,13 +1064,275 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
         );
       }
     }
+    final previous = _domainCatalog;
     await _domainCatalogStore.save(updated);
+    if (recordUndo &&
+        _domainCatalogUndoBatchDepth == 0 &&
+        _hasDomainCatalogStructuralChanges(previous, updated)) {
+      _pushDomainCatalogUndo(previous);
+    }
     _domainCatalog = updated;
     if (_activeDesignDomainId != null &&
         !updated.domains.any((d) => d.id == _activeDesignDomainId)) {
       _activeDesignDomainId = null;
     }
+    _scheduleSearchIndexDomainCatalogSync(updated);
     notifyListeners();
+  }
+
+  /// Annule la dernière modification structurelle du catalogue Design / Urbanisme.
+  Future<void> undoDomainCatalog() async {
+    if (_isSending || _domainCatalogUndoStack.isEmpty) return;
+    final previous = _domainCatalogUndoStack.removeLast();
+    _domainCatalogRedoStack.add(_domainCatalog);
+    final restored = _preserveDomainCatalogChats(
+      target: previous,
+      current: _domainCatalog,
+    );
+    _domainCatalog = restored;
+    if (_activeDesignDomainId != null &&
+        !restored.domains.any((d) => d.id == _activeDesignDomainId)) {
+      _activeDesignDomainId = null;
+    }
+    _scheduleSearchIndexDomainCatalogSync(restored);
+    notifyListeners();
+    await _domainCatalogStore.save(restored);
+  }
+
+  /// Rétablit la dernière modification annulée du catalogue Design / Urbanisme.
+  Future<void> redoDomainCatalog() async {
+    if (_isSending || _domainCatalogRedoStack.isEmpty) return;
+    final next = _domainCatalogRedoStack.removeLast();
+    _domainCatalogUndoStack.add(_domainCatalog);
+    final restored = _preserveDomainCatalogChats(
+      target: next,
+      current: _domainCatalog,
+    );
+    _domainCatalog = restored;
+    if (_activeDesignDomainId != null &&
+        !restored.domains.any((d) => d.id == _activeDesignDomainId)) {
+      _activeDesignDomainId = null;
+    }
+    _scheduleSearchIndexDomainCatalogSync(restored);
+    notifyListeners();
+    await _domainCatalogStore.save(restored);
+  }
+
+  void _pushDomainCatalogUndo(DomainCatalog snapshot) {
+    _domainCatalogUndoStack.add(snapshot);
+    if (_domainCatalogUndoStack.length > 40) {
+      _domainCatalogUndoStack.removeAt(0);
+    }
+    _domainCatalogRedoStack.clear();
+  }
+
+  /// Regroupe toutes les mutations du [DomainCatalog] effectuées pendant [action]
+  /// (outils IA + patch final) en un seul point Undo/Redo atomique si et
+  /// seulement si la structure du catalogue a changé.
+  Future<T> _runDomainCatalogUndoBatch<T>(Future<T> Function() action) async {
+    if (_domainCatalogUndoBatchDepth == 0) {
+      _domainCatalogBatchSnapshot = _domainCatalog;
+    }
+    _domainCatalogUndoBatchDepth++;
+    try {
+      return await action();
+    } finally {
+      _domainCatalogUndoBatchDepth--;
+      if (_domainCatalogUndoBatchDepth == 0) {
+        final snapshot = _domainCatalogBatchSnapshot;
+        _domainCatalogBatchSnapshot = null;
+        if (snapshot != null &&
+            _hasDomainCatalogStructuralChanges(snapshot, _domainCatalog)) {
+          _pushDomainCatalogUndo(snapshot);
+          notifyListeners();
+        }
+      }
+    }
+  }
+
+  bool _hasDomainCatalogStructuralChanges(
+    DomainCatalog before,
+    DomainCatalog after,
+  ) =>
+      _domainCatalogStructuralSignature(before) !=
+      _domainCatalogStructuralSignature(after);
+
+  String _domainCatalogStructuralSignature(DomainCatalog catalog) {
+    final json = catalog.toJson();
+    json.remove('architectureChat');
+    json.remove('domainsChat');
+    json.remove('sharedValueObjectsChat');
+    json.remove('updatedAt');
+    final rawDomains = json['domains'];
+    if (rawDomains is List) {
+      for (final d in rawDomains) {
+        if (d is! Map) continue;
+        d.remove('systemsServicesChat');
+        d.remove('valueObjectsChat');
+        final contracts = d['contracts'];
+        if (contracts is Map) {
+          contracts.remove('catalogChatMessages');
+          contracts.remove('chats');
+          contracts.remove('domainLayerChats');
+          final emptyContracts =
+              (contracts['source'] as String? ?? '').isEmpty &&
+              (contracts['nodes'] as List? ?? const []).isEmpty &&
+              (contracts['removed'] as List? ?? const []).isEmpty &&
+              (contracts['details'] as Map? ?? const {}).isEmpty &&
+              (contracts['objects'] as Map? ?? const {}).isEmpty &&
+              (contracts['domainLayers'] as Map? ?? const {}).isEmpty &&
+              (contracts['businessRules'] as Map? ?? const {}).isEmpty;
+          if (emptyContracts) d.remove('contracts');
+        }
+        final uc = d['useCaseOrchestration'];
+        if (uc is Map) {
+          uc.remove('chatMessages');
+          if (uc.isEmpty) d.remove('useCaseOrchestration');
+        }
+        final inb = d['inboundEndpoints'];
+        if (inb is Map) {
+          inb.remove('chatMessages');
+          final emptyInb =
+              (inb['source'] as String? ?? '').isEmpty &&
+              (inb['nodes'] as List? ?? const []).isEmpty &&
+              (inb['removed'] as List? ?? const []).isEmpty &&
+              (inb['details'] as Map? ?? const {}).isEmpty;
+          if (emptyInb) d.remove('inboundEndpoints');
+        }
+        final out = d['outboundMappings'];
+        if (out is Map) {
+          out.remove('chatMessages');
+          final emptyOut =
+              (out['source'] as String? ?? '').isEmpty &&
+              (out['nodes'] as List? ?? const []).isEmpty &&
+              (out['removed'] as List? ?? const []).isEmpty &&
+              (out['details'] as Map? ?? const {}).isEmpty;
+          if (emptyOut) d.remove('outboundMappings');
+        }
+        final fe = d['frontendDesign'];
+        if (fe is Map) {
+          fe.remove('designSystemChat');
+          fe.remove('screensChat');
+          fe.remove('navigationChat');
+          if (fe.isEmpty) d.remove('frontendDesign');
+        }
+      }
+    }
+    final rawServices = json['microservices'];
+    if (rawServices is List) {
+      for (final s in rawServices) {
+        if (s is! Map) continue;
+        s.remove('capabilitiesChat');
+      }
+    }
+    return jsonEncode(json);
+  }
+
+  DomainCatalog _preserveDomainCatalogChats({
+    required DomainCatalog target,
+    required DomainCatalog current,
+  }) {
+    final currentDomainsById = <String, FunctionalDomain>{
+      for (final d in current.domains) d.id: d,
+    };
+    final currentServicesById = <String, Microservice>{
+      for (final s in current.microservices) s.id: s,
+    };
+    return target.copyWith(
+      architectureChat: current.architectureChat,
+      domainsChat: current.domainsChat,
+      sharedValueObjectsChat: current.sharedValueObjectsChat,
+      domains: [
+        for (final domain in target.domains)
+          (() {
+            final cur = currentDomainsById[domain.id];
+            if (cur == null) return domain;
+            final nextContracts = domain.contracts == null
+                ? (cur.contracts != null &&
+                          cur.contracts!.catalogChatMessages.isNotEmpty
+                      ? DomainContracts.empty.withCatalogChatMessages(
+                          cur.contracts!.catalogChatMessages,
+                        )
+                      : null)
+                : (cur.contracts == null
+                      ? domain.contracts
+                      : domain.contracts!.withAllChatsFrom(cur.contracts!));
+            final nextUc = domain.useCaseOrchestration == null
+                ? (cur.useCaseOrchestration != null &&
+                          cur.useCaseOrchestration!.chatMessages.isNotEmpty
+                      ? UseCaseOrchestrationSpec.empty.copyWith(
+                          chatMessages: cur.useCaseOrchestration!.chatMessages,
+                        )
+                      : null)
+                : (cur.useCaseOrchestration == null
+                      ? domain.useCaseOrchestration
+                      : domain.useCaseOrchestration!.copyWith(
+                          chatMessages: cur.useCaseOrchestration!.chatMessages,
+                        ));
+            final nextInb = domain.inboundEndpoints == null
+                ? (cur.inboundEndpoints != null &&
+                          cur.inboundEndpoints!.chatMessages.isNotEmpty
+                      ? DomainInboundEndpoints.empty.withChatMessages(
+                          cur.inboundEndpoints!.chatMessages,
+                        )
+                      : null)
+                : (cur.inboundEndpoints == null
+                      ? domain.inboundEndpoints
+                      : domain.inboundEndpoints!.withChatMessages(
+                          cur.inboundEndpoints!.chatMessages,
+                        ));
+            final nextOut = domain.outboundMappings == null
+                ? (cur.outboundMappings != null &&
+                          cur.outboundMappings!.chatMessages.isNotEmpty
+                      ? DomainOutboundMappings.empty.withChatMessages(
+                          cur.outboundMappings!.chatMessages,
+                        )
+                      : null)
+                : (cur.outboundMappings == null
+                      ? domain.outboundMappings
+                      : domain.outboundMappings!.withChatMessages(
+                          cur.outboundMappings!.chatMessages,
+                        ));
+            final nextFe = domain.frontendDesign == null
+                ? (cur.frontendDesign != null &&
+                          (cur.frontendDesign!.designSystemChat.isNotEmpty ||
+                              cur.frontendDesign!.screensChat.isNotEmpty ||
+                              cur.frontendDesign!.navigationChat.isNotEmpty)
+                      ? FrontendDesignSpec.empty.copyWith(
+                          designSystemChat:
+                              cur.frontendDesign!.designSystemChat,
+                          screensChat: cur.frontendDesign!.screensChat,
+                          navigationChat: cur.frontendDesign!.navigationChat,
+                        )
+                      : null)
+                : (cur.frontendDesign == null
+                      ? domain.frontendDesign
+                      : domain.frontendDesign!.copyWith(
+                          designSystemChat:
+                              cur.frontendDesign!.designSystemChat,
+                          screensChat: cur.frontendDesign!.screensChat,
+                          navigationChat: cur.frontendDesign!.navigationChat,
+                        ));
+            return domain.copyWith(
+              systemsServicesChat: cur.systemsServicesChat,
+              valueObjectsChat: cur.valueObjectsChat,
+              contracts: nextContracts,
+              useCaseOrchestration: nextUc,
+              inboundEndpoints: nextInb,
+              outboundMappings: nextOut,
+              frontendDesign: nextFe,
+            );
+          })(),
+      ],
+      microservices: [
+        for (final ms in target.microservices)
+          (() {
+            final cur = currentServicesById[ms.id];
+            if (cur == null) return ms;
+            return ms.copyWith(capabilitiesChat: cur.capabilitiesChat);
+          })(),
+      ],
+    );
   }
 
   String _configurationSnapshot(DomainCatalog catalog, String environmentId) {
@@ -1279,6 +1567,10 @@ class SpecForgeController extends _SpecForgeControllerBase
   /// Clé de persistance de la largeur du panneau liste des domaines applicatifs.
   static const String domainManagementMasterPanelKey =
       'design.domain_management_master_width';
+
+  /// Clé de persistance de la largeur du panneau liste des Bounded Contexts.
+  static const String boundedContextsMasterPanelKey =
+      'design.bounded_contexts_master_width';
 
   /// Clé de cache session pour l'aperçu JavaScript pur d'un Use Case.
   static String pureJsPreviewCacheKeyForUseCase(

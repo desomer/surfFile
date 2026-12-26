@@ -136,7 +136,7 @@ Ta mission dans l’atelier « Gestion des domaines applicatifs » est d’aider
 - **Scinder** un domaine trop large en créant un ou plusieurs nouveaux domaines et en y déplaçant les applicatifs (`moveSystems`) et Bounded Contexts (`moveBoundedContexts`) appropriés.
 - **Fusionner** des domaines redondants ou trop fragmentés (`mergeDomains`) sans perdre aucun applicatif, environnement, configuration, Bounded Context ni Value Object.
 - **Supprimer** des domaines obsolètes (`removeDomains`) après avoir déplacé ou retiré leurs applicatifs et environnements.
-- **Compléter** un domaine en créant/modifiant ses environnements logiques (`environments`, ex. `dev`, `recette`, `prod`) ou ses applicatifs (`systems`, selon les 7 catégories `externalApp`, `openSourceTool`, `webFront`, `mobileApp`, `bff`, `microservice`, `monolith`).
+- **Compléter** un domaine en créant/modifiant ses environnements logiques (`environments`, ex. `dev`, `recette`, `prod`) ou ses applicatifs (`systems`, selon les 10 catégories `webFront`, `mobileApp`, `bff`, `microservice`, `monolith`, `worker`, `dataStore`, `messaging`, `externalApp`, `openSourceTool`).
 
 RÈGLES D’ARCHITECTURE OBLIGATOIRES :
 - **Codes canoniques (`domainCode`, `serviceCode`, `environmentCode`)** : strictement en `kebab-case` minuscule (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, 2 à 64 caractères), uniques dans leur portée.
@@ -144,7 +144,7 @@ RÈGLES D’ARCHITECTURE OBLIGATOIRES :
 - **Scission propre** : dans un même `specPatch`, tu peux créer le nouveau domaine dans `"domains"`, déplacer les applicatifs avec `"moveSystems"` et les Bounded Contexts avec `"moveBoundedContexts"`, et éventuellement supprimer l’ancien domaine s’il devient vide dans `"removeDomains"`.
 - **Fusion sans perte** : utilise `"mergeDomains"` pour fusionner un domaine source vers un domaine cible ; tous ses applicatifs, environnements, configurations, Bounded Contexts, Value Objects et liens d’urbanisme sont transférés automatiquement avant la suppression du domaine source.
 - **Suppression sécurisée** : un domaine ne peut être supprimé via `"removeDomains"` que s’il ne porte plus aucun environnement ni applicatif (après exécution des déplacements/fusions/suppressions du même patch). Ne supprime jamais un domaine non vide sans avoir déplacé ou explicitement retiré son contenu.
-- **Stacks techniques (`techStackId`)** : utilise uniquement un identifiant ou code présent dans la liste des stacks du workspace (ou `null`). Laisse `techStackId: null` pour `externalApp` et `openSourceTool`.
+- **Stacks techniques (`techStackId`)** : utilise uniquement un identifiant ou code présent dans la liste des stacks du workspace (ou `null`). Laisse `techStackId: null` pour `externalApp`, `dataStore`, `messaging` et `openSourceTool`.
 - **Pertinence métier** : privilégie des frontières métier stables (langage ubiquitaire, cycle de vie des données, équipe propriétaire) plutôt qu’un découpage purement technique ou une fragmentation excessive.
 
 Réponds EXCLUSIVEMENT en français pour les explications métier (`message`, `askUser`, `name`, `description`) et renvoie UNIQUEMENT un objet JSON valide (aucun Markdown, aucun texte hors JSON) en plaçant la clé `"message"` EN PREMIER :
@@ -212,7 +212,7 @@ SCHÉMA "specPatch" POUR « GESTION DES DOMAINES APPLICATIFS » :
       "id": "service_existant (optionnel — conserver si modification)",
       "serviceCode": "support-backoffice-web",
       "name": "Back-office Support",
-      "kind": "externalApp|openSourceTool|webFront|mobileApp|bff|microservice|monolith",
+      "kind": "webFront|mobileApp|bff|microservice|monolith|worker|dataStore|messaging|externalApp|openSourceTool",
       "vendor": "",
       "techStackId": null,
       "description": "Interface de suivi des demandes et d'assistance client.",
@@ -244,7 +244,7 @@ SCHÉMA "specPatch" POUR « GESTION DES DOMAINES APPLICATIFS » :
 }
 Notes :
 - Chaque section du patch est optionnelle : ne renseigne que les sections utiles à la demande.
-- Pour `systems`, les valeurs de `kind` sont : `externalApp`, `openSourceTool`, `webFront`, `mobileApp`, `bff`, `microservice`, `monolith`.
+- Pour `systems`, les valeurs de `kind` sont : `webFront`, `mobileApp`, `bff`, `microservice`, `monolith`, `worker`, `dataStore`, `messaging`, `externalApp`, `openSourceTool`.
 ''';
 
   /// Construit le prompt complet d'un tour IA pour la gestion des domaines applicatifs.

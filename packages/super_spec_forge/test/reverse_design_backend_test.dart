@@ -7,6 +7,8 @@ import 'package:super_container_layout/super_container_layout.dart'
     show JsonSchemaValidator;
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 import 'package:super_spec_forge/main.dart';
+import 'package:super_spec_forge/services/exporters/prompt_generator/model_prompt_context.dart';
+import 'package:super_spec_forge/services/exporters/prompt_generator/prompt_json_schema_builder.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
@@ -432,6 +434,7 @@ void main() {
       expect(prompt, contains('rev-api/index.json'));
       expect(prompt, contains('rev-api/value-objects.json'));
       expect(prompt, contains('rev-api/models-contracts.json'));
+      expect(prompt, contains('reverse-spec/'));
       expect(prompt, contains('rev-api/outbound-mapping.json'));
       expect(prompt, contains('rev-api/usecases-orchestration.json'));
       expect(prompt, contains('rev-api/inbound-endpoints.json'));
@@ -3048,6 +3051,905 @@ void main() {
         expect(
           find.textContaining('Clé requise dupliquée « metadata »'),
           findsOneWidget,
+        );
+      },
+    );
+
+    test(
+      'tous les blocs JSON d’exemple du prompt sont syntaxiquement valides et intègrent les règles d’héritage et de scripts temporaires',
+      () {
+        final prompt = buildReverseDesignBackendPrompt(
+          existingContracts: const <String>['BusinessActorData (part)'],
+          specBusinessRules: const <String>['RG-001 : Statut actif obligatoire'],
+        );
+
+        // Vérifier que chaque bloc ```json ... ``` dans le prompt est du JSON strictement valide.
+        final jsonBlockRegex = RegExp(r'```json\r?\n([\s\S]*?)\r?\n```');
+        final matches = jsonBlockRegex.allMatches(prompt).toList();
+        expect(matches.length, greaterThanOrEqualTo(6));
+        for (var i = 0; i < matches.length; i++) {
+          final rawJson = matches[i].group(1)!;
+          expect(
+            () => jsonDecode(rawJson),
+            returnsNormally,
+            reason: 'Bloc JSON #${i + 1} invalide dans le prompt :\n$rawJson',
+          );
+        }
+
+        // Vérifier les nouvelles règles d'héritage, Complétude 1:1 et scripts temporaires.
+        expect(
+          prompt,
+          contains('Jamais de relation d\'héritage : `extends` suffit.'),
+        );
+        expect(prompt, contains('`attributes: []` est valide'));
+        expect(
+          prompt,
+          contains(
+            '`targetAttributes`,\n  `relatedAttributes`, `payloadFields` et `discriminator.propertyName` peuvent citer un champ hérité.',
+          ),
+        );
+        expect(
+          prompt,
+          isNot(
+            contains(
+              'ainsi que les `relations` d\'héritage correspondantes vers la base ou les sous-types',
+            ),
+          ),
+        );
+        expect(
+          prompt,
+          contains('avec tous ses champs typés, propres ou hérités via `extends`'),
+        );
+        expect(
+          prompt,
+          contains(
+            'les scripts de contrôle sont autorisés dans un dossier temporaire hors du dépôt',
+          ),
+        );
+      },
+    );
+
+    test(
+      'collectReverseDesignBackendPromptContext envoie les listes complètes sans troncature et ne perd aucune RG multi-features',
+      () {
+        final contractsYaml = StringBuffer('models:\n');
+        for (var i = 1; i <= 75; i++) {
+          contractsYaml.writeln('  Contract$i: model');
+        }
+        final domain = FunctionalDomain(
+          id: 'dom_big',
+          domainCode: 'big-domain',
+          name: 'Big Domain',
+          contracts: DomainContracts.parse(contractsYaml.toString()),
+        );
+        final bcs = <BoundedContext>[
+          for (var i = 1; i <= 35; i++)
+            BoundedContext(
+              id: 'bc_$i',
+              domainId: 'dom_big',
+              code: 'bc-$i',
+              name: 'BC $i',
+            ),
+        ];
+        final catalog = DomainCatalog(
+          domains: <FunctionalDomain>[domain],
+          boundedContexts: bcs,
+        );
+
+        final feat1 = SpecFeatureSpec.create(
+          code: 'FEAT-01',
+          name: 'Commandes',
+        ).copyWith(
+          businessRules: <BusinessRuleSpec>[
+            BusinessRuleSpec(
+              id: 'r1_1',
+              code: 'RG-001',
+              title: 'Commande non vide',
+            ),
+            BusinessRuleSpec(
+              id: 'r1_shared',
+              code: 'RG-002',
+              title: 'Devise ISO obligatoire',
+            ),
+            for (var i = 3; i <= 35; i++)
+              BusinessRuleSpec(
+                id: 'r1_$i',
+                code: 'RG-${i.toString().padLeft(3, '0')}',
+                title: 'Règle feature 1 #$i',
+              ),
+          ],
+        );
+        final feat2 = SpecFeatureSpec.create(
+          code: 'FEAT-02',
+          name: 'Facturation',
+        ).copyWith(
+          businessRules: <BusinessRuleSpec>[
+            // Même code RG-001 que FEAT-01 mais libellé distinct -> ne doit PAS être écrasé.
+            BusinessRuleSpec(
+              id: 'r2_1',
+              code: 'RG-001',
+              title: 'Facture verrouillée après émission',
+            ),
+            // Même code + même libellé que FEAT-01 -> dédupliqué une seule fois.
+            BusinessRuleSpec(
+              id: 'r2_shared',
+              code: 'RG-002',
+              title: 'Devise ISO obligatoire',
+            ),
+            for (var i = 36; i <= 65; i++)
+              BusinessRuleSpec(
+                id: 'r2_$i',
+                code: 'RG-${i.toString().padLeft(3, '0')}',
+                title: 'Règle feature 2 #$i',
+              ),
+          ],
+        );
+        final project = SpecForgeProject(
+          id: 'proj_multi_rg',
+          name: 'Multi RG',
+          initialIdea: 'Test',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+          initiatives: <SpecInitiative>[
+            SpecInitiative.create(
+              code: 'INIT-01',
+              name: 'Init',
+              features: <SpecFeatureSpec>[feat1, feat2],
+            ),
+          ],
+          lexicon: SpecLexicon(
+            terms: <LexiconTerm>[
+              for (var i = 1; i <= 55; i++)
+                LexiconTerm(id: 'term_$i', term: 'Terme $i'),
+            ],
+          ),
+        );
+
+        final ctx = collectReverseDesignBackendPromptContext(
+          catalog: catalog,
+          contextDomain: domain,
+          specProject: project,
+        );
+
+        // Aucune troncature à 60 / 50 / 40 / 30.
+        expect(ctx.existingContracts, hasLength(75));
+        expect(ctx.existingBoundedContexts, hasLength(35));
+        expect(ctx.specLexiconTerms, hasLength(55));
+        // 35 règles dans FEAT-01 + 31 nouvelles dans FEAT-02 (RG-001 distincte + 36..65, RG-002 dédupliquée) = 66.
+        expect(ctx.specBusinessRules, hasLength(66));
+        expect(
+          ctx.specBusinessRules,
+          contains('[FEAT-01] RG-001 : Commande non vide'),
+        );
+        expect(
+          ctx.specBusinessRules,
+          contains('[FEAT-02] RG-001 : Facture verrouillée après émission'),
+        );
+        expect(
+          ctx.specBusinessRules.where((r) => r.contains('RG-002')).length,
+          1,
+        );
+      },
+    );
+
+    testWidgets(
+      'reconstitue intégralement une sous-classe sans champ propre (PartnerProfileData extends BusinessActorData, attributes: []) dans ContractEntryView, cohérence, DSL et exporteurs',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          <String, String>{
+            'index.json': jsonEncode(<String, Object?>{
+              'format': 'super_spec_forge.reverse_design_backend.index',
+              'schemaVersion': '1.0',
+              'audit': <String, Object?>{
+                'repository': 'partners-api',
+                'suggestedDomainName': 'Partenaires',
+                'suggestedDomainCode': 'partners',
+              },
+            }),
+            'models-contracts.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.models_contracts',
+              'schemaVersion': '1.0',
+              'contracts': <Object?>[
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'part',
+                  'technicalName': 'BusinessActorData',
+                  'title': 'Acteur métier',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'id',
+                      'type': 'uuid',
+                      'required': true,
+                    },
+                    <String, Object?>{
+                      'name': 'status',
+                      'type': 'enum',
+                      'enumValues': <String>['active', 'suspended'],
+                      'required': true,
+                    },
+                  ],
+                },
+                <String, Object?>{
+                  'group': 'models',
+                  'contractType': 'model',
+                  'technicalName': 'PartnerProfileData',
+                  'title': 'Profil partenaire',
+                  'extends': 'BusinessActorData',
+                  'attributes': <Object?>[],
+                  'businessRules': <Object?>[
+                    <String, Object?>{
+                      'code': 'RG-PART-001',
+                      'title': 'Statut partenaire actif requis',
+                      'targetAttributes': <String>['status'],
+                    },
+                  ],
+                },
+                <String, Object?>{
+                  'group': 'dto',
+                  'contractType': 'xresponsedto',
+                  'technicalName': 'PartnerWrapperDto',
+                  'title': 'Enveloppe partenaire',
+                  'attributes': <Object?>[
+                    <String, Object?>{
+                      'name': 'partner',
+                      'type': 'ref',
+                      'referenceObject': 'PartnerProfileData',
+                      'required': true,
+                    },
+                  ],
+                },
+              ],
+            }),
+            'inbound-endpoints.json': jsonEncode(<String, Object?>{
+              'format':
+                  'super_spec_forge.reverse_design_backend.inbound_endpoints',
+              'schemaVersion': '1.0',
+              'endpoints': <Object?>[
+                <String, Object?>{
+                  'group': 'partners',
+                  'method': 'GET',
+                  'path': '/api/v1/partners/{partnerId:uuid}',
+                  'title': 'Lire un profil partenaire',
+                  'requestSource': 'path:\n  partnerId: uuid!\n',
+                  'responsesSource': '200: PartnerProfileData!\n',
+                },
+                <String, Object?>{
+                  'group': 'graphql',
+                  'method': 'QUERY',
+                  'path': 'getPartnerProfile',
+                  'title': 'Lire profil partenaire GraphQL',
+                  'requestSource': 'arguments:\n  partnerId: uuid!\n',
+                  'responsesSource': 'data: PartnerProfileData!\n',
+                },
+                <String, Object?>{
+                  'group': 'events',
+                  'method': 'SUBSCRIBE',
+                  'path': 'partners.updated',
+                  'title': 'Événement partenaire mis à jour',
+                  'asyncProtocol': 'kafka',
+                  'requestSource': 'payload: PartnerProfileData!\n',
+                },
+              ],
+            }),
+          },
+        );
+
+        expect(bundle.validationReport.hasErrors, isFalse);
+        expect(bundle.warnings, isEmpty);
+
+        final merged = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(),
+          strictReferences: true,
+        );
+        final domain = merged.catalog.domains.single;
+        final contracts = domain.contracts!;
+        final partnerNode = contracts.groups
+            .expand((g) => g.children)
+            .firstWhere(
+              (n) => DomainContracts.technicalNameOf(n) == 'PartnerProfileData',
+            );
+        final wrapperNode = contracts.groups
+            .expand((g) => g.children)
+            .firstWhere(
+              (n) => DomainContracts.technicalNameOf(n) == 'PartnerWrapperDto',
+            );
+
+        // 1. DomainContracts API d'héritage.
+        expect(contracts.objectFor(partnerNode).attributes, isEmpty);
+        expect(
+          DomainContracts.technicalNameOf(contracts.parentEntryOf(partnerNode)!),
+          'BusinessActorData',
+        );
+        expect(
+          contracts
+              .effectiveAttributesOf(partnerNode)
+              .map((a) => a.name)
+              .toList(),
+          <String>['id', 'status'],
+        );
+
+        // 2. DomainModelAiAgent.modelProject + SpecCoherenceAnalyzer : aucun faux positif COH-OBJ-002.
+        final modelProject = DomainModelAiAgent.modelProject(
+          contracts,
+          partnerNode,
+          domainId: domain.id,
+          modelPreferences: BusinessObjectModelPreferences.defaults,
+        );
+        final cohIssues = SpecCoherenceAnalyzer.analyze(modelProject);
+        expect(
+          cohIssues.where(
+            (i) => i.code == 'COH-OBJ-002' && i.targetRef == partnerNode.id,
+          ),
+          isEmpty,
+        );
+
+        // 3. PromptJsonSchemaBuilder déplie la référence vers PartnerProfileData (jamais réduit à string).
+        final wrapperCtx = ModelPromptContext.resolve(
+          domain: domain,
+          item: BuildDesignItem(
+            domainId: domain.id,
+            id: wrapperNode.id,
+            kind: BuildDesignItemKind.model,
+            name: 'PartnerWrapperDto',
+            subtitle: '',
+            version: '1.0.0',
+            primaryBadge: 'xresponsedto',
+            secondaryBadge: 'v1.0.0',
+            groupName: 'dto',
+          ),
+          catalog: merged.catalog,
+        );
+        final wrapperSchema = PromptJsonSchemaBuilder.buildModelSchema(
+          wrapperCtx,
+        );
+        final partnerProp =
+            (wrapperSchema['properties']! as Map)['partner']!
+                as Map<String, Object?>;
+        expect(partnerProp['type'], 'object');
+        expect(
+          (partnerProp['properties']! as Map).keys,
+          containsAll(<String>['id', 'status']),
+        );
+
+        // 4. Exporteurs AsyncAPI & GraphQL exposent les champs hérités.
+        final inbound = domain.inboundEndpoints!;
+        final dslParser = Yaml2JsonSchemasParser(
+          externalTypes: const <String>{
+            'BusinessActorData',
+            'PartnerProfileData',
+            'PartnerWrapperDto',
+          },
+        );
+        final asyncEp = inbound.endpoints.firstWhere(
+          (e) => DomainInboundEndpoints.isAsyncEndpoint(e),
+        );
+        final asyncDetails = inbound.detailsFor(asyncEp.id);
+        final asyncDoc = EndpointAsyncApiExporter.buildDocument(
+          endpoint: asyncEp,
+          details: asyncDetails,
+          messageSections: dslParser.parse(asyncDetails.requestSource),
+          replySections: asyncDetails.responsesSource.trim().isEmpty
+              ? const <JsonNode>[]
+              : dslParser.parse(asyncDetails.responsesSource),
+          domain: domain,
+        );
+        final asyncSchemas =
+            (asyncDoc['components']! as Map)['schemas']! as Map<String, Object?>;
+        expect(
+          ((asyncSchemas['PartnerProfileData']! as Map)['properties']! as Map)
+              .keys,
+          containsAll(<String>['id', 'status']),
+        );
+
+        final gqlEp = inbound.endpoints.firstWhere(
+          (e) => DomainInboundEndpoints.isGraphQlEndpoint(e),
+        );
+        final gqlDetails = inbound.detailsFor(gqlEp.id);
+        final gqlSdl = EndpointGraphQlExporter.buildOperationSdl(
+          endpoint: gqlEp,
+          details: gqlDetails,
+          requestSections: dslParser.parse(gqlDetails.requestSource),
+          responseSections: dslParser.parse(gqlDetails.responsesSource),
+          domain: domain,
+        );
+        expect(gqlSdl, contains('type PartnerProfileData'));
+        expect(gqlSdl, contains('status:'));
+        expect(gqlSdl, isNot(contains('_empty: Boolean')));
+
+        // 5. Édition YAML DSL préserve `extendsObjectId` et ne duplique pas les champs hérités inchangés.
+        final dslText = SpecSchemaDslBridge.toSingleObjectYamlLight(
+          modelProject,
+          contracts.objectFor(partnerNode),
+        );
+        final afterDslSave = SpecSchemaDslBridge.applySingleObjectYamlSource(
+          dslText,
+          current: contracts.objectFor(partnerNode),
+          referenceTargets: contracts.referenceTargetsOf(partnerNode),
+          inheritedAttributes: contracts.effectiveAttributesOf(partnerNode),
+        );
+        expect(afterDslSave.extendsObjectId, isNotNull);
+        expect(afterDslSave.attributes, isEmpty);
+
+        // 6. Rendu widget ContractEntryView : l'arbre + le badge Hérite de + la section Attributs hérités s'affichent.
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(merged.catalog),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(merged.catalog);
+        controller.setActiveDesignDomainId(domain.id);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ContractEntryView(
+                controller: controller,
+                domainId: domain.id,
+                document: contracts,
+                entry: partnerNode,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Aucun attribut : décrivez le modèle'),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('contract-model-extends-badge')),
+          findsOneWidget,
+        );
+        expect(find.text('Hérite de BusinessActorData'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('contract-model-inherited-attrs-header')),
+          findsOneWidget,
+        );
+        expect(find.text('Attributs hérités (2)'), findsOneWidget);
+      },
+    );
+
+    test(
+      'ré-import smartMerge nettoie en 2 passes les anciens champs hérités répétés (même enfant avant parent) et enrichit RG, outbound et inbound',
+      () {
+        // 1. Premier import à l'ancien format (PartnerProfileData répète `id` & `status` + relation `inheritsBusinessActor`).
+        final legacyBundle =
+            ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+              <String, String>{
+                'index.json': jsonEncode(<String, Object?>{
+                  'format': 'super_spec_forge.reverse_design_backend.index',
+                  'schemaVersion': '1.0',
+                  'audit': <String, Object?>{
+                    'repository': 'partners-api',
+                    'suggestedDomainName': 'Partenaires',
+                    'suggestedDomainCode': 'partners',
+                  },
+                }),
+                'models-contracts.json': jsonEncode(<String, Object?>{
+                  'format':
+                      'super_spec_forge.reverse_design_backend.models_contracts',
+                  'schemaVersion': '1.0',
+                  'contracts': <Object?>[
+                    <String, Object?>{
+                      'group': 'models',
+                      'contractType': 'part',
+                      'technicalName': 'BusinessActorData',
+                      'title': 'Acteur métier',
+                      'attributes': <Object?>[
+                        <String, Object?>{
+                          'name': 'id',
+                          'type': 'uuid',
+                          'required': true,
+                        },
+                        <String, Object?>{
+                          'name': 'status',
+                          'type': 'string',
+                          'required': true,
+                        },
+                      ],
+                    },
+                    <String, Object?>{
+                      'group': 'models',
+                      'contractType': 'model',
+                      'technicalName': 'PartnerProfileData',
+                      'title': 'Profil partenaire',
+                      'extends': 'BusinessActorData',
+                      'attributes': <Object?>[
+                        <String, Object?>{
+                          'name': 'id',
+                          'type': 'uuid',
+                          'required': true,
+                        },
+                        <String, Object?>{
+                          'name': 'status',
+                          'type': 'string',
+                          'required': true,
+                        },
+                      ],
+                      'relations': <Object?>[
+                        <String, Object?>{
+                          'name': 'inheritsBusinessActor',
+                          'targetObject': 'BusinessActorData',
+                          'cardinality': '1:1',
+                          'required': false,
+                        },
+                      ],
+                      'businessRules': <Object?>[
+                        <String, Object?>{
+                          'code': 'RG-PART-001',
+                          'title': 'Statut actif requis',
+                        },
+                      ],
+                    },
+                  ],
+                }),
+                'outbound-mapping.json': jsonEncode(<String, Object?>{
+                  'format':
+                      'super_spec_forge.reverse_design_backend.outbound_mapping',
+                  'schemaVersion': '1.0',
+                  'calls': <Object?>[
+                    <String, Object?>{
+                      'group': 'crm',
+                      'method': 'GET',
+                      'path': '/v1/partners/{id:uuid}',
+                      'title': 'Lire partenaire CRM',
+                      'requestSource': 'path:\n  id: uuid!\n',
+                      'responsesSource': '200:\n  id: uuid!\n',
+                    },
+                  ],
+                }),
+                'inbound-endpoints.json': jsonEncode(<String, Object?>{
+                  'format':
+                      'super_spec_forge.reverse_design_backend.inbound_endpoints',
+                  'schemaVersion': '1.0',
+                  'endpoints': <Object?>[
+                    <String, Object?>{
+                      'group': 'partners',
+                      'method': 'GET',
+                      'path': '/api/v1/partners/{id:uuid}',
+                      'title': 'Lire partenaire',
+                      'requestSource': 'path:\n  id: uuid!\n',
+                      'responsesSource': '200:\n  id: uuid!\n',
+                    },
+                  ],
+                }),
+              },
+            );
+
+        final first = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: legacyBundle,
+          options: const ReverseDesignBackendImportOptions(),
+        );
+        var dom = first.catalog.domains.single;
+        final partnerNode = dom.contracts!.groups
+            .expand((g) => g.children)
+            .firstWhere(
+              (n) => DomainContracts.technicalNameOf(n) == 'PartnerProfileData',
+            );
+        // Ajouter un attribut manuel côté Design qui doit être préservé par smartMerge.
+        final withCustomAttr = dom.contracts!.objectFor(partnerNode).copyWith(
+          attributes: <BusinessAttribute>[
+            ...dom.contracts!.objectFor(partnerNode).attributes,
+            BusinessAttribute(
+              id: 'custom_tag',
+              name: 'customDesignNote',
+              type: BusinessAttributeType.string,
+            ),
+          ],
+        );
+        final catalogBeforeReimport = first.catalog.copyWith(
+          domains: <FunctionalDomain>[
+            dom.copyWith(
+              contracts: dom.contracts!.withModel(
+                partnerNode.id,
+                object: withCustomAttr,
+              ),
+            ),
+          ],
+        );
+
+        // 2. Ré-import aligné : PartnerProfileData déclaré AVANT BusinessActorData,
+        // `attributes: []`, `relations: []`, RG enrichie, outbound & inbound mis à jour.
+        final alignedBundle =
+            ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+              <String, String>{
+                'index.json': jsonEncode(<String, Object?>{
+                  'format': 'super_spec_forge.reverse_design_backend.index',
+                  'schemaVersion': '1.0',
+                }),
+                'models-contracts.json': jsonEncode(<String, Object?>{
+                  'format':
+                      'super_spec_forge.reverse_design_backend.models_contracts',
+                  'schemaVersion': '1.0',
+                  'contracts': <Object?>[
+                    <String, Object?>{
+                      'group': 'models',
+                      'contractType': 'model',
+                      'technicalName': 'PartnerProfileData',
+                      'title': 'Profil partenaire',
+                      'extends': 'BusinessActorData',
+                      'attributes': <Object?>[],
+                      'relations': <Object?>[],
+                      'businessRules': <Object?>[
+                        <String, Object?>{
+                          'code': 'RG-PART-001',
+                          'title': 'Statut actif requis',
+                          'condition': 'status != active',
+                          'effect': 'Refuser la publication',
+                          'targetAttributes': <String>['status'],
+                        },
+                      ],
+                    },
+                    <String, Object?>{
+                      'group': 'models',
+                      'contractType': 'part',
+                      'technicalName': 'BusinessActorData',
+                      'title': 'Acteur métier',
+                      'attributes': <Object?>[
+                        <String, Object?>{
+                          'name': 'id',
+                          'type': 'uuid',
+                          'required': true,
+                        },
+                        <String, Object?>{
+                          'name': 'status',
+                          'type': 'string',
+                          'required': true,
+                        },
+                      ],
+                    },
+                  ],
+                }),
+                'outbound-mapping.json': jsonEncode(<String, Object?>{
+                  'format':
+                      'super_spec_forge.reverse_design_backend.outbound_mapping',
+                  'schemaVersion': '1.0',
+                  'calls': <Object?>[
+                    <String, Object?>{
+                      'group': 'crm',
+                      'method': 'GET',
+                      'path': '/v1/partners/{id:uuid}',
+                      'title': 'Lire partenaire CRM complet',
+                      'requestSource': 'path:\n  id: uuid!\n',
+                      'responsesSource': '200: PartnerProfileData!\n',
+                    },
+                  ],
+                }),
+                'inbound-endpoints.json': jsonEncode(<String, Object?>{
+                  'format':
+                      'super_spec_forge.reverse_design_backend.inbound_endpoints',
+                  'schemaVersion': '1.0',
+                  'endpoints': <Object?>[
+                    <String, Object?>{
+                      'group': 'partners',
+                      'method': 'GET',
+                      'path': '/api/v1/partners/{id:uuid}',
+                      'title': 'Lire profil partenaire complet',
+                      'requestSource': 'path:\n  id: uuid!\n',
+                      'responsesSource': '200: PartnerProfileData!\n',
+                    },
+                  ],
+                }),
+              },
+            );
+
+        final second = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: catalogBeforeReimport,
+          bundle: alignedBundle,
+          options: ReverseDesignBackendImportOptions(
+            targetDomainId: dom.id,
+            conflictStrategy: ReverseDesignConflictStrategy.smartMerge,
+          ),
+          strictReferences: true,
+        );
+
+        final updatedDom = second.catalog.domains.single;
+        final updatedContracts = updatedDom.contracts!;
+        final updatedPartner = updatedContracts.objectFor(partnerNode);
+
+        // Les anciens champs hérités répétés ont été nettoyés, mais customDesignNote reste.
+        expect(
+          updatedPartner.attributes.map((a) => a.name).toList(),
+          <String>['customDesignNote'],
+        );
+        expect(updatedPartner.relations, isEmpty);
+        expect(
+          updatedContracts
+              .effectiveAttributesOf(partnerNode)
+              .map((a) => a.name)
+              .toList(),
+          <String>['id', 'status', 'customDesignNote'],
+        );
+
+        // La RG existante a été enrichie sans doublon.
+        final rules = updatedContracts.businessRulesFor(partnerNode);
+        expect(rules, hasLength(1));
+        expect(rules.single.condition, 'status != active');
+        expect(rules.single.effect, 'Refuser la publication');
+        expect(rules.single.targetAttributes, <String>['status']);
+
+        // Outbound & Inbound existants ont été mis à jour en smartMerge.
+        final outCall = updatedDom.outboundMappings!.calls.single;
+        expect(
+          updatedDom.outboundMappings!.detailsFor(outCall.id).responsesSource,
+          contains('PartnerProfileData!'),
+        );
+        final inEp = updatedDom.inboundEndpoints!.endpoints.single;
+        expect(
+          updatedDom.inboundEndpoints!.detailsFor(inEp.id).responsesSource,
+          contains('PartnerProfileData!'),
+        );
+      },
+    );
+
+    test(
+      'résout et persiste linkedUseCaseCodes & linkedBusinessRuleCodes sur Outbound/Inbound et les préserve en smartMerge',
+      () {
+        final prompt = buildReverseDesignBackendPrompt();
+        expect(prompt, contains('"linkedUseCaseCodes"'));
+        expect(prompt, contains('"linkedBusinessRuleCodes"'));
+
+        final files = <String, String>{
+          'index.json': jsonEncode(<String, Object?>{
+            'format': 'super_spec_forge.reverse_design_backend.index',
+            'schemaVersion': '1.0',
+            'audit': <String, Object?>{
+              'repository': 'links-api',
+              'suggestedDomainName': 'Commandes',
+              'suggestedDomainCode': 'orders',
+            },
+          }),
+          'models-contracts.json': jsonEncode(<String, Object?>{
+            'format':
+                'super_spec_forge.reverse_design_backend.models_contracts',
+            'schemaVersion': '1.0',
+            'contracts': <Object?>[
+              <String, Object?>{
+                'group': 'models',
+                'contractType': 'model',
+                'technicalName': 'Order',
+                'title': 'Commande',
+                'attributes': <Object?>[
+                  <String, Object?>{
+                    'name': 'id',
+                    'type': 'uuid',
+                    'required': true,
+                  },
+                ],
+                'businessRules': <Object?>[
+                  <String, Object?>{
+                    'code': 'RG-001',
+                    'title': 'Commande non vide',
+                  },
+                ],
+              },
+            ],
+          }),
+          'usecases-orchestration.json': jsonEncode(<String, Object?>{
+            'format':
+                'super_spec_forge.reverse_design_backend.usecases_orchestration',
+            'schemaVersion': '1.0',
+            'useCases': <Object?>[
+              <String, Object?>{
+                'code': 'UC-001',
+                'name': 'ConfirmOrder',
+                'title': 'Confirmer la commande',
+                'cqrsType': 'command',
+                'targetAggregate': 'Order',
+                'inboundPort': 'ConfirmOrderUseCase',
+                'outboundPorts': <String>['PaymentGatewayPort'],
+              },
+            ],
+          }),
+          'outbound-mapping.json': jsonEncode(<String, Object?>{
+            'format': 'super_spec_forge.reverse_design_backend.outbound_mapping',
+            'schemaVersion': '1.0',
+            'calls': <Object?>[
+              <String, Object?>{
+                'group': 'stripe',
+                'method': 'POST',
+                'path': '/v1/payment_intents',
+                'title': 'Créer PaymentIntent',
+                'outboundPortName': 'PaymentGatewayPort',
+                'linkedUseCaseCodes': <String>['UC-001'],
+                'linkedBusinessRuleCodes': <String>['RG-001'],
+              },
+            ],
+          }),
+          'inbound-endpoints.json': jsonEncode(<String, Object?>{
+            'format':
+                'super_spec_forge.reverse_design_backend.inbound_endpoints',
+            'schemaVersion': '1.0',
+            'endpoints': <Object?>[
+              <String, Object?>{
+                'group': 'orders',
+                'method': 'POST',
+                'path': '/api/v1/orders/{orderId}/confirm',
+                'title': 'Confirmer commande',
+                'operationId': 'confirmOrder',
+                'security': 'bearerAuth',
+                'linkedUseCaseCodes': <String>['UC-001'],
+                'linkedBusinessRuleCodes': <String>['RG-001'],
+              },
+            ],
+          }),
+        };
+
+        final bundle = ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+          files,
+        );
+        expect(bundle.validationReport.hasErrors, isFalse);
+
+        final first = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: bundle,
+          options: const ReverseDesignBackendImportOptions(),
+          strictReferences: true,
+        );
+        final dom = first.catalog.domains.single;
+        final ucId = dom.useCaseOrchestration!.useCases.single.id;
+        final orderNode = dom.contracts!.groups
+            .expand((g) => g.children)
+            .firstWhere((n) => DomainContracts.technicalNameOf(n) == 'Order');
+        final rgId = dom.contracts!.businessRulesFor(orderNode).single.id;
+
+        final outCall = dom.outboundMappings!.calls.single;
+        final outDetail = dom.outboundMappings!.detailsFor(outCall.id);
+        expect(outDetail.linkedUseCaseIds, equals(<String>[ucId]));
+        expect(outDetail.linkedBusinessRuleIds, equals(<String>[rgId]));
+
+        final inEp = dom.inboundEndpoints!.endpoints.single;
+        final inDetail = dom.inboundEndpoints!.detailsFor(inEp.id);
+        expect(inDetail.linkedUseCaseIds, equals(<String>[ucId]));
+        expect(inDetail.linkedBusinessRuleIds, equals(<String>[rgId]));
+
+        // Ajout d'un lien manuel supplémentaire puis réimport en smartMerge -> préservé !
+        final customizedCatalog = first.catalog.copyWith(
+          domains: <FunctionalDomain>[
+            dom.copyWith(
+              outboundMappings: dom.outboundMappings!.withDetails(
+                outCall.id,
+                outDetail.copyWith(
+                  linkedUseCaseIds: <String>[...outDetail.linkedUseCaseIds, 'uc_manual'],
+                ),
+              ),
+              inboundEndpoints: dom.inboundEndpoints!.withDetails(
+                inEp.id,
+                inDetail.copyWith(
+                  linkedBusinessRuleIds: <String>[
+                    ...inDetail.linkedBusinessRuleIds,
+                    'rg_manual',
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+
+        final merged = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: customizedCatalog,
+          bundle: bundle,
+          options: ReverseDesignBackendImportOptions(
+            targetDomainId: dom.id,
+            conflictStrategy: ReverseDesignConflictStrategy.smartMerge,
+          ),
+        );
+        final mergedDom = merged.catalog.domains.single;
+        expect(
+          mergedDom.outboundMappings!.detailsFor(outCall.id).linkedUseCaseIds,
+          containsAll(<String>[ucId, 'uc_manual']),
+        );
+        expect(
+          mergedDom.inboundEndpoints!.detailsFor(inEp.id).linkedBusinessRuleIds,
+          containsAll(<String>[rgId, 'rg_manual']),
         );
       },
     );

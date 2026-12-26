@@ -578,7 +578,7 @@ void main() {
           widget: SystemsServicesChatPane(
             controller: controller,
             domain: domain,
-            activeFilterKind: null,
+            activeFilterKinds: const <DomainSystemKind>{},
             onCollapse: () {},
           ),
         ),

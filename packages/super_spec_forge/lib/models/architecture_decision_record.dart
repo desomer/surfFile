@@ -996,6 +996,8 @@ class ArchitectureDecisionRecord {
     String? supersededById,
     List<String> supersedesIds = const <String>[],
     List<String> linkedServiceIds = const <String>[],
+    List<String> linkedBoundedContextIds = const <String>[],
+    List<String> linkedCapabilityIds = const <String>[],
     List<String> linkedContractIds = const <String>[],
     List<String> linkedValueObjectIds = const <String>[],
     List<String> linkedUseCaseIds = const <String>[],
@@ -1039,6 +1041,12 @@ class ArchitectureDecisionRecord {
        supersedesIds = List<String>.unmodifiable(_dedupeStrings(supersedesIds)),
        linkedServiceIds = List<String>.unmodifiable(
          _dedupeStrings(linkedServiceIds),
+       ),
+       linkedBoundedContextIds = List<String>.unmodifiable(
+         _dedupeStrings(linkedBoundedContextIds),
+       ),
+       linkedCapabilityIds = List<String>.unmodifiable(
+         _dedupeStrings(linkedCapabilityIds),
        ),
        linkedContractIds = List<String>.unmodifiable(
          _dedupeStrings(linkedContractIds),
@@ -1137,6 +1145,12 @@ class ArchitectureDecisionRecord {
 
   /// Systèmes/services ([Microservice.id]) impactés.
   final List<String> linkedServiceIds;
+
+  /// Bounded Contexts (`BoundedContext.id`) concernés par la décision.
+  final List<String> linkedBoundedContextIds;
+
+  /// Business Capabilities (`EnterpriseCapability.id`) concernées par la décision.
+  final List<String> linkedCapabilityIds;
 
   /// Modèles ou contrats ([DomainContracts]) impactés.
   final List<String> linkedContractIds;
@@ -1271,6 +1285,20 @@ class ArchitectureDecisionRecord {
     if (trimmed.isEmpty) return false;
     return linkedServiceIds.contains(trimmed) ||
         systemImpacts.any((i) => i.systemId == trimmed);
+  }
+
+  /// Indique si cet ADR concerne explicitement le Bounded Context [boundedContextId].
+  bool impactsBoundedContext(String boundedContextId) {
+    final trimmed = boundedContextId.trim();
+    if (trimmed.isEmpty) return false;
+    return linkedBoundedContextIds.contains(trimmed);
+  }
+
+  /// Indique si cet ADR concerne explicitement la Business Capability [capabilityId].
+  bool impactsCapability(String capabilityId) {
+    final trimmed = capabilityId.trim();
+    if (trimmed.isEmpty) return false;
+    return linkedCapabilityIds.contains(trimmed);
   }
 
   /// Indique si la date de révision est échue (pour un ADR encore actif).
@@ -1424,6 +1452,8 @@ class ArchitectureDecisionRecord {
     bool clearSupersededById = false,
     List<String>? supersedesIds,
     List<String>? linkedServiceIds,
+    List<String>? linkedBoundedContextIds,
+    List<String>? linkedCapabilityIds,
     List<String>? linkedContractIds,
     List<String>? linkedValueObjectIds,
     List<String>? linkedUseCaseIds,
@@ -1482,6 +1512,9 @@ class ArchitectureDecisionRecord {
           : (supersededById ?? this.supersededById),
       supersedesIds: supersedesIds ?? this.supersedesIds,
       linkedServiceIds: linkedServiceIds ?? this.linkedServiceIds,
+      linkedBoundedContextIds:
+          linkedBoundedContextIds ?? this.linkedBoundedContextIds,
+      linkedCapabilityIds: linkedCapabilityIds ?? this.linkedCapabilityIds,
       linkedContractIds: linkedContractIds ?? this.linkedContractIds,
       linkedValueObjectIds: linkedValueObjectIds ?? this.linkedValueObjectIds,
       linkedUseCaseIds: linkedUseCaseIds ?? this.linkedUseCaseIds,
@@ -1529,6 +1562,10 @@ class ArchitectureDecisionRecord {
     if (supersededById != null) 'supersededById': supersededById,
     if (supersedesIds.isNotEmpty) 'supersedesIds': supersedesIds,
     if (linkedServiceIds.isNotEmpty) 'linkedServiceIds': linkedServiceIds,
+    if (linkedBoundedContextIds.isNotEmpty)
+      'linkedBoundedContextIds': linkedBoundedContextIds,
+    if (linkedCapabilityIds.isNotEmpty)
+      'linkedCapabilityIds': linkedCapabilityIds,
     if (linkedContractIds.isNotEmpty) 'linkedContractIds': linkedContractIds,
     if (linkedValueObjectIds.isNotEmpty)
       'linkedValueObjectIds': linkedValueObjectIds,
@@ -1600,6 +1637,8 @@ class ArchitectureDecisionRecord {
       supersededById: raw['supersededById'] as String?,
       supersedesIds: _readStringList(raw['supersedesIds']),
       linkedServiceIds: _readStringList(raw['linkedServiceIds']),
+      linkedBoundedContextIds: _readStringList(raw['linkedBoundedContextIds']),
+      linkedCapabilityIds: _readStringList(raw['linkedCapabilityIds']),
       linkedContractIds: _readStringList(raw['linkedContractIds']),
       linkedValueObjectIds: _readStringList(raw['linkedValueObjectIds']),
       linkedUseCaseIds: _readStringList(raw['linkedUseCaseIds']),
@@ -1661,6 +1700,8 @@ class ArchitectureDecisionRecord {
           other.supersededById == supersededById &&
           _listEquals(other.supersedesIds, supersedesIds) &&
           _listEquals(other.linkedServiceIds, linkedServiceIds) &&
+          _listEquals(other.linkedBoundedContextIds, linkedBoundedContextIds) &&
+          _listEquals(other.linkedCapabilityIds, linkedCapabilityIds) &&
           _listEquals(other.linkedContractIds, linkedContractIds) &&
           _listEquals(other.linkedValueObjectIds, linkedValueObjectIds) &&
           _listEquals(other.linkedUseCaseIds, linkedUseCaseIds) &&
@@ -1703,6 +1744,8 @@ class ArchitectureDecisionRecord {
     supersededById,
     Object.hashAll(supersedesIds),
     Object.hashAll(linkedServiceIds),
+    Object.hashAll(linkedBoundedContextIds),
+    Object.hashAll(linkedCapabilityIds),
     Object.hashAll(linkedContractIds),
     Object.hashAll(linkedValueObjectIds),
     Object.hashAll(linkedUseCaseIds),
@@ -1836,6 +1879,49 @@ class AdrCatalog {
     for (final r in records)
       if (r.impactsSystem(systemId)) r,
   ];
+
+  /// Retourne tous les ADR qui concernent le Bounded Context [boundedContextId]
+  /// (soit directement via [ArchitectureDecisionRecord.linkedBoundedContextIds],
+  /// soit indirectement via un applicatif du contexte si [serviceIds] est fourni).
+  List<ArchitectureDecisionRecord> forBoundedContext(
+    String boundedContextId, {
+    Iterable<String> serviceIds = const <String>[],
+  }) {
+    final trimmed = boundedContextId.trim();
+    if (trimmed.isEmpty) return const <ArchitectureDecisionRecord>[];
+    final svcSet = <String>{
+      for (final id in serviceIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    };
+    return [
+      for (final r in records)
+        if (r.impactsBoundedContext(trimmed) ||
+            (svcSet.isNotEmpty && svcSet.any(r.impactsSystem)))
+          r,
+    ];
+  }
+
+  /// Retourne tous les ADR qui concernent la Business Capability [capabilityId]
+  /// (soit directement via [ArchitectureDecisionRecord.linkedCapabilityIds],
+  /// soit indirectement via un Bounded Context réalisant la capability si
+  /// [boundedContextIds] est fourni).
+  List<ArchitectureDecisionRecord> forCapability(
+    String capabilityId, {
+    Iterable<String> boundedContextIds = const <String>[],
+  }) {
+    final trimmed = capabilityId.trim();
+    if (trimmed.isEmpty) return const <ArchitectureDecisionRecord>[];
+    final bcSet = <String>{
+      for (final id in boundedContextIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    };
+    return [
+      for (final r in records)
+        if (r.impactsCapability(trimmed) ||
+            (bcSet.isNotEmpty && bcSet.any(r.impactsBoundedContext)))
+          r,
+    ];
+  }
 
   /// Retourne les ADR [AdrStatus.accepted] applicables au domaine [domainId]
   /// (décisions transverses workspace + décisions propres au domaine),

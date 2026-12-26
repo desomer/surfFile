@@ -17,6 +17,7 @@ import '../../models/reverse_spec_moderation.dart';
 import '../../services/spec_forge_controller.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
+import 'capability_links_dialog.dart';
 import 'design_domain_breadcrumb.dart';
 import 'domain_outbound_mappings_editor.dart';
 import 'outbound_mapping_detail_view.dart';
@@ -76,6 +77,8 @@ class OutboundMappingView extends StatefulWidget {
     this.initialSearchQuery,
     this.initialProtocolFilter,
     this.onOpenCallChanged,
+    this.onJumpToUseCase,
+    this.onJumpToBusinessRule,
     this.navigationController,
     this.pickAttachments,
     this.pasteAttachments,
@@ -104,6 +107,12 @@ class OutboundMappingView extends StatefulWidget {
 
   /// Notifie le shell de l'appel ouvert (ou du retour à la liste).
   final void Function(String? domainId, String? callId)? onOpenCallChanged;
+
+  /// Callback de navigation directe vers un Use Case Design.
+  final ValueChanged<CapabilityUseCaseJumpTarget>? onJumpToUseCase;
+
+  /// Callback de navigation directe vers une règle de gestion.
+  final ValueChanged<CapabilityBusinessRuleJumpTarget>? onJumpToBusinessRule;
 
   /// Contrôleur de navigation pour le bouton retour de l'`AppBar`.
   final OutboundMappingNavigationController? navigationController;
@@ -413,6 +422,8 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
             domainId: selected.id,
             document: document,
             call: opened,
+            onJumpToUseCase: widget.onJumpToUseCase,
+            onJumpToBusinessRule: widget.onJumpToBusinessRule,
           ),
       ],
     );

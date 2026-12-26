@@ -6,6 +6,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../../ai/context_map_ai.dart';
 import '../../../models/c4_architecture_spec.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
@@ -15,6 +16,7 @@ import '../../reverse_spec_moderation_badge.dart';
 import '../../spec_forge_prism_scope.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
 import 'context_map_filter_bar.dart';
+import 'context_map_wizard_stepper.dart' show ContextMapFocusToggleButton;
 
 enum _C4Level { systemContext, containerDiagram, componentDiagram }
 
@@ -48,6 +50,8 @@ class C4ModelTab extends StatefulWidget {
     required this.onCatalogChanged,
     this.filters = ContextMapFilterState.empty,
     this.onPreviewMermaid,
+    this.focusedKeys = const <String>{},
+    this.onToggleFocusItem,
     super.key,
   });
 
@@ -62,6 +66,12 @@ class C4ModelTab extends StatefulWidget {
 
   /// Callback ouvrant l'aperçu Mermaid / Markdown C4.
   final VoidCallback? onPreviewMermaid;
+
+  /// Clés (`focusKey`) des éléments ciblés dans le focus prioritaire IA.
+  final Set<String> focusedKeys;
+
+  /// Callback basculant l'inclusion d'un élément dans le focus prioritaire IA.
+  final ValueChanged<ContextMapFocusItem>? onToggleFocusItem;
 
   @override
   State<C4ModelTab> createState() => _C4ModelTabState();
@@ -244,23 +254,18 @@ class _C4ModelTabState extends State<C4ModelTab> {
 
   bool _matchesBc(BoundedContext bc) {
     final f = widget.filters;
-    if (f.domainId != null &&
-        f.domainId!.isNotEmpty &&
-        bc.domainId != f.domainId) {
+    if (f.domainIds.isNotEmpty && !f.domainIds.contains(bc.domainId)) {
       return false;
     }
-    if (f.boundedContextId != null &&
-        f.boundedContextId!.isNotEmpty &&
-        bc.id != f.boundedContextId) {
+    if (f.boundedContextIds.isNotEmpty &&
+        !f.boundedContextIds.contains(bc.id)) {
       return false;
     }
-    if (f.strategicType != null && bc.strategicType != f.strategicType) {
+    if (f.strategicTypes.isNotEmpty &&
+        !f.strategicTypes.contains(bc.strategicType)) {
       return false;
     }
-    if (f.ownerTeam != null &&
-        f.ownerTeam!.isNotEmpty &&
-        bc.ownerTeam.trim().toLowerCase() !=
-            f.ownerTeam!.trim().toLowerCase()) {
+    if (!f.matchesOwnerTeam(bc.ownerTeam)) {
       return false;
     }
     if (f.onlyPendingModeration) {
@@ -288,37 +293,34 @@ class _C4ModelTabState extends State<C4ModelTab> {
 
   bool _matchesContainerStructure(C4ContainerNode c) {
     final f = widget.filters;
-    if (f.c4ContainerKind != null && c.kind != f.c4ContainerKind) {
+    if (f.c4ContainerKinds.isNotEmpty && !f.c4ContainerKinds.contains(c.kind)) {
       return false;
     }
     final bc = widget.catalog.boundedContextById(c.boundedContextId);
     final svc = c.linkedMicroserviceId != null
         ? widget.catalog.serviceById(c.linkedMicroserviceId)
         : null;
-    if (f.systemKind != null && (svc == null || svc.kind != f.systemKind)) {
+    if (f.systemKinds.isNotEmpty &&
+        (svc == null || !f.systemKinds.contains(svc.kind))) {
       return false;
     }
-    if (f.domainId != null && f.domainId!.isNotEmpty) {
+    if (f.domainIds.isNotEmpty) {
       final matchesDomain =
-          (bc != null && bc.domainId == f.domainId) ||
-          (svc != null && svc.domainId == f.domainId);
+          (bc != null && f.domainIds.contains(bc.domainId)) ||
+          (svc != null && f.domainIds.contains(svc.domainId));
       if (!matchesDomain) return false;
     }
-    if (f.boundedContextId != null &&
-        f.boundedContextId!.isNotEmpty &&
-        c.boundedContextId != f.boundedContextId) {
+    if (f.boundedContextIds.isNotEmpty &&
+        !f.boundedContextIds.contains(c.boundedContextId)) {
       return false;
     }
-    if (f.strategicType != null &&
-        (bc == null || bc.strategicType != f.strategicType)) {
+    if (f.strategicTypes.isNotEmpty &&
+        (bc == null || !f.strategicTypes.contains(bc.strategicType))) {
       return false;
     }
-    if (f.ownerTeam != null && f.ownerTeam!.isNotEmpty) {
-      if (bc == null ||
-          bc.ownerTeam.trim().toLowerCase() !=
-              f.ownerTeam!.trim().toLowerCase()) {
-        return false;
-      }
+    if (f.ownerTeams.isNotEmpty &&
+        (bc == null || !f.matchesOwnerTeam(bc.ownerTeam))) {
+      return false;
     }
     if (f.unlinkedOnly && (c.kind.isExternal || c.boundedContextId != null)) {
       return false;
@@ -400,8 +402,8 @@ class _C4ModelTabState extends State<C4ModelTab> {
     final q = f.searchQuery.trim().toLowerCase();
     final hasStructuralFilter =
         f.hasBoundedContextScopeFilter ||
-        f.systemKind != null ||
-        f.c4ContainerKind != null ||
+        f.systemKinds.isNotEmpty ||
+        f.c4ContainerKinds.isNotEmpty ||
         f.unlinkedOnly;
     final visibleIds = <String>{
       if (!hasStructuralFilter) ..._filteredActors.map((a) => a.id),
@@ -412,11 +414,17 @@ class _C4ModelTabState extends State<C4ModelTab> {
           if (comp.containerId == c.id) comp.id,
     };
     return _c4.relations.where((rel) {
-      if (f.dependencyMode == ContextDependencyMode.asyncEvent && !rel.isAsync) {
-        return false;
-      }
-      if (f.dependencyMode == ContextDependencyMode.syncApi && rel.isAsync) {
-        return false;
+      if (f.dependencyModes.isNotEmpty) {
+        final wantsAsync = f.dependencyModes.contains(
+          ContextDependencyMode.asyncEvent,
+        );
+        final wantsSync = f.dependencyModes.contains(
+          ContextDependencyMode.syncApi,
+        );
+        if (wantsAsync != wantsSync) {
+          if (wantsAsync && !rel.isAsync) return false;
+          if (wantsSync && rel.isAsync) return false;
+        }
       }
       if (f.onlyPendingModeration &&
           !widget.catalog.reverseSpecModeration.hasPendingFor(
@@ -616,9 +624,29 @@ class _C4ModelTabState extends State<C4ModelTab> {
                                     relMod,
                                     colors,
                                   );
+                                  final relFocusItem = ContextMapFocusItem(
+                                    kind: ContextMapFocusKind.c4Relation,
+                                    id: rel.id,
+                                    label: rel.label.trim().isNotEmpty
+                                        ? rel.label
+                                        : '${rel.sourceId} → ${rel.targetId}',
+                                    subtitle: rel.technology,
+                                  );
+                                  final isRelFocused = widget.focusedKeys
+                                      .contains(relFocusItem.focusKey);
                                   final tile = ListTile(
                                     dense: true,
-                                    contentPadding: relStyle.cardBg != null
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    onTap: widget.onToggleFocusItem == null
+                                        ? null
+                                        : () => widget.onToggleFocusItem!(
+                                            relFocusItem,
+                                          ),
+                                    contentPadding:
+                                        (relStyle.cardBg != null ||
+                                            isRelFocused)
                                         ? const EdgeInsets.symmetric(
                                             horizontal: 8,
                                           )
@@ -668,45 +696,63 @@ class _C4ModelTabState extends State<C4ModelTab> {
                                       '${rel.technology.isEmpty ? '' : ' [${rel.technology}]'}'
                                       '${rel.isAsync ? ' · Async' : ''}',
                                     ),
-                                    trailing: canEdit
-                                        ? Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              IconButton(
-                                                icon: const Icon(
-                                                  Icons.edit_outlined,
-                                                  size: 16,
-                                                ),
-                                                onPressed: () => _editRelation(
-                                                  existing: rel,
-                                                ),
-                                              ),
-                                              IconButton(
-                                                icon: const Icon(
-                                                  Icons.delete_outline,
-                                                  size: 16,
-                                                ),
-                                                onPressed: () =>
-                                                    _deleteRelation(rel),
-                                              ),
-                                            ],
-                                          )
-                                        : null,
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (widget.onToggleFocusItem != null)
+                                          ContextMapFocusToggleButton(
+                                            item: relFocusItem,
+                                            isFocused: isRelFocused,
+                                            onToggle: () => widget
+                                                .onToggleFocusItem!(
+                                              relFocusItem,
+                                            ),
+                                          ),
+                                        if (canEdit) ...[
+                                          IconButton(
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
+                                              size: 16,
+                                            ),
+                                            onPressed: () =>
+                                                _editRelation(existing: rel),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(
+                                              Icons.delete_outline,
+                                              size: 16,
+                                            ),
+                                            onPressed: () =>
+                                                _deleteRelation(rel),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                   );
-                                  if (relStyle.cardBg == null &&
+                                  if (!isRelFocused &&
+                                      relStyle.cardBg == null &&
                                       relStyle.cardBorder == null) {
                                     return tile;
                                   }
                                   return Container(
                                     decoration: BoxDecoration(
-                                      color: relStyle.cardBg,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: relStyle.cardBorder != null
-                                          ? Border.all(
-                                              color: relStyle.cardBorder!,
-                                              width: relStyle.borderWidth,
+                                      color: isRelFocused
+                                          ? colors.primaryContainer.withValues(
+                                              alpha: 0.22,
                                             )
-                                          : null,
+                                          : relStyle.cardBg,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: isRelFocused
+                                          ? Border.all(
+                                              color: colors.primary,
+                                              width: 1.6,
+                                            )
+                                          : (relStyle.cardBorder != null
+                                                ? Border.all(
+                                                    color: relStyle.cardBorder!,
+                                                    width: relStyle.borderWidth,
+                                                  )
+                                                : null),
                                     ),
                                     child: tile,
                                   );
@@ -768,15 +814,27 @@ class _C4ModelTabState extends State<C4ModelTab> {
                         actorMod,
                         colors,
                       );
+                      final actorFocusItem = ContextMapFocusItem(
+                        kind: ContextMapFocusKind.c4Actor,
+                        id: actor.id,
+                        label: actor.name,
+                      );
+                      final isActorFocused = widget.focusedKeys.contains(
+                        actorFocusItem.focusKey,
+                      );
                       final chip = InputChip(
                         key: ValueKey('c4-actor-${actor.id}'),
-                        backgroundColor: actorStyle.cardBg,
-                        side: actorStyle.cardBorder != null
-                            ? BorderSide(
-                                color: actorStyle.cardBorder!,
-                                width: actorStyle.borderWidth,
-                              )
-                            : null,
+                        backgroundColor: isActorFocused
+                            ? colors.primaryContainer.withValues(alpha: 0.45)
+                            : actorStyle.cardBg,
+                        side: isActorFocused
+                            ? BorderSide(color: colors.primary, width: 1.6)
+                            : (actorStyle.cardBorder != null
+                                  ? BorderSide(
+                                      color: actorStyle.cardBorder!,
+                                      width: actorStyle.borderWidth,
+                                    )
+                                  : null),
                         avatar: Icon(
                           actor.isExternal
                               ? Icons.person_outline
@@ -791,24 +849,36 @@ class _C4ModelTabState extends State<C4ModelTab> {
                             : null,
                         onDeleted: canEdit ? () => _deleteActor(actor) : null,
                       );
-                      if (actorMod == null) return chip;
+                      if (actorMod == null &&
+                          widget.onToggleFocusItem == null) {
+                        return chip;
+                      }
                       return Row(
                         mainAxisSize: MainAxisSize.min,
-                        spacing: 4,
+                        spacing: 2,
                         children: [
                           chip,
-                          ReverseSpecModerationBadge(
-                            entry: actorMod,
-                            showQuickApprove: canEdit,
-                            onModerate: canEdit
-                                ? (status, {reviewerNote}) => _moderateArtifact(
-                                    ReverseSpecArtifactKind.c4Actor,
-                                    actor.id,
-                                    status,
-                                    reviewerNote: reviewerNote,
-                                  )
-                                : null,
-                          ),
+                          if (widget.onToggleFocusItem != null)
+                            ContextMapFocusToggleButton(
+                              item: actorFocusItem,
+                              isFocused: isActorFocused,
+                              onToggle: () =>
+                                  widget.onToggleFocusItem!(actorFocusItem),
+                            ),
+                          if (actorMod != null)
+                            ReverseSpecModerationBadge(
+                              entry: actorMod,
+                              showQuickApprove: canEdit,
+                              onModerate: canEdit
+                                  ? (status, {reviewerNote}) =>
+                                        _moderateArtifact(
+                                          ReverseSpecArtifactKind.c4Actor,
+                                          actor.id,
+                                          status,
+                                          reviewerNote: reviewerNote,
+                                        )
+                                  : null,
+                            ),
                         ],
                       );
                     },
@@ -1068,24 +1138,42 @@ class _C4ModelTabState extends State<C4ModelTab> {
                       final cMod = widget.catalog.reverseSpecModeration
                           .entryFor(ReverseSpecArtifactKind.c4Container, c.id);
                       final cStyle = moderationCardDecoration(cMod, colors);
+                      final cFocusItem = ContextMapFocusItem(
+                        kind: ContextMapFocusKind.c4Container,
+                        id: c.id,
+                        label: c.name,
+                        subtitle: c.kind.label,
+                      );
+                      final isCFocused = widget.focusedKeys.contains(
+                        cFocusItem.focusKey,
+                      );
                       return Card(
                         key: ValueKey('c4-container-${c.id}'),
                         elevation: 0,
+                        clipBehavior: Clip.antiAlias,
                         margin: EdgeInsets.zero,
-                        color: cStyle.cardBg,
+                        color: isCFocused
+                            ? colors.primaryContainer.withValues(alpha: 0.22)
+                            : cStyle.cardBg,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                           side: BorderSide(
-                            color: cStyle.cardBorder ?? colors.outlineVariant,
-                            width: cStyle.borderWidth,
+                            color: isCFocused
+                                ? colors.primary
+                                : (cStyle.cardBorder ?? colors.outlineVariant),
+                            width: isCFocused ? 1.8 : cStyle.borderWidth,
                           ),
                         ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: 4,
-                            children: [
+                        child: InkWell(
+                          onTap: widget.onToggleFocusItem == null
+                              ? null
+                              : () => widget.onToggleFocusItem!(cFocusItem),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 4,
+                              children: [
                               Row(
                                 children: [
                                   Icon(
@@ -1105,6 +1193,23 @@ class _C4ModelTabState extends State<C4ModelTab> {
                                           ),
                                     ),
                                   ),
+                                  if (widget.onToggleFocusItem != null)
+                                    () {
+                                      final item = ContextMapFocusItem(
+                                        kind: ContextMapFocusKind.c4Container,
+                                        id: c.id,
+                                        label: c.name,
+                                        subtitle: c.kind.label,
+                                      );
+                                      return ContextMapFocusToggleButton(
+                                        item: item,
+                                        isFocused: widget.focusedKeys.contains(
+                                          item.focusKey,
+                                        ),
+                                        onToggle: () =>
+                                            widget.onToggleFocusItem!(item),
+                                      );
+                                    }(),
                                   expertToggle,
                                   if (cardCanEdit) ...[
                                     IconButton(
@@ -1170,6 +1275,7 @@ class _C4ModelTabState extends State<C4ModelTab> {
                                   style: theme.textTheme.bodySmall,
                                 ),
                             ],
+                          ),
                           ),
                         ),
                       );

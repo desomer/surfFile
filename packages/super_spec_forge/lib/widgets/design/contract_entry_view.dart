@@ -315,6 +315,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
               _effectiveEntry,
             ),
             valueObjects: _valueObjectSpecs,
+            inheritedAttributes: _inheritedAttributes,
           );
         } on FormatException catch (e) {
           err = e.message;
@@ -404,7 +405,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     _syncedModelPreferences = modelPrefs;
 
     // Même projet temporaire que l'agent IA : l'objet et, comme cibles des
-    // références, les autres entrées du domaine.
+    // références / de l'héritage, les autres entrées du domaine.
     final project = DomainModelAiAgent.modelProject(
       document,
       entry,
@@ -412,11 +413,12 @@ class _ContractEntryViewState extends State<ContractEntryView> {
       modelPreferences: widget.controller.modelPreferences,
     );
     final object = project.businessObjects.first;
+    final effectiveAttrs = document.effectiveAttributesOf(entry);
 
     var nodes = const <Map<String, Object?>>[];
     String? error;
-    // Sans attribut, le DSL écrirait un `id` fictif : l'arbre reste vide.
-    if (object.attributes.isNotEmpty) {
+    // Sans attribut (propre ni hérité), le DSL écrirait un `id` fictif : l'arbre reste vide.
+    if (effectiveAttrs.isNotEmpty) {
       try {
         final root = SpecSchemaDslBridge.buildTreeNodes(
           project,
@@ -663,6 +665,11 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     BusinessObjectOperations.deleteAttributeAtPath(_model.object, path),
   );
 
+  List<BusinessAttribute> get _inheritedAttributes => [
+    for (final item in _effectiveDocument.resolvedAttributesOf(_effectiveEntry))
+      if (item.isInherited) item.attribute,
+  ];
+
   Future<void> _applyYamlSource() async {
     try {
       final updated = SpecSchemaDslBridge.applySingleObjectYamlSource(
@@ -672,6 +679,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
           _effectiveEntry,
         ),
         valueObjects: _valueObjectSpecs,
+        inheritedAttributes: _inheritedAttributes,
       );
       _yamlErrorNotifier.value = '';
       setState(() {
@@ -839,7 +847,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                           domainId: widget.domainId,
                           document: document,
                           entry: entry,
-                          object: _model.object,
+                          object: document.effectiveObjectFor(entry),
                         ),
                         _buildRepositoryTab(),
                         _buildYamlSourceTab(colors, theme),
@@ -1176,7 +1184,13 @@ class _ContractEntryViewState extends State<ContractEntryView> {
   }
 
   Widget _buildTree(ThemeData theme, ColorScheme colors) {
-    final object = _model.object;
+    final document = _effectiveDocument;
+    final entry = _effectiveEntry;
+    final effectiveAttrs = document.effectiveAttributesOf(entry);
+    final effectiveTotalCount = effectiveAttrs.fold<int>(
+      0,
+      (sum, attr) => sum + attr.totalAttributeCount,
+    );
     final error = _model.error;
     final filtering = _showFilterBar || _filter.trim().isNotEmpty;
     final Widget body;
@@ -1188,7 +1202,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
           style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
         ),
       );
-    } else if (object.attributes.isNotEmpty && _model.targets.isEmpty) {
+    } else if (effectiveAttrs.isNotEmpty && _model.targets.isEmpty) {
       body = Center(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -1212,7 +1226,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
           ),
         ),
       );
-    } else if (object.attributes.isEmpty) {
+    } else if (effectiveAttrs.isEmpty) {
       body = Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -1353,7 +1367,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                 ),
                 Expanded(
                   child: Text(
-                    'Attributs (${object.totalAttributeCount})',
+                    'Attributs ($effectiveTotalCount)',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -1447,9 +1461,26 @@ class _ContractEntryViewState extends State<ContractEntryView> {
         onPromoteToValueObject: () => _promoteAttribute(attribute, path),
       );
     }
+    final document = _effectiveDocument;
+    final entry = _effectiveEntry;
+    final parentEntry = document.parentEntryOf(entry);
+    final inheritedResolved = [
+      for (final item in document.resolvedAttributesOf(entry))
+        if (item.isInherited)
+          (
+            attribute: item.attribute,
+            sourceTechnicalName: DomainContracts.technicalNameOf(
+              item.sourceEntry,
+            ),
+          ),
+    ];
     return _ModelInspector(
       project: _model.project,
       object: object,
+      parentTechnicalName: parentEntry != null
+          ? DomainContracts.technicalNameOf(parentEntry)
+          : null,
+      inheritedAttributes: inheritedResolved,
       availableValueObjects: _resolvedValueObjects,
       onEditDescription: _editDescription,
       onAddAttribute: _editAttribute,
@@ -1714,6 +1745,9 @@ class _ModelInspector extends StatelessWidget {
   const _ModelInspector({
     required this.project,
     required this.object,
+    this.parentTechnicalName,
+    this.inheritedAttributes =
+        const <({BusinessAttribute attribute, String sourceTechnicalName})>[],
     required this.availableValueObjects,
     required this.onEditDescription,
     required this.onAddAttribute,
@@ -1723,6 +1757,9 @@ class _ModelInspector extends StatelessWidget {
 
   final SpecForgeProject project;
   final BusinessObjectSpec object;
+  final String? parentTechnicalName;
+  final List<({BusinessAttribute attribute, String sourceTechnicalName})>
+  inheritedAttributes;
   final List<ResolvedValueObject> availableValueObjects;
   final VoidCallback onEditDescription;
   final VoidCallback onAddAttribute;
@@ -1733,7 +1770,11 @@ class _ModelInspector extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final total = object.totalAttributeCount;
+    final inheritedTotal = inheritedAttributes.fold<int>(
+      0,
+      (sum, item) => sum + item.attribute.totalAttributeCount,
+    );
+    final total = object.totalAttributeCount + inheritedTotal;
     const max = BusinessObjectSpec.maxAttributesPerObject;
     final gaugeColor = total > max
         ? colors.error
@@ -1753,6 +1794,29 @@ class _ModelInspector extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                  if (parentTechnicalName != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 2),
+                      child: Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.subdirectory_arrow_right_rounded,
+                            size: 14,
+                            color: colors.primary,
+                          ),
+                          Text(
+                            'Hérite de $parentTechnicalName',
+                            key: const ValueKey('contract-model-extends-badge'),
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colors.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   Text(
                     object.description.isEmpty
                         ? 'Aucune description'
@@ -1811,7 +1875,9 @@ class _ModelInspector extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Attributs racine (${object.attributes.length})',
+                parentTechnicalName != null
+                    ? 'Attributs propres (${object.attributes.length})'
+                    : 'Attributs racine (${object.attributes.length})',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -1828,7 +1894,9 @@ class _ModelInspector extends StatelessWidget {
         const SizedBox(height: 8),
         if (object.attributes.isEmpty)
           Text(
-            'Aucun attribut défini.',
+            parentTechnicalName != null
+                ? 'Aucun attribut propre ajouté (tous les champs sont hérités de $parentTechnicalName).'
+                : 'Aucun attribut défini.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: colors.onSurfaceVariant,
             ),
@@ -1879,6 +1947,61 @@ class _ModelInspector extends StatelessWidget {
               ),
             ),
           ),
+        if (inheritedAttributes.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Attributs hérités (${inheritedAttributes.length})',
+            key: const ValueKey('contract-model-inherited-attrs-header'),
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: colors.primary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final item in inheritedAttributes)
+            Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 6),
+              color: colors.surfaceContainerLowest,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(
+                  color: colors.outlineVariant.withValues(alpha: 0.6),
+                ),
+              ),
+              child: ListTile(
+                dense: true,
+                title: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      item.attribute.required
+                          ? '${item.attribute.name} *'
+                          : item.attribute.name,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    Chip(
+                      label: Text(
+                        item.attribute.isArray
+                            ? '${item.attribute.type.dslKeyword}[]'
+                            : item.attribute.type.dslKeyword,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    Chip(
+                      label: Text('hérité · ${item.sourceTechnicalName}'),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+                subtitle: item.attribute.description.isEmpty
+                    ? null
+                    : Text(item.attribute.description),
+              ),
+            ),
+        ],
       ],
     );
   }

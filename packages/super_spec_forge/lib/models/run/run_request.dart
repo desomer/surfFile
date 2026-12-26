@@ -1303,19 +1303,19 @@ enum SpecForgeTaskTarget {
         'Cartographier les fronts, BFF, microservices et capabilities métier.',
   ),
 
-  /// Urbanisme & Cartographie SI (Capability Map, Bounded Contexts, Context Map, C4).
+  /// Urbanisation & Context Map (Capability Map, Bounded Contexts, Context Map, C4).
   designContextMap(
-    label: 'Urbanisme & Context Map DDD / C4',
+    label: 'Urbanisation & Context Map',
     shortLabel: 'Context Map / C4',
     space: SpecForgeTaskSpace.design,
     description:
         'Cartographier les Bounded Contexts, relations DDD (ACL/OHS) et diagrammes C4.',
   ),
 
-  /// Vue Plan d'architecture en poupées russes (IcePanel).
+  /// Vue Plan interactif du SI en poupées russes (IcePanel).
   designArchitecturePlan(
-    label: 'Plan d’architecture (IcePanel)',
-    shortLabel: 'Plan Archi',
+    label: 'Plan interactif du SI',
+    shortLabel: 'Plan SI',
     space: SpecForgeTaskSpace.design,
     description:
         'Explorer visuellement l’architecture du SI par zoom progressif en poupées russes.',

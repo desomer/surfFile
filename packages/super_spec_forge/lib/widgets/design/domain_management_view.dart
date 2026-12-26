@@ -65,7 +65,7 @@ class DomainManagementView extends StatefulWidget {
   final void Function(String domainId, String serviceId)?
   onOpenServiceCapabilities;
 
-  /// Ouvre l'atelier « Urbanisme & Cartographie SI » filtré sur [domainId].
+  /// Ouvre l'atelier « Urbanisation & Context Map » filtré sur [domainId].
   final ValueChanged<String>? onOpenContextMap;
 
   /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.
@@ -90,7 +90,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
   double _dragOffset = SpecSplitHandle.width / 2;
   double _masterDragOffset = SpecSplitHandle.width / 2;
   String? _selectedDomainId;
-  DomainSystemKind? _selectedApplicatifKind;
+  final Set<DomainSystemKind> _selectedApplicatifKinds = <DomainSystemKind>{};
   int _domainAdrPage = 0;
   int _workspaceAdrPage = 0;
   final DomainSecretCipher _cipher = DomainSecretCipher();
@@ -110,7 +110,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
   void _selectDomain(String? id) {
     setState(() {
       _selectedDomainId = id;
-      _selectedApplicatifKind = null;
+      _selectedApplicatifKinds.clear();
       _domainAdrPage = 0;
       _workspaceAdrPage = 0;
     });
@@ -1130,14 +1130,12 @@ class _DomainManagementViewState extends State<DomainManagementView> {
       for (final kind in DomainSystemKind.values)
         kind: services.where((s) => s.kind == kind).length,
     };
-    final activeFilter =
-        _selectedApplicatifKind != null &&
-            (countByKind[_selectedApplicatifKind] ?? 0) > 0
-        ? _selectedApplicatifKind
-        : null;
-    final filteredServices = activeFilter == null
+    final activeFilters = _selectedApplicatifKinds
+        .where((k) => (countByKind[k] ?? 0) > 0)
+        .toSet();
+    final filteredServices = activeFilters.isEmpty
         ? services
-        : services.where((s) => s.kind == activeFilter).toList();
+        : services.where((s) => activeFilters.contains(s.kind)).toList();
     final activeCount = services.where((s) => s.isActive).length;
     final inactiveCount = services.length - activeCount;
 
@@ -1188,7 +1186,9 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     context,
                     catalog,
                     domain,
-                    defaultKind: activeFilter,
+                    defaultKind: activeFilters.length == 1
+                        ? activeFilters.first
+                        : null,
                   ),
                   icon: const Icon(Icons.add_rounded, size: 17),
                   label: const Text('Ajouter un applicatif'),
@@ -1207,9 +1207,9 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 key: const ValueKey('domain-applicatifs-filter-all'),
                 visualDensity: VisualDensity.compact,
                 label: Text('Tous (${services.length})'),
-                selected: activeFilter == null,
+                selected: activeFilters.isEmpty,
                 onSelected: (_) =>
-                    setState(() => _selectedApplicatifKind = null),
+                    setState(() => _selectedApplicatifKinds.clear()),
               ),
               for (final kind in DomainSystemKind.values)
                 if ((countByKind[kind] ?? 0) > 0)
@@ -1218,10 +1218,19 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     visualDensity: VisualDensity.compact,
                     avatar: Icon(iconForApplicatifKind(kind), size: 15),
                     label: Text('${kind.shortLabel} (${countByKind[kind]})'),
-                    selected: activeFilter == kind,
-                    onSelected: (selected) => setState(
-                      () => _selectedApplicatifKind = selected ? kind : null,
-                    ),
+                    selected: activeFilters.contains(kind),
+                    onSelected: (_) => setState(() {
+                      if (!_selectedApplicatifKinds.add(kind)) {
+                        _selectedApplicatifKinds.remove(kind);
+                      }
+                      final presentKinds = DomainSystemKind.values
+                          .where((k) => (countByKind[k] ?? 0) > 0)
+                          .toSet();
+                      if (presentKinds.isNotEmpty &&
+                          presentKinds.every(_selectedApplicatifKinds.contains)) {
+                        _selectedApplicatifKinds.clear();
+                      }
+                    }),
                   ),
             ],
           ),
@@ -2313,9 +2322,16 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
-                              selectedKind.isExternal
-                                  ? 'Cette application externe sera proposée comme système externe (EXT-*) dans l’Event Storming.'
-                                  : 'Cet outil open-source pourra être importé comme système externe (EXT-*) dans l’Event Storming.',
+                              switch (selectedKind) {
+                                DomainSystemKind.externalApp =>
+                                  'Cette application externe sera proposée comme système externe (EXT-*) dans l’Event Storming.',
+                                DomainSystemKind.dataStore =>
+                                  'Cette base / brique de stockage sera projetée en Base/Cache dans le Modèle C4 et utilisable en EXT-*.',
+                                DomainSystemKind.messaging =>
+                                  'Ce broker / bus / gateway sera projeté en Message Broker dans le Modèle C4 et utilisable en EXT-*.',
+                                _ =>
+                                  'Cet outil open-source pourra être importé comme système externe (EXT-*) dans l’Event Storming.',
+                              },
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colors.onSurfaceVariant,
                               ),
@@ -2329,6 +2345,10 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                             hintText: switch (selectedKind) {
                               DomainSystemKind.externalApp => 'Stripe Paiement',
                               DomainSystemKind.openSourceTool => 'Keycloak IAM',
+                              DomainSystemKind.dataStore =>
+                                'MongoDB Partenaires',
+                              DomainSystemKind.messaging =>
+                                'Apache Kafka Event Bus',
                               DomainSystemKind.webFront => 'Portail Client Web',
                               DomainSystemKind.mobileApp =>
                                 'App Mobile Boutique',
@@ -2337,6 +2357,8 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                                 'Service Commandes',
                               DomainSystemKind.monolith =>
                                 'Cœur ERP Commandes',
+                              DomainSystemKind.worker =>
+                                'CLI Batch Réconciliation',
                             },
                           ),
                           validator: (value) => (value?.trim().length ?? 0) < 2
@@ -2354,9 +2376,14 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                           controller: code,
                           decoration: InputDecoration(
                             labelText: 'Code technique (kebab-case) *',
-                            hintText: selectedKind.isOpenSourceTool
-                                ? 'keycloak-iam'
-                                : 'order-api',
+                            hintText: switch (selectedKind) {
+                              DomainSystemKind.openSourceTool => 'keycloak-iam',
+                              DomainSystemKind.dataStore => 'mongodb-partners',
+                              DomainSystemKind.messaging => 'kafka-event-bus',
+                              DomainSystemKind.worker =>
+                                'cli-batch-reconciliation',
+                              _ => 'order-api',
+                            },
                           ),
                           validator: (value) =>
                               _validateCode(value, 'applicatif'),
@@ -2366,16 +2393,28 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                           key: const ValueKey('applicatif-vendor-field'),
                           controller: vendor,
                           decoration: InputDecoration(
-                            labelText: selectedKind.isExternal
-                                ? 'Fournisseur / Éditeur tiers'
-                                : (selectedKind.isOpenSourceTool
-                                      ? 'Projet / Communauté / Licence'
-                                      : 'Équipe / Éditeur responsable (optionnel)'),
-                            hintText: selectedKind.isExternal
-                                ? 'Stripe, SendGrid, SAP…'
-                                : (selectedKind.isOpenSourceTool
-                                      ? 'Apache 2.0, MIT…'
-                                      : 'Squad Commandes'),
+                            labelText: switch (selectedKind) {
+                              DomainSystemKind.externalApp =>
+                                'Fournisseur / Éditeur tiers',
+                              DomainSystemKind.openSourceTool =>
+                                'Projet / Communauté / Licence',
+                              DomainSystemKind.dataStore =>
+                                'Moteur / Hébergement / Licence',
+                              DomainSystemKind.messaging =>
+                                'Produit / Protocole / Licence',
+                              _ => 'Équipe / Éditeur responsable (optionnel)',
+                            },
+                            hintText: switch (selectedKind) {
+                              DomainSystemKind.externalApp =>
+                                'Stripe, SendGrid, SAP…',
+                              DomainSystemKind.openSourceTool =>
+                                'Apache 2.0, MIT…',
+                              DomainSystemKind.dataStore =>
+                                'MongoDB 7, PostgreSQL 16…',
+                              DomainSystemKind.messaging =>
+                                'Apache Kafka, RabbitMQ…',
+                              _ => 'Squad Commandes',
+                            },
                           ),
                         ),
                         if (!selectedKind.isOffTheShelf &&
@@ -2472,6 +2511,8 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                             ? null
                             : selectedStackId,
                         vendor: vendor.text.trim(),
+                        canvasX: existing?.canvasX,
+                        canvasY: existing?.canvasY,
                       ),
                     );
                   },

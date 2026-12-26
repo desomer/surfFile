@@ -1930,6 +1930,8 @@ class _AdrManagementViewState extends State<AdrManagementView> {
             adr.techStackId != null ||
             adr.buildLayers.isNotEmpty ||
             adr.allImpactedServiceIds.isNotEmpty ||
+            adr.linkedBoundedContextIds.isNotEmpty ||
+            adr.linkedCapabilityIds.isNotEmpty ||
             adr.linkedContractIds.isNotEmpty ||
             adr.linkedValueObjectIds.isNotEmpty ||
             adr.linkedUseCaseIds.isNotEmpty ||
@@ -1978,6 +1980,14 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                 if (adr.allImpactedServiceIds.isNotEmpty)
                   Text(
                     'Applicatifs : ${adr.allImpactedServiceIds.map((id) => domainCatalog.microservices.where((m) => m.id == id).firstOrNull?.name ?? id).join(', ')}',
+                  ),
+                if (adr.linkedBoundedContextIds.isNotEmpty)
+                  Text(
+                    'Bounded Contexts : ${adr.linkedBoundedContextIds.map((id) => domainCatalog.boundedContextById(id)?.name ?? id).join(', ')}',
+                  ),
+                if (adr.linkedCapabilityIds.isNotEmpty)
+                  Text(
+                    'Business Capabilities : ${adr.linkedCapabilityIds.map((id) => domainCatalog.enterpriseCapabilities.where((c) => c.id == id).firstOrNull?.name ?? id).join(', ')}',
                   ),
                 if (adr.linkedContractIds.isNotEmpty)
                   Text(
@@ -2326,6 +2336,8 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
   String? _techStackId;
   late Set<BuildTechStackSection> _selectedBuildLayers;
   late List<String> _selectedServiceIds;
+  late List<String> _selectedBoundedContextIds;
+  late List<String> _selectedCapabilityIds;
   late List<String> _selectedContractIds;
   late List<String> _selectedValueObjectIds;
   late List<String> _selectedUseCaseIds;
@@ -2414,6 +2426,12 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
     );
     _selectedServiceIds = List<String>.from(
       e?.linkedServiceIds ?? sup?.linkedServiceIds ?? const [],
+    );
+    _selectedBoundedContextIds = List<String>.from(
+      e?.linkedBoundedContextIds ?? sup?.linkedBoundedContextIds ?? const [],
+    );
+    _selectedCapabilityIds = List<String>.from(
+      e?.linkedCapabilityIds ?? sup?.linkedCapabilityIds ?? const [],
     );
     _selectedContractIds = List<String>.from(
       e?.linkedContractIds ?? sup?.linkedContractIds ?? const [],
@@ -2602,6 +2620,8 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
           ? <String>{...e?.supersedesIds ?? const [], sup.id}.toList()
           : (e?.supersedesIds ?? const <String>[]),
       linkedServiceIds: mergedServices,
+      linkedBoundedContextIds: _selectedBoundedContextIds,
+      linkedCapabilityIds: _selectedCapabilityIds,
       linkedContractIds: _selectedContractIds,
       linkedValueObjectIds: _selectedValueObjectIds,
       linkedUseCaseIds: _selectedUseCaseIds,
@@ -3620,7 +3640,25 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
     final targetDomains = _scope == AdrScope.domain && _domainId != null
         ? widget.domainCatalog.domains.where((d) => d.id == _domainId).toList()
         : widget.domainCatalog.domains;
+    final targetDomainIds = <String>{for (final d in targetDomains) d.id};
 
+    final boundedContexts = [
+      for (final bc in widget.domainCatalog.boundedContexts)
+        if (_scope == AdrScope.workspace || targetDomainIds.contains(bc.domainId))
+          bc,
+    ];
+    final capabilities = [
+      for (final cap in widget.domainCatalog.enterpriseCapabilities)
+        if (_scope == AdrScope.workspace ||
+            cap.linkedDomainIds.isEmpty ||
+            cap.linkedDomainIds.any(targetDomainIds.contains) ||
+            cap.linkedBoundedContextIds.any(
+              (id) => targetDomainIds.contains(
+                widget.domainCatalog.boundedContextById(id)?.domainId,
+              ),
+            ))
+          cap,
+    ];
     final contractEntries = [
       for (final d in targetDomains)
         if (d.contracts != null)
@@ -3645,7 +3683,9 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
           (label: '${saga.code} · ${saga.name}', id: saga.id),
     ];
 
-    if (contractEntries.isEmpty &&
+    if (boundedContexts.isEmpty &&
+        capabilities.isEmpty &&
+        contractEntries.isEmpty &&
         valueObjects.isEmpty &&
         useCases.isEmpty &&
         sagas.isEmpty) {
@@ -3655,11 +3695,71 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
       title: Text(
-        'Liaisons Design (Contrats, VO, Use Cases, Sagas)',
+        'Liaisons Urbanisme & Design (BC, Capabilities, Contrats, VO, UC, Sagas)',
         style: Theme.of(context).textTheme.titleSmall,
       ),
       childrenPadding: const EdgeInsets.only(top: 6, bottom: 8),
       children: [
+        if (boundedContexts.isNotEmpty) ...[
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Bounded Contexts',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final bc in boundedContexts)
+                FilterChip(
+                  key: ValueKey('adr-link-bc-${bc.id}'),
+                  label: Text('${bc.name} (${bc.code})'),
+                  selected: _selectedBoundedContextIds.contains(bc.id),
+                  onSelected: (sel) => setState(() {
+                    if (sel) {
+                      _selectedBoundedContextIds.add(bc.id);
+                    } else {
+                      _selectedBoundedContextIds.remove(bc.id);
+                    }
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (capabilities.isNotEmpty) ...[
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Business Capabilities',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final cap in capabilities)
+                FilterChip(
+                  key: ValueKey('adr-link-cap-${cap.id}'),
+                  label: Text('${cap.name} (${cap.code})'),
+                  selected: _selectedCapabilityIds.contains(cap.id),
+                  onSelected: (sel) => setState(() {
+                    if (sel) {
+                      _selectedCapabilityIds.add(cap.id);
+                    } else {
+                      _selectedCapabilityIds.remove(cap.id);
+                    }
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
         if (contractEntries.isNotEmpty) ...[
           const Align(
             alignment: Alignment.centerLeft,

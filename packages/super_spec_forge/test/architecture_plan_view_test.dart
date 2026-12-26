@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_spec_forge/ai/spec_ai_service.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/models/architecture_plan_graph.dart';
 import 'package:super_spec_forge/models/business_object_spec.dart';
@@ -12,6 +14,7 @@ import 'package:super_spec_forge/models/context_map_spec.dart';
 import 'package:super_spec_forge/models/domain_catalog.dart';
 import 'package:super_spec_forge/models/domain_contracts.dart';
 import 'package:super_spec_forge/models/spec_forge_project.dart';
+import 'package:super_spec_forge/models/spec_forge_stage.dart';
 import 'package:super_spec_forge/models/system_capability.dart';
 import 'package:super_spec_forge/models/usecase_orchestration_spec.dart';
 import 'package:super_spec_forge/services/domain_catalog_store.dart';
@@ -20,7 +23,9 @@ import 'package:super_spec_forge/services/spec_project_store.dart';
 import 'package:super_spec_forge/widgets/design/context_map/c4_model_tab.dart';
 import 'package:super_spec_forge/widgets/design/context_map/capability_map_tab.dart';
 import 'package:super_spec_forge/widgets/design/plan/architecture_plan_view.dart';
+import 'package:super_spec_forge/widgets/design/plan/plan_nested_canvas.dart';
 import 'package:super_spec_forge/widgets/design_links_view.dart';
+import 'package:super_spec_forge/widgets/spec_forge_tooltip.dart';
 
 class _MemProjectStore extends SpecProjectStore {
   _MemProjectStore() : super(Directory('mem_plan_proj'));
@@ -163,7 +168,7 @@ void main() {
       final planItem = urbanSection.items.firstWhere(
         (i) => i.id == 'architecture_plan',
       );
-      expect(planItem.label, 'Plan');
+      expect(planItem.label, 'Plan interactif du SI');
       expect(planItem.isComingSoon, isFalse);
     });
 
@@ -212,6 +217,7 @@ void main() {
             PlanGroupingMode.byCapability,
             PlanGroupingMode.byProduct,
             PlanGroupingMode.byDomain,
+            PlanGroupingMode.byApplication,
           ],
         );
         expect(
@@ -338,7 +344,13 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(find.text('160%'), findsOneWidget);
-        expect(find.text('POST /allocations'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(InkWell),
+            matching: find.text('POST /allocations'),
+          ),
+          findsOneWidget,
+        );
 
         // Réinitialisation à 100 %
         await tester.tap(find.byKey(const ValueKey('plan-zoom-reset-btn')));
@@ -1186,5 +1198,1476 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'ArchitecturePlanView active Auto-disposition dès l’affichage (acteurs au-dessus des capabilities) et permet de basculer',
+      (tester) async {
+        tester.view.physicalSize = const Size(1600, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final catalog = DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'dom_1', domainCode: 'orders', name: 'Orders'),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_orders',
+              domainId: 'dom_1',
+              serviceCode: 'orders-api',
+              name: 'Orders API',
+            ),
+          ],
+          enterpriseCapabilities: [
+            EnterpriseCapability(
+              id: 'cap_orders',
+              code: 'orders',
+              name: 'Commandes',
+              strategicType: CapabilityStrategicType.core,
+              linkedDomainIds: ['dom_1'],
+              linkedBoundedContextIds: ['bc_orders'],
+            ),
+          ],
+          boundedContexts: [
+            BoundedContext(
+              id: 'bc_orders',
+              domainId: 'dom_1',
+              code: 'orders',
+              name: 'Commandes',
+              systemIds: ['svc_orders'],
+              capabilityIds: ['cap_orders'],
+            ),
+          ],
+          c4Architecture: C4ArchitectureSpec(
+            actors: [
+              const C4Actor(
+                id: 'act_buyer',
+                name: 'Acheteur',
+                isExternal: true,
+              ),
+            ],
+            containers: [
+              const C4ContainerNode(
+                id: 'c4_orders',
+                name: 'Orders API',
+                linkedMicroserviceId: 'svc_orders',
+                boundedContextId: 'bc_orders',
+              ),
+            ],
+            relations: [
+              const C4Relation(
+                id: 'c4_rel_1',
+                sourceId: 'act_buyer',
+                targetId: 'c4_orders',
+                label: 'Passe commande',
+              ),
+            ],
+          ),
+        );
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(catalog);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: ArchitecturePlanView(controller: controller)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final toggleFinder = find.byKey(
+          const ValueKey('plan-auto-layout-toggle'),
+        );
+        expect(toggleFinder, findsOneWidget);
+        expect(tester.widget<FilterChip>(toggleFinder).selected, isTrue);
+
+        final actorFinder = find.byKey(
+          const ValueKey('plan-node-plan_actor_act_buyer'),
+        );
+        final capFinder = find.byKey(
+          const ValueKey('plan-node-plan_capmap_cap_cap_orders'),
+        );
+        expect(actorFinder, findsOneWidget);
+        expect(capFinder, findsOneWidget);
+
+        // En mode Auto-disposition (actif dès l'ouverture), l'acteur connecté est placé AU-DESSUS de la capability
+        expect(
+          tester.getTopLeft(actorFinder).dy,
+          lessThan(tester.getTopLeft(capFinder).dy),
+        );
+
+        // Désactiver Auto-disposition revient à la grille compacte (capability avant acteur sur la même ligne)
+        await tester.tap(toggleFinder);
+        await tester.pumpAndSettle();
+        expect(tester.widget<FilterChip>(toggleFinder).selected, isFalse);
+        expect(
+          tester.getTopLeft(actorFinder).dy,
+          closeTo(tester.getTopLeft(capFinder).dy, 1.0),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanNestedCanvas affiche des tooltips détaillés sur les boîtes (conteneur et feuilles) et sur les pastilles d’arêtes',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final catalog = DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_ref',
+              domainCode: 'referentiel',
+              name: 'Référentiel Clients & Partenaires',
+            ),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_ref',
+              domainId: 'dom_ref',
+              serviceCode: 'referentiel-api',
+              name: 'Referentiel Service',
+              kind: DomainSystemKind.microservice,
+            ),
+          ],
+          enterpriseCapabilities: [
+            EnterpriseCapability(
+              id: 'cap_identity',
+              code: 'identity-access',
+              name: 'Gestion des identités et accès fédérés',
+              description:
+                  'Centralise l’authentification SSO, les rôles et les habilitations.',
+              ownerTeam: 'Squad Identités & Sécurité',
+              strategicType: CapabilityStrategicType.supporting,
+              maturity: CapabilityMaturity.existing,
+              linkedDomainIds: ['dom_ref'],
+              linkedBoundedContextIds: ['bc_identity'],
+            ),
+          ],
+          boundedContexts: [
+            BoundedContext(
+              id: 'bc_identity',
+              domainId: 'dom_ref',
+              code: 'identity',
+              name: 'Identités & Accès',
+              ownerTeam: 'Squad Identités & Sécurité',
+              systemIds: ['svc_ref'],
+              capabilityIds: ['cap_identity'],
+            ),
+          ],
+          c4Architecture: C4ArchitectureSpec(
+            actors: [
+              const C4Actor(
+                id: 'act_api_consumer',
+                name: 'Consommateur d’API partenaires externes',
+                description: 'Système partenaire interrogeant les API REST.',
+                isExternal: true,
+              ),
+            ],
+            containers: [
+              const C4ContainerNode(
+                id: 'c4_ref',
+                name: 'Referentiel API',
+                linkedMicroserviceId: 'svc_ref',
+                boundedContextId: 'bc_identity',
+              ),
+            ],
+            relations: [
+              const C4Relation(
+                id: 'c4_rel_sync',
+                sourceId: 'act_api_consumer',
+                targetId: 'c4_ref',
+                label: 'Vérifie l’état de synchronisation des identités',
+                technology: 'HTTPS / REST',
+              ),
+            ],
+          ),
+        );
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(catalog);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: ArchitecturePlanView(controller: controller)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 0. Tooltip sur l'en-tête du conteneur racine Entreprise
+        final rootTooltipFinder = find.byKey(
+          const ValueKey('plan-node-tooltip-plan_enterprise_root'),
+        );
+        expect(rootTooltipFinder, findsOneWidget);
+        final rootTooltip = tester.widget<SpecForgeTooltip>(rootTooltipFinder);
+        expect(rootTooltip.title, 'Entreprise · Architecture SI');
+        expect(rootTooltip.message, contains('Entreprise'));
+        expect(rootTooltip.message, contains('Contenu :'));
+
+        // 1. Tooltip sur la boîte feuille acteur (sans bouton de drill-down)
+        final actorTooltipFinder = find.byKey(
+          const ValueKey('plan-node-tooltip-plan_actor_act_api_consumer'),
+        );
+        expect(actorTooltipFinder, findsOneWidget);
+        final actorTooltip = tester.widget<SpecForgeTooltip>(
+          actorTooltipFinder,
+        );
+        expect(actorTooltip.title, 'Consommateur d’API partenaires externes');
+        expect(actorTooltip.message, contains('Acteur C4'));
+        expect(
+          actorTooltip.message,
+          contains('Système partenaire interrogeant les API REST.'),
+        );
+
+        // 2. Tooltip sur la boîte feuille capability (avec bouton de drill-down séparé)
+        final capTooltipFinder = find.byKey(
+          const ValueKey('plan-node-tooltip-plan_capmap_cap_cap_identity'),
+        );
+        expect(capTooltipFinder, findsOneWidget);
+        final capTooltip = tester.widget<SpecForgeTooltip>(capTooltipFinder);
+        expect(capTooltip.title, 'Gestion des identités et accès fédérés');
+        expect(capTooltip.message, contains('Business Capability'));
+        expect(capTooltip.message, contains('Squad Identités & Sécurité'));
+        expect(capTooltip.message, contains('Contenu :'));
+        expect(
+          find.byKey(
+            const ValueKey('plan-drill-plan_capmap_cap_cap_identity'),
+          ),
+          findsOneWidget,
+        );
+
+        // 3. Tooltip sur la pastille d'arête (libellé tronqué rendu complet au survol)
+        final edgeTooltipFinder = find.byKey(
+          const ValueKey('plan-edge-tooltip-edge_c4_c4_rel_sync'),
+        );
+        expect(edgeTooltipFinder, findsOneWidget);
+        final edgeTooltip = tester.widget<SpecForgeTooltip>(edgeTooltipFinder);
+        expect(
+          edgeTooltip.title,
+          'Vérifie l’état de synchronisation des identités',
+        );
+        expect(edgeTooltip.message, contains('Flux C4'));
+        expect(edgeTooltip.message, contains('HTTPS / REST'));
+        expect(
+          edgeTooltip.message,
+          contains('Consommateur d’API partenaires externes →'),
+        );
+
+        // 4. Survol effectif d'une boîte feuille puis d'une pastille d'arête
+        final mouse = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+
+        await mouse.moveTo(tester.getCenter(capTooltipFinder));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(
+          find.byKey(const ValueKey('spec-forge-tooltip-card')),
+          findsOneWidget,
+        );
+
+        await mouse.moveTo(tester.getCenter(edgeTooltipFinder));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(
+          find.byKey(const ValueKey('spec-forge-tooltip-card')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanNestedCanvas applique le budget de boîtes, la carte +N autres et le basculement Tout afficher / Optimiser',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final root = PlanNode(
+          id: 'root',
+          kind: PlanNodeKind.enterprise,
+          title: 'Entreprise',
+          depth: 0,
+          children: [
+            for (var c = 0; c < 2; c++)
+              PlanNode(
+                id: 'cap_$c',
+                kind: PlanNodeKind.capability,
+                title: 'Capability $c',
+                depth: 1,
+                children: [
+                  for (var s = 0; s < 5; s++)
+                    PlanNode(
+                      id: 'sub_${c}_$s',
+                      kind: PlanNodeKind.subCapability,
+                      title: 'Sous-cap $c.$s',
+                      depth: 2,
+                    ),
+                ],
+              ),
+          ],
+        );
+        final graph = ArchitecturePlanGraph(root: root);
+        final transformCtrl = TransformationController();
+        addTearDown(transformCtrl.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PlanNestedCanvas(
+                graph: graph,
+                focusNode: root,
+                zoomDepth: PlanZoomDepth.l2BoundedContexts,
+                minZoomDepth: 1,
+                transformationController: transformCtrl,
+                selectedNodeId: null,
+                selectedEdgeId: null,
+                activeFlow: null,
+                showEdges: true,
+                autoLayout: false,
+                maxVisibleNodes: 9,
+                maxDirectChildren: 3,
+                onZoomDepthChanged: (_) {},
+                onSelectNode: (_) {},
+                onSelectEdge: (_) {},
+                onDrillDownNode: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Le bandeau de budget est affiché et cap_0 a tronqué ses 5 enfants à 3 + carte "+2 autres"
+        expect(
+          find.byKey(const ValueKey('plan-canvas-budget-banner')),
+          findsOneWidget,
+        );
+        expect(find.text('+2 autres'), findsOneWidget);
+        expect(find.text('Sous-cap 0.4'), findsNothing);
+        // cap_1 reste repliée par le budget global maxVisibleNodes = 9
+        expect(find.text('Sous-cap 1.0'), findsNothing);
+
+        // Cliquer sur "+2 autres" déplie les frères masqués de cap_0
+        await tester.tap(find.text('+2 autres'));
+        await tester.pumpAndSettle();
+        expect(find.text('Sous-cap 0.4'), findsOneWidget);
+
+        // Cliquer sur "Tout afficher" lève toutes les limites (cap_1 se déplie aussi)
+        await tester.tap(
+          find.byKey(const ValueKey('plan-canvas-toggle-limits-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Sous-cap 1.4'), findsOneWidget);
+        expect(find.text('Optimiser'), findsOneWidget);
+
+        // Revenir en mode optimisé réactive le budget
+        await tester.tap(
+          find.byKey(const ValueKey('plan-canvas-toggle-limits-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Sous-cap 1.4'), findsNothing);
+        expect(find.text('Tout afficher'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanNestedCanvas regroupe les arêtes parallèles en faisceau avec tooltip complet et menu de sélection',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final root = PlanNode(
+          id: 'root',
+          kind: PlanNodeKind.enterprise,
+          title: 'Entreprise',
+          depth: 0,
+          children: [
+            PlanNode(
+              id: 'cap_a',
+              kind: PlanNodeKind.capability,
+              title: 'Gestion du référentiel',
+              depth: 1,
+            ),
+            PlanNode(
+              id: 'cap_b',
+              kind: PlanNodeKind.capability,
+              title: 'Gestion des identités',
+              depth: 1,
+            ),
+          ],
+        );
+        final edges = <PlanEdge>[
+          const PlanEdge(
+            id: 'real_1',
+            sourceNodeId: 'cap_a',
+            targetNodeId: 'cap_b',
+            kind: PlanEdgeKind.realization,
+            label: 'Réalise · Convergence',
+            protocol: 'ArchiMate Realization',
+            isAsync: true,
+          ),
+          const PlanEdge(
+            id: 'real_2',
+            sourceNodeId: 'cap_a',
+            targetNodeId: 'cap_b',
+            kind: PlanEdgeKind.realization,
+            label: 'Réalise · Webhooks',
+            protocol: 'ArchiMate Realization',
+            isAsync: true,
+          ),
+          const PlanEdge(
+            id: 'real_3',
+            sourceNodeId: 'cap_a',
+            targetNodeId: 'cap_b',
+            kind: PlanEdgeKind.realization,
+            label: 'Réalise · Archivage',
+            protocol: 'ArchiMate Realization',
+            isAsync: true,
+          ),
+        ];
+        final graph = ArchitecturePlanGraph(root: root, edges: edges);
+        final transformCtrl = TransformationController();
+        addTearDown(transformCtrl.dispose);
+
+        PlanEdge? selectedEdge;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PlanNestedCanvas(
+                graph: graph,
+                focusNode: root,
+                zoomDepth: PlanZoomDepth.l1DomainsCapabilities,
+                minZoomDepth: 1,
+                transformationController: transformCtrl,
+                selectedNodeId: null,
+                selectedEdgeId: null,
+                activeFlow: null,
+                showEdges: true,
+                onZoomDepthChanged: (_) {},
+                onSelectNode: (_) {},
+                onSelectEdge: (e) => selectedEdge = e,
+                onDrillDownNode: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Les 3 arêtes parallèles sont fusionnées en une seule pastille « 3 Réalisations »
+        expect(find.text('3 Réalisations'), findsOneWidget);
+        expect(find.text('Réalise · Convergence'), findsNothing);
+
+        final bundleTooltip = tester.widget<SpecForgeTooltip>(
+          find.byKey(const ValueKey('plan-edge-tooltip-real_1')),
+        );
+        expect(bundleTooltip.title, '3 Réalisations');
+        expect(bundleTooltip.message, contains('Réalise · Convergence'));
+        expect(bundleTooltip.message, contains('Réalise · Webhooks'));
+        expect(bundleTooltip.message, contains('Réalise · Archivage'));
+
+        // Cliquer sur la pastille ouvre le menu de choix et permet de sélectionner une liaison précise
+        await tester.tap(find.text('3 Réalisations'));
+        await tester.pumpAndSettle();
+        expect(find.text('Réalise · Webhooks'), findsOneWidget);
+        await tester.tap(find.text('Réalise · Webhooks'));
+        await tester.pumpAndSettle();
+        expect(selectedEdge?.id, 'real_2');
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanNestedCanvas virtualise les cartes hors viewport (culling) et active le LOD allégé en fort dézoom',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(640, 480));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final root = PlanNode(
+          id: 'root',
+          kind: PlanNodeKind.enterprise,
+          title: 'Entreprise',
+          depth: 0,
+          children: [
+            for (var i = 0; i < 40; i++)
+              PlanNode(
+                id: 'node_$i',
+                kind: PlanNodeKind.capability,
+                title: 'Capability $i',
+                badges: const ['Core', 'Existante'],
+                depth: 1,
+              ),
+          ],
+        );
+        final graph = ArchitecturePlanGraph(
+          root: root,
+          edges: const [
+            PlanEdge(
+              id: 'e_0_1',
+              sourceNodeId: 'node_0',
+              targetNodeId: 'node_1',
+              kind: PlanEdgeKind.dddRelation,
+              label: 'OHS/PL · API',
+            ),
+          ],
+        );
+        final transformCtrl = TransformationController();
+        addTearDown(transformCtrl.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PlanNestedCanvas(
+                graph: graph,
+                focusNode: root,
+                zoomDepth: PlanZoomDepth.l1DomainsCapabilities,
+                minZoomDepth: 1,
+                transformationController: transformCtrl,
+                selectedNodeId: null,
+                selectedEdgeId: null,
+                activeFlow: null,
+                showEdges: true,
+                autoLayout: false,
+                maxDirectChildren: null,
+                onZoomDepthChanged: (_) {},
+                onSelectNode: (_) {},
+                onSelectEdge: (_) {},
+                onDrillDownNode: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Avec un petit viewport (640x480), les nœuds lointains en bas/droite sont cullés
+        expect(find.byKey(const ValueKey('plan-node-node_0')), findsOneWidget);
+        expect(find.byKey(const ValueKey('plan-node-node_39')), findsNothing);
+        expect(find.text('OHS/PL · API'), findsOneWidget);
+
+        // Fort dézoom (0.40 < 0.45) : passage en LOD allégé et masquage des pastilles d'arêtes
+        transformCtrl.value = Matrix4.diagonal3Values(0.40, 0.40, 0.40);
+        await tester.pumpAndSettle();
+        expect(find.text('OHS/PL · API'), findsNothing);
+        // En mode LOD, les cartes feuilles restent affichées et cliquables sans les badges détaillés
+        expect(find.byKey(const ValueKey('plan-node-node_0')), findsOneWidget);
+        expect(find.text('Core'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'ArchitecturePlanView expose Lenses, Outliner, Vue IA, Sans doublon, Centrage pivot et Exclusions',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1600, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitecturePlanView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Statistiques live, bouton Sans doublon, Lenses, Vue IA, Inventaire, Centrer/Chemin
+        expect(find.byKey(const ValueKey('plan-stats-badge')), findsOneWidget);
+        expect(find.byKey(const ValueKey('plan-dedup-toggle')), findsOneWidget);
+        expect(find.byKey(const ValueKey('plan-lenses-btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey('plan-nl-lens-btn')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('plan-outliner-toggle-btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('plan-focus-scope-btn')),
+          findsOneWidget,
+        );
+
+        // 1. Appliquer un Lens rapide (« Paysage applicatif »)
+        await tester.tap(find.byKey(const ValueKey('plan-lenses-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('plan-lens-app_landscape')));
+        await tester.pumpAndSettle();
+        expect(find.text('Budget API'), findsWidgets);
+
+        // 2. Ouvrir l'Outliner (Inventaire) et centrer sur Budget API
+        await tester.tap(
+          find.byKey(const ValueKey('plan-outliner-toggle-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-outliner-panel')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('plan-outliner-center-app:svc_budget_api')),
+        );
+        await tester.pumpAndSettle();
+
+        // Le bandeau contextuel actif affiche le pivot + rayon + sens
+        expect(
+          find.byKey(const ValueKey('plan-focus-curation-strip')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('plan-pivot-chip-app:svc_budget_api')),
+          findsOneWidget,
+        );
+
+        // 3. Ouvrir le dialogue Vue IA, saisir une requête et appliquer
+        await tester.tap(find.byKey(const ValueKey('plan-nl-lens-btn')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('plan-nl-query-field')),
+          'Par application sans doublon',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-nl-preview-box')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('plan-nl-apply-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('Budget API'), findsWidgets);
+
+        // 4. Tester le mode Exclure (Sauf…) dans le filtre Classification DDD
+        await tester.tap(find.byKey(const ValueKey('plan-strategic-filter')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Exclure (Sauf)'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plan-strategic-option-generic')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Sauf : Generic'), findsWidgets);
+        // Fermer le menu Classification DDD avant d'ouvrir Centrer / Chemin
+        await tester.tap(find.byKey(const ValueKey('plan-strategic-filter')));
+        await tester.pumpAndSettle();
+
+        // 5. Ouvrir le popover Centrer / Chemin (sans erreur RenderShrinkWrappingViewport)
+        await tester.tap(find.byKey(const ValueKey('plan-focus-scope-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-pivot-option-app:svc_budget_api')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('plan-pivot-option-app:svc_budget_api')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Chemin A → B'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-path-source-dropdown')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanNestedCanvas centre le graphe sur grand écran et reste librement déplaçable par drag-and-drop même dézoomé',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(2560, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitecturePlanView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final canvasFinder = find.byKey(const ValueKey('plan-nested-canvas'));
+        final capFinder = find.byKey(
+          const ValueKey('plan-node-plan_capmap_cap_cap_finops'),
+        );
+        expect(capFinder, findsOneWidget);
+
+        // Sur écran 2560px, le graphe n'est plus collé à gauche : il est centré dans le canevas
+        final canvasCenter = tester.getCenter(canvasFinder);
+        final capCenterInitial = tester.getCenter(capFinder);
+        expect(
+          (capCenterInitial.dx - canvasCenter.dx).abs(),
+          lessThan(180),
+        );
+
+        // Même après un fort dézoom (50 %), le drag-and-drop déplace librement le graphe vers la droite
+        for (var i = 0; i < 5; i++) {
+          await tester.tap(find.byKey(const ValueKey('plan-zoom-out-btn')));
+          await tester.pumpAndSettle();
+        }
+        final beforeDrag = tester.getCenter(capFinder);
+        await tester.drag(canvasFinder, const Offset(320, 140));
+        await tester.pumpAndSettle();
+        final afterDrag = tester.getCenter(capFinder);
+        expect(afterDrag.dx - beforeDrag.dx, greaterThan(250));
+        expect(afterDrag.dy - beforeDrag.dy, greaterThan(100));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Dialogue Vue IA exécute LLM + Tools, affiche les traces d’outils et applique la vue proposée',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1600, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final fakeAi = _FakePlanViewAiService([
+          [
+            GeminiStreamEvent(
+              deltaText: '',
+              accumulatedText: '',
+              usedContextCache: false,
+              isDone: true,
+              functionCalls: [
+                VibeToolCall(
+                  id: 'c1',
+                  name: 'apply_architecture_plan_view',
+                  arguments: const <String, Object?>{
+                    'groupingMode': 'byApplication',
+                    'zoomDepth': 'L3',
+                    'pivots': <String>['Budget API'],
+                    'neighborhoodHops': 1,
+                    'deduplicate': true,
+                    'explanation': 'Centré autour de Budget API sans doublon',
+                  },
+                ),
+              ],
+            ),
+          ],
+          const [
+            GeminiStreamEvent(
+              deltaText:
+                  '{"message": "J’ai centré le graphe sur Budget API sans doublon."}',
+              accumulatedText:
+                  '{"message": "J’ai centré le graphe sur Budget API sans doublon."}',
+              usedContextCache: false,
+              isDone: true,
+            ),
+          ],
+        ]);
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+          aiService: fakeAi,
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitecturePlanView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('plan-nl-lens-btn')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey('plan-nl-query-field')),
+          'Quel est l’impact si Budget API tombe ?',
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('plan-nl-ask-ai-btn')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('plan-nl-ai-traces-box')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('plan-nl-ai-response-box')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Budget API sans doublon'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('plan-nl-apply-btn')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('plan-pivot-chip-app:svc_budget_api')),
+          findsOneWidget,
+        );
+
+        // Historique ← Précédent / Suivant →
+        await tester.tap(find.byKey(const ValueKey('plan-history-back-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-pivot-chip-app:svc_budget_api')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const ValueKey('plan-history-forward-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-pivot-chip-app:svc_budget_api')),
+          findsOneWidget,
+        );
+
+        // Ajuster à l'écran (Fit)
+        await tester.tap(find.byKey(const ValueKey('plan-zoom-fit-btn')));
+        await tester.pumpAndSettle();
+
+        // Mode de coloration Heatmap + légende
+        await tester.tap(find.byKey(const ValueKey('plan-more-filters-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('plan-color-mode-dropdown')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Couleur : Heatmap Couplage').last);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('plan-color-legend')), findsOneWidget);
+
+        // Dialogue d'export Mermaid / PNG
+        await tester.tap(find.byKey(const ValueKey('plan-export-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-export-mermaid-preview')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('plan-export-copy-mermaid-btn')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Fermer'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanNestedCanvas gère les 3 modes d’affichage des liens au survol (origine, destination, les deux)',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final srcNode = PlanNode(
+          id: 'app_src',
+          kind: PlanNodeKind.application,
+          title: 'App Origine',
+          depth: 1,
+          canonicalEntityKey: 'app:src',
+        );
+        final dstNode = PlanNode(
+          id: 'app_dst',
+          kind: PlanNodeKind.application,
+          title: 'App Destination',
+          depth: 1,
+          canonicalEntityKey: 'app:dst',
+        );
+        final root = PlanNode(
+          id: 'root',
+          kind: PlanNodeKind.enterprise,
+          title: 'Entreprise',
+          depth: 0,
+          children: [srcNode, dstNode],
+        );
+        final graph = ArchitecturePlanGraph(
+          root: root,
+          edges: const [
+            PlanEdge(
+              id: 'edge_src_dst',
+              sourceNodeId: 'app_src',
+              targetNodeId: 'app_dst',
+              kind: PlanEdgeKind.c4Flow,
+              label: 'POST /sync',
+            ),
+          ],
+        );
+        final transformCtrl = TransformationController();
+        addTearDown(transformCtrl.dispose);
+
+        Future<void> pumpMode(PlanEdgeHoverVisibility mode) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: PlanNestedCanvas(
+                  graph: graph,
+                  focusNode: root,
+                  zoomDepth: PlanZoomDepth.l3Applications,
+                  minZoomDepth: 1,
+                  transformationController: transformCtrl,
+                  selectedNodeId: null,
+                  selectedEdgeId: null,
+                  activeFlow: null,
+                  showEdges: true,
+                  autoLayout: false,
+                  edgeHoverVisibility: mode,
+                  onZoomDepthChanged: (_) {},
+                  onSelectNode: (_) {},
+                  onSelectEdge: (_) {},
+                  onDrillDownNode: (_) {},
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        final edgeFinder = find.byKey(const ValueKey('plan-edge-edge_src_dst'));
+        final srcFinder = find.byKey(const ValueKey('plan-node-app_src'));
+        final dstFinder = find.byKey(const ValueKey('plan-node-app_dst'));
+
+        final mouse = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await mouse.addPointer(location: const Offset(4, 4));
+        addTearDown(mouse.removePointer);
+
+        // 1. Mode Survol origine →
+        await pumpMode(PlanEdgeHoverVisibility.onHoverSource);
+        expect(find.byKey(const ValueKey('plan-edge-hover-hint')), findsOneWidget);
+        expect(edgeFinder, findsNothing);
+
+        await mouse.moveTo(tester.getCenter(srcFinder));
+        await tester.pump();
+        expect(edgeFinder, findsOneWidget);
+
+        await mouse.moveTo(tester.getCenter(dstFinder));
+        await tester.pump();
+        expect(edgeFinder, findsNothing);
+
+        // 2. Mode Survol destination ←
+        await pumpMode(PlanEdgeHoverVisibility.onHoverTarget);
+        await mouse.moveTo(const Offset(4, 4));
+        await tester.pump();
+        expect(edgeFinder, findsNothing);
+
+        await mouse.moveTo(tester.getCenter(srcFinder));
+        await tester.pump();
+        expect(edgeFinder, findsNothing);
+
+        await mouse.moveTo(tester.getCenter(dstFinder));
+        await tester.pump();
+        expect(edgeFinder, findsOneWidget);
+
+        // 3. Mode Survol origine & destination ↔
+        await pumpMode(PlanEdgeHoverVisibility.onHoverBoth);
+        await mouse.moveTo(const Offset(4, 4));
+        await tester.pump();
+        expect(edgeFinder, findsNothing);
+
+        await mouse.moveTo(tester.getCenter(srcFinder));
+        await tester.pump();
+        expect(edgeFinder, findsOneWidget);
+
+        await mouse.moveTo(tester.getCenter(dstFinder));
+        await tester.pump();
+        expect(edgeFinder, findsOneWidget);
+
+        // Aller-retour JSON
+        const f = ArchitecturePlanFilter(
+          edgeHoverVisibility: PlanEdgeHoverVisibility.onHoverTarget,
+        );
+        expect(ArchitecturePlanFilter.fromJson(f.toJson()), f);
+      },
+    );
+
+    testWidgets(
+      'PlanNestedCanvas adapte la largeur des cartes feuilles selon PlanCardSizeMode (Compact, Confort, Large, Auto)',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final shortNode = PlanNode(
+          id: 'dom_short',
+          kind: PlanNodeKind.domain,
+          title: 'CRM',
+          subtitle: '1 BC',
+          depth: 1,
+        );
+        final longNode = PlanNode(
+          id: 'dom_long',
+          kind: PlanNodeKind.domain,
+          title: 'Gestion et Orchestration Complète des Commandes Entreprise',
+          subtitle: '5 BC · 14 app. · 237 modèles',
+          depth: 1,
+          isProjectImpacted: true,
+        );
+        final root = PlanNode(
+          id: 'root',
+          kind: PlanNodeKind.enterprise,
+          title: 'Entreprise',
+          depth: 0,
+          children: [shortNode, longNode],
+        );
+        final graph = ArchitecturePlanGraph(root: root);
+        final transformCtrl = TransformationController();
+        addTearDown(transformCtrl.dispose);
+
+        Future<void> pumpSize(PlanCardSizeMode mode) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: PlanNestedCanvas(
+                  graph: graph,
+                  focusNode: root,
+                  zoomDepth: PlanZoomDepth.l1DomainsCapabilities,
+                  minZoomDepth: 1,
+                  transformationController: transformCtrl,
+                  selectedNodeId: null,
+                  selectedEdgeId: null,
+                  activeFlow: null,
+                  showEdges: false,
+                  autoLayout: false,
+                  cardSizeMode: mode,
+                  onZoomDepthChanged: (_) {},
+                  onSelectNode: (_) {},
+                  onSelectEdge: (_) {},
+                  onDrillDownNode: (_) {},
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        final shortFinder = find.byKey(const ValueKey('plan-node-dom_short'));
+        final longFinder = find.byKey(const ValueKey('plan-node-dom_long'));
+
+        await pumpSize(PlanCardSizeMode.compact);
+        expect(tester.getSize(longFinder).width, closeTo(248.0, 1.0));
+
+        await pumpSize(PlanCardSizeMode.comfortable);
+        expect(tester.getSize(longFinder).width, closeTo(320.0, 1.0));
+
+        await pumpSize(PlanCardSizeMode.wide);
+        expect(tester.getSize(longFinder).width, closeTo(400.0, 1.0));
+
+        await pumpSize(PlanCardSizeMode.autoFit);
+        expect(
+          tester.getSize(longFinder).width,
+          greaterThan(tester.getSize(shortFinder).width),
+        );
+        expect(tester.getSize(longFinder).width, greaterThanOrEqualTo(400.0));
+        expect(tester.takeException(), isNull);
+
+        const f = ArchitecturePlanFilter(
+          cardSizeMode: PlanCardSizeMode.autoFit,
+        );
+        expect(ArchitecturePlanFilter.fromJson(f.toJson()), f);
+      },
+    );
+
+    testWidgets(
+      'PlanNestedCanvas place les tooltips du côté opposé aux liens en mode survol (évite de recouvrir les flux)',
+      (WidgetTester tester) async {
+        // 1. Vérification unitaire de computePlanTooltipPlacement
+        const box = Rect.fromLTWH(100, 200, 320, 100);
+        final linksBelow = computePlanTooltipPlacement(
+          boxRect: box,
+          linkPoints: const [Offset(260, 420), Offset(280, 360)],
+          currentScale: 1.0,
+        );
+        expect(linksBelow.preferBelow, isFalse);
+        expect(linksBelow.verticalOffset, greaterThan(50.0));
+        expect(linksBelow.waitDuration, const Duration(milliseconds: 650));
+
+        final linksAbove = computePlanTooltipPlacement(
+          boxRect: box,
+          linkPoints: const [Offset(260, 60), Offset(280, 120)],
+          currentScale: 1.0,
+        );
+        expect(linksAbove.preferBelow, isTrue);
+
+        // 2. Vérification intégrée sur PlanNestedCanvas avec disposition verticale (autoLayout: true)
+        await tester.binding.setSurfaceSize(const Size(1200, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final topApp = PlanNode(
+          id: 'app_top',
+          kind: PlanNodeKind.application,
+          title: 'App Amont',
+          depth: 1,
+          canonicalEntityKey: 'app:top',
+        );
+        final bottomApp = PlanNode(
+          id: 'app_bottom',
+          kind: PlanNodeKind.application,
+          title: 'App Aval',
+          depth: 1,
+          canonicalEntityKey: 'app:bottom',
+        );
+        final root = PlanNode(
+          id: 'root',
+          kind: PlanNodeKind.enterprise,
+          title: 'Entreprise',
+          depth: 0,
+          children: [topApp, bottomApp],
+        );
+        final graph = ArchitecturePlanGraph(
+          root: root,
+          edges: const [
+            PlanEdge(
+              id: 'edge_tb',
+              sourceNodeId: 'app_top',
+              targetNodeId: 'app_bottom',
+              kind: PlanEdgeKind.c4Flow,
+              label: 'Appelle',
+            ),
+          ],
+        );
+        final transformCtrl = TransformationController();
+        addTearDown(transformCtrl.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PlanNestedCanvas(
+                graph: graph,
+                focusNode: root,
+                zoomDepth: PlanZoomDepth.l3Applications,
+                minZoomDepth: 1,
+                transformationController: transformCtrl,
+                selectedNodeId: null,
+                selectedEdgeId: null,
+                activeFlow: null,
+                showEdges: true,
+                autoLayout: true,
+                edgeHoverVisibility: PlanEdgeHoverVisibility.onHoverBoth,
+                onZoomDepthChanged: (_) {},
+                onSelectNode: (_) {},
+                onSelectEdge: (_) {},
+                onDrillDownNode: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final topTooltip = tester.widget<SpecForgeTooltip>(
+          find.byKey(const ValueKey('plan-node-tooltip-app_top')),
+        );
+        final bottomTooltip = tester.widget<SpecForgeTooltip>(
+          find.byKey(const ValueKey('plan-node-tooltip-app_bottom')),
+        );
+        // App Amont est au-dessus (flux vers le bas) -> tooltip au-dessus ;
+        // App Aval est en dessous (flux venant du haut) -> tooltip en dessous.
+        expect(topTooltip.preferBelow, isFalse);
+        expect(bottomTooltip.preferBelow, isTrue);
+        expect(topTooltip.waitDuration, const Duration(milliseconds: 650));
+        expect(bottomTooltip.waitDuration, const Duration(milliseconds: 650));
+      },
+    );
+
+    testWidgets(
+      'ArchitecturePlanView gère Layout IA (couloirs + orientation), déplacement manuel des boîtes et réinitialisation',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1600, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final fakeAi = _FakePlanViewAiService([
+          [
+            GeminiStreamEvent(
+              deltaText: '',
+              accumulatedText: '',
+              usedContextCache: false,
+              isDone: true,
+              functionCalls: [
+                VibeToolCall(
+                  id: 'c_layout',
+                  name: 'propose_plan_layout',
+                  arguments: const <String, Object?>{
+                    'orientation': 'leftToRight',
+                    'lanes': <Map<String, Object?>>[
+                      <String, Object?>{
+                        'title': 'Pilotage FinOps',
+                        'entities': <String>['Pilotage FinOps'],
+                      },
+                    ],
+                    'explanation': 'Couloir dédié Pilotage FinOps',
+                  },
+                ),
+              ],
+            ),
+          ],
+          const [
+            GeminiStreamEvent(
+              deltaText: '{"message": "Mise en page optimisée en couloirs."}',
+              accumulatedText:
+                  '{"message": "Mise en page optimisée en couloirs."}',
+              usedContextCache: false,
+              isDone: true,
+            ),
+          ],
+        ]);
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+          aiService: fakeAi,
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitecturePlanView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Bascule orientation Haut → Bas / Gauche → Droite
+        await tester.tap(
+          find.byKey(const ValueKey('plan-orientation-toggle-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Gauche → Droite'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('plan-reset-layout-btn')),
+          findsOneWidget,
+        );
+
+        // 2. Bouton Layout IA (auto-submit LLM + propose_plan_layout)
+        await tester.tap(find.byKey(const ValueKey('plan-ai-layout-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('plan-nl-apply-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-lane-backdrop-Pilotage FinOps')),
+          findsOneWidget,
+        );
+
+        // 3. Mode Déplacer boîtes + drag-and-drop d'une boîte
+        await tester.tap(find.byKey(const ValueKey('plan-move-boxes-toggle')));
+        await tester.pumpAndSettle();
+        final capFinder = find.byKey(
+          const ValueKey('plan-node-plan_capmap_cap_cap_finops'),
+        );
+        final beforePos = tester.getCenter(capFinder);
+        await tester.drag(capFinder, const Offset(120, 60));
+        await tester.pumpAndSettle();
+        final afterPos = tester.getCenter(capFinder);
+        expect((afterPos.dx - beforePos.dx).abs(), greaterThan(50));
+
+        // 4. Réinitialiser le layout
+        await tester.tap(find.byKey(const ValueKey('plan-reset-layout-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-lane-backdrop-Pilotage FinOps')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanNestedCanvas gère les 4 styles de courbe (Cubique, Arc, Orthogonal, Droit), la tension et la poignée déplaçable',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final srcNode = PlanNode(
+          id: 'app_src',
+          kind: PlanNodeKind.application,
+          title: 'App A',
+          depth: 1,
+          canonicalEntityKey: 'app:a',
+        );
+        final dstNode = PlanNode(
+          id: 'app_dst',
+          kind: PlanNodeKind.application,
+          title: 'App B',
+          depth: 1,
+          canonicalEntityKey: 'app:b',
+        );
+        final root = PlanNode(
+          id: 'root',
+          kind: PlanNodeKind.enterprise,
+          title: 'Entreprise',
+          depth: 0,
+          children: [srcNode, dstNode],
+        );
+        final graph = ArchitecturePlanGraph(
+          root: root,
+          edges: const [
+            PlanEdge(
+              id: 'edge_ab',
+              sourceNodeId: 'app_src',
+              targetNodeId: 'app_dst',
+              kind: PlanEdgeKind.c4Flow,
+              label: 'GET /items',
+            ),
+          ],
+        );
+        final transformCtrl = TransformationController();
+        addTearDown(transformCtrl.dispose);
+
+        var plan = PlanLayoutPlan.empty;
+        String? resetKey;
+
+        Future<void> pumpPlan(PlanLayoutPlan nextPlan) async {
+          plan = nextPlan;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: PlanNestedCanvas(
+                  graph: graph,
+                  focusNode: root,
+                  zoomDepth: PlanZoomDepth.l3Applications,
+                  minZoomDepth: 1,
+                  transformationController: transformCtrl,
+                  selectedNodeId: null,
+                  selectedEdgeId: 'edge_ab',
+                  activeFlow: null,
+                  showEdges: true,
+                  autoLayout: false,
+                  layoutPlan: plan,
+                  onZoomDepthChanged: (_) {},
+                  onSelectNode: (_) {},
+                  onSelectEdge: (_) {},
+                  onDrillDownNode: (_) {},
+                  onEdgeHandleDragged: (key, delta) {
+                    final prev =
+                        plan.manualEdgeHandles[key] ??
+                        const PlanLayoutOffset(0, 0);
+                    plan = plan.copyWith(
+                      manualEdgeHandles: {
+                        ...plan.manualEdgeHandles,
+                        key: PlanLayoutOffset(
+                          prev.dx + delta.dx,
+                          prev.dy + delta.dy,
+                        ),
+                      },
+                    );
+                  },
+                  onEdgeHandleReset: (key) => resetKey = key,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        // Tous les 4 styles de courbe + tension rendent proprement
+        for (final style in PlanEdgeCurveStyle.values) {
+          await pumpPlan(
+            PlanLayoutPlan(edgeCurveStyle: style, edgeCurvature: 1.5),
+          );
+          expect(
+            find.byKey(const ValueKey('plan-edge-handle-edge_ab')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        }
+
+        // Drag sur la poignée met à jour manualEdgeHandles
+        await pumpPlan(PlanLayoutPlan.empty);
+        final handleFinder = find.byKey(
+          const ValueKey('plan-edge-handle-edge_ab'),
+        );
+        await tester.drag(handleFinder, const Offset(0, -60));
+        await tester.pumpAndSettle();
+        expect(plan.manualEdgeHandles['edge_ab'], isNotNull);
+        expect(plan.manualEdgeHandles['edge_ab']!.dy, lessThan(-20));
+
+        // Double-clic sur la poignée déclenche la réinitialisation
+        await tester.tap(handleFinder);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(handleFinder);
+        await tester.pumpAndSettle();
+        expect(resetKey, 'edge_ab');
+
+        // Aller-retour JSON complet
+        final rt = PlanLayoutPlan.fromJson(plan.toJson());
+        expect(rt, plan);
+
+        // Mode Épuré (edgeLabelsOnHoverOnly) + Rail Hub Transverse (plan-hub-rail-...)
+        await pumpPlan(
+          PlanLayoutPlan(
+            hubRailEntityKeys: const {'app:b'},
+            edgeCurveStyle: PlanEdgeCurveStyle.orthogonal,
+            edgeLabelsOnHoverOnly: true,
+          ),
+        );
+        expect(
+          find.byKey(const ValueKey('plan-hub-rail-app_dst')),
+          findsOneWidget,
+        );
+        expect(find.text('Rail Bas · Bus'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Rail Hub vertical sur le bord Gauche (avec texte pivoté via RotatedBox)
+        await pumpPlan(
+          PlanLayoutPlan.empty
+              .withHubRailSide('app:b', PlanHubRailSide.left)
+              .copyWith(edgeCurveStyle: PlanEdgeCurveStyle.orthogonal),
+        );
+        expect(
+          find.byKey(const ValueKey('plan-hub-rail-app_dst')),
+          findsOneWidget,
+        );
+        expect(find.text('Rail Gauche'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
+}
+
+class _FakePlanViewAiService implements SpecAiService {
+  _FakePlanViewAiService(this._rounds);
+
+  final List<List<GeminiStreamEvent>> _rounds;
+  int _idx = 0;
+
+  @override
+  Stream<GeminiStreamEvent> streamTurn({
+    required SpecForgeStage stage,
+    required String prompt,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    List<Map<String, Object?>>? conversationContents,
+    bool enforceJsonResponse = true,
+    String? systemInstructionOverride,
+    String? staticGuideOverride,
+  }) async* {
+    final events = _idx < _rounds.length ? _rounds[_idx++] : const [];
+    for (final ev in events) {
+      yield ev;
+    }
+  }
+
+  @override
+  Future<void> warmUp(
+    SpecForgeStage stage, {
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+  }) async {}
 }

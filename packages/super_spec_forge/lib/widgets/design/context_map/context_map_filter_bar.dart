@@ -1,274 +1,25 @@
-/// Barre de filtres globale transverse de l'atelier « Urbanisme & Cartographie SI »
+/// Barre de filtres globale transverse de l'atelier « Urbanisation & Context Map »
 /// placée au-dessus du stepper 5 étapes afin de filtrer uniformément
 /// Capability Map, Bounded Contexts, Context Map, Applicatifs et Modèle C4
 /// ([ContextMapFilterState], [ContextMapFilterBar]).
 library;
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/c4_architecture_spec.dart';
 import '../../../models/context_map_spec.dart';
+import '../../../models/context_map_view_profile.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
 import '../../../services/context_map_moderation_tracker.dart';
 import '../../spec_forge_prism_scope.dart';
+import '../applicatif_card.dart' show iconForApplicatifKind;
 
-/// État immuable des filtres transverses de l'atelier Urbanisme & Cartographie SI.
-@immutable
-class ContextMapFilterState {
-  /// Crée un état de filtres.
-  const ContextMapFilterState({
-    this.searchQuery = '',
-    this.domainId,
-    this.boundedContextId,
-    this.strategicType,
-    this.ownerTeam,
-    this.maturity,
-    this.relationType,
-    this.dependencyMode,
-    this.criticality,
-    this.systemKind,
-    this.c4ContainerKind,
-    this.unlinkedOnly = false,
-    this.onlyPendingModeration = false,
-  });
-
-  /// État sans aucun filtre actif.
-  static const ContextMapFilterState empty = ContextMapFilterState();
-
-  /// Requête de recherche libre (nom, code, équipe, technologie, description).
-  final String searchQuery;
-
-  /// Identifiant du domaine applicatif filtré.
-  final String? domainId;
-
-  /// Identifiant du Bounded Context filtré.
-  final String? boundedContextId;
-
-  /// Classification stratégique DDD (`Core`, `Supporting`, `Generic`).
-  final CapabilityStrategicType? strategicType;
-
-  /// Équipe responsable (`ownerTeam`).
-  final String? ownerTeam;
-
-  /// Maturité / cycle de vie (`Cible`, `Existante`, `En évolution`, `À décommissionner`).
-  final CapabilityMaturity? maturity;
-
-  /// Pattern stratégique DDD de relation (`OHS/PL`, `ACL`, `CS`, `SK`…).
-  final DddRelationType? relationType;
-
-  /// Mode d'échange technique (`API Synchrone`, `Événement Asynchrone`, `DB`…).
-  final ContextDependencyMode? dependencyMode;
-
-  /// Criticité opérationnelle d'une relation ou dépendance.
-  final ContextDependencyCriticality? criticality;
-
-  /// Catégorie d'urbanisme d'un applicatif (`Front Web`, `BFF`, `Service`…).
-  final DomainSystemKind? systemKind;
-
-  /// Catégorie technique d'un conteneur C4 (`Web`, `API`, `DB`, `Broker`…).
-  final C4ContainerKind? c4ContainerKind;
-
-  /// N'affiche que les éléments non rattachés / orphelins selon l'étape.
-  final bool unlinkedOnly;
-
-  /// N'affiche que les éléments ajoutés ou modifiés (IA / Reverse Spec /
-  /// Reverse Design) en attente de validation (`pendingReview`).
-  final bool onlyPendingModeration;
-
-  /// Vrai si une recherche textuelle non vide est saisie.
-  bool get hasSearch => searchQuery.trim().isNotEmpty;
-
-  /// Vrai si au moins un filtre avancé (2e ligne) est actif.
-  bool get hasAdvancedFilter => advancedActiveCount > 0;
-
-  /// Nombre de filtres avancés actuellement actifs.
-  int get advancedActiveCount =>
-      (maturity != null ? 1 : 0) +
-      (relationType != null ? 1 : 0) +
-      (dependencyMode != null ? 1 : 0) +
-      (criticality != null ? 1 : 0) +
-      (systemKind != null ? 1 : 0) +
-      (c4ContainerKind != null ? 1 : 0) +
-      (unlinkedOnly ? 1 : 0);
-
-  /// Nombre total de filtres actuellement actifs (principaux + avancés).
-  int get activeCount =>
-      (hasSearch ? 1 : 0) +
-      (domainId != null && domainId!.isNotEmpty ? 1 : 0) +
-      (boundedContextId != null && boundedContextId!.isNotEmpty ? 1 : 0) +
-      (strategicType != null ? 1 : 0) +
-      (ownerTeam != null && ownerTeam!.isNotEmpty ? 1 : 0) +
-      (onlyPendingModeration ? 1 : 0) +
-      advancedActiveCount;
-
-  /// Vrai si au moins un filtre est actif.
-  bool get hasAnyFilter => activeCount > 0;
-
-  /// Vrai si un filtre structurel portant sur les Bounded Contexts est actif.
-  bool get hasBoundedContextScopeFilter =>
-      (domainId != null && domainId!.isNotEmpty) ||
-      (boundedContextId != null && boundedContextId!.isNotEmpty) ||
-      strategicType != null ||
-      (ownerTeam != null && ownerTeam!.isNotEmpty);
-
-  /// Extrait la liste triée des équipes (`ownerTeam`) distinctes du [catalog].
-  static List<String> availableOwnerTeams(DomainCatalog catalog) {
-    final byFold = <String, String>{};
-    void collect(String raw) {
-      final trimmed = raw.trim();
-      if (trimmed.isEmpty) return;
-      byFold.putIfAbsent(trimmed.toLowerCase(), () => trimmed);
-    }
-
-    for (final cap in catalog.enterpriseCapabilities) {
-      collect(cap.ownerTeam);
-    }
-    for (final bc in catalog.boundedContexts) {
-      collect(bc.ownerTeam);
-    }
-    for (final fn in catalog.businessFunctions) {
-      collect(fn.ownerTeam);
-    }
-    for (final vs in catalog.valueStreams) {
-      collect(vs.ownerTeam);
-    }
-    for (final proc in catalog.businessProcesses) {
-      collect(proc.ownerTeam);
-    }
-    final list = byFold.values.toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    return list;
-  }
-
-  /// Retourne une copie cohérente vis-à-vis des entités présentes dans [catalog].
-  ContextMapFilterState sanitizedFor(DomainCatalog catalog) {
-    final validDomainId =
-        domainId != null && catalog.domains.any((d) => d.id == domainId)
-        ? domainId
-        : null;
-    final validBcId =
-        boundedContextId != null &&
-            catalog.boundedContexts.any(
-              (bc) =>
-                  bc.id == boundedContextId &&
-                  (validDomainId == null || bc.domainId == validDomainId),
-            )
-        ? boundedContextId
-        : null;
-    final teams = availableOwnerTeams(catalog);
-    final validTeam =
-        ownerTeam != null &&
-            teams.any(
-              (t) => t.toLowerCase() == ownerTeam!.trim().toLowerCase(),
-            )
-        ? teams.firstWhere(
-            (t) => t.toLowerCase() == ownerTeam!.trim().toLowerCase(),
-          )
-        : null;
-    if (validDomainId == domainId &&
-        validBcId == boundedContextId &&
-        validTeam == ownerTeam) {
-      return this;
-    }
-    return copyWith(
-      domainId: validDomainId,
-      clearDomainId: validDomainId == null,
-      boundedContextId: validBcId,
-      clearBoundedContextId: validBcId == null,
-      ownerTeam: validTeam,
-      clearOwnerTeam: validTeam == null,
-    );
-  }
-
-  /// Retourne une copie modifiée de l'état des filtres.
-  ContextMapFilterState copyWith({
-    String? searchQuery,
-    String? domainId,
-    bool clearDomainId = false,
-    String? boundedContextId,
-    bool clearBoundedContextId = false,
-    CapabilityStrategicType? strategicType,
-    bool clearStrategicType = false,
-    String? ownerTeam,
-    bool clearOwnerTeam = false,
-    CapabilityMaturity? maturity,
-    bool clearMaturity = false,
-    DddRelationType? relationType,
-    bool clearRelationType = false,
-    ContextDependencyMode? dependencyMode,
-    bool clearDependencyMode = false,
-    ContextDependencyCriticality? criticality,
-    bool clearCriticality = false,
-    DomainSystemKind? systemKind,
-    bool clearSystemKind = false,
-    C4ContainerKind? c4ContainerKind,
-    bool clearC4ContainerKind = false,
-    bool? unlinkedOnly,
-    bool? onlyPendingModeration,
-  }) => ContextMapFilterState(
-    searchQuery: searchQuery ?? this.searchQuery,
-    domainId: clearDomainId ? null : (domainId ?? this.domainId),
-    boundedContextId: clearBoundedContextId
-        ? null
-        : (boundedContextId ?? this.boundedContextId),
-    strategicType: clearStrategicType
-        ? null
-        : (strategicType ?? this.strategicType),
-    ownerTeam: clearOwnerTeam ? null : (ownerTeam ?? this.ownerTeam),
-    maturity: clearMaturity ? null : (maturity ?? this.maturity),
-    relationType: clearRelationType
-        ? null
-        : (relationType ?? this.relationType),
-    dependencyMode: clearDependencyMode
-        ? null
-        : (dependencyMode ?? this.dependencyMode),
-    criticality: clearCriticality ? null : (criticality ?? this.criticality),
-    systemKind: clearSystemKind ? null : (systemKind ?? this.systemKind),
-    c4ContainerKind: clearC4ContainerKind
-        ? null
-        : (c4ContainerKind ?? this.c4ContainerKind),
-    unlinkedOnly: unlinkedOnly ?? this.unlinkedOnly,
-    onlyPendingModeration:
-        onlyPendingModeration ?? this.onlyPendingModeration,
-  );
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ContextMapFilterState &&
-          other.searchQuery == searchQuery &&
-          other.domainId == domainId &&
-          other.boundedContextId == boundedContextId &&
-          other.strategicType == strategicType &&
-          other.ownerTeam == ownerTeam &&
-          other.maturity == maturity &&
-          other.relationType == relationType &&
-          other.dependencyMode == dependencyMode &&
-          other.criticality == criticality &&
-          other.systemKind == systemKind &&
-          other.c4ContainerKind == c4ContainerKind &&
-          other.unlinkedOnly == unlinkedOnly &&
-          other.onlyPendingModeration == onlyPendingModeration;
-
-  @override
-  int get hashCode => Object.hash(
-    searchQuery,
-    domainId,
-    boundedContextId,
-    strategicType,
-    ownerTeam,
-    maturity,
-    relationType,
-    dependencyMode,
-    criticality,
-    systemKind,
-    c4ContainerKind,
-    unlinkedOnly,
-    onlyPendingModeration,
-  );
-}
+export '../../../models/context_map_view_profile.dart'
+    show ContextMapFilterState, ContextMapViewProfile;
 
 /// Barre globale de filtres placée au-dessus du stepper 5 étapes.
 class ContextMapFilterBar extends StatefulWidget {
@@ -278,6 +29,7 @@ class ContextMapFilterBar extends StatefulWidget {
     required this.filters,
     required this.searchController,
     required this.onFiltersChanged,
+    this.profilesControl,
     super.key,
   });
 
@@ -292,6 +44,9 @@ class ContextMapFilterBar extends StatefulWidget {
 
   /// Callback appelé à chaque modification d'un filtre.
   final ValueChanged<ContextMapFilterState> onFiltersChanged;
+
+  /// Contrôle optionnel de gestion des profils de vue sauvegardés.
+  final Widget? profilesControl;
 
   @override
   State<ContextMapFilterBar> createState() => _ContextMapFilterBarState();
@@ -324,11 +79,13 @@ class _ContextMapFilterBarState extends State<ContextMapFilterBar> {
       catalog,
     ).pendingCountForKinds(ContextMapModerationTracker.allWizardKinds);
     final teams = ContextMapFilterState.availableOwnerTeams(catalog);
-    final scopedBcs = f.domainId == null
+    final scopedBcs = f.domainIds.isEmpty
         ? catalog.boundedContexts
-        : catalog.boundedContextsForDomain(f.domainId!);
-    final showSecondaryFilters = !isLight || f.strategicType != null;
-    final showTeamFilter = !isLight || f.ownerTeam != null;
+        : catalog.boundedContexts
+              .where((bc) => f.domainIds.contains(bc.domainId))
+              .toList();
+    final showSecondaryFilters = !isLight || f.strategicTypes.isNotEmpty;
+    final showTeamFilter = !isLight || f.ownerTeams.isNotEmpty;
     final canShowAdvancedBtn = showAdvancedToggle || f.hasAdvancedFilter;
     final showAdvancedRow = _showAdvanced && canShowAdvancedBtn;
 
@@ -377,167 +134,119 @@ class _ContextMapFilterBarState extends State<ContextMapFilterBar> {
                 ),
               ),
 
-              // Domaine
+              // Domaine (multi-sélection)
               if (catalog.domains.isNotEmpty)
-                SizedBox(
+                _ContextMapMultiSelectDropdown<String>(
+                  key: const ValueKey('context-map-filter-domain'),
+                  filterId: 'domain',
                   width: 195,
-                  child: DropdownButtonFormField<String?>(
-                    key: ValueKey('context-map-filter-domain-${f.domainId}'),
-                    isExpanded: true,
-                    initialValue: f.domainId,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      labelText: 'Domaine',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text(
-                          'Tous les domaines',
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                  label: 'Domaine',
+                  pluralLabel: 'Domaines',
+                  allLabel: 'Tous les domaines',
+                  options: [
+                    for (final d in catalog.domains)
+                      _ContextMapFilterOption<String>(
+                        value: d.id,
+                        label: d.name,
+                        optionKey: d.id,
                       ),
-                      for (final d in catalog.domains)
-                        DropdownMenuItem<String?>(
-                          value: d.id,
-                          child: Text(
-                            d.name,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      final keepBc =
-                          f.boundedContextId != null &&
-                          (v == null ||
-                              catalog
-                                      .boundedContextById(f.boundedContextId)
-                                      ?.domainId ==
-                                  v);
-                      widget.onFiltersChanged(
-                        f.copyWith(
-                          domainId: v,
-                          clearDomainId: v == null,
-                          clearBoundedContextId: !keepBc,
-                        ),
-                      );
-                    },
-                  ),
+                  ],
+                  selectedValues: f.domainIds,
+                  onChanged: (nextDomains) {
+                    final nextBcs = nextDomains.isEmpty
+                        ? f.boundedContextIds
+                        : f.boundedContextIds
+                              .where(
+                                (bcId) => nextDomains.contains(
+                                  catalog.boundedContextById(bcId)?.domainId,
+                                ),
+                              )
+                              .toSet();
+                    widget.onFiltersChanged(
+                      f.copyWith(
+                        domainIds: nextDomains,
+                        clearDomainIds: nextDomains.isEmpty,
+                        boundedContextIds: nextBcs,
+                        clearBoundedContextIds: nextBcs.isEmpty,
+                      ),
+                    );
+                  },
                 ),
 
-              // Bounded Context
+              // Bounded Context (multi-sélection)
               if (scopedBcs.isNotEmpty)
-                SizedBox(
+                _ContextMapMultiSelectDropdown<String>(
+                  key: const ValueKey('context-map-filter-bc'),
+                  filterId: 'bc',
                   width: 210,
-                  child: DropdownButtonFormField<String?>(
-                    key: ValueKey(
-                      'context-map-filter-bc-${f.domainId}-${f.boundedContextId}',
-                    ),
-                    isExpanded: true,
-                    initialValue: f.boundedContextId,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      labelText: 'Bounded Context',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text(
-                          'Tous les contextes',
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                  label: 'Bounded Context',
+                  pluralLabel: 'Bounded Contexts',
+                  allLabel: 'Tous les contextes',
+                  options: [
+                    for (final bc in scopedBcs)
+                      _ContextMapFilterOption<String>(
+                        value: bc.id,
+                        label: bc.name,
+                        optionKey: bc.id,
                       ),
-                      for (final bc in scopedBcs)
-                        DropdownMenuItem<String?>(
-                          value: bc.id,
-                          child: Text(
-                            bc.name,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (v) => widget.onFiltersChanged(
-                      f.copyWith(
-                        boundedContextId: v,
-                        clearBoundedContextId: v == null,
-                      ),
+                  ],
+                  selectedValues: f.boundedContextIds,
+                  onChanged: (nextBcs) => widget.onFiltersChanged(
+                    f.copyWith(
+                      boundedContextIds: nextBcs,
+                      clearBoundedContextIds: nextBcs.isEmpty,
                     ),
                   ),
                 ),
 
-              // Classification DDD
+              // Classification DDD (multi-sélection)
               if (showSecondaryFilters)
-                SizedBox(
-                  width: 160,
-                  child: DropdownButtonFormField<CapabilityStrategicType?>(
-                    key: ValueKey(
-                      'context-map-filter-strategic-${f.strategicType?.name}',
-                    ),
-                    isExpanded: true,
-                    initialValue: f.strategicType,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      labelText: 'Classification DDD',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem<CapabilityStrategicType?>(
-                        value: null,
-                        child: Text('Toutes'),
+                _ContextMapMultiSelectDropdown<CapabilityStrategicType>(
+                  key: const ValueKey('context-map-filter-strategic'),
+                  filterId: 'strategic',
+                  width: 165,
+                  label: 'Classification DDD',
+                  pluralLabel: 'Classifications DDD',
+                  allLabel: 'Toutes',
+                  options: [
+                    for (final t in CapabilityStrategicType.values)
+                      _ContextMapFilterOption<CapabilityStrategicType>(
+                        value: t,
+                        label: t.label,
+                        optionKey: t.name,
                       ),
-                      for (final t in CapabilityStrategicType.values)
-                        DropdownMenuItem<CapabilityStrategicType?>(
-                          value: t,
-                          child: Text(t.label),
-                        ),
-                    ],
-                    onChanged: (v) => widget.onFiltersChanged(
-                      f.copyWith(
-                        strategicType: v,
-                        clearStrategicType: v == null,
-                      ),
+                  ],
+                  selectedValues: f.strategicTypes,
+                  onChanged: (next) => widget.onFiltersChanged(
+                    f.copyWith(
+                      strategicTypes: next,
+                      clearStrategicTypes: next.isEmpty,
                     ),
                   ),
                 ),
 
-              // Équipe / Owner Team
+              // Équipe / Owner Team (multi-sélection)
               if (teams.isNotEmpty && showTeamFilter)
-                SizedBox(
-                  width: 175,
-                  child: DropdownButtonFormField<String?>(
-                    key: ValueKey('context-map-filter-team-${f.ownerTeam}'),
-                    isExpanded: true,
-                    initialValue: f.ownerTeam,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      labelText: 'Équipe',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text(
-                          'Toutes les équipes',
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                _ContextMapMultiSelectDropdown<String>(
+                  key: const ValueKey('context-map-filter-team'),
+                  filterId: 'team',
+                  width: 180,
+                  label: 'Équipe',
+                  pluralLabel: 'Équipes',
+                  allLabel: 'Toutes les équipes',
+                  options: [
+                    for (final team in teams)
+                      _ContextMapFilterOption<String>(
+                        value: team,
+                        label: team,
+                        optionKey: team,
                       ),
-                      for (final team in teams)
-                        DropdownMenuItem<String?>(
-                          value: team,
-                          child: Text(
-                            team,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (v) => widget.onFiltersChanged(
-                      f.copyWith(ownerTeam: v, clearOwnerTeam: v == null),
+                  ],
+                  selectedValues: f.ownerTeams,
+                  onChanged: (next) => widget.onFiltersChanged(
+                    f.copyWith(
+                      ownerTeams: next,
+                      clearOwnerTeams: next.isEmpty,
                     ),
                   ),
                 ),
@@ -591,6 +300,9 @@ class _ContextMapFilterBarState extends State<ContextMapFilterBar> {
                   icon: const Icon(Icons.filter_alt_off_outlined, size: 16),
                   label: Text('Réinitialiser (${f.activeCount})'),
                 ),
+
+              // Gestion des profils de vue sauvegardés
+              if (widget.profilesControl != null) widget.profilesControl!,
             ],
           ),
 
@@ -615,227 +327,143 @@ class _ContextMapFilterBarState extends State<ContextMapFilterBar> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  // Maturité (Capability Map & Applicatifs)
-                  SizedBox(
+                  // Maturité (multi-sélection — Capability Map & Applicatifs)
+                  _ContextMapMultiSelectDropdown<CapabilityMaturity>(
+                    key: const ValueKey('context-map-filter-maturity'),
+                    filterId: 'maturity',
                     width: 170,
-                    child: DropdownButtonFormField<CapabilityMaturity?>(
-                      key: ValueKey(
-                        'context-map-filter-maturity-${f.maturity?.name}',
-                      ),
-                      isExpanded: true,
-                      initialValue: f.maturity,
-                      isDense: true,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        labelText: 'Maturité',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem<CapabilityMaturity?>(
-                          value: null,
-                          child: Text('Toutes'),
+                    label: 'Maturité',
+                    pluralLabel: 'Maturités',
+                    allLabel: 'Toutes',
+                    options: [
+                      for (final m in CapabilityMaturity.values)
+                        _ContextMapFilterOption<CapabilityMaturity>(
+                          value: m,
+                          label: m.label,
+                          optionKey: m.name,
                         ),
-                        for (final m in CapabilityMaturity.values)
-                          DropdownMenuItem<CapabilityMaturity?>(
-                            value: m,
-                            child: Text(
-                              m.label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) => widget.onFiltersChanged(
-                        f.copyWith(maturity: v, clearMaturity: v == null),
+                    ],
+                    selectedValues: f.maturities,
+                    onChanged: (next) => widget.onFiltersChanged(
+                      f.copyWith(
+                        maturities: next,
+                        clearMaturities: next.isEmpty,
                       ),
                     ),
                   ),
 
-                  // Pattern DDD (Context Map)
-                  SizedBox(
+                  // Pattern DDD (multi-sélection — Context Map)
+                  _ContextMapMultiSelectDropdown<DddRelationType>(
+                    key: const ValueKey('context-map-filter-relation-type'),
+                    filterId: 'relation-type',
                     width: 205,
-                    child: DropdownButtonFormField<DddRelationType?>(
-                      key: ValueKey(
-                        'context-map-filter-relation-type-${f.relationType?.name}',
-                      ),
-                      isExpanded: true,
-                      initialValue: f.relationType,
-                      isDense: true,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        labelText: 'Pattern DDD',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem<DddRelationType?>(
-                          value: null,
-                          child: Text('Tous les patterns'),
+                    label: 'Pattern DDD',
+                    pluralLabel: 'Patterns DDD',
+                    allLabel: 'Tous les patterns',
+                    options: [
+                      for (final r in DddRelationType.values)
+                        _ContextMapFilterOption<DddRelationType>(
+                          value: r,
+                          label: '${r.shortCode} · ${r.label}',
+                          shortLabel: r.shortCode,
+                          optionKey: r.name,
                         ),
-                        for (final r in DddRelationType.values)
-                          DropdownMenuItem<DddRelationType?>(
-                            value: r,
-                            child: Text(
-                              '${r.shortCode} · ${r.label}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) => widget.onFiltersChanged(
-                        f.copyWith(
-                          relationType: v,
-                          clearRelationType: v == null,
-                        ),
+                    ],
+                    selectedValues: f.relationTypes,
+                    onChanged: (next) => widget.onFiltersChanged(
+                      f.copyWith(
+                        relationTypes: next,
+                        clearRelationTypes: next.isEmpty,
                       ),
                     ),
                   ),
 
-                  // Mode d'échange (Context Map & Flux C4)
-                  SizedBox(
+                  // Mode d'échange (multi-sélection — Context Map & Flux C4)
+                  _ContextMapMultiSelectDropdown<ContextDependencyMode>(
+                    key: const ValueKey('context-map-filter-dep-mode'),
+                    filterId: 'dep-mode',
                     width: 185,
-                    child: DropdownButtonFormField<ContextDependencyMode?>(
-                      key: ValueKey(
-                        'context-map-filter-dep-mode-${f.dependencyMode?.name}',
-                      ),
-                      isExpanded: true,
-                      initialValue: f.dependencyMode,
-                      isDense: true,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        labelText: 'Mode d’échange',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem<ContextDependencyMode?>(
-                          value: null,
-                          child: Text('Tous les modes'),
+                    label: 'Mode d’échange',
+                    pluralLabel: 'Modes d’échange',
+                    allLabel: 'Tous les modes',
+                    options: [
+                      for (final m in ContextDependencyMode.values)
+                        _ContextMapFilterOption<ContextDependencyMode>(
+                          value: m,
+                          label: m.label,
+                          shortLabel: m.shortLabel,
+                          optionKey: m.name,
                         ),
-                        for (final m in ContextDependencyMode.values)
-                          DropdownMenuItem<ContextDependencyMode?>(
-                            value: m,
-                            child: Text(
-                              m.label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) => widget.onFiltersChanged(
-                        f.copyWith(
-                          dependencyMode: v,
-                          clearDependencyMode: v == null,
-                        ),
+                    ],
+                    selectedValues: f.dependencyModes,
+                    onChanged: (next) => widget.onFiltersChanged(
+                      f.copyWith(
+                        dependencyModes: next,
+                        clearDependencyModes: next.isEmpty,
                       ),
                     ),
                   ),
 
-                  // Criticité (Context Map)
-                  SizedBox(
-                    width: 145,
-                    child:
-                        DropdownButtonFormField<ContextDependencyCriticality?>(
-                          key: ValueKey(
-                            'context-map-filter-criticality-${f.criticality?.name}',
-                          ),
-                          isExpanded: true,
-                          initialValue: f.criticality,
-                          isDense: true,
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            labelText: 'Criticité',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            const DropdownMenuItem<
-                              ContextDependencyCriticality?
-                            >(
-                              value: null,
-                              child: Text('Toutes'),
-                            ),
-                            for (final c in ContextDependencyCriticality.values)
-                              DropdownMenuItem<ContextDependencyCriticality?>(
-                                value: c,
-                                child: Text(c.label),
-                              ),
-                          ],
-                          onChanged: (v) => widget.onFiltersChanged(
-                            f.copyWith(
-                              criticality: v,
-                              clearCriticality: v == null,
-                            ),
-                          ),
+                  // Criticité (multi-sélection — Context Map)
+                  _ContextMapMultiSelectDropdown<ContextDependencyCriticality>(
+                    key: const ValueKey('context-map-filter-criticality'),
+                    filterId: 'criticality',
+                    width: 150,
+                    label: 'Criticité',
+                    pluralLabel: 'Criticités',
+                    allLabel: 'Toutes',
+                    options: [
+                      for (final c in ContextDependencyCriticality.values)
+                        _ContextMapFilterOption<ContextDependencyCriticality>(
+                          value: c,
+                          label: c.label,
+                          optionKey: c.name,
                         ),
-                  ),
-
-                  // Type d'applicatif (Applicatifs & C4)
-                  SizedBox(
-                    width: 190,
-                    child: DropdownButtonFormField<DomainSystemKind?>(
-                      key: ValueKey(
-                        'context-map-filter-system-kind-${f.systemKind?.name}',
-                      ),
-                      isExpanded: true,
-                      initialValue: f.systemKind,
-                      isDense: true,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        labelText: 'Type d’applicatif',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem<DomainSystemKind?>(
-                          value: null,
-                          child: Text('Tous les types'),
-                        ),
-                        for (final k in DomainSystemKind.values)
-                          DropdownMenuItem<DomainSystemKind?>(
-                            value: k,
-                            child: Text(
-                              k.label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) => widget.onFiltersChanged(
-                        f.copyWith(
-                          systemKind: v,
-                          clearSystemKind: v == null,
-                        ),
+                    ],
+                    selectedValues: f.criticalities,
+                    onChanged: (next) => widget.onFiltersChanged(
+                      f.copyWith(
+                        criticalities: next,
+                        clearCriticalities: next.isEmpty,
                       ),
                     ),
                   ),
 
-                  // Type conteneur C4 (Modèle C4)
-                  SizedBox(
+                  // Type d'applicatif (multi-sélection + familles — Applicatifs & C4)
+                  _ContextMapSystemKindsDropdown(
+                    key: const ValueKey('context-map-filter-system-kinds'),
+                    width: 215,
+                    selectedKinds: f.systemKinds,
+                    onChanged: (next) => widget.onFiltersChanged(
+                      f.copyWith(
+                        systemKinds: next,
+                        clearSystemKinds: next.isEmpty,
+                      ),
+                    ),
+                  ),
+
+                  // Type conteneur C4 (multi-sélection — Modèle C4)
+                  _ContextMapMultiSelectDropdown<C4ContainerKind>(
+                    key: const ValueKey('context-map-filter-c4-kind'),
+                    filterId: 'c4-kind',
                     width: 180,
-                    child: DropdownButtonFormField<C4ContainerKind?>(
-                      key: ValueKey(
-                        'context-map-filter-c4-kind-${f.c4ContainerKind?.name}',
-                      ),
-                      isExpanded: true,
-                      initialValue: f.c4ContainerKind,
-                      isDense: true,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        labelText: 'Type C4',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem<C4ContainerKind?>(
-                          value: null,
-                          child: Text('Tous les conteneurs'),
+                    label: 'Type C4',
+                    pluralLabel: 'Types C4',
+                    allLabel: 'Tous les conteneurs',
+                    options: [
+                      for (final k in C4ContainerKind.values)
+                        _ContextMapFilterOption<C4ContainerKind>(
+                          value: k,
+                          label: k.label,
+                          shortLabel: k.shortLabel,
+                          optionKey: k.name,
                         ),
-                        for (final k in C4ContainerKind.values)
-                          DropdownMenuItem<C4ContainerKind?>(
-                            value: k,
-                            child: Text(
-                              k.label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) => widget.onFiltersChanged(
-                        f.copyWith(
-                          c4ContainerKind: v,
-                          clearC4ContainerKind: v == null,
-                        ),
+                    ],
+                    selectedValues: f.c4ContainerKinds,
+                    onChanged: (next) => widget.onFiltersChanged(
+                      f.copyWith(
+                        c4ContainerKinds: next,
+                        clearC4ContainerKinds: next.isEmpty,
                       ),
                     ),
                   ),
@@ -870,48 +498,103 @@ class _ContextMapFilterBarState extends State<ContextMapFilterBar> {
     spacing: 6,
     runSpacing: 4,
     children: [
-      if (f.maturity != null)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('Maturité : ${f.maturity!.label}'),
-          onDeleted: () =>
-              widget.onFiltersChanged(f.copyWith(clearMaturity: true)),
-        ),
-      if (f.relationType != null)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('Pattern : ${f.relationType!.shortCode}'),
-          onDeleted: () =>
-              widget.onFiltersChanged(f.copyWith(clearRelationType: true)),
-        ),
-      if (f.dependencyMode != null)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('Mode : ${f.dependencyMode!.shortLabel}'),
-          onDeleted: () =>
-              widget.onFiltersChanged(f.copyWith(clearDependencyMode: true)),
-        ),
-      if (f.criticality != null)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('Criticité : ${f.criticality!.label}'),
-          onDeleted: () =>
-              widget.onFiltersChanged(f.copyWith(clearCriticality: true)),
-        ),
-      if (f.systemKind != null)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('Applicatif : ${f.systemKind!.shortLabel}'),
-          onDeleted: () =>
-              widget.onFiltersChanged(f.copyWith(clearSystemKind: true)),
-        ),
-      if (f.c4ContainerKind != null)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('C4 : ${f.c4ContainerKind!.shortLabel}'),
-          onDeleted: () =>
-              widget.onFiltersChanged(f.copyWith(clearC4ContainerKind: true)),
-        ),
+      for (final m in CapabilityMaturity.values)
+        if (f.maturities.contains(m))
+          InputChip(
+            key: ValueKey('context-map-active-maturity-chip-${m.name}'),
+            visualDensity: VisualDensity.compact,
+            label: Text('Maturité : ${m.label}'),
+            onDeleted: () {
+              final next = Set<CapabilityMaturity>.of(f.maturities)..remove(m);
+              widget.onFiltersChanged(
+                f.copyWith(maturities: next, clearMaturities: next.isEmpty),
+              );
+            },
+          ),
+      for (final r in DddRelationType.values)
+        if (f.relationTypes.contains(r))
+          InputChip(
+            key: ValueKey('context-map-active-relation-chip-${r.name}'),
+            visualDensity: VisualDensity.compact,
+            label: Text('Pattern : ${r.shortCode}'),
+            onDeleted: () {
+              final next = Set<DddRelationType>.of(f.relationTypes)..remove(r);
+              widget.onFiltersChanged(
+                f.copyWith(
+                  relationTypes: next,
+                  clearRelationTypes: next.isEmpty,
+                ),
+              );
+            },
+          ),
+      for (final m in ContextDependencyMode.values)
+        if (f.dependencyModes.contains(m))
+          InputChip(
+            key: ValueKey('context-map-active-dep-mode-chip-${m.name}'),
+            visualDensity: VisualDensity.compact,
+            label: Text('Mode : ${m.shortLabel}'),
+            onDeleted: () {
+              final next = Set<ContextDependencyMode>.of(f.dependencyModes)
+                ..remove(m);
+              widget.onFiltersChanged(
+                f.copyWith(
+                  dependencyModes: next,
+                  clearDependencyModes: next.isEmpty,
+                ),
+              );
+            },
+          ),
+      for (final c in ContextDependencyCriticality.values)
+        if (f.criticalities.contains(c))
+          InputChip(
+            key: ValueKey('context-map-active-criticality-chip-${c.name}'),
+            visualDensity: VisualDensity.compact,
+            label: Text('Criticité : ${c.label}'),
+            onDeleted: () {
+              final next = Set<ContextDependencyCriticality>.of(f.criticalities)
+                ..remove(c);
+              widget.onFiltersChanged(
+                f.copyWith(
+                  criticalities: next,
+                  clearCriticalities: next.isEmpty,
+                ),
+              );
+            },
+          ),
+      for (final k in DomainSystemKind.values)
+        if (f.systemKinds.contains(k))
+          InputChip(
+            key: ValueKey('context-map-active-kind-chip-${k.name}'),
+            visualDensity: VisualDensity.compact,
+            avatar: Icon(iconForApplicatifKind(k), size: 14),
+            label: Text('Applicatif : ${k.shortLabel}'),
+            onDeleted: () {
+              final next = Set<DomainSystemKind>.of(f.systemKinds)..remove(k);
+              widget.onFiltersChanged(
+                f.copyWith(
+                  systemKinds: next,
+                  clearSystemKinds: next.isEmpty,
+                ),
+              );
+            },
+          ),
+      for (final k in C4ContainerKind.values)
+        if (f.c4ContainerKinds.contains(k))
+          InputChip(
+            key: ValueKey('context-map-active-c4-kind-chip-${k.name}'),
+            visualDensity: VisualDensity.compact,
+            label: Text('C4 : ${k.shortLabel}'),
+            onDeleted: () {
+              final next = Set<C4ContainerKind>.of(f.c4ContainerKinds)
+                ..remove(k);
+              widget.onFiltersChanged(
+                f.copyWith(
+                  c4ContainerKinds: next,
+                  clearC4ContainerKinds: next.isEmpty,
+                ),
+              );
+            },
+          ),
       if (f.unlinkedOnly)
         InputChip(
           visualDensity: VisualDensity.compact,
@@ -922,3 +605,677 @@ class _ContextMapFilterBarState extends State<ContextMapFilterBar> {
     ],
   );
 }
+
+class _ContextMapFilterOption<T> {
+  const _ContextMapFilterOption({
+    required this.value,
+    required this.label,
+    required this.optionKey,
+    this.shortLabel,
+  });
+
+  final T value;
+  final String label;
+  final String? shortLabel;
+  final String optionKey;
+
+  String get displayShortLabel => shortLabel ?? label;
+}
+
+/// Menu déroulant multi-sélection générique aligné sur [_ContextMapSystemKindsDropdown]
+/// (cases à cocher, case tri-état « Tous… », bouton « Aucun » et menu persistant).
+class _ContextMapMultiSelectDropdown<T> extends StatefulWidget {
+  const _ContextMapMultiSelectDropdown({
+    required this.filterId,
+    required this.width,
+    required this.label,
+    required this.pluralLabel,
+    required this.allLabel,
+    required this.options,
+    required this.selectedValues,
+    required this.onChanged,
+    super.key,
+  });
+
+  final String filterId;
+  final double width;
+  final String label;
+  final String pluralLabel;
+  final String allLabel;
+  final List<_ContextMapFilterOption<T>> options;
+  final Set<T> selectedValues;
+  final ValueChanged<Set<T>> onChanged;
+
+  @override
+  State<_ContextMapMultiSelectDropdown<T>> createState() =>
+      _ContextMapMultiSelectDropdownState<T>();
+}
+
+class _ContextMapMultiSelectDropdownState<T>
+    extends State<_ContextMapMultiSelectDropdown<T>> {
+  final MenuController _menuController = MenuController();
+  bool _noneSelected = false;
+
+  @override
+  void didUpdateWidget(covariant _ContextMapMultiSelectDropdown<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedValues.isNotEmpty) {
+      _noneSelected = false;
+    } else if (!_menuController.isOpen) {
+      _noneSelected = false;
+    }
+  }
+
+  bool get _isAllChecked =>
+      !_noneSelected &&
+      (widget.selectedValues.isEmpty ||
+          (widget.options.isNotEmpty &&
+              widget.options.every(
+                (opt) => widget.selectedValues.contains(opt.value),
+              )));
+
+  Set<T> get _effectiveSelected {
+    if (_noneSelected) return <T>{};
+    if (widget.selectedValues.isEmpty) {
+      return <T>{for (final opt in widget.options) opt.value};
+    }
+    return Set<T>.of(widget.selectedValues);
+  }
+
+  void _emit(Set<T> next) {
+    if (next.isEmpty) {
+      setState(() => _noneSelected = true);
+      if (widget.selectedValues.isNotEmpty) {
+        widget.onChanged(<T>{});
+      }
+      return;
+    }
+    setState(() => _noneSelected = false);
+    if (next.length >= widget.options.length) {
+      if (widget.selectedValues.isNotEmpty) {
+        widget.onChanged(<T>{});
+      }
+      return;
+    }
+    widget.onChanged(next);
+  }
+
+  void _toggleOption(T value) {
+    final next = _effectiveSelected;
+    if (!next.add(value)) {
+      next.remove(value);
+    }
+    _emit(next);
+  }
+
+  void _selectAll({bool closeMenu = false}) {
+    setState(() => _noneSelected = false);
+    if (widget.selectedValues.isNotEmpty) {
+      widget.onChanged(<T>{});
+    }
+    if (closeMenu) {
+      _menuController.close();
+    }
+  }
+
+  void _deselectAll() {
+    setState(() => _noneSelected = true);
+    if (widget.selectedValues.isNotEmpty) {
+      widget.onChanged(<T>{});
+    }
+  }
+
+  double _computeMenuWidth(BuildContext context, TextStyle? baseStyle) {
+    final textDirection = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final measureStyle = (baseStyle ?? const TextStyle(fontSize: 13)).copyWith(
+      fontWeight: FontWeight.w600,
+    );
+
+    double measureText(String text) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: measureStyle),
+        maxLines: 1,
+        textDirection: textDirection,
+        textScaler: textScaler,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    var idealWidth = math.max(widget.width, 280.0);
+    idealWidth = math.max(idealWidth, measureText(widget.allLabel) + 140.0);
+    for (final opt in widget.options) {
+      idealWidth = math.max(idealWidth, measureText(opt.label) + 72.0);
+    }
+
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final maxWidth = math.min(math.max(viewportWidth - 32.0, 280.0), 520.0);
+    final minWidth = math.min(math.max(widget.width, 280.0), maxWidth);
+    return idealWidth.clamp(minWidth, maxWidth).ceilToDouble();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isAllChecked = _isAllChecked;
+    final isNoneChecked = _noneSelected;
+    final effectiveSelected = _effectiveSelected;
+    final selectedShortLabels = <String>[
+      for (final opt in widget.options)
+        if (effectiveSelected.contains(opt.value)) opt.displayShortLabel,
+    ];
+    final selectedFullLabels = <String>[
+      for (final opt in widget.options)
+        if (effectiveSelected.contains(opt.value)) opt.label,
+    ];
+    final hasPartialSelection =
+        !isAllChecked && !isNoneChecked && selectedShortLabels.isNotEmpty;
+    final displayText = isNoneChecked
+        ? 'Aucun sélectionné'
+        : (isAllChecked ? widget.allLabel : selectedShortLabels.join(', '));
+    final tooltipText = hasPartialSelection
+        ? '${widget.pluralLabel} : ${selectedFullLabels.join(', ')}'
+        : 'Filtrer par ${widget.label.toLowerCase()} (multi-sélection)';
+    final menuWidth = _computeMenuWidth(context, theme.textTheme.bodySmall);
+
+    return MenuAnchor(
+      controller: _menuController,
+      alignmentOffset: const Offset(0, 4),
+      onOpen: () => setState(() {}),
+      onClose: () => setState(() {
+        if (widget.selectedValues.isEmpty) {
+          _noneSelected = false;
+        }
+      }),
+      style: MenuStyle(
+        maximumSize: WidgetStatePropertyAll<Size>(Size(menuWidth + 16, 440)),
+        minimumSize: WidgetStatePropertyAll<Size>(Size(menuWidth, 0)),
+        padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+          EdgeInsets.symmetric(vertical: 4),
+        ),
+      ),
+      menuChildren: [
+        // En-tête « Tous … » + Aucun
+        SizedBox(
+          width: menuWidth,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    key: ValueKey('context-map-filter-${widget.filterId}-all'),
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => _selectAll(closeMenu: true),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          IgnorePointer(
+                            child: Checkbox(
+                              tristate: true,
+                              value: isAllChecked
+                                  ? true
+                                  : (isNoneChecked ? false : null),
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              onChanged: (_) {},
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              widget.allLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (hasPartialSelection) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              '${selectedShortLabels.length}/${widget.options.length}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: ValueKey('context-map-filter-${widget.filterId}-none'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: _deselectAll,
+                  child: const Text('Aucun'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const Divider(height: 1),
+        // Options à cocher (le menu reste ouvert lors des clics successifs)
+        for (final opt in widget.options)
+          SizedBox(
+            width: menuWidth,
+            child: InkWell(
+              key: ValueKey(
+                'context-map-filter-${widget.filterId}-opt-${opt.optionKey}',
+              ),
+              onTap: () => _toggleOption(opt.value),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                child: Row(
+                  children: [
+                    IgnorePointer(
+                      child: Checkbox(
+                        value: effectiveSelected.contains(opt.value),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize:
+                            MaterialTapTargetSize.shrinkWrap,
+                        onChanged: (_) {},
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        opt.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: effectiveSelected.contains(opt.value)
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+      builder: (context, controller, child) => Tooltip(
+        message: tooltipText,
+        child: SizedBox(
+          width: widget.width,
+          child: InkWell(
+            key: ValueKey('context-map-filter-${widget.filterId}-trigger'),
+            borderRadius: BorderRadius.circular(4),
+            onTap: () {
+              if (controller.isOpen) {
+                controller.close();
+              } else {
+                controller.open();
+              }
+            },
+            child: InputDecorator(
+              isFocused: controller.isOpen,
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: hasPartialSelection
+                    ? '${widget.pluralLabel} (${selectedShortLabels.length})'
+                    : widget.label,
+                border: const OutlineInputBorder(),
+                contentPadding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                suffixIcon: Icon(
+                  controller.isOpen
+                      ? Icons.arrow_drop_up_rounded
+                      : Icons.arrow_drop_down_rounded,
+                  size: 20,
+                ),
+                suffixIconConstraints: const BoxConstraints(
+                  minWidth: 28,
+                  minHeight: 24,
+                ),
+              ),
+              child: Text(
+                displayText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: hasPartialSelection
+                      ? colors.primary
+                      : colors.onSurface,
+                  fontWeight: hasPartialSelection
+                      ? FontWeight.w600
+                      : FontWeight.normal,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Menu déroulant multi-sélection de [DomainSystemKind] avec raccourcis rapides
+/// par famille ([DomainSystemFamily]) pour la barre transverse Urbanisme.
+class _ContextMapSystemKindsDropdown extends StatefulWidget {
+  const _ContextMapSystemKindsDropdown({
+    required this.width,
+    required this.selectedKinds,
+    required this.onChanged,
+    super.key,
+  });
+
+  final double width;
+  final Set<DomainSystemKind> selectedKinds;
+  final ValueChanged<Set<DomainSystemKind>> onChanged;
+
+  @override
+  State<_ContextMapSystemKindsDropdown> createState() =>
+      _ContextMapSystemKindsDropdownState();
+}
+
+class _ContextMapSystemKindsDropdownState
+    extends State<_ContextMapSystemKindsDropdown> {
+  final MenuController _menuController = MenuController();
+  bool _noneSelected = false;
+
+  @override
+  void didUpdateWidget(covariant _ContextMapSystemKindsDropdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedKinds.isNotEmpty) {
+      _noneSelected = false;
+    } else if (!_menuController.isOpen) {
+      _noneSelected = false;
+    }
+  }
+
+  bool get _isAllChecked =>
+      !_noneSelected &&
+      (widget.selectedKinds.isEmpty ||
+          widget.selectedKinds.length >= DomainSystemKind.values.length);
+
+  Set<DomainSystemKind> get _effectiveSelected {
+    if (_noneSelected) return <DomainSystemKind>{};
+    if (widget.selectedKinds.isEmpty) {
+      return Set<DomainSystemKind>.of(DomainSystemKind.values);
+    }
+    return Set<DomainSystemKind>.of(widget.selectedKinds);
+  }
+
+  void _emit(Set<DomainSystemKind> next) {
+    if (next.isEmpty) {
+      setState(() => _noneSelected = true);
+      if (widget.selectedKinds.isNotEmpty) {
+        widget.onChanged(const <DomainSystemKind>{});
+      }
+      return;
+    }
+    setState(() => _noneSelected = false);
+    if (next.length >= DomainSystemKind.values.length) {
+      if (widget.selectedKinds.isNotEmpty) {
+        widget.onChanged(const <DomainSystemKind>{});
+      }
+      return;
+    }
+    widget.onChanged(next);
+  }
+
+  void _toggleKind(DomainSystemKind kind) {
+    final next = _effectiveSelected;
+    if (!next.add(kind)) {
+      next.remove(kind);
+    }
+    _emit(next);
+  }
+
+  void _toggleFamily(DomainSystemFamily family) {
+    final familyKinds = family.kinds;
+    final current = _noneSelected
+        ? <DomainSystemKind>{}
+        : Set<DomainSystemKind>.of(widget.selectedKinds);
+    final allSelected = familyKinds.every(current.contains);
+    if (allSelected) {
+      current.removeAll(familyKinds);
+    } else {
+      current.addAll(familyKinds);
+    }
+    _emit(current);
+  }
+
+  void _selectAll({bool closeMenu = false}) {
+    setState(() => _noneSelected = false);
+    if (widget.selectedKinds.isNotEmpty) {
+      widget.onChanged(const <DomainSystemKind>{});
+    }
+    if (closeMenu) {
+      _menuController.close();
+    }
+  }
+
+  void _deselectAll() {
+    setState(() => _noneSelected = true);
+    if (widget.selectedKinds.isNotEmpty) {
+      widget.onChanged(const <DomainSystemKind>{});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isAllChecked = _isAllChecked;
+    final isNoneChecked = _noneSelected;
+    final effectiveSelected = _effectiveSelected;
+    final selectedLabels = <String>[
+      for (final kind in DomainSystemKind.values)
+        if (effectiveSelected.contains(kind)) kind.shortLabel,
+    ];
+    final hasPartialSelection =
+        !isAllChecked && !isNoneChecked && selectedLabels.isNotEmpty;
+    final displayText = isNoneChecked
+        ? 'Aucun sélectionné'
+        : (isAllChecked ? 'Tous les types' : selectedLabels.join(', '));
+    final tooltipText = hasPartialSelection
+        ? 'Types d’applicatifs : ${selectedLabels.join(', ')}'
+        : 'Filtrer par type d’applicatif (multi-sélection)';
+    final menuWidth = math.max(widget.width, 320.0);
+
+    return MenuAnchor(
+      controller: _menuController,
+      alignmentOffset: const Offset(0, 4),
+      onOpen: () => setState(() {}),
+      onClose: () => setState(() {
+        if (widget.selectedKinds.isEmpty) {
+          _noneSelected = false;
+        }
+      }),
+      style: MenuStyle(
+        maximumSize: WidgetStatePropertyAll<Size>(Size(menuWidth + 16, 480)),
+        minimumSize: WidgetStatePropertyAll<Size>(Size(menuWidth, 0)),
+        padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+          EdgeInsets.symmetric(vertical: 4),
+        ),
+      ),
+      menuChildren: [
+        // En-tête « Tous les types » + Aucun
+        SizedBox(
+          width: menuWidth,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    key: const ValueKey('context-map-system-kinds-all'),
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => _selectAll(closeMenu: true),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          IgnorePointer(
+                            child: Checkbox(
+                              tristate: true,
+                              value: isAllChecked
+                                  ? true
+                                  : (isNoneChecked ? false : null),
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              onChanged: (_) {},
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Tous les types',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('context-map-system-kinds-none'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: _deselectAll,
+                  child: const Text('Aucun'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        // Raccourcis rapides par famille
+        SizedBox(
+          width: menuWidth,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final family in DomainSystemFamily.values)
+                  FilterChip(
+                    key: ValueKey('context-map-system-family-${family.name}'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    label: Text(
+                      family.shortLabel,
+                      style: theme.textTheme.labelSmall,
+                    ),
+                    selected:
+                        widget.selectedKinds.isNotEmpty &&
+                        family.kinds.every(widget.selectedKinds.contains),
+                    onSelected: (_) => _toggleFamily(family),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const Divider(height: 1),
+        // Liste des 10 catégories avec cases à cocher
+        for (final kind in DomainSystemKind.values)
+          SizedBox(
+            width: menuWidth,
+            child: InkWell(
+              key: ValueKey('context-map-system-kind-opt-${kind.name}'),
+              onTap: () => _toggleKind(kind),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                child: Row(
+                  children: [
+                    IgnorePointer(
+                      child: Checkbox(
+                        value: effectiveSelected.contains(kind),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        onChanged: (_) {},
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      iconForApplicatifKind(kind),
+                      size: 15,
+                      color: colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        kind.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+      builder: (context, controller, child) => Tooltip(
+        message: tooltipText,
+        child: SizedBox(
+          width: widget.width,
+          child: InkWell(
+            key: const ValueKey('context-map-filter-system-kinds-trigger'),
+            borderRadius: BorderRadius.circular(4),
+            onTap: () {
+              if (controller.isOpen) {
+                controller.close();
+              } else {
+                controller.open();
+              }
+            },
+            child: InputDecorator(
+              isFocused: controller.isOpen,
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: hasPartialSelection
+                    ? 'Types d’applicatifs (${selectedLabels.length})'
+                    : 'Type d’applicatif',
+                border: const OutlineInputBorder(),
+                contentPadding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                suffixIcon: Icon(
+                  controller.isOpen
+                      ? Icons.arrow_drop_up_rounded
+                      : Icons.arrow_drop_down_rounded,
+                  size: 20,
+                ),
+                suffixIconConstraints: const BoxConstraints(
+                  minWidth: 28,
+                  minHeight: 24,
+                ),
+              ),
+              child: Text(
+                displayText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: hasPartialSelection
+                      ? colors.primary
+                      : colors.onSurface,
+                  fontWeight: hasPartialSelection
+                      ? FontWeight.w600
+                      : FontWeight.normal,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+

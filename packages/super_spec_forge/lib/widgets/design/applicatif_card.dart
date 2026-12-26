@@ -40,6 +40,9 @@ IconData iconForApplicatifKind(DomainSystemKind kind) => switch (kind) {
   DomainSystemKind.bff => Icons.mediation_rounded,
   DomainSystemKind.microservice => Icons.dns_outlined,
   DomainSystemKind.monolith => Icons.apartment_rounded,
+  DomainSystemKind.worker => Icons.terminal_rounded,
+  DomainSystemKind.dataStore => Icons.storage_rounded,
+  DomainSystemKind.messaging => Icons.hub_rounded,
 };
 
 /// Retourne la couleur d'accent associée à un [DomainSystemKind].
@@ -50,21 +53,27 @@ Color accentForApplicatifKind(
 ) => switch (kind) {
   DomainSystemKind.externalApp =>
     EventStormPostItColors.externalSystem(isDark).foreground,
-  DomainSystemKind.openSourceTool => colors.tertiary,
+  DomainSystemKind.openSourceTool ||
+  DomainSystemKind.dataStore ||
+  DomainSystemKind.messaging => colors.tertiary,
   DomainSystemKind.webFront || DomainSystemKind.mobileApp => colors.secondary,
   DomainSystemKind.bff ||
   DomainSystemKind.microservice ||
-  DomainSystemKind.monolith => colors.primary,
+  DomainSystemKind.monolith ||
+  DomainSystemKind.worker => colors.primary,
 };
 
 /// Retourne le libellé de famille fonctionnelle associé à un [DomainSystemKind].
 String familyLabelForApplicatifKind(DomainSystemKind kind) => switch (kind) {
   DomainSystemKind.externalApp => 'Externe',
   DomainSystemKind.openSourceTool => 'Open-Source',
+  DomainSystemKind.dataStore => 'Données & Stockage',
+  DomainSystemKind.messaging => 'Messaging / Bus',
   DomainSystemKind.webFront || DomainSystemKind.mobileApp => 'Frontend',
   DomainSystemKind.bff ||
   DomainSystemKind.microservice ||
-  DomainSystemKind.monolith => 'Backend',
+  DomainSystemKind.monolith ||
+  DomainSystemKind.worker => 'Backend',
 };
 
 /// Bouton compact permettant d'ouvrir et de consulter les Fonctions
@@ -135,6 +144,9 @@ class ApplicatifCard extends StatelessWidget {
     this.onOpenAdrWorkspace,
     this.variant = ApplicatifCardVariant.detailed,
     this.keyPrefix = 'domain-applicatif',
+    this.isSelected = false,
+    this.onToggleSelect,
+    this.showDomainBadge = false,
     super.key,
   });
 
@@ -174,6 +186,15 @@ class ApplicatifCard extends StatelessWidget {
   /// Préfixe de clés de widgets (`domain-applicatif` ou `systems-services`).
   final String keyPrefix;
 
+  /// Indique si cet applicatif est ciblé dans le focus IA prioritaire.
+  final bool isSelected;
+
+  /// Callback optionnelle basculant l'inclusion de cet applicatif dans le focus IA.
+  final VoidCallback? onToggleSelect;
+
+  /// Affiche un badge discret portant le nom du domaine (mode « Tous les domaines »).
+  final bool showDomainBadge;
+
   List<ArchitectureDecisionRecord> _impactingAdrs() =>
       adrCatalog
           .forSystem(service.id)
@@ -208,55 +229,83 @@ class ApplicatifCard extends StatelessWidget {
 
     final isDetailed = variant == ApplicatifCardVariant.detailed;
 
+    final bodyContent = Padding(
+      padding: isDetailed
+          ? const EdgeInsets.all(14)
+          : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: isDetailed
+          ? _buildDetailedBody(
+              context,
+              theme,
+              colors,
+              isDark,
+              extPalette,
+              extSuggestedId,
+              impactingAdrs,
+              hasBreakingImpact,
+            )
+          : _buildCompactBody(
+              context,
+              theme,
+              colors,
+              extPalette,
+              extSuggestedId,
+              impactingAdrs,
+              hasBreakingImpact,
+            ),
+    );
+
     return Card(
       elevation: 0,
+      clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.only(bottom: isDetailed ? 12 : 8),
-      color: isDetailed
-          ? (service.isActive
-                ? colors.surfaceContainerLow
-                : colors.surfaceContainerLowest)
-          : colors.surfaceContainerLow,
+      color: isSelected
+          ? colors.primaryContainer.withValues(alpha: 0.24)
+          : (isDetailed
+                ? (service.isActive
+                      ? colors.surfaceContainerLow
+                      : colors.surfaceContainerLowest)
+                : colors.surfaceContainerLow),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
-          color: service.kind.isOffTheShelf
-              ? extPalette.border.withValues(alpha: 0.75)
-              : (isDetailed
-                    ? colors.outlineVariant
-                    : colors.outlineVariant.withValues(alpha: 0.75)),
+          color: isSelected
+              ? colors.primary
+              : (service.kind.isOffTheShelf
+                    ? extPalette.border.withValues(alpha: 0.75)
+                    : (isDetailed
+                          ? colors.outlineVariant
+                          : colors.outlineVariant.withValues(alpha: 0.75))),
+          width: isSelected ? 1.8 : 1.0,
         ),
       ),
-      child: Padding(
-        padding: isDetailed
-            ? const EdgeInsets.all(14)
-            : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: isDetailed
-            ? _buildDetailedBody(
-                context,
-                theme,
-                colors,
-                isDark,
-                extPalette,
-                extSuggestedId,
-                impactingAdrs,
-                hasBreakingImpact,
-              )
-            : _buildCompactBody(
-                context,
-                theme,
-                colors,
-                extPalette,
-                extSuggestedId,
-                impactingAdrs,
-                hasBreakingImpact,
-              ),
-      ),
+      child: onToggleSelect == null
+          ? bodyContent
+          : InkWell(
+              key: ValueKey('$keyPrefix-select-${service.id}'),
+              onTap: onToggleSelect,
+              child: bodyContent,
+            ),
     );
   }
 
   Widget _buildTrailingActions() => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
+      if (onToggleSelect != null)
+        IconButton(
+          key: ValueKey('$keyPrefix-focus-btn-${service.id}'),
+          tooltip: isSelected
+              ? 'Retirer ${service.name} du focus IA'
+              : 'Cibler ${service.name} dans le focus IA',
+          iconSize: 18,
+          onPressed: onToggleSelect,
+          icon: Icon(
+            isSelected
+                ? Icons.center_focus_strong_rounded
+                : Icons.center_focus_weak_outlined,
+          ),
+        ),
       Tooltip(
         message: service.isActive ? 'Désactiver' : 'Activer',
         child: Switch(
@@ -364,11 +413,15 @@ class ApplicatifCard extends StatelessWidget {
     final vendorLabel = switch (service.kind) {
       DomainSystemKind.externalApp => 'Fournisseur : ${service.vendor}',
       DomainSystemKind.openSourceTool => 'Licence / Projet : ${service.vendor}',
+      DomainSystemKind.dataStore => 'Moteur / Hébergement : ${service.vendor}',
+      DomainSystemKind.messaging => 'Produit / Protocole : ${service.vendor}',
       _ => 'Équipe / Éditeur : ${service.vendor}',
     };
     final vendorIcon = switch (service.kind) {
       DomainSystemKind.externalApp => Icons.business_rounded,
       DomainSystemKind.openSourceTool => Icons.code_rounded,
+      DomainSystemKind.dataStore => Icons.storage_rounded,
+      DomainSystemKind.messaging => Icons.hub_rounded,
       _ => Icons.groups_outlined,
     };
 
@@ -656,6 +709,36 @@ class ApplicatifCard extends StatelessWidget {
                           : colors.onSurfaceVariant,
                     ),
                   ),
+                  if (showDomainBadge)
+                    Container(
+                      key: ValueKey('$keyPrefix-domain-badge-${service.id}'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.secondaryContainer.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 4,
+                        children: [
+                          Icon(
+                            Icons.domain_rounded,
+                            size: 12,
+                            color: colors.onSecondaryContainer,
+                          ),
+                          Text(
+                            domain.name,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSecondaryContainer,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,

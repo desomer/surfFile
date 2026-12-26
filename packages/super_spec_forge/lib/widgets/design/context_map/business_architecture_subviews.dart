@@ -6,6 +6,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../../ai/context_map_ai.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/reverse_spec_moderation.dart';
@@ -15,6 +16,7 @@ import '../../reverse_spec_moderation_badge.dart';
 import '../../spec_forge_prism_scope.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
 import 'context_map_filter_bar.dart';
+import 'context_map_wizard_stepper.dart' show ContextMapFocusToggleButton;
 import 'value_stream_process_visual_editor.dart';
 
 final RegExp _codeRegex = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
@@ -41,6 +43,8 @@ class FunctionsAndProductsSubView extends StatelessWidget {
     required this.onCatalogChanged,
     this.filters,
     this.searchQuery = '',
+    this.focusedKeys = const <String>{},
+    this.onToggleFocusItem,
     super.key,
   });
 
@@ -55,6 +59,12 @@ class FunctionsAndProductsSubView extends StatelessWidget {
 
   /// Filtre textuel.
   final String searchQuery;
+
+  /// Clés (`focusKey`) des éléments ciblés dans le focus prioritaire IA.
+  final Set<String> focusedKeys;
+
+  /// Callback basculant l'inclusion d'un élément dans le focus prioritaire IA.
+  final ValueChanged<ContextMapFocusItem>? onToggleFocusItem;
 
   Future<void> _editFunction(
     BuildContext context, {
@@ -163,12 +173,9 @@ class FunctionsAndProductsSubView extends StatelessWidget {
     final canEdit = prism.canEdit;
     final f = filters ?? ContextMapFilterState(searchQuery: searchQuery);
     final q = f.searchQuery.trim().toLowerCase();
-    final teamFilter = f.ownerTeam?.trim().toLowerCase();
 
     final functions = catalog.businessFunctions.where((fn) {
-      if (teamFilter != null &&
-          teamFilter.isNotEmpty &&
-          fn.ownerTeam.trim().toLowerCase() != teamFilter) {
+      if (!f.matchesOwnerTeam(fn.ownerTeam)) {
         return false;
       }
       if (f.unlinkedOnly &&
@@ -176,18 +183,18 @@ class FunctionsAndProductsSubView extends StatelessWidget {
           fn.linkedBoundedContextIds.isNotEmpty) {
         return false;
       }
-      if (f.domainId != null && f.domainId!.isNotEmpty) {
+      if (f.domainIds.isNotEmpty) {
         final matchesDomain =
-            fn.linkedDomainIds.contains(f.domainId) ||
+            fn.linkedDomainIds.any(f.domainIds.contains) ||
             fn.linkedBoundedContextIds.any(
-              (bcId) =>
-                  catalog.boundedContextById(bcId)?.domainId == f.domainId,
+              (bcId) => f.domainIds.contains(
+                catalog.boundedContextById(bcId)?.domainId,
+              ),
             );
         if (!matchesDomain) return false;
       }
-      if (f.boundedContextId != null &&
-          f.boundedContextId!.isNotEmpty &&
-          !fn.linkedBoundedContextIds.contains(f.boundedContextId)) {
+      if (f.boundedContextIds.isNotEmpty &&
+          !fn.linkedBoundedContextIds.any(f.boundedContextIds.contains)) {
         return false;
       }
       if (f.onlyPendingModeration &&
@@ -204,26 +211,28 @@ class FunctionsAndProductsSubView extends StatelessWidget {
     }).toList();
 
     final products = catalog.products.where((p) {
-      if (f.strategicType != null && p.strategicType != f.strategicType) {
+      if (f.strategicTypes.isNotEmpty &&
+          !f.strategicTypes.contains(p.strategicType)) {
         return false;
       }
-      if (f.maturity != null && p.maturity != f.maturity) {
+      if (f.maturities.isNotEmpty && !f.maturities.contains(p.maturity)) {
         return false;
       }
-      if (f.domainId != null && f.domainId!.isNotEmpty) {
+      if (f.domainIds.isNotEmpty) {
         final matchesDomain =
             p.linkedBoundedContextIds.any(
-              (bcId) =>
-                  catalog.boundedContextById(bcId)?.domainId == f.domainId,
+              (bcId) => f.domainIds.contains(
+                catalog.boundedContextById(bcId)?.domainId,
+              ),
             ) ||
             p.linkedSystemIds.any(
-              (svcId) => catalog.serviceById(svcId)?.domainId == f.domainId,
+              (svcId) =>
+                  f.domainIds.contains(catalog.serviceById(svcId)?.domainId),
             );
         if (!matchesDomain) return false;
       }
-      if (f.boundedContextId != null &&
-          f.boundedContextId!.isNotEmpty &&
-          !p.linkedBoundedContextIds.contains(f.boundedContextId)) {
+      if (f.boundedContextIds.isNotEmpty &&
+          !p.linkedBoundedContextIds.any(f.boundedContextIds.contains)) {
         return false;
       }
       if (f.unlinkedOnly &&
@@ -325,20 +334,39 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                           fn.id,
                         );
                         final fnStyle = moderationCardDecoration(fnMod, colors);
+                        final fnFocusItem = ContextMapFocusItem(
+                          kind: ContextMapFocusKind.businessFunction,
+                          id: fn.id,
+                          label: fn.name,
+                          subtitle: fn.code,
+                        );
+                        final isFnFocused = focusedKeys.contains(
+                          fnFocusItem.focusKey,
+                        );
                         return Card(
                           key: ValueKey('business-function-${fn.id}'),
                           elevation: 0,
+                          clipBehavior: Clip.antiAlias,
                           margin: EdgeInsets.zero,
-                          color: fnStyle.cardBg,
+                          color: isFnFocused
+                              ? colors.primaryContainer.withValues(alpha: 0.22)
+                              : fnStyle.cardBg,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                             side: BorderSide(
-                              color: fnStyle.cardBorder ?? colors.outlineVariant,
-                              width: fnStyle.borderWidth,
+                              color: isFnFocused
+                                  ? colors.primary
+                                  : (fnStyle.cardBorder ??
+                                        colors.outlineVariant),
+                              width: isFnFocused ? 1.8 : fnStyle.borderWidth,
                             ),
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
+                          child: InkWell(
+                            onTap: onToggleFocusItem == null
+                                ? null
+                                : () => onToggleFocusItem!(fnFocusItem),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               spacing: 6,
@@ -354,6 +382,24 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                                             ),
                                       ),
                                     ),
+                                    if (onToggleFocusItem != null)
+                                      () {
+                                        final item = ContextMapFocusItem(
+                                          kind: ContextMapFocusKind
+                                              .businessFunction,
+                                          id: fn.id,
+                                          label: fn.name,
+                                          subtitle: fn.code,
+                                        );
+                                        return ContextMapFocusToggleButton(
+                                          item: item,
+                                          isFocused: focusedKeys.contains(
+                                            item.focusKey,
+                                          ),
+                                          onToggle: () =>
+                                              onToggleFocusItem!(item),
+                                        );
+                                      }(),
                                     expertToggle,
                                     if (cardCanEdit) ...[
                                       IconButton(
@@ -416,6 +462,7 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                                     style: theme.textTheme.bodySmall,
                                   ),
                               ],
+                            ),
                             ),
                           ),
                         );
@@ -489,25 +536,44 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                           prodMod,
                           colors,
                         );
+                        final prodFocusItem = ContextMapFocusItem(
+                          kind: ContextMapFocusKind.product,
+                          id: prod.id,
+                          label: prod.name,
+                          subtitle: prod.code,
+                        );
+                        final isProdFocused = focusedKeys.contains(
+                          prodFocusItem.focusKey,
+                        );
                         return Card(
                           key: ValueKey('enterprise-product-${prod.id}'),
                           elevation: 0,
+                          clipBehavior: Clip.antiAlias,
                           margin: EdgeInsets.zero,
-                          color: prodStyle.cardBg,
+                          color: isProdFocused
+                              ? colors.primaryContainer.withValues(alpha: 0.22)
+                              : prodStyle.cardBg,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                             side: BorderSide(
-                              color:
-                                  prodStyle.cardBorder ??
-                                  strategicTypeColor(
-                                    prod.strategicType,
-                                    colors,
-                                  ),
-                              width: prodStyle.borderWidth,
+                              color: isProdFocused
+                                  ? colors.primary
+                                  : (prodStyle.cardBorder ??
+                                        strategicTypeColor(
+                                          prod.strategicType,
+                                          colors,
+                                        )),
+                              width: isProdFocused
+                                  ? 1.8
+                                  : prodStyle.borderWidth,
                             ),
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
+                          child: InkWell(
+                            onTap: onToggleFocusItem == null
+                                ? null
+                                : () => onToggleFocusItem!(prodFocusItem),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               spacing: 6,
@@ -523,6 +589,23 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                                             ),
                                       ),
                                     ),
+                                    if (onToggleFocusItem != null)
+                                      () {
+                                        final item = ContextMapFocusItem(
+                                          kind: ContextMapFocusKind.product,
+                                          id: prod.id,
+                                          label: prod.name,
+                                          subtitle: prod.code,
+                                        );
+                                        return ContextMapFocusToggleButton(
+                                          item: item,
+                                          isFocused: focusedKeys.contains(
+                                            item.focusKey,
+                                          ),
+                                          onToggle: () =>
+                                              onToggleFocusItem!(item),
+                                        );
+                                      }(),
                                     expertToggle,
                                     if (cardCanEdit) ...[
                                       IconButton(
@@ -595,6 +678,7 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                                   ),
                               ],
                             ),
+                            ),
                           ),
                         );
                       },
@@ -616,6 +700,8 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
     required this.onCatalogChanged,
     this.filters,
     this.searchQuery = '',
+    this.focusedKeys = const <String>{},
+    this.onToggleFocusItem,
     super.key,
   });
 
@@ -630,6 +716,12 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
 
   /// Filtre textuel.
   final String searchQuery;
+
+  /// Clés (`focusKey`) des éléments ciblés dans le focus prioritaire IA.
+  final Set<String> focusedKeys;
+
+  /// Callback basculant l'inclusion d'un élément dans le focus prioritaire IA.
+  final ValueChanged<ContextMapFocusItem>? onToggleFocusItem;
 
   Future<void> _saveValueStream(ValueStreamSpec res) async {
     final list = List<ValueStreamSpec>.from(catalog.valueStreams);
@@ -753,23 +845,21 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
     final canEdit = prism.canEdit;
     final f = filters ?? ContextMapFilterState(searchQuery: searchQuery);
     final q = f.searchQuery.trim().toLowerCase();
-    final teamFilter = f.ownerTeam?.trim().toLowerCase();
 
     final streams = catalog.valueStreams.where((v) {
-      if (teamFilter != null &&
-          teamFilter.isNotEmpty &&
-          v.ownerTeam.trim().toLowerCase() != teamFilter) {
+      if (!f.matchesOwnerTeam(v.ownerTeam)) {
         return false;
       }
-      if (f.domainId != null && f.domainId!.isNotEmpty) {
+      if (f.domainIds.isNotEmpty) {
         final matchesDomain = v.linkedBoundedContextIds.any(
-          (bcId) => catalog.boundedContextById(bcId)?.domainId == f.domainId,
+          (bcId) => f.domainIds.contains(
+            catalog.boundedContextById(bcId)?.domainId,
+          ),
         );
         if (!matchesDomain) return false;
       }
-      if (f.boundedContextId != null &&
-          f.boundedContextId!.isNotEmpty &&
-          !v.linkedBoundedContextIds.contains(f.boundedContextId)) {
+      if (f.boundedContextIds.isNotEmpty &&
+          !v.linkedBoundedContextIds.any(f.boundedContextIds.contains)) {
         return false;
       }
       if (f.unlinkedOnly &&
@@ -792,20 +882,19 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
     }).toList();
 
     final processes = catalog.businessProcesses.where((p) {
-      if (teamFilter != null &&
-          teamFilter.isNotEmpty &&
-          p.ownerTeam.trim().toLowerCase() != teamFilter) {
+      if (!f.matchesOwnerTeam(p.ownerTeam)) {
         return false;
       }
-      if (f.domainId != null && f.domainId!.isNotEmpty) {
+      if (f.domainIds.isNotEmpty) {
         final matchesDomain = p.linkedBoundedContextIds.any(
-          (bcId) => catalog.boundedContextById(bcId)?.domainId == f.domainId,
+          (bcId) => f.domainIds.contains(
+            catalog.boundedContextById(bcId)?.domainId,
+          ),
         );
         if (!matchesDomain) return false;
       }
-      if (f.boundedContextId != null &&
-          f.boundedContextId!.isNotEmpty &&
-          !p.linkedBoundedContextIds.contains(f.boundedContextId)) {
+      if (f.boundedContextIds.isNotEmpty &&
+          !p.linkedBoundedContextIds.any(f.boundedContextIds.contains)) {
         return false;
       }
       if (f.unlinkedOnly && p.linkedBoundedContextIds.isNotEmpty) {
@@ -905,20 +994,39 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                           vs.id,
                         );
                         final vsStyle = moderationCardDecoration(vsMod, colors);
+                        final vsFocusItem = ContextMapFocusItem(
+                          kind: ContextMapFocusKind.valueStream,
+                          id: vs.id,
+                          label: vs.name,
+                          subtitle: vs.code,
+                        );
+                        final isVsFocused = focusedKeys.contains(
+                          vsFocusItem.focusKey,
+                        );
                         return Card(
                           key: ValueKey('value-stream-${vs.id}'),
                           elevation: 0,
+                          clipBehavior: Clip.antiAlias,
                           margin: EdgeInsets.zero,
-                          color: vsStyle.cardBg,
+                          color: isVsFocused
+                              ? colors.primaryContainer.withValues(alpha: 0.22)
+                              : vsStyle.cardBg,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                             side: BorderSide(
-                              color: vsStyle.cardBorder ?? colors.outlineVariant,
-                              width: vsStyle.borderWidth,
+                              color: isVsFocused
+                                  ? colors.primary
+                                  : (vsStyle.cardBorder ??
+                                        colors.outlineVariant),
+                              width: isVsFocused ? 1.8 : vsStyle.borderWidth,
                             ),
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
+                          child: InkWell(
+                            onTap: onToggleFocusItem == null
+                                ? null
+                                : () => onToggleFocusItem!(vsFocusItem),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               spacing: 6,
@@ -934,6 +1042,23 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                                             ),
                                       ),
                                     ),
+                                    if (onToggleFocusItem != null)
+                                      () {
+                                        final item = ContextMapFocusItem(
+                                          kind: ContextMapFocusKind.valueStream,
+                                          id: vs.id,
+                                          label: vs.name,
+                                          subtitle: vs.code,
+                                        );
+                                        return ContextMapFocusToggleButton(
+                                          item: item,
+                                          isFocused: focusedKeys.contains(
+                                            item.focusKey,
+                                          ),
+                                          onToggle: () =>
+                                              onToggleFocusItem!(item),
+                                        );
+                                      }(),
                                     expertToggle,
                                     if (cardCanEdit) ...[
                                       IconButton(
@@ -1075,6 +1200,7 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                                 ),
                               ],
                             ),
+                            ),
                           ),
                         );
                       },
@@ -1162,21 +1288,41 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                           procMod,
                           colors,
                         );
+                        final procFocusItem = ContextMapFocusItem(
+                          kind: ContextMapFocusKind.businessProcess,
+                          id: proc.id,
+                          label: proc.name,
+                          subtitle: proc.code,
+                        );
+                        final isProcFocused = focusedKeys.contains(
+                          procFocusItem.focusKey,
+                        );
                         return Card(
                           key: ValueKey('business-process-${proc.id}'),
                           elevation: 0,
+                          clipBehavior: Clip.antiAlias,
                           margin: EdgeInsets.zero,
-                          color: procStyle.cardBg,
+                          color: isProcFocused
+                              ? colors.primaryContainer.withValues(alpha: 0.22)
+                              : procStyle.cardBg,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                             side: BorderSide(
-                              color:
-                                  procStyle.cardBorder ?? colors.outlineVariant,
-                              width: procStyle.borderWidth,
+                              color: isProcFocused
+                                  ? colors.primary
+                                  : (procStyle.cardBorder ??
+                                        colors.outlineVariant),
+                              width: isProcFocused
+                                  ? 1.8
+                                  : procStyle.borderWidth,
                             ),
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
+                          child: InkWell(
+                            onTap: onToggleFocusItem == null
+                                ? null
+                                : () => onToggleFocusItem!(procFocusItem),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               spacing: 6,
@@ -1192,6 +1338,24 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                                             ),
                                       ),
                                     ),
+                                    if (onToggleFocusItem != null)
+                                      () {
+                                        final item = ContextMapFocusItem(
+                                          kind: ContextMapFocusKind
+                                              .businessProcess,
+                                          id: proc.id,
+                                          label: proc.name,
+                                          subtitle: proc.code,
+                                        );
+                                        return ContextMapFocusToggleButton(
+                                          item: item,
+                                          isFocused: focusedKeys.contains(
+                                            item.focusKey,
+                                          ),
+                                          onToggle: () =>
+                                              onToggleFocusItem!(item),
+                                        );
+                                      }(),
                                     expertToggle,
                                     if (cardCanEdit) ...[
                                       IconButton(
@@ -1333,6 +1497,7 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                                   ),
                                 ),
                               ],
+                            ),
                             ),
                           ),
                         );

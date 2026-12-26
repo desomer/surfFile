@@ -1424,8 +1424,8 @@ class SpecMcpServerController extends ChangeNotifier {
         : 'Aucun projet ouvert actuellement (utilisez list_workspace_projects ou les outils Design/ADR/Run). ';
     return 'Serveur MCP SpecForge ($mode, $domainCount domaine(s) Design). '
         '$wsPart$projectPart'
-        'Commencez par list_workspace_projects, list_domain_systems_and_capabilities '
-        'ou get_requirements_summary selon votre besoin.';
+        'Commencez par list_workspace_projects, get_interactive_plan_graph, '
+        'list_domain_systems_and_capabilities ou get_requirements_summary selon votre besoin.';
   }
 
   VibeAppToolRegistry _buildLiveToolRegistry({required bool onlyEnabled}) {
@@ -1621,6 +1621,8 @@ class SpecMcpServerController extends ChangeNotifier {
           ? specController.updateDomainCatalog
           : null,
       readContextMapFocus: () => specController.contextMapFocusSnapshot,
+      readArchitecturePlanSnapshot: () =>
+          specController.architecturePlanSnapshot,
       onFocusContextMap: _config.allowMutatingTools || !onlyEnabled
           ? ({
               stageName,

@@ -6,6 +6,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../ai/context_map_ai.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/reverse_spec_moderation.dart';
@@ -432,14 +433,68 @@ List<SpecChatQuickAction> buildContextMapStageQuickActions({
   final domainScope = focusedDomain == null
       ? 'l’ensemble du workspace'
       : 'le domaine applicatif « ${focusedDomain.name} » (${focusedDomain.domainCode})';
-  final hasCaps = catalog.enterpriseCapabilities.isNotEmpty;
+  final scopedBcs = focusedDomain == null
+      ? catalog.boundedContexts
+      : catalog.boundedContextsForDomain(focusedDomain.id);
+  final scopedServices = focusedDomain == null
+      ? catalog.microservices
+      : catalog.microservices
+            .where((s) => s.domainId == focusedDomain.id)
+            .toList();
+  final scopedBcIds = <String>{for (final bc in scopedBcs) bc.id};
+  final scopedCaps = catalog.enterpriseCapabilities.where((c) {
+    if (!c.isActive) return false;
+    if (focusedDomain == null) return true;
+    return c.linkedDomainIds.contains(focusedDomain.id) ||
+        c.linkedBoundedContextIds.any(scopedBcIds.contains) ||
+        (c.linkedDomainIds.isEmpty && c.linkedBoundedContextIds.isEmpty);
+  }).toList();
+
+  final hasCaps = scopedCaps.isNotEmpty;
   final hasFunctionsOrProducts =
       catalog.businessFunctions.isNotEmpty || catalog.products.isNotEmpty;
   final hasStreamsOrProcesses =
       catalog.valueStreams.isNotEmpty || catalog.businessProcesses.isNotEmpty;
-  final hasBcs = catalog.boundedContexts.isNotEmpty;
+  final hasBcs = scopedBcs.isNotEmpty;
   final hasRels = catalog.contextMapRelations.isNotEmpty;
+  final hasDeps = catalog.contextDependencies.isNotEmpty;
   final hasC4 = catalog.c4Architecture.containers.isNotEmpty;
+  final hasServiceFunctions = scopedServices.any(
+    (s) => s.capabilities.isNotEmpty,
+  );
+
+  final capsWithoutBcCount = scopedCaps
+      .where((c) => c.linkedBoundedContextIds.isEmpty)
+      .length;
+  final capsWithoutFunctionsCount = scopedCaps
+      .where((c) => c.linkedSystemCapabilityIds.isEmpty)
+      .length;
+  final bcsWithoutUbiquitousCount = scopedBcs
+      .where((bc) => bc.ubiquitousLanguageSummary.trim().isEmpty)
+      .length;
+  final bcsWithoutLinksCount = scopedBcs
+      .where((bc) => bc.capabilityIds.isEmpty || bc.systemIds.isEmpty)
+      .length;
+  final bcsWithApisOrEventsCount = scopedBcs
+      .where(
+        (bc) => bc.exposedApis.isNotEmpty || bc.publishedEvents.isNotEmpty,
+      )
+      .length;
+  final orphanInternalApps = scopedServices
+      .where(
+        (s) =>
+            !s.kind.isExternal &&
+            catalog.boundedContextsForService(s.id).isEmpty,
+      )
+      .toList();
+  final c4ComponentsCount = catalog.c4Architecture.components.length;
+  final c4IncompleteTechCount =
+      catalog.c4Architecture.containers
+          .where((c) => c.technology.trim().isEmpty)
+          .length +
+      catalog.c4Architecture.relations
+          .where((r) => r.technology.trim().isEmpty)
+          .length;
 
   return switch (stage) {
     ContextMapWizardStage.capabilityMap => <SpecChatQuickAction>[
@@ -492,7 +547,9 @@ List<SpecChatQuickAction> buildContextMapStageQuickActions({
       ),
       SpecChatQuickAction(
         id: 'cm-qa-cap-align-bc',
-        label: 'Relier aux Bounded Contexts',
+        label: capsWithoutBcCount > 0
+            ? 'Relier aux BC ($capsWithoutBcCount sans BC)'
+            : 'Relier aux Bounded Contexts',
         tooltip:
             'Associer Capabilities, Fonctions, Produits, Value Streams et Processus aux Bounded Contexts qui les réalisent',
         icon: Icons.link_rounded,
@@ -500,6 +557,41 @@ List<SpecChatQuickAction> buildContextMapStageQuickActions({
           'Relie chaque capability, fonction métier, produit, chaîne de valeur et processus de $domainScope aux Bounded Contexts correspondants et signale tout élément orphelin ou porté par plusieurs contextes.',
         ),
       ),
+      if (hasCaps || hasServiceFunctions)
+        SpecChatQuickAction(
+          id: 'cm-qa-cap-align-syscaps',
+          label: hasCaps && capsWithoutFunctionsCount > 0
+              ? 'Relier aux fonctions ($capsWithoutFunctionsCount)'
+              : 'Relier aux Fonctions applicatives',
+          tooltip:
+              'Inspecter les fonctions applicatives des applicatifs et compléter les liens ArchiMate Realization (`linkedSystemCapabilityIds`)',
+          icon: Icons.extension_outlined,
+          onPressed: () => onSendPrompt(
+            'Consulte les applicatifs et leurs fonctions applicatives (`list_domain_systems_and_capabilities`) sur $domainScope, puis relie chaque Business Capability L1/L2 aux fonctions applicatives qui la réalisent (`linkedSystemCapabilityIds` dans `upsertCapabilities`) et signale les fonctions orphelines ou trop génériques.',
+          ),
+        ),
+      if (hasCaps)
+        SpecChatQuickAction(
+          id: 'cm-qa-cap-audit-hierarchy',
+          label: 'Auditer doublons & L1/L2',
+          tooltip:
+              'Vérifier la séparation Business Capability vs Application Function, fusionner les doublons et compléter les sous-capabilities L2',
+          icon: Icons.account_tree_outlined,
+          onPressed: () => onSendPrompt(
+            'Audite la Capability Map de $domainScope : détecte les doublons, signale ou retire toute pseudo-capability qui relève d’une fonction technique ou d’un écran, et propose un découpage L1 → L2 cohérent et métier (`upsertCapabilities` / `removeCapabilityIds`).',
+          ),
+        ),
+      if (hasCaps)
+        SpecChatQuickAction(
+          id: 'cm-qa-cap-maturity',
+          label: 'Maturité & roadmap',
+          tooltip:
+              'Qualifier la maturité (Existante, En évolution, Cible, À décommissionner) et repérer les trous de couverture',
+          icon: Icons.timeline_rounded,
+          onPressed: () => onSendPrompt(
+            'Évalue et mets à jour la maturité (`existing`, `evolving`, `target`, `decommissioning`) des Business Capabilities sur $domainScope, puis identifie les capacités sans couverture applicative ou en recouvrement redondant.',
+          ),
+        ),
     ],
     ContextMapWizardStage.boundedContexts => <SpecChatQuickAction>[
       SpecChatQuickAction(
@@ -539,6 +631,47 @@ List<SpecChatQuickAction> buildContextMapStageQuickActions({
           'Vérifie l’alignement Owner Team ↔ Bounded Contexts sur $domainScope (principes Team Topologies / loi de Conway inversée) et propose les équipes propriétaires manquantes.',
         ),
       ),
+      if (hasBcs)
+        SpecChatQuickAction(
+          id: 'cm-qa-bc-ubiquitous',
+          label: selectedBoundedContext != null
+              ? 'Langage ubiquitaire (${selectedBoundedContext.code})'
+              : (bcsWithoutUbiquitousCount > 0
+                    ? 'Langage ubiquitaire ($bcsWithoutUbiquitousCount)'
+                    : 'Langage ubiquitaire'),
+          tooltip:
+              'Formaliser le langage ubiquitaire (`ubiquitousLanguageSummary`) et détecter les homonymes ambigus entre contextes',
+          icon: Icons.menu_book_outlined,
+          onPressed: () => onSendPrompt(
+            selectedBoundedContext != null
+                ? 'Formalise le langage ubiquitaire (`ubiquitousLanguageSummary`) du Bounded Context « ${selectedBoundedContext.name} » (${selectedBoundedContext.code}) en croisant le glossaire et les contrats du domaine, et signale les termes homonymes ambigus avec les autres contextes.'
+                : 'Formalise et complète `ubiquitousLanguageSummary` pour chaque Bounded Context de $domainScope en croisant le glossaire et les contrats métier, et signale les homonymes ambigus entre contextes.',
+          ),
+        ),
+      if (scopedBcs.length >= 2)
+        SpecChatQuickAction(
+          id: 'cm-qa-bc-boundaries',
+          label: 'Auditer périmètres & doublons',
+          tooltip:
+              'Repérer les God Contexts, nano-contextes et chevauchements de responsabilités entre Bounded Contexts',
+          icon: Icons.balance_outlined,
+          onPressed: () => onSendPrompt(
+            'Audite les frontières des Bounded Contexts sur $domainScope : détecte les God Contexts, nano-contextes et responsabilités chevauchantes, puis propose les scissions ou fusions pertinentes.',
+          ),
+        ),
+      if (hasBcs && (hasCaps || scopedServices.isNotEmpty))
+        SpecChatQuickAction(
+          id: 'cm-qa-bc-align-caps-apps',
+          label: bcsWithoutLinksCount > 0
+              ? 'Relier Capabilities & Apps ($bcsWithoutLinksCount)'
+              : 'Relier Capabilities & Apps',
+          tooltip:
+              'Aligner `capabilityIds` et `systemIds` de chaque Bounded Context avec la Capability Map et les applicatifs existants',
+          icon: Icons.link_rounded,
+          onPressed: () => onSendPrompt(
+            'Aligne `capabilityIds` et `systemIds` de chaque Bounded Context de $domainScope avec les Business Capabilities et les applicatifs existants (`upsertBoundedContexts`), et signale tout BC sans capability ou sans applicatif.',
+          ),
+        ),
     ],
     ContextMapWizardStage.contextMap => <SpecChatQuickAction>[
       SpecChatQuickAction(
@@ -574,6 +707,41 @@ List<SpecChatQuickAction> buildContextMapStageQuickActions({
           'Audite le Context Map de $domainScope : détecte les couplages forts (bases partagées, dépendances circulaires, Conformist sur systèmes externes) et recommande où poser des Anti-Corruption Layers (ACL).',
         ),
       ),
+      if (hasBcs)
+        SpecChatQuickAction(
+          id: 'cm-qa-rel-from-apis',
+          label: bcsWithApisOrEventsCount > 0
+              ? 'Déduire flux des APIs & Events'
+              : 'Déduire flux des contrats',
+          tooltip:
+              'Croiser les APIs exposées, événements publiés et contrats du domaine pour générer les relations DDD et dépendances manquantes',
+          icon: Icons.sync_alt_rounded,
+          onPressed: () => onSendPrompt(
+            'Croise les `exposedApis`, `publishedEvents` des Bounded Contexts et les contrats entrants/sortants sur $domainScope (via tes outils) pour déduire et créer les relations DDD (`upsertRelations`) et dépendances techniques (`upsertDependencies`) manquantes.',
+          ),
+        ),
+      if (hasRels || hasDeps)
+        SpecChatQuickAction(
+          id: 'cm-qa-rel-risks',
+          label: 'Analyser impacts & SPOF',
+          tooltip:
+              'Repérer les goulots d’étranglement, dépendances critiques synchrones et proposer des découplages asynchrones',
+          icon: Icons.shield_outlined,
+          onPressed: () => onSendPrompt(
+            'Analyse la résilience et les risques du Context Map sur $domainScope : identifie les SPOF, chaînes synchrones critiques et points de forte centralité, puis propose les découplages asynchrones (events, outbox, ACL) et niveaux de criticité adaptés.',
+          ),
+        ),
+      if (hasRels)
+        SpecChatQuickAction(
+          id: 'cm-qa-rel-rationale',
+          label: 'Justifier patterns DDD',
+          tooltip:
+              'Compléter la justification, le mode sync/async et le contrat échangé sur chaque relation stratégique DDD',
+          icon: Icons.gavel_outlined,
+          onPressed: () => onSendPrompt(
+            'Enrichis et justifie chaque relation DDD du Context Map sur $domainScope (`upsertRelations` : rationale du pattern OHS/PL, ACL, CS, Shared Kernel…, mode sync/async et contrat/événement échangé) et signale les relations sous-documentées.',
+          ),
+        ),
     ],
     ContextMapWizardStage.applications => <SpecChatQuickAction>[
       SpecChatQuickAction(
@@ -585,6 +753,50 @@ List<SpecChatQuickAction> buildContextMapStageQuickActions({
         isPrimary: true,
         onPressed: () => onSendPrompt(
           'Aligne les applicatifs existants (Fronts, BFF, Microservices, Monolithes) avec les Bounded Contexts de $domainScope en mettant à jour leurs `systemIds` et en signalant les services orphelins ou chevauchants.',
+        ),
+      ),
+      if (orphanInternalApps.isNotEmpty)
+        SpecChatQuickAction(
+          id: 'cm-qa-app-orphans',
+          label:
+              'Rattacher ${orphanInternalApps.length} orphelin${orphanInternalApps.length > 1 ? 's' : ''}',
+          tooltip:
+              'Rattacher les applicatifs internes sans Bounded Context (${orphanInternalApps.map((s) => s.name).take(4).join(', ')}${orphanInternalApps.length > 4 ? '…' : ''})',
+          icon: Icons.link_off_rounded,
+          onPressed: () => onSendPrompt(
+            'Les ${orphanInternalApps.length} applicatif(s) interne(s) suivant(s) ne sont rattachés à aucun Bounded Context sur $domainScope : ${orphanInternalApps.map((s) => '« ${s.name} » (${s.id})').join(', ')}. Rattache-les aux Bounded Contexts existants (`upsertBoundedContexts`) ou propose un nouveau Bounded Context pertinent.',
+          ),
+        ),
+      if (scopedServices.length >= 2)
+        SpecChatQuickAction(
+          id: 'cm-qa-app-merge-dups',
+          label: 'Fusionner doublons',
+          tooltip:
+              'Détecter les applicatifs redondants ou alias et les fusionner proprement via `mergeSystems`',
+          icon: Icons.merge_type_rounded,
+          onPressed: () => onSendPrompt(
+            'Audite la liste des applicatifs sur $domainScope pour détecter les doublons, alias ou entrées génériques redondantes (ex. applicatif générique vs API/CLI), et propose leur fusion propre via `mergeSystems` (avec remappage des BC, dépendances, fonctions applicatives et C4).',
+          ),
+        ),
+      if (hasCaps && scopedServices.isNotEmpty)
+        SpecChatQuickAction(
+          id: 'cm-qa-app-cap-matrix',
+          label: 'Couvrir matrice Cap. × Apps',
+          tooltip:
+              'Analyser la couverture Capabilities × Applicatifs, repérer trous/doublons et compléter les liens ArchiMate',
+          icon: Icons.grid_on_rounded,
+          onPressed: () => onSendPrompt(
+            'Analyse la matrice Business Capabilities × Applicatifs sur $domainScope (via `list_domain_systems_and_capabilities`) : identifie les trous de couverture et doublons fonctionnels entre applicatifs, puis complète `linkedSystemCapabilityIds` sur `upsertCapabilities`.',
+          ),
+        ),
+      SpecChatQuickAction(
+        id: 'cm-qa-app-external-oss',
+        label: 'Qualifier externes & OSS',
+        tooltip:
+            'Recenser et qualifier les applications externes (fournisseur/éditeur) et outils open-source du SI',
+        icon: Icons.cloud_outlined,
+        onPressed: () => onSendPrompt(
+          'Recense et qualifie les applications externes (`externalApp` avec éditeur/fournisseur `vendor`) et outils open-source (`openSourceTool`) sur $domainScope via `upsertSystems`, et complète leurs dépendances critiques (`upsertDependencies`).',
         ),
       ),
       SpecChatQuickAction(
@@ -632,6 +844,106 @@ List<SpecChatQuickAction> buildContextMapStageQuickActions({
           'Vérifie la cohérence entre le Context Map (relations DDD & dépendances) et le Modèle C4 sur $domainScope, puis corrige ou complète les flux C4 manquants.',
         ),
       ),
+      if (hasC4)
+        SpecChatQuickAction(
+          id: 'cm-qa-c4-l3-components',
+          label: c4ComponentsCount > 0
+              ? 'Enrichir Composants C4 L3 ($c4ComponentsCount)'
+              : 'Détailler Composants C4 L3',
+          tooltip:
+              'Générer ou enrichir les composants internes C4 Niveau 3 (`upsertComponents` : Controllers, Use Cases, Repositories, Adapters)',
+          icon: Icons.widgets_outlined,
+          onPressed: () => onSendPrompt(
+            'Détaille les composants internes C4 Niveau 3 (`c4Architecture.upsertComponents` : Controllers, Use Cases, Repositories, Adapters, Workers) pour les conteneurs clés / Core de $domainScope.',
+          ),
+        ),
+      if (hasC4)
+        SpecChatQuickAction(
+          id: 'cm-qa-c4-tech-security',
+          label: c4IncompleteTechCount > 0
+              ? 'Protocoles & sécurité ($c4IncompleteTechCount)'
+              : 'Protocoles & sécurité',
+          tooltip:
+              'Compléter `technology`, protocoles (REST/HTTPS, gRPC, Kafka/PubSub, OIDC/OAuth2) et sécurité sur les conteneurs et relations C4',
+          icon: Icons.security_outlined,
+          onPressed: () => onSendPrompt(
+            'Complète les technologies, protocoles (REST/HTTPS, gRPC, Kafka/PubSub, SQL/NoSQL) et mécanismes d’authentification/sécurité (OIDC/OAuth2, mTLS, IAM) sur les conteneurs et relations C4 incomplets de $domainScope.',
+          ),
+        ),
+      SpecChatQuickAction(
+        id: 'cm-qa-c4-actors-ext',
+        label: 'Acteurs & externes (C4 L1)',
+        tooltip:
+            'Vérifier l’exhaustivité des personas (`Person` / `Person_Ext`) et systèmes tiers en bordure du SI',
+        icon: Icons.people_outline_rounded,
+        onPressed: () => onSendPrompt(
+          'Vérifie et complète le diagramme C4 Niveau 1 (System Context) sur $domainScope : personas métier (`upsertActors` internes et externes), systèmes tiers (`externalSystem`) et interactions principales.',
+        ),
+      ),
     ],
   };
+}
+
+/// Icône associée à chaque [ContextMapFocusKind] dans les puces et boutons de
+/// focus prioritaire IA.
+IconData iconForContextMapFocusKind(ContextMapFocusKind kind) => switch (kind) {
+  ContextMapFocusKind.capability => Icons.grid_view_rounded,
+  ContextMapFocusKind.businessFunction => Icons.account_balance_outlined,
+  ContextMapFocusKind.product => Icons.inventory_2_outlined,
+  ContextMapFocusKind.valueStream => Icons.route_outlined,
+  ContextMapFocusKind.businessProcess => Icons.timeline_rounded,
+  ContextMapFocusKind.boundedContext => Icons.workspaces_outline,
+  ContextMapFocusKind.relation => Icons.account_tree_rounded,
+  ContextMapFocusKind.dependency => Icons.hub_outlined,
+  ContextMapFocusKind.application => Icons.apps_rounded,
+  ContextMapFocusKind.c4Actor => Icons.person_outline_rounded,
+  ContextMapFocusKind.c4Container => Icons.view_in_ar_outlined,
+  ContextMapFocusKind.c4Relation => Icons.sync_alt_rounded,
+};
+
+/// Bouton compact partagé permettant d'ajouter ou de retirer un élément des
+/// 5 étapes du wizard Urbanisation & Context Map dans le focus prioritaire IA.
+class ContextMapFocusToggleButton extends StatelessWidget {
+  /// Crée un bouton de ciblage focus IA pour [item].
+  const ContextMapFocusToggleButton({
+    required this.item,
+    required this.isFocused,
+    required this.onToggle,
+    this.iconSize = 15,
+    super.key,
+  });
+
+  /// Artefact ciblé.
+  final ContextMapFocusItem item;
+
+  /// Indique si [item] fait actuellement partie du scope prioritaire IA.
+  final bool isFocused;
+
+  /// Callback basculant l'état de focus.
+  final VoidCallback onToggle;
+
+  /// Taille de l'icône.
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return IconButton(
+      key: ValueKey('cm-focus-btn-${item.focusKey}'),
+      tooltip: isFocused
+          ? 'Retirer « ${item.label} » du focus IA'
+          : 'Cibler « ${item.label} » dans le focus IA',
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+      iconSize: iconSize,
+      color: isFocused ? colors.primary : colors.onSurfaceVariant,
+      onPressed: onToggle,
+      icon: Icon(
+        isFocused
+            ? Icons.center_focus_strong_rounded
+            : Icons.center_focus_weak_outlined,
+      ),
+    );
+  }
 }

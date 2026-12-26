@@ -18,19 +18,26 @@ IconData iconForDomainSystemKind(DomainSystemKind kind) => switch (kind) {
   DomainSystemKind.bff => Icons.mediation_rounded,
   DomainSystemKind.microservice => Icons.dns_outlined,
   DomainSystemKind.monolith => Icons.apartment_rounded,
+  DomainSystemKind.worker => Icons.terminal_rounded,
+  DomainSystemKind.dataStore => Icons.storage_rounded,
+  DomainSystemKind.messaging => Icons.hub_rounded,
 };
 
 /// Retourne le [BuildTechStackType] recommandé pour la catégorie d'applicatif [kind],
-/// ou `null` pour les outils/applications externes hors périmètre Build.
+/// ou `null` pour les outils/briques infra/applications externes hors périmètre Build.
 BuildTechStackType? recommendedTechStackTypeForSystemKind(
   DomainSystemKind kind,
 ) => switch (kind) {
-  DomainSystemKind.microservice => BuildTechStackType.backendService,
+  DomainSystemKind.microservice ||
+  DomainSystemKind.worker => BuildTechStackType.backendService,
   DomainSystemKind.monolith => BuildTechStackType.monolith,
   DomainSystemKind.bff => BuildTechStackType.bff,
   DomainSystemKind.webFront => BuildTechStackType.frontWeb,
   DomainSystemKind.mobileApp => BuildTechStackType.frontMobile,
-  DomainSystemKind.externalApp || DomainSystemKind.openSourceTool => null,
+  DomainSystemKind.externalApp ||
+  DomainSystemKind.openSourceTool ||
+  DomainSystemKind.dataStore ||
+  DomainSystemKind.messaging => null,
 };
 
 /// Sélectionne le profil de stack technique recommandé pour [application] parmi

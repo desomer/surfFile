@@ -304,7 +304,7 @@ abstract final class DomainDesignSpecExporter {
     for (final group in contracts.groups) {
       for (final node in group.children) {
         final detail = contracts.details[node.id] ?? ContractDetails.defaults;
-        final objectSpec = contracts.objectFor(node);
+        final objectSpec = contracts.effectiveObjectFor(node);
         final domainLayer = contracts.domainLayerFor(node);
         final businessRules = contracts.businessRulesFor(node);
         final buildItem = BuildDesignItem(

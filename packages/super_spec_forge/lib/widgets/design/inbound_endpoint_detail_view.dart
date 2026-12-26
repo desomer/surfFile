@@ -19,14 +19,18 @@ import '../../models/business_object_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_inbound_endpoints.dart';
+import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
+import '../../services/endpoint_usecase_links_resolver.dart';
 import '../../services/exporters/endpoint_asyncapi_exporter.dart';
 import '../../services/exporters/endpoint_graphql_exporter.dart';
 import '../../services/exporters/endpoint_openapi_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_split_handle.dart';
+import 'capability_links_dialog.dart';
 import 'contract_entry_view.dart';
 import 'domain_inbound_endpoints_editor.dart';
+import 'endpoint_usecases_rules_tab.dart';
 
 /// Page de détail d'un endpoint entrant (`GET /root/price`, etc.).
 class InboundEndpointDetailView extends StatefulWidget {
@@ -36,6 +40,8 @@ class InboundEndpointDetailView extends StatefulWidget {
     required this.domainId,
     required this.document,
     required this.endpoint,
+    this.onJumpToUseCase,
+    this.onJumpToBusinessRule,
     super.key,
   });
 
@@ -50,6 +56,12 @@ class InboundEndpointDetailView extends StatefulWidget {
 
   /// Nœud endpoint affiché.
   final JsonNode endpoint;
+
+  /// Callback de navigation directe vers un Use Case Design.
+  final ValueChanged<CapabilityUseCaseJumpTarget>? onJumpToUseCase;
+
+  /// Callback de navigation directe vers une règle de gestion.
+  final ValueChanged<CapabilityBusinessRuleJumpTarget>? onJumpToBusinessRule;
 
   @override
   State<InboundEndpointDetailView> createState() =>
@@ -89,6 +101,8 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
   bool _responseCodeCollapsed = false;
 
   String _syncedEndpointId = '';
+  List<SpecForgeProject> _workspaceProjects = const <SpecForgeProject>[];
+  bool _loadingWorkspaceProjects = false;
 
   FunctionalDomain? get _domain => widget.controller.domainCatalog.domains
       .where((d) => d.id == widget.domainId)
@@ -179,7 +193,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
   @override
   void initState() {
     super.initState();
-    _topTabs = TabController(length: 4, vsync: this);
+    _topTabs = TabController(length: 5, vsync: this);
     _defTabs = TabController(length: 3, vsync: this);
     _titleCtrl = TextEditingController();
     _operationIdCtrl = TextEditingController();
@@ -191,8 +205,31 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
     _versionCtrl = TextEditingController();
     _changelogSummaryCtrl = TextEditingController();
     _changelogAuthorCtrl = TextEditingController();
+    _workspaceProjects = <SpecForgeProject>[
+      if (widget.controller.project != null) widget.controller.project!,
+      ...widget.controller.cachedWorkspaceProjects,
+    ];
     _syncTextControllers(force: true);
     widget.controller.addListener(_onControllerChanged);
+    unawaited(_loadWorkspaceProjects());
+  }
+
+  Future<void> _loadWorkspaceProjects() async {
+    if (mounted) setState(() => _loadingWorkspaceProjects = true);
+    try {
+      final loaded = await widget.controller.loadAllWorkspaceProjects();
+      if (!mounted) return;
+      setState(() {
+        _workspaceProjects = <SpecForgeProject>[
+          if (widget.controller.project != null) widget.controller.project!,
+          ...loaded,
+        ];
+        _loadingWorkspaceProjects = false;
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() => _loadingWorkspaceProjects = false);
+    }
   }
 
   @override
@@ -475,6 +512,18 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
     final activeEnv = _activeEnvironment;
     final requestSections = _parseSafely(detail.requestSource);
     final responseSections = _parseSafely(detail.responsesSource);
+    final domain = _domain;
+    final dependenciesSummary = domain == null
+        ? null
+        : EndpointUseCaseLinksResolver.resolveForInbound(
+            catalog: widget.controller.domainCatalog,
+            domain: domain,
+            endpoint: endpoint,
+            details: detail,
+            activeProject: widget.controller.project,
+            workspaceProjects: _workspaceProjects,
+            externalTypes: _externalTypes,
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -524,6 +573,13 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                       : (isGraphQl
                             ? 'GraphQL SDL preview'
                             : 'Swagger spec preview'),
+                ),
+                Tab(
+                  key: const ValueKey('inbound-tab-usecases-rules'),
+                  height: 36,
+                  text: dependenciesSummary == null
+                      ? 'Use Cases & RG'
+                      : 'Use Cases & RG (${dependenciesSummary.useCases.length} UC · ${dependenciesSummary.totalRulesCount} RG)',
                 ),
               ],
             ),
@@ -753,6 +809,25 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                 responseSections,
                 activeEnv,
               ),
+              if (dependenciesSummary == null)
+                const Center(child: Text('Domaine applicatif introuvable.'))
+              else
+                EndpointUseCasesRulesTab(
+                  key: ValueKey('inbound-usecases-rules-tab-${endpoint.id}'),
+                  keyPrefix: 'inbound-links',
+                  summary: dependenciesSummary,
+                  explicitUseCaseIds: detail.linkedUseCaseIds,
+                  explicitBusinessRuleIds: detail.linkedBusinessRuleIds,
+                  loadingProjects: _loadingWorkspaceProjects,
+                  onJumpToUseCase: widget.onJumpToUseCase,
+                  onJumpToBusinessRule: widget.onJumpToBusinessRule,
+                  onSaveLinks: (nextUseCaseIds, nextRuleIds) => _saveDetails(
+                    detail.copyWith(
+                      linkedUseCaseIds: nextUseCaseIds,
+                      linkedBusinessRuleIds: nextRuleIds,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -2022,7 +2097,7 @@ class _SchemaTypeIndex {
           final resolved = _ResolvedContractModel(
             canonicalKey: 'contract:${entry.id}',
             technicalName: techName,
-            object: contracts.objectFor(entry),
+            object: contracts.effectiveObjectFor(entry),
           );
           _contractById[entry.id] = resolved;
           _contractByExactName[techName] = resolved;

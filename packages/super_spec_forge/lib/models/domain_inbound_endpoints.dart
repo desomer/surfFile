@@ -174,6 +174,25 @@ class EndpointVersionEntry {
   int get hashCode => Object.hash(version, date.toUtc(), summary, author);
 }
 
+List<String> _normalizeEndpointLinkIds(Iterable<String> raw) {
+  final out = <String>[];
+  final seen = <String>{};
+  for (final item in raw) {
+    final clean = item.trim();
+    if (clean.isNotEmpty && seen.add(clean)) {
+      out.add(clean);
+    }
+  }
+  return List<String>.unmodifiable(out);
+}
+
+List<String> _parseEndpointLinkIdsJson(Object? raw) {
+  if (raw is! List) return const <String>[];
+  return _normalizeEndpointLinkIds(
+    raw.where((e) => e != null).map((e) => '$e'),
+  );
+}
+
 /// Métadonnées complètes, définitions Request/Responses et documentation
 /// associées à un endpoint entrant.
 @immutable
@@ -200,6 +219,8 @@ class EndpointDetails {
     this.environmentId,
     List<EndpointVersionEntry> versions = const [],
     this.serviceId,
+    List<String> linkedUseCaseIds = const <String>[],
+    List<String> linkedBusinessRuleIds = const <String>[],
   }) : states = Map.unmodifiable(states),
        tags = List.unmodifiable(tags),
        requestPropertyMeta = Map.unmodifiable({
@@ -210,7 +231,11 @@ class EndpointDetails {
          for (final entry in responsePropertyMeta.entries)
            if (!entry.value.isEmpty) entry.key: entry.value,
        }),
-       versions = List.unmodifiable(versions) {
+       versions = List.unmodifiable(versions),
+       linkedUseCaseIds = _normalizeEndpointLinkIds(linkedUseCaseIds),
+       linkedBusinessRuleIds = _normalizeEndpointLinkIds(
+         linkedBusinessRuleIds,
+       ) {
     validate();
   }
 
@@ -325,6 +350,12 @@ class EndpointDetails {
   /// Identifiant optionnel du service backend propriétaire (`null` = partagé sur tout le domaine).
   final String? serviceId;
 
+  /// Identifiants des Use Cases Design ([ApplicationUseCaseSpec.id]) explicitement liés à cet endpoint.
+  final List<String> linkedUseCaseIds;
+
+  /// Identifiants des règles de gestion ([BusinessRuleSpec.id]) explicitement liées à cet endpoint.
+  final List<String> linkedBusinessRuleIds;
+
   /// Indique si cet endpoint est visible pour le service [targetServiceId].
   bool matchesService(String? targetServiceId) =>
       targetServiceId == null ||
@@ -370,6 +401,8 @@ class EndpointDetails {
     List<EndpointVersionEntry>? versions,
     String? serviceId,
     bool clearServiceId = false,
+    List<String>? linkedUseCaseIds,
+    List<String>? linkedBusinessRuleIds,
   }) => EndpointDetails(
     title: title ?? this.title,
     description: description ?? this.description,
@@ -393,6 +426,8 @@ class EndpointDetails {
         : (environmentId ?? this.environmentId),
     versions: versions ?? this.versions,
     serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
+    linkedUseCaseIds: linkedUseCaseIds ?? this.linkedUseCaseIds,
+    linkedBusinessRuleIds: linkedBusinessRuleIds ?? this.linkedBusinessRuleIds,
   );
 
   /// Sérialise les détails d'endpoint en JSON.
@@ -427,6 +462,9 @@ class EndpointDetails {
     if (versions.isNotEmpty)
       'versions': [for (final item in versions) item.toJson()],
     if (serviceId != null) 'serviceId': serviceId,
+    if (linkedUseCaseIds.isNotEmpty) 'linkedUseCaseIds': linkedUseCaseIds,
+    if (linkedBusinessRuleIds.isNotEmpty)
+      'linkedBusinessRuleIds': linkedBusinessRuleIds,
   };
 
   /// Désérialise les détails d'endpoint depuis JSON.
@@ -480,6 +518,10 @@ class EndpointDetails {
       serviceId: (rawServiceId == null || rawServiceId.isEmpty)
           ? null
           : rawServiceId,
+      linkedUseCaseIds: _parseEndpointLinkIdsJson(raw['linkedUseCaseIds']),
+      linkedBusinessRuleIds: _parseEndpointLinkIdsJson(
+        raw['linkedBusinessRuleIds'],
+      ),
     );
   }
 
@@ -506,7 +548,9 @@ class EndpointDetails {
           mapEquals(other.responsePropertyMeta, responsePropertyMeta) &&
           other.environmentId == environmentId &&
           listEquals(other.versions, versions) &&
-          other.serviceId == serviceId;
+          other.serviceId == serviceId &&
+          listEquals(other.linkedUseCaseIds, linkedUseCaseIds) &&
+          listEquals(other.linkedBusinessRuleIds, linkedBusinessRuleIds);
 
   @override
   int get hashCode => Object.hashAll([
@@ -536,6 +580,8 @@ class EndpointDetails {
     environmentId,
     Object.hashAll(versions),
     serviceId,
+    Object.hashAll(linkedUseCaseIds),
+    Object.hashAll(linkedBusinessRuleIds),
   ]);
 }
 

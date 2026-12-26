@@ -14,6 +14,40 @@ import '../../models/super_value_config.dart';
 import '../../models/super_text_field_config.dart';
 import '../../models/text_field_constraints.dart';
 
+/// Calcule la marge supérieure minimale à réserver au-dessus d'un
+/// [InputDecorator] / [TextField] muni d'une [OutlineInputBorder] et d'un label
+/// flottant afin que la moitié supérieure du label (peinte à `y < 0` par
+/// Flutter Material) reste à l'intérieur des bornes de layout du widget et ne
+/// soit pas tronquée par un parent clippé (`SuperLayout`, `StyledSurface`,
+/// viewport défilant).
+double outlinedFloatingLabelTopClearance(
+  BuildContext context, {
+  TextStyle? baseStyle,
+  double borderWidth = 1.0,
+}) {
+  final theme = Theme.of(context);
+  final decTheme = theme.inputDecorationTheme;
+  final resolvedFloating = WidgetStateProperty.resolveAs<TextStyle?>(
+    decTheme.floatingLabelStyle,
+    const <WidgetState>{},
+  );
+  final resolvedLabel = WidgetStateProperty.resolveAs<TextStyle?>(
+    decTheme.labelStyle,
+    const <WidgetState>{},
+  );
+  final baseLabelSize =
+      resolvedFloating?.fontSize ??
+      resolvedLabel?.fontSize ??
+      baseStyle?.fontSize ??
+      theme.textTheme.titleMedium?.fontSize ??
+      16.0;
+  final scaledLabelSize = MediaQuery.textScalerOf(context).scale(baseLabelSize);
+  final halfFloatingHeight = scaledLabelSize * 0.75 * 0.5;
+  final borderAdjustment = math.max(0.0, borderWidth) * 0.5;
+  // +1 px absorbant les dépassements d'ascenders/accents avec `height: 1`.
+  return (halfFloatingHeight + borderAdjustment + 1.0).ceilToDouble();
+}
+
 /// Calcule le style typographique secondaire (« label atténué ») d'un préfixe
 /// ou suffixe d'unité d'un [SuperValue] (ex. `€`, `cm`, `kg`).
 TextStyle buildSuperValueAffixTextStyle(
@@ -595,7 +629,13 @@ class _SuperTextFieldState extends State<SuperTextField> {
       0.0,
       (field.radius ?? (isOutlined ? 4.0 : 0.0)) - 1.5,
     );
-    final fieldWithIndicator = Stack(
+    final effectiveFloatingLabel =
+        field.floatingLabel ?? theme.floatingLabelBehavior;
+    final reserveFloatingLabelTop =
+        isOutlined &&
+        config.label.isNotEmpty &&
+        effectiveFloatingLabel != FloatingLabelBehavior.never;
+    Widget fieldWithIndicator = Stack(
       fit: StackFit.passthrough,
       children: [
         textField,
@@ -612,6 +652,22 @@ class _SuperTextFieldState extends State<SuperTextField> {
           ),
       ],
     );
+    if (reserveFloatingLabelTop) {
+      final borderWidth = math.max(
+        field.borderWidth ?? theme.border?.borderSide.width ?? 1.0,
+        field.borderWidth ?? theme.focusedBorder?.borderSide.width ?? 2.0,
+      );
+      fieldWithIndicator = Padding(
+        padding: EdgeInsets.only(
+          top: outlinedFloatingLabelTopClearance(
+            context,
+            baseStyle: widget.style,
+            borderWidth: borderWidth,
+          ),
+        ),
+        child: fieldWithIndicator,
+      );
+    }
     if (insideAffix) return fieldWithIndicator;
     return wrapWithOutsideSuperValueAffixes(
       child: fieldWithIndicator,

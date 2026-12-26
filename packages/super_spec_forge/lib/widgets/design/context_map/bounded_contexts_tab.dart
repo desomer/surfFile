@@ -5,21 +5,28 @@
 /// ([BoundedContextsTab]).
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../../models/architecture_decision_record.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/domain_inbound_endpoints.dart';
 import '../../../models/domain_outbound_mappings.dart';
 import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/spec_forge_page_visibility.dart';
+import '../../../ai/context_map_ai.dart';
 import '../../../models/system_capability.dart';
 import '../../../services/context_map_moderation_tracker.dart';
+import '../../../services/spec_forge_controller.dart';
 import '../../reverse_spec_moderation_badge.dart';
 import '../../spec_forge_prism_scope.dart';
+import '../../spec_split_handle.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
 import 'context_map_filter_bar.dart';
+import 'context_map_wizard_stepper.dart' show ContextMapFocusToggleButton;
 
 final RegExp _bcCodeRegex = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
 final RegExp _httpMethodPrefixRegex = RegExp(
@@ -43,13 +50,15 @@ typedef BoundedContextDesignPageCallback =
     });
 
 /// Vue maître-détail des [BoundedContext] du workspace.
-class BoundedContextsTab extends StatelessWidget {
+class BoundedContextsTab extends StatefulWidget {
   /// Crée l'onglet Bounded Contexts.
   const BoundedContextsTab({
     required this.catalog,
     required this.selectedBoundedContextId,
     required this.onSelectBoundedContext,
     required this.onCatalogChanged,
+    this.adrCatalog,
+    this.controller,
     this.filters,
     this.filterDomainId,
     this.filterStrategicType,
@@ -58,12 +67,22 @@ class BoundedContextsTab extends StatelessWidget {
     this.onOpenInboundEntryPoints,
     this.onOpenOutboundMapping,
     this.onOpenContextMapTab,
+    this.onOpenAdr,
+    this.onOpenInPlan,
     this.onManageDomains,
+    this.focusedKeys = const <String>{},
+    this.onToggleFocusItem,
     super.key,
   });
 
   /// Catalogue courant.
   final DomainCatalog catalog;
+
+  /// Catalogue ADR optionnel pour afficher les décisions applicables au contexte.
+  final AdrCatalog? adrCatalog;
+
+  /// Contrôleur optionnel utilisé pour mémoriser la largeur du split.
+  final SpecForgeController? controller;
 
   /// Identifiant du Bounded Context actuellement sélectionné.
   final String? selectedBoundedContextId;
@@ -73,6 +92,12 @@ class BoundedContextsTab extends StatelessWidget {
 
   /// Callback de persistance du catalogue mis à jour.
   final Future<void> Function(DomainCatalog next) onCatalogChanged;
+
+  /// Clés (`focusKey`) des éléments actuellement ciblés dans le focus IA.
+  final Set<String> focusedKeys;
+
+  /// Callback basculant l'inclusion d'un élément dans le focus prioritaire IA.
+  final ValueChanged<ContextMapFocusItem>? onToggleFocusItem;
 
   /// Filtres transverses globaux.
   final ContextMapFilterState? filters;
@@ -100,42 +125,82 @@ class BoundedContextsTab extends StatelessWidget {
   /// Raccourci vers l'onglet Context Map (relations DDD & dépendances).
   final VoidCallback? onOpenContextMapTab;
 
+  /// Raccourci vers une fiche ADR donnée (`adrId`).
+  final ValueChanged<String>? onOpenAdr;
+
+  /// Raccourci vers la vue « Plan » pré-filtrée sur ce Bounded Context.
+  final void Function({
+    String? domainId,
+    String? boundedContextId,
+    String? searchQuery,
+  })?
+  onOpenInPlan;
+
   /// Raccourci vers « Gestion des domaines applicatifs ».
   final VoidCallback? onManageDomains;
 
+  @override
+  State<BoundedContextsTab> createState() => _BoundedContextsTabState();
+}
+
+class _BoundedContextsTabState extends State<BoundedContextsTab> {
+  static const double _defaultMasterWidth = 320.0;
+  static const double _minMasterWidth = 200.0;
+  static const double _minDetailWidth = 320.0;
+
+  final GlobalKey _masterSplitKey = GlobalKey();
+  double _masterDragOffset = SpecSplitHandle.width / 2;
+  double? _localMasterWidth;
+
+  DomainCatalog get catalog => widget.catalog;
+  String? get selectedBoundedContextId => widget.selectedBoundedContextId;
+  ValueChanged<String?> get onSelectBoundedContext =>
+      widget.onSelectBoundedContext;
+  Future<void> Function(DomainCatalog next) get onCatalogChanged =>
+      widget.onCatalogChanged;
+  ValueChanged<String>? get onOpenSystemsServices =>
+      widget.onOpenSystemsServices;
+  BoundedContextDesignPageCallback? get onOpenInboundEntryPoints =>
+      widget.onOpenInboundEntryPoints;
+  BoundedContextDesignPageCallback? get onOpenOutboundMapping =>
+      widget.onOpenOutboundMapping;
+  VoidCallback? get onOpenContextMapTab => widget.onOpenContextMapTab;
+  VoidCallback? get onManageDomains => widget.onManageDomains;
+
   ContextMapFilterState get _effectiveFilters =>
-      filters ??
+      widget.filters ??
       ContextMapFilterState(
-        searchQuery: searchQuery,
-        domainId: filterDomainId,
-        strategicType: filterStrategicType,
+        searchQuery: widget.searchQuery,
+        domainIds:
+            widget.filterDomainId != null && widget.filterDomainId!.isNotEmpty
+            ? <String>{widget.filterDomainId!}
+            : const <String>{},
+        strategicTypes: widget.filterStrategicType != null
+            ? <CapabilityStrategicType>{widget.filterStrategicType!}
+            : const <CapabilityStrategicType>{},
       );
 
   bool _matches(BoundedContext bc) {
     final f = _effectiveFilters;
-    if (f.domainId != null &&
-        f.domainId!.isNotEmpty &&
-        bc.domainId != f.domainId) {
+    if (f.domainIds.isNotEmpty && !f.domainIds.contains(bc.domainId)) {
       return false;
     }
-    if (f.boundedContextId != null &&
-        f.boundedContextId!.isNotEmpty &&
-        bc.id != f.boundedContextId) {
+    if (f.boundedContextIds.isNotEmpty &&
+        !f.boundedContextIds.contains(bc.id)) {
       return false;
     }
-    if (f.strategicType != null && bc.strategicType != f.strategicType) {
+    if (f.strategicTypes.isNotEmpty &&
+        !f.strategicTypes.contains(bc.strategicType)) {
       return false;
     }
-    if (f.ownerTeam != null &&
-        f.ownerTeam!.isNotEmpty &&
-        bc.ownerTeam.trim().toLowerCase() !=
-            f.ownerTeam!.trim().toLowerCase()) {
+    if (!f.matchesOwnerTeam(bc.ownerTeam)) {
       return false;
     }
-    if (f.systemKind != null) {
-      final hasMatchingKind = bc.systemIds.any(
-        (id) => catalog.serviceById(id)?.kind == f.systemKind,
-      );
+    if (f.systemKinds.isNotEmpty) {
+      final hasMatchingKind = bc.systemIds.any((id) {
+        final kind = catalog.serviceById(id)?.kind;
+        return kind != null && f.systemKinds.contains(kind);
+      });
       if (!hasMatchingKind) return false;
     }
     if (f.unlinkedOnly && bc.systemIds.isNotEmpty) {
@@ -180,7 +245,7 @@ class BoundedContextsTab extends StatelessWidget {
       builder: (_) => _BoundedContextEditDialog(
         catalog: catalog,
         existing: existing,
-        initialDomainId: _effectiveFilters.domainId,
+        initialDomainId: _effectiveFilters.singleDomainId,
       ),
     );
     if (result == null) return;
@@ -352,13 +417,44 @@ class BoundedContextsTab extends StatelessWidget {
       );
     }
 
-    return Row(
+    return LayoutBuilder(
       key: const ValueKey('context-map-bounded-contexts-tab'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          width: 320,
-          child: Container(
+      builder: (context, constraints) {
+        const dividerWidth = SpecSplitHandle.width;
+        final availableWidth =
+            (constraints.maxWidth - dividerWidth).clamp(0.0, double.infinity);
+        final double minMasterWidth;
+        final double maxMasterWidth;
+        if (availableWidth <= _minMasterWidth + _minDetailWidth) {
+          minMasterWidth = availableWidth * 0.22;
+          maxMasterWidth = availableWidth * 0.65;
+        } else {
+          minMasterWidth = _minMasterWidth;
+          maxMasterWidth = availableWidth - _minDetailWidth;
+        }
+        final defaultWidth = availableWidth >= 720
+            ? _defaultMasterWidth
+            : (availableWidth * 0.36).clamp(
+                minMasterWidth,
+                _defaultMasterWidth,
+              );
+        final storedWidth =
+            widget.controller?.panelWidth(
+              SpecForgeController.boundedContextsMasterPanelKey,
+            ) ??
+            _localMasterWidth;
+        final listWidth = (storedWidth ?? defaultWidth)
+            .clamp(minMasterWidth, maxMasterWidth)
+            .toDouble();
+
+        return Row(
+          key: _masterSplitKey,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              key: const ValueKey('bounded-contexts-master-pane'),
+              width: listWidth,
+              child: Container(
             color: colors.surfaceContainerLow.withValues(alpha: 0.55),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -435,28 +531,51 @@ class BoundedContextsTab extends StatelessWidget {
                                 (hasPendingMod
                                     ? Colors.amber.withValues(alpha: 0.65)
                                     : null);
+                            final bcFocusItem = ContextMapFocusItem(
+                              kind: ContextMapFocusKind.boundedContext,
+                              id: bc.id,
+                              label: bc.name,
+                              subtitle: bc.code,
+                            );
+                            final isBcFocused = widget.focusedKeys.contains(
+                              bcFocusItem.focusKey,
+                            );
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 6),
                               child: Material(
                                 color: isSelected
                                     ? colors.secondaryContainer
-                                    : (bcModStyle.cardBg ?? colors.surface),
+                                    : (isBcFocused
+                                          ? colors.primaryContainer.withValues(
+                                              alpha: 0.25,
+                                            )
+                                          : (bcModStyle.cardBg ??
+                                                colors.surface)),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(10),
                                   side: BorderSide(
-                                    color: isSelected
-                                        ? accent
-                                        : (pendingBorder ??
-                                              colors.outlineVariant),
-                                    width: isSelected
-                                        ? 1.5
-                                        : (pendingBorder != null ? 1.5 : 1),
+                                    color: isBcFocused
+                                        ? colors.primary
+                                        : (isSelected
+                                              ? accent
+                                              : (pendingBorder ??
+                                                    colors.outlineVariant)),
+                                    width: isBcFocused
+                                        ? 1.8
+                                        : (isSelected
+                                              ? 1.5
+                                              : (pendingBorder != null
+                                                    ? 1.5
+                                                    : 1)),
                                   ),
                                 ),
                                 child: InkWell(
                                   key: ValueKey('bc-list-item-${bc.id}'),
                                   borderRadius: BorderRadius.circular(10),
-                                  onTap: () => onSelectBoundedContext(bc.id),
+                                  onTap: () {
+                                    onSelectBoundedContext(bc.id);
+                                    widget.onToggleFocusItem?.call(bcFocusItem);
+                                  },
                                   child: Padding(
                                     padding: const EdgeInsets.all(10),
                                     child: Column(
@@ -480,6 +599,16 @@ class BoundedContextsTab extends StatelessWidget {
                                                     ),
                                               ),
                                             ),
+                                            if (widget.onToggleFocusItem !=
+                                                null)
+                                              ContextMapFocusToggleButton(
+                                                item: bcFocusItem,
+                                                isFocused: isBcFocused,
+                                                onToggle: () =>
+                                                    widget.onToggleFocusItem!(
+                                                      bcFocusItem,
+                                                    ),
+                                              ),
                                             if (hasPendingMod) ...[
                                               const SizedBox(width: 4),
                                               Tooltip(
@@ -602,28 +731,80 @@ class BoundedContextsTab extends StatelessWidget {
                               ),
                             );
                           },
+                          ),
                         ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-        const VerticalDivider(width: 1),
-        Expanded(
-          child: selected == null
-              ? Center(
-                  child: Text(
-                    canEdit
-                        ? 'Sélectionnez ou créez un Bounded Context.'
-                        : 'Sélectionnez un Bounded Context.',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
+          SpecSplitHandle(
+            key: const ValueKey('bounded-contexts-master-split-handle'),
+            onDoubleTap: () => setState(() {
+              _localMasterWidth = null;
+              final ctrl = widget.controller;
+              if (ctrl != null) {
+                unawaited(
+                        ctrl.clearPanelWidth(
+                          SpecForgeController.boundedContextsMasterPanelKey,
+                        ),
+                );
+              }
+            }),
+            onHorizontalDragDown: (details) {
+              final box =
+                        _masterSplitKey.currentContext?.findRenderObject()
+                            as RenderBox?;
+              if (box != null) {
+                final localX = box.globalToLocal(details.globalPosition).dx;
+                _masterDragOffset = (localX - listWidth).clamp(
+                        0.0,
+                        SpecSplitHandle.width,
+                );
+              } else {
+                _masterDragOffset = SpecSplitHandle.width / 2;
+              }
+            },
+            onHorizontalDragUpdate: (details) {
+              final box =
+                        _masterSplitKey.currentContext?.findRenderObject()
+                            as RenderBox?;
+              if (box == null || availableWidth <= 0) return;
+              final localX = box.globalToLocal(details.globalPosition).dx;
+              final nextWidth = (localX - _masterDragOffset)
+                        .clamp(minMasterWidth, maxMasterWidth)
+                        .toDouble();
+              setState(() {
+                _localMasterWidth = nextWidth;
+                widget.controller?.setPanelWidth(
+                        SpecForgeController.boundedContextsMasterPanelKey,
+                        nextWidth,
+                );
+              });
+            },
+            onHorizontalDragEnd: (_) {
+              final ctrl = widget.controller;
+              if (ctrl != null) {
+                unawaited(ctrl.persistPanelWidths());
+              }
+            },
+          ),
+          Expanded(
+            child: selected == null
+                ? Center(
+                          child: Text(
+                            canEdit
+                                ? 'Sélectionnez ou créez un Bounded Context.'
+                                : 'Sélectionnez un Bounded Context.',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
                     ),
-                  ),
-                )
-              : _buildDetail(context, selected),
-        ),
-      ],
+                        )
+                : _buildDetail(context, selected),
+          ),
+        ],
+      );
+      },
     );
   }
 
@@ -818,6 +999,21 @@ class BoundedContextsTab extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       expertToggle,
+                      if (widget.onOpenInPlan != null) ...[
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: 'Voir dans le Plan interactif du SI',
+                          child: OutlinedButton.icon(
+                            key: ValueKey('bc-open-plan-btn-${bc.id}'),
+                            onPressed: () => widget.onOpenInPlan!(
+                              domainId: bc.domainId,
+                              boundedContextId: bc.id,
+                            ),
+                            icon: const Icon(Icons.layers_outlined, size: 16),
+                            label: const Text('Plan SI'),
+                          ),
+                        ),
+                      ],
                       if (cardCanEdit) ...[
                         const SizedBox(width: 6),
                         OutlinedButton.icon(
@@ -1266,6 +1462,49 @@ class BoundedContextsTab extends StatelessWidget {
                               ),
                           ],
                         ),
+                ),
+
+              // Décisions d'architecture (ADR) applicables
+              if (widget.adrCatalog != null)
+                Builder(
+                  builder: (context) {
+                    final adrs = widget.adrCatalog!.forBoundedContext(
+                      bc.id,
+                      serviceIds: bc.systemIds,
+                    );
+                    if (adrs.isEmpty) return const SizedBox.shrink();
+                    return _sectionCard(
+                      context,
+                      title: 'Décisions d’architecture applicables (${adrs.length})',
+                      icon: Icons.gavel_rounded,
+                      child: Wrap(
+                        key: ValueKey('bc-adrs-${bc.id}'),
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final adr in adrs)
+                            ActionChip(
+                              key: ValueKey('bc-adr-chip-${bc.id}-${adr.id}'),
+                              visualDensity: VisualDensity.compact,
+                              avatar: Icon(
+                                Icons.gavel_rounded,
+                                size: 14,
+                                color: colors.tertiary,
+                              ),
+                              label: Text(
+                                '${adr.code} · ${adr.title} (${adr.status.label})',
+                              ),
+                              tooltip: adr.decision.isNotEmpty
+                                  ? adr.decision
+                                  : adr.title,
+                              onPressed: widget.onOpenAdr == null
+                                  ? null
+                                  : () => widget.onOpenAdr!(adr.id),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
             ],
           ),

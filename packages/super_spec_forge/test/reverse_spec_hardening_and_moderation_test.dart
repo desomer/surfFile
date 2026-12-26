@@ -1503,4 +1503,96 @@ void main() {
       );
     },
   );
+
+  test(
+    'ReverseSpecSystem.code is preserved and matched by serviceCode in ReverseSpecDesignImporter, and partiallyInspected normalizes to partial',
+    () {
+      final files = <String, String>{
+        'index.json': jsonEncode(<String, Object?>{
+          'format': 'super_spec_forge.reverse_engineering.index',
+          'schemaVersion': 2,
+          'audit': <String, Object?>{
+            'repository': 'rcu-repo',
+            'status': 'partial',
+            'summary': 'Audit RCU',
+          },
+          'domains': <Object?>[
+            <String, Object?>{'id': 'dom-rcu', 'name': 'RCU'},
+          ],
+          'boundedContexts': <Object?>[
+            <String, Object?>{
+              'id': 'bc-rcu',
+              'slug': 'rcu',
+              'name': 'RCU',
+              'domainIds': <String>['dom-rcu'],
+              'systemIds': <String>['sys-existing-renamed', 'sys-new-worker'],
+            },
+          ],
+          'systems': <Object?>[
+            <String, Object?>{
+              'id': 'sys-existing-renamed',
+              'code': 'api-rcu-v2',
+              'name': 'Service RCU Renommé',
+              'kind': 'microservice',
+            },
+            <String, Object?>{
+              'id': 'sys-new-worker',
+              'code': 'worker-rcu-sync',
+              'name': 'Worker Synchronisation RCU',
+              'kind': 'microservice',
+            },
+          ],
+          'coverage': <Object?>[
+            <String, Object?>{
+              'path': 'src/legacy',
+              'status': 'partiallyInspected',
+              'reason': 'Inspection partielle',
+            },
+          ],
+        }),
+      };
+
+      final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+      expect(bundle.systems.map((s) => s.code), ['api-rcu-v2', 'worker-rcu-sync']);
+      expect(bundle.coverage.single.status, 'partial');
+      expect(
+        ReverseSpecAuditCoverageItem.fromJson(const <String, Object?>{
+          'path': 'src/legacy',
+          'status': 'partiallyInspected',
+        }).status,
+        'partial',
+      );
+
+      final existingCatalog = DomainCatalog(
+        domains: [
+          FunctionalDomain(
+            id: 'dom_existing',
+            domainCode: 'rcu',
+            name: 'RCU',
+          ),
+        ],
+        microservices: [
+          Microservice(
+            id: 'svc_preexisting',
+            domainId: 'dom_existing',
+            serviceCode: 'api-rcu-v2',
+            name: 'API RCU v2',
+          ),
+        ],
+      );
+
+      final merged = ReverseSpecDesignImporter.mergeIntoCatalog(
+        existing: existingCatalog,
+        bundle: bundle,
+        selectedBoundedContextIds: const {'bc-rcu'},
+      );
+
+      // api-rcu-v2 est matché par serviceCode (zéro doublon), et worker-rcu-sync conserve son code exact.
+      expect(merged.stats.systemsAdded, 1);
+      expect(
+        merged.catalog.microservices.map((m) => m.serviceCode).toSet(),
+        {'api-rcu-v2', 'worker-rcu-sync'},
+      );
+    },
+  );
 }

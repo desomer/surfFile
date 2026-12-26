@@ -28,6 +28,12 @@ enum PlanGroupingMode {
   byDomain(
     'Par Domaine',
     'Domaines applicatifs → Bounded Contexts → Apps → Modèles',
+  ),
+
+  /// Vue à plat centrée sur les applications & conteneurs C4 uniques (sans doublon).
+  byApplication(
+    'Par Application',
+    'Applications, conteneurs C4 et acteurs uniques à plat (zéro doublon)',
   );
 
   /// Construit un mode de regroupement.
@@ -49,6 +55,895 @@ enum PlanGroupingMode {
     }
     return PlanGroupingMode.byCapability;
   }
+}
+
+/// Direction d'exploration du voisinage autour d'un ou plusieurs pivots (Ego-Graph).
+enum PlanNeighborhoodDirection {
+  /// Voisins amont (entrants) et aval (sortants).
+  both('Amont & Aval', '↔'),
+
+  /// Uniquement les appelants / fournisseurs amont (arêtes entrantes).
+  incoming('Amont (Entrants)', '←'),
+
+  /// Uniquement les appelés / consommateurs aval (arêtes sortantes).
+  outgoing('Aval (Sortants)', '→');
+
+  /// Construit une direction de voisinage.
+  const PlanNeighborhoodDirection(this.label, this.shortSymbol);
+
+  /// Libellé lisible.
+  final String label;
+
+  /// Symbole court affiché dans les chips.
+  final String shortSymbol;
+
+  /// Désérialise depuis JSON (`both` par défaut).
+  static PlanNeighborhoodDirection fromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final v in values) {
+        if (v.name == trimmed) return v;
+      }
+    }
+    return PlanNeighborhoodDirection.both;
+  }
+}
+
+/// Comportement visuel des filtres sur le graphe.
+enum PlanFilterDisplayMode {
+  /// Ne conserve que les éléments correspondant aux filtres.
+  isolate('Isoler', 'Masquer les éléments hors filtre'),
+
+  /// Conserve le contexte global en grisé et met en valeur les correspondances.
+  highlight('Surligner', 'Garder le contexte global atténué autour des résultats');
+
+  /// Construit un mode d'affichage des filtres.
+  const PlanFilterDisplayMode(this.label, this.description);
+
+  /// Libellé court.
+  final String label;
+
+  /// Description affichée en info-bulle.
+  final String description;
+
+  /// Désérialise depuis JSON (`isolate` par défaut).
+  static PlanFilterDisplayMode fromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final v in values) {
+        if (v.name == trimmed) return v;
+      }
+    }
+    return PlanFilterDisplayMode.isolate;
+  }
+}
+
+/// Politique de déduplication des éléments partagés entre plusieurs contextes.
+enum PlanDeduplicationMode {
+  /// Affiche les éléments partagés dans chacun de leurs contextes parents.
+  allowDuplicates(
+    'Standard',
+    'Afficher les éléments partagés dans chaque contexte parent',
+  ),
+
+  /// N'instancie chaque application / BC qu'une seule fois avec ses contextes en badge.
+  uniqueCanonical(
+    'Sans doublon',
+    'Chaque application et Bounded Context n’apparaît qu’une seule fois sur le graphe',
+  );
+
+  /// Construit une politique de déduplication.
+  const PlanDeduplicationMode(this.label, this.description);
+
+  /// Libellé court.
+  final String label;
+
+  /// Description affichée en info-bulle.
+  final String description;
+
+  /// Désérialise depuis JSON (`allowDuplicates` par défaut).
+  static PlanDeduplicationMode fromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final v in values) {
+        if (v.name == trimmed) return v;
+      }
+    }
+    return PlanDeduplicationMode.allowDuplicates;
+  }
+}
+
+/// Granularité de remontée (roll-up) des flèches sur le canevas.
+enum PlanEdgeRollupLevel {
+  /// Résolution automatique selon le palier de zoom courant.
+  auto('Automatique', 'Selon le niveau de zoom courant'),
+
+  /// Privilégie les liaisons au niveau Application / Conteneur.
+  application('App ↔ App', 'Attacher les flux au niveau applicatif si visible'),
+
+  /// Agrège les flux au niveau Bounded Context.
+  boundedContext('BC ↔ BC', 'Remonter les flux au niveau Bounded Context'),
+
+  /// Agrège les flux au niveau des boîtes racines (Domaine / Produit / Capability).
+  topContainer(
+    'Conteneur racine',
+    'Agréger les flux au niveau Domaine / Produit / Capability',
+  );
+
+  /// Construit un palier de remontée d'arêtes.
+  const PlanEdgeRollupLevel(this.label, this.description);
+
+  /// Libellé court.
+  final String label;
+
+  /// Description affichée en info-bulle.
+  final String description;
+
+  /// Désérialise depuis JSON (`auto` par défaut).
+  static PlanEdgeRollupLevel fromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final v in values) {
+        if (v.name == trimmed) return v;
+      }
+    }
+    return PlanEdgeRollupLevel.auto;
+  }
+}
+
+/// Mode de coloration thématique des boîtes sur le canevas du Plan.
+enum PlanColorMode {
+  /// Coloration par défaut : classification stratégique DDD + nature de boîte.
+  strategicDdd(
+    'DDD (défaut)',
+    'Classification stratégique Core / Supporting / Generic',
+  ),
+
+  /// Couleur stable distincte par domaine applicatif.
+  domain('Par Domaine', 'Une couleur distincte par domaine applicatif'),
+
+  /// Couleur stable distincte par équipe / squad propriétaire.
+  ownerTeam('Par Équipe', 'Une couleur distincte par équipe propriétaire'),
+
+  /// Couleur selon le cycle de vie / maturité.
+  maturity('Par Maturité', 'Cible, Existante, En évolution, À décommissionner'),
+
+  /// Carte de chaleur selon le nombre de liaisons actives (couplage).
+  couplingHeatmap(
+    'Heatmap Couplage',
+    'Vert (0–1 flux) → Bleu (2–3) → Ambre (4–6) → Rouge (7+)',
+  );
+
+  /// Construit un mode de coloration.
+  const PlanColorMode(this.label, this.description);
+
+  /// Libellé court.
+  final String label;
+
+  /// Description en info-bulle.
+  final String description;
+
+  /// Désérialise depuis JSON (`strategicDdd` par défaut).
+  static PlanColorMode fromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final v in values) {
+        if (v.name == trimmed) return v;
+      }
+    }
+    return PlanColorMode.strategicDdd;
+  }
+}
+
+/// Règle d'affichage des liens (arêtes & pastilles) au survol des boîtes.
+enum PlanEdgeHoverVisibility {
+  /// Affiche tous les liens en permanence (comportement par défaut).
+  always(
+    'Tous',
+    'Toujours visibles',
+    'Affiche tous les liens en permanence',
+  ),
+
+  /// N'affiche les liens que lors du survol de leur boîte d'origine ou de destination.
+  onHoverBoth(
+    'Survol ↔',
+    'Au survol (Origine & Dest.)',
+    'N’affiche les liens que lorsqu’on survole leur origine ou leur destination',
+  ),
+
+  /// N'affiche les liens sortants que lors du survol de leur boîte d'origine.
+  onHoverSource(
+    'Survol origine →',
+    'Au survol de l’origine',
+    'N’affiche les liens sortants que lorsqu’on survole leur boîte d’origine',
+  ),
+
+  /// N'affiche les liens entrants que lors du survol de leur boîte de destination.
+  onHoverTarget(
+    'Survol dest. ←',
+    'Au survol de la destination',
+    'N’affiche les liens entrants que lorsqu’on survole leur boîte de destination',
+  );
+
+  /// Construit un mode de visibilité au survol.
+  const PlanEdgeHoverVisibility(
+    this.shortLabel,
+    this.label,
+    this.description,
+  );
+
+  /// Libellé compact affiché dans la barre d'outils.
+  final String shortLabel;
+
+  /// Libellé complet affiché dans le menu.
+  final String label;
+
+  /// Description affichée en info-bulle.
+  final String description;
+
+  /// Désérialise depuis JSON (`always` par défaut).
+  static PlanEdgeHoverVisibility fromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final v in values) {
+        if (v.name == trimmed) return v;
+      }
+    }
+    return PlanEdgeHoverVisibility.always;
+  }
+}
+
+/// Dimensionnement configurable des cartes feuilles sur le canevas du Plan.
+enum PlanCardSizeMode {
+  /// Cartes compactes (248 px, titre sur 1 ligne) pour les graphes très denses.
+  compact(
+    'Compact',
+    'Compact (248 px)',
+    'Cartes denses (248 px), titre sur 1 ligne',
+    baseWidth: 248.0,
+    titleMaxLines: 1,
+    subtitleMaxLines: 1,
+    descriptionBonusLines: 0,
+  ),
+
+  /// Cartes équilibrées (320 px, titre jusqu'à 2 lignes) : défaut lisible.
+  comfortable(
+    'Confort',
+    'Confort (320 px · 2 lignes)',
+    'Cartes lisibles (320 px), titre jusqu’à 2 lignes pour limiter les coupures',
+    baseWidth: 320.0,
+    titleMaxLines: 2,
+    subtitleMaxLines: 2,
+    descriptionBonusLines: 1,
+  ),
+
+  /// Cartes larges (400 px, titre jusqu'à 3 lignes) pour les titres longs.
+  wide(
+    'Large',
+    'Large (400 px · 3 lignes)',
+    'Cartes larges (400 px), titre jusqu’à 3 lignes et descriptions étendues',
+    baseWidth: 400.0,
+    titleMaxLines: 3,
+    subtitleMaxLines: 2,
+    descriptionBonusLines: 2,
+  ),
+
+  /// Largeur calculée dynamiquement par carte (264–460 px) selon la longueur du texte.
+  autoFit(
+    'Auto (sans coupure)',
+    'Auto (adapté au texte)',
+    'Ajuste automatiquement la largeur de chaque carte (264–460 px) pour afficher le texte complet',
+    baseWidth: 264.0,
+    titleMaxLines: 3,
+    subtitleMaxLines: 2,
+    descriptionBonusLines: 2,
+  );
+
+  /// Construit un mode de dimensionnement des cartes feuilles.
+  const PlanCardSizeMode(
+    this.shortLabel,
+    this.label,
+    this.description, {
+    required this.baseWidth,
+    required this.titleMaxLines,
+    required this.subtitleMaxLines,
+    required this.descriptionBonusLines,
+  });
+
+  /// Libellé court affiché dans la barre d'outils.
+  final String shortLabel;
+
+  /// Libellé détaillé affiché dans le menu.
+  final String label;
+
+  /// Info-bulle descriptive.
+  final String description;
+
+  /// Largeur minimale/cible en pixels.
+  final double baseWidth;
+
+  /// Nombre maximal de lignes du titre sur les cartes feuilles.
+  final int titleMaxLines;
+
+  /// Nombre maximal de lignes du sous-titre sur les cartes feuilles.
+  final int subtitleMaxLines;
+
+  /// Lignes supplémentaires accordées aux descriptions.
+  final int descriptionBonusLines;
+
+  /// Désérialise depuis JSON (`comfortable` par défaut).
+  static PlanCardSizeMode fromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final v in values) {
+        if (v.name == trimmed) return v;
+      }
+    }
+    return PlanCardSizeMode.comfortable;
+  }
+}
+
+/// Orientation globale des couches / couloirs du moteur de mise en page.
+enum PlanLayoutOrientation {
+  /// Couches empilées verticalement du haut vers le bas (défaut).
+  topToBottom(
+    'Haut → Bas',
+    'Couches empilées verticalement (acteurs en haut, socle en bas)',
+  ),
+
+  /// Couloirs disposés horizontalement de gauche à droite (idéal écran large).
+  leftToRight(
+    'Gauche → Droite',
+    'Couloirs de gauche à droite (idéal écran large et flux métier)',
+  );
+
+  /// Construit une orientation de mise en page.
+  const PlanLayoutOrientation(this.label, this.description);
+
+  /// Libellé court.
+  final String label;
+
+  /// Description en info-bulle.
+  final String description;
+
+  /// Désérialise depuis JSON (`topToBottom` par défaut).
+  static PlanLayoutOrientation fromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final v in values) {
+        if (v.name == trimmed) return v;
+      }
+    }
+    return PlanLayoutOrientation.topToBottom;
+  }
+}
+
+/// Style géométrique des courbes de liens entre boîtes du Plan.
+enum PlanEdgeCurveStyle {
+  /// Courbe de Bézier cubique en S à tangentes perpendiculaires aux bords.
+  cubic(
+    'Cubique (S)',
+    'Bézier cubique (S)',
+    'Courbes en S douces avec entrée/sortie perpendiculaire aux bords (recommandé)',
+  ),
+
+  /// Courbe de Bézier quadratique classique en arc simple.
+  quadratic(
+    'Arc',
+    'Bézier quadratique (Arc)',
+    'Arc simple à un point de contrôle',
+  ),
+
+  /// Routage orthogonal à 90° avec coins arrondis (style diagramme d'architecture).
+  orthogonal(
+    'Orthogonal',
+    'Orthogonal arrondi (90°)',
+    'Segments horizontaux et verticaux à coudes arrondis',
+  ),
+
+  /// Segments droits épurés.
+  straight(
+    'Droit',
+    'Segments droits',
+    'Lignes droites directes entre les ports',
+  );
+
+  /// Construit un style de courbe de liaison.
+  const PlanEdgeCurveStyle(this.shortLabel, this.label, this.description);
+
+  /// Libellé court affiché dans la barre d'outils.
+  final String shortLabel;
+
+  /// Libellé complet.
+  final String label;
+
+  /// Info-bulle descriptive.
+  final String description;
+
+  /// Désérialise depuis JSON (`cubic` par défaut).
+  static PlanEdgeCurveStyle fromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      for (final v in values) {
+        if (v.name == trimmed) return v;
+      }
+    }
+    return PlanEdgeCurveStyle.cubic;
+  }
+}
+
+/// Couloir sémantique ordonné proposé par le LLM ou défini dans un profil
+/// (ex. « Canaux », « Cœur métier », « Socle & Externes »).
+@immutable
+class PlanLayoutLane {
+  /// Crée un couloir de mise en page.
+  PlanLayoutLane({
+    required this.title,
+    List<String> entityKeys = const <String>[],
+  }) : entityKeys = List<String>.unmodifiable(entityKeys);
+
+  /// Intitulé du couloir affiché en arrière-plan sur le canevas.
+  final String title;
+
+  /// Clés canoniques ordonnées (`app:...`, `bc:...`, `actor:...`) placées dans ce couloir.
+  final List<String> entityKeys;
+
+  /// Sérialise le couloir en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'title': title,
+    'entityKeys': entityKeys,
+  };
+
+  /// Désérialise un couloir depuis JSON.
+  factory PlanLayoutLane.fromJson(Object? raw) {
+    if (raw is! Map) {
+      return PlanLayoutLane(title: '');
+    }
+    final rawKeys = raw['entityKeys'];
+    return PlanLayoutLane(
+      title: (raw['title'] as String?)?.trim() ?? '',
+      entityKeys: rawKeys is List
+          ? <String>[
+              for (final item in rawKeys)
+                if (item is String && item.trim().isNotEmpty) item.trim(),
+            ]
+          : const <String>[],
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlanLayoutLane &&
+          other.title == title &&
+          listEquals(other.entityKeys, entityKeys);
+
+  @override
+  int get hashCode => Object.hash(title, Object.hashAll(entityKeys));
+}
+
+/// Décalage manuel `(dx, dy)` appliqué à une boîte déplacée par drag-and-drop.
+@immutable
+class PlanLayoutOffset {
+  /// Crée un décalage relatif `(dx, dy)`.
+  const PlanLayoutOffset(this.dx, this.dy);
+
+  /// Décalage horizontal en pixels scène.
+  final double dx;
+
+  /// Décalage vertical en pixels scène.
+  final double dy;
+
+  /// Sérialise en JSON compact.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'dx': double.parse(dx.toStringAsFixed(1)),
+    'dy': double.parse(dy.toStringAsFixed(1)),
+  };
+
+  /// Désérialise depuis JSON.
+  static PlanLayoutOffset? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final x = raw['dx'];
+    final y = raw['dy'];
+    if (x is! num || y is! num) return null;
+    return PlanLayoutOffset(x.toDouble(), y.toDouble());
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlanLayoutOffset &&
+          (other.dx - dx).abs() < 0.05 &&
+          (other.dy - dy).abs() < 0.05;
+
+  @override
+  int get hashCode => Object.hash(dx.toStringAsFixed(1), dy.toStringAsFixed(1));
+}
+
+/// Bord sur lequel ancrer un **Rail Transverse (Bus)** de hub.
+enum PlanHubRailSide {
+  /// Barre bus horizontale au-dessus des couloirs métier (ex. gouvernance, portail, 2e hub).
+  top('Haut', 'Rail Haut'),
+
+  /// Barre bus horizontale sous les couloirs métier (ex. socle technique, IAM, Kafka, RCU).
+  bottom('Bas', 'Rail Bas'),
+
+  /// Barre bus verticale à gauche des couloirs métier (ex. points d'entrée, acteurs, BFF).
+  left('Gauche', 'Rail Gauche'),
+
+  /// Barre bus verticale à droite des couloirs métier (ex. BI, reporting, archivage, externes).
+  right('Droite', 'Rail Droite');
+
+  /// Construit un bord de Rail Hub.
+  const PlanHubRailSide(this.label, this.badgeLabel);
+
+  /// Libellé court pour l'UI.
+  final String label;
+
+  /// Libellé de badge sur la barre bus.
+  final String badgeLabel;
+
+  /// Vrai si la barre bus est horizontale (`top` ou `bottom`).
+  bool get isHorizontal => this == top || this == bottom;
+
+  /// Vrai si la barre bus est verticale (`left` ou `right`).
+  bool get isVertical => this == left || this == right;
+
+  /// Désérialise un bord depuis une chaîne JSON/outil IA.
+  static PlanHubRailSide? tryFromJson(Object? raw) {
+    if (raw is! String) return null;
+    final norm = raw.trim().toLowerCase();
+    return switch (norm) {
+      'top' || 'haut' || 'north' => PlanHubRailSide.top,
+      'bottom' || 'bas' || 'south' => PlanHubRailSide.bottom,
+      'left' || 'gauche' || 'west' => PlanHubRailSide.left,
+      'right' || 'droite' || 'east' => PlanHubRailSide.right,
+      _ => null,
+    };
+  }
+}
+
+/// Plan de mise en page structuré (hybride IA + ajustements manuels) :
+/// orientation, couloirs sémantiques, tailles par boîte, espacements et
+/// décalages manuels drag-and-drop, persistant dans [PlanViewProfile].
+@immutable
+class PlanLayoutPlan {
+  /// Crée un plan de mise en page immuable.
+  PlanLayoutPlan({
+    this.orientation = PlanLayoutOrientation.topToBottom,
+    List<PlanLayoutLane> lanes = const <PlanLayoutLane>[],
+    Map<String, PlanCardSizeMode> nodeCardSizes =
+        const <String, PlanCardSizeMode>{},
+    Map<String, PlanLayoutOffset> manualOffsets =
+        const <String, PlanLayoutOffset>{},
+    Map<String, PlanLayoutOffset> manualEdgeHandles =
+        const <String, PlanLayoutOffset>{},
+    Set<String> hubRailEntityKeys = const <String>{},
+    Map<String, PlanHubRailSide> hubRailSides =
+        const <String, PlanHubRailSide>{},
+    this.autoDetectHubRail = false,
+    this.trunkBundling = true,
+    this.edgeLabelsOnHoverOnly = false,
+    this.edgeCurveStyle = PlanEdgeCurveStyle.cubic,
+    this.edgeCurvature = 1.0,
+    this.colGap,
+    this.rowGap,
+    this.avoidBoxCrossings = true,
+  }) : lanes = List<PlanLayoutLane>.unmodifiable(lanes),
+       nodeCardSizes = Map<String, PlanCardSizeMode>.unmodifiable(
+         nodeCardSizes,
+       ),
+       manualOffsets = Map<String, PlanLayoutOffset>.unmodifiable(
+         manualOffsets,
+       ),
+       manualEdgeHandles = Map<String, PlanLayoutOffset>.unmodifiable(
+         manualEdgeHandles,
+       ),
+       hubRailEntityKeys = Set<String>.unmodifiable(hubRailEntityKeys),
+       hubRailSides = Map<String, PlanHubRailSide>.unmodifiable(hubRailSides);
+
+  /// Plan vide par défaut (laisse le moteur automatique décider).
+  static final PlanLayoutPlan empty = PlanLayoutPlan();
+
+  /// Orientation des couches / couloirs (`Haut → Bas` ou `Gauche → Droite`).
+  final PlanLayoutOrientation orientation;
+
+  /// Couloirs sémantiques ordonnés (proposés par le LLM via `propose_plan_layout`).
+  final List<PlanLayoutLane> lanes;
+
+  /// Taille de carte spécifique par clé canonique (`app:...` → `wide` / `compact`…).
+  final Map<String, PlanCardSizeMode> nodeCardSizes;
+
+  /// Décalages manuels `(dx, dy)` appliqués aux boîtes déplacées à la souris.
+  final Map<String, PlanLayoutOffset> manualOffsets;
+
+  /// Décalages manuels `(dx, dy)` des poignées de contrôle de courbes de liens.
+  final Map<String, PlanLayoutOffset> manualEdgeHandles;
+
+  /// Clés canoniques promues en **Rail Transverse (Bus)** (par défaut en bas
+  /// si aucun côté explicite n'est précisé dans [hubRailSides]).
+  final Set<String> hubRailEntityKeys;
+
+  /// Bord explicite (`top`, `bottom`, `left`, `right`) pour chaque clé canonique
+  /// promue en Rail Transverse. Toute clé présente ici est automatiquement
+  /// considérée comme Rail Hub.
+  final Map<String, PlanHubRailSide> hubRailSides;
+
+  /// Ensemble unifié de toutes les clés promues en Rail Hub.
+  Set<String> get allHubRailEntityKeys => <String>{
+    ...hubRailEntityKeys,
+    ...hubRailSides.keys,
+  };
+
+  /// Retourne le bord configuré pour [entityKey], ou `null` s'il n'est pas
+  /// explicitement promu en Rail Hub (par défaut `bottom` si dans [hubRailEntityKeys]).
+  PlanHubRailSide? hubRailSideFor(String entityKey) {
+    final explicit = hubRailSides[entityKey];
+    if (explicit != null) return explicit;
+    if (hubRailEntityKeys.contains(entityKey)) return PlanHubRailSide.bottom;
+    return null;
+  }
+
+  /// Retourne une copie promouvant [entityKey] sur [side] (ou le retirant si `null`).
+  PlanLayoutPlan withHubRailSide(String entityKey, PlanHubRailSide? side) {
+    final nextKeys = Set<String>.from(hubRailEntityKeys);
+    final nextSides = Map<String, PlanHubRailSide>.from(hubRailSides);
+    if (side == null) {
+      nextKeys.remove(entityKey);
+      nextSides.remove(entityKey);
+    } else {
+      nextKeys.add(entityKey);
+      nextSides[entityKey] = side;
+    }
+    return copyWith(
+      hubRailEntityKeys: nextKeys,
+      hubRailSides: nextSides,
+    );
+  }
+
+  /// Si vrai, promeut automatiquement en Rail Transverse les hubs très connectés (≥ 4 liens).
+  final bool autoDetectHubRail;
+
+  /// Active le routage en **tronc commun / peigne à 90°** en mode orthogonal.
+  final bool trunkBundling;
+
+  /// Mode épuré : masque les pastilles d'étiquettes hors survol / sélection.
+  final bool edgeLabelsOnHoverOnly;
+
+  /// Style géométrique des courbes de liens (`cubic`, `quadratic`, `orthogonal`, `straight`).
+  final PlanEdgeCurveStyle edgeCurveStyle;
+
+  /// Facteur de courbure / tension des Bézier (`0.4` tendue · `1.0` normale · `1.5` ample).
+  final double edgeCurvature;
+
+  /// Espacement horizontal personnalisé optionnel entre boîtes.
+  final double? colGap;
+
+  /// Espacement vertical personnalisé optionnel entre rangées/couloirs.
+  final double? rowGap;
+
+  /// Routage d'arêtes contournant les boîtes intermédiaires.
+  final bool avoidBoxCrossings;
+
+  /// Vrai si aucune personnalisation n'est active.
+  bool get isEmpty =>
+      orientation == PlanLayoutOrientation.topToBottom &&
+      lanes.isEmpty &&
+      nodeCardSizes.isEmpty &&
+      manualOffsets.isEmpty &&
+      manualEdgeHandles.isEmpty &&
+      hubRailEntityKeys.isEmpty &&
+      hubRailSides.isEmpty &&
+      !autoDetectHubRail &&
+      trunkBundling &&
+      !edgeLabelsOnHoverOnly &&
+      edgeCurveStyle == PlanEdgeCurveStyle.cubic &&
+      (edgeCurvature - 1.0).abs() < 0.01 &&
+      colGap == null &&
+      rowGap == null &&
+      avoidBoxCrossings;
+
+  /// Vrai si au moins une personnalisation de mise en page est active.
+  bool get isNotEmpty => !isEmpty;
+
+  /// Retourne une copie modifiée du plan de mise en page.
+  PlanLayoutPlan copyWith({
+    PlanLayoutOrientation? orientation,
+    List<PlanLayoutLane>? lanes,
+    Map<String, PlanCardSizeMode>? nodeCardSizes,
+    Map<String, PlanLayoutOffset>? manualOffsets,
+    Map<String, PlanLayoutOffset>? manualEdgeHandles,
+    Set<String>? hubRailEntityKeys,
+    Map<String, PlanHubRailSide>? hubRailSides,
+    bool? autoDetectHubRail,
+    bool? trunkBundling,
+    bool? edgeLabelsOnHoverOnly,
+    PlanEdgeCurveStyle? edgeCurveStyle,
+    double? edgeCurvature,
+    double? colGap,
+    bool clearColGap = false,
+    double? rowGap,
+    bool clearRowGap = false,
+    bool? avoidBoxCrossings,
+  }) => PlanLayoutPlan(
+    orientation: orientation ?? this.orientation,
+    lanes: lanes ?? this.lanes,
+    nodeCardSizes: nodeCardSizes ?? this.nodeCardSizes,
+    manualOffsets: manualOffsets ?? this.manualOffsets,
+    manualEdgeHandles: manualEdgeHandles ?? this.manualEdgeHandles,
+    hubRailEntityKeys: hubRailEntityKeys ?? this.hubRailEntityKeys,
+    hubRailSides: hubRailSides ?? this.hubRailSides,
+    autoDetectHubRail: autoDetectHubRail ?? this.autoDetectHubRail,
+    trunkBundling: trunkBundling ?? this.trunkBundling,
+    edgeLabelsOnHoverOnly:
+        edgeLabelsOnHoverOnly ?? this.edgeLabelsOnHoverOnly,
+    edgeCurveStyle: edgeCurveStyle ?? this.edgeCurveStyle,
+    edgeCurvature: (edgeCurvature ?? this.edgeCurvature).clamp(0.3, 1.8),
+    colGap: clearColGap ? null : (colGap ?? this.colGap),
+    rowGap: clearRowGap ? null : (rowGap ?? this.rowGap),
+    avoidBoxCrossings: avoidBoxCrossings ?? this.avoidBoxCrossings,
+  );
+
+  /// Sérialise le plan en JSON compact déterministe.
+  Map<String, Object?> toJson() {
+    if (isEmpty) return const <String, Object?>{};
+    final sortedSizes = <String, String>{};
+    for (final k in (nodeCardSizes.keys.toList()..sort())) {
+      sortedSizes[k] = nodeCardSizes[k]!.name;
+    }
+    final sortedOffsets = <String, Object?>{};
+    for (final k in (manualOffsets.keys.toList()..sort())) {
+      sortedOffsets[k] = manualOffsets[k]!.toJson();
+    }
+    final sortedEdgeHandles = <String, Object?>{};
+    for (final k in (manualEdgeHandles.keys.toList()..sort())) {
+      sortedEdgeHandles[k] = manualEdgeHandles[k]!.toJson();
+    }
+    final sortedHubs = hubRailEntityKeys.toList()..sort();
+    final sortedHubSides = <String, String>{};
+    for (final k in (hubRailSides.keys.toList()..sort())) {
+      sortedHubSides[k] = hubRailSides[k]!.name;
+    }
+    return <String, Object?>{
+      if (orientation != PlanLayoutOrientation.topToBottom)
+        'orientation': orientation.name,
+      if (lanes.isNotEmpty) 'lanes': [for (final l in lanes) l.toJson()],
+      if (sortedSizes.isNotEmpty) 'nodeCardSizes': sortedSizes,
+      if (sortedOffsets.isNotEmpty) 'manualOffsets': sortedOffsets,
+      if (sortedEdgeHandles.isNotEmpty)
+        'manualEdgeHandles': sortedEdgeHandles,
+      if (sortedHubs.isNotEmpty) 'hubRailEntityKeys': sortedHubs,
+      if (sortedHubSides.isNotEmpty) 'hubRailSides': sortedHubSides,
+      if (autoDetectHubRail) 'autoDetectHubRail': true,
+      if (!trunkBundling) 'trunkBundling': false,
+      if (edgeLabelsOnHoverOnly) 'edgeLabelsOnHoverOnly': true,
+      if (edgeCurveStyle != PlanEdgeCurveStyle.cubic)
+        'edgeCurveStyle': edgeCurveStyle.name,
+      if ((edgeCurvature - 1.0).abs() >= 0.01)
+        'edgeCurvature': double.parse(edgeCurvature.toStringAsFixed(2)),
+      'colGap': ?(colGap != null ? double.parse(colGap!.toStringAsFixed(1)) : null),
+      'rowGap': ?(rowGap != null ? double.parse(rowGap!.toStringAsFixed(1)) : null),
+      if (!avoidBoxCrossings) 'avoidBoxCrossings': false,
+    };
+  }
+
+  /// Désérialise un plan depuis JSON.
+  factory PlanLayoutPlan.fromJson(Object? raw) {
+    if (raw is! Map) return PlanLayoutPlan.empty;
+    final lanesRaw = raw['lanes'];
+    final lanes = <PlanLayoutLane>[
+      if (lanesRaw is List)
+        for (final item in lanesRaw)
+          if (item is Map) PlanLayoutLane.fromJson(item),
+    ];
+    final sizesRaw = raw['nodeCardSizes'];
+    final sizes = <String, PlanCardSizeMode>{
+      if (sizesRaw is Map)
+        for (final e in sizesRaw.entries)
+          if (e.key is String && (e.key as String).trim().isNotEmpty)
+            (e.key as String).trim(): PlanCardSizeMode.fromJson(e.value),
+    };
+    final offsetsRaw = raw['manualOffsets'];
+    final offsets = <String, PlanLayoutOffset>{
+      if (offsetsRaw is Map)
+        for (final e in offsetsRaw.entries)
+          if (e.key is String && (e.key as String).trim().isNotEmpty)
+            (e.key as String).trim(): ?PlanLayoutOffset.fromJson(e.value),
+    };
+    final handlesRaw = raw['manualEdgeHandles'];
+    final edgeHandles = <String, PlanLayoutOffset>{
+      if (handlesRaw is Map)
+        for (final e in handlesRaw.entries)
+          if (e.key is String && (e.key as String).trim().isNotEmpty)
+            (e.key as String).trim(): ?PlanLayoutOffset.fromJson(e.value),
+    };
+    final hubsRaw = raw['hubRailEntityKeys'];
+    final hubs = <String>{
+      if (hubsRaw is List)
+        for (final item in hubsRaw)
+          if (item is String && item.trim().isNotEmpty) item.trim(),
+    };
+    final hubSidesRaw = raw['hubRailSides'];
+    final hubSides = <String, PlanHubRailSide>{};
+    if (hubSidesRaw is Map) {
+      for (final e in hubSidesRaw.entries) {
+        if (e.key is String && (e.key as String).trim().isNotEmpty) {
+          final parsed = PlanHubRailSide.tryFromJson(e.value);
+          if (parsed != null) {
+            final key = (e.key as String).trim();
+            hubSides[key] = parsed;
+            hubs.add(key);
+          }
+        }
+      }
+    }
+    return PlanLayoutPlan(
+      orientation: PlanLayoutOrientation.fromJson(raw['orientation']),
+      lanes: lanes,
+      nodeCardSizes: sizes,
+      manualOffsets: offsets,
+      manualEdgeHandles: edgeHandles,
+      hubRailEntityKeys: hubs,
+      hubRailSides: hubSides,
+      autoDetectHubRail: raw['autoDetectHubRail'] == true,
+      trunkBundling: raw['trunkBundling'] != false,
+      edgeLabelsOnHoverOnly: raw['edgeLabelsOnHoverOnly'] == true,
+      edgeCurveStyle: PlanEdgeCurveStyle.fromJson(raw['edgeCurveStyle']),
+      edgeCurvature: raw['edgeCurvature'] is num
+          ? (raw['edgeCurvature'] as num).toDouble().clamp(0.3, 1.8)
+          : 1.0,
+      colGap: raw['colGap'] is num ? (raw['colGap'] as num).toDouble() : null,
+      rowGap: raw['rowGap'] is num ? (raw['rowGap'] as num).toDouble() : null,
+      avoidBoxCrossings: raw['avoidBoxCrossings'] != false,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlanLayoutPlan &&
+          other.orientation == orientation &&
+          listEquals(other.lanes, lanes) &&
+          mapEquals(other.nodeCardSizes, nodeCardSizes) &&
+          mapEquals(other.manualOffsets, manualOffsets) &&
+          mapEquals(other.manualEdgeHandles, manualEdgeHandles) &&
+          setEquals(other.hubRailEntityKeys, hubRailEntityKeys) &&
+          mapEquals(other.hubRailSides, hubRailSides) &&
+          other.autoDetectHubRail == autoDetectHubRail &&
+          other.trunkBundling == trunkBundling &&
+          other.edgeLabelsOnHoverOnly == edgeLabelsOnHoverOnly &&
+          other.edgeCurveStyle == edgeCurveStyle &&
+          (other.edgeCurvature - edgeCurvature).abs() < 0.005 &&
+          other.colGap == colGap &&
+          other.rowGap == rowGap &&
+          other.avoidBoxCrossings == avoidBoxCrossings;
+
+  @override
+  int get hashCode => Object.hash(
+    orientation,
+    Object.hashAll(lanes),
+    Object.hashAllUnordered([
+      for (final e in nodeCardSizes.entries) Object.hash(e.key, e.value),
+    ]),
+    Object.hashAllUnordered([
+      for (final e in manualOffsets.entries) Object.hash(e.key, e.value),
+    ]),
+    Object.hashAllUnordered([
+      for (final e in manualEdgeHandles.entries) Object.hash(e.key, e.value),
+    ]),
+    Object.hashAllUnordered(hubRailEntityKeys),
+    Object.hashAllUnordered([
+      for (final e in hubRailSides.entries) Object.hash(e.key, e.value),
+    ]),
+    autoDetectHubRail,
+    trunkBundling,
+    edgeLabelsOnHoverOnly,
+    edgeCurveStyle,
+    edgeCurvature.toStringAsFixed(2),
+    colGap,
+    rowGap,
+    avoidBoxCrossings,
+  );
 }
 
 /// Profondeur de détail maximale affichée simultanément dans les poupées russes.
@@ -173,8 +1068,8 @@ enum PlanDesignTarget {
   /// Gestion des domaines applicatifs.
   domainManagement('Gestion des domaines'),
 
-  /// Atelier Urbanisme & Cartographie SI (Capability Map, Context Map & C4).
-  contextMap('Urbanisme & Cartographie SI'),
+  /// Atelier Urbanisation & Context Map (Capability Map, Context Map & C4).
+  contextMap('Urbanisation & Context Map'),
 
   /// Atelier Applicatifs & Services.
   systemsServices('Applicatifs'),
@@ -227,12 +1122,37 @@ class PlanNode {
     this.domainId,
     this.boundedContextId,
     this.serviceId,
+    this.capabilityId,
+    this.productId,
+    this.businessFunctionId,
+    Set<String> associatedBoundedContextIds = const <String>{},
+    Set<String> associatedCapabilityIds = const <String>{},
+    Set<String> associatedProductIds = const <String>{},
+    Set<String> associatedBusinessFunctionIds = const <String>{},
+    this.canonicalEntityKey,
+    List<String> sharedInContexts = const <String>[],
+    this.hopDistance,
+    this.hopSignedColumn,
+    this.isContextNeighbor = false,
+    this.isFilterMatch = true,
+    this.isProjectImpacted = false,
     this.designTarget,
     this.isVirtual = false,
     this.isUnlinked = false,
     List<PlanNode> children = const <PlanNode>[],
   }) : badges = List<String>.unmodifiable(badges),
        attributes = List<String>.unmodifiable(attributes),
+       associatedBoundedContextIds = Set<String>.unmodifiable(
+         associatedBoundedContextIds,
+       ),
+       associatedCapabilityIds = Set<String>.unmodifiable(
+         associatedCapabilityIds,
+       ),
+       associatedProductIds = Set<String>.unmodifiable(associatedProductIds),
+       associatedBusinessFunctionIds = Set<String>.unmodifiable(
+         associatedBusinessFunctionIds,
+       ),
+       sharedInContexts = List<String>.unmodifiable(sharedInContexts),
        children = List<PlanNode>.unmodifiable(children);
 
   /// Identifiant unique stable dans le graphe projeté.
@@ -289,6 +1209,52 @@ class PlanNode {
   /// Identifiant de l'applicatif (`Microservice.id`) associé.
   final String? serviceId;
 
+  /// Identifiant de la Business Capability (`EnterpriseCapability.id`) associée.
+  final String? capabilityId;
+
+  /// Identifiant du Produit (`ProductSpec.id`) associé.
+  final String? productId;
+
+  /// Identifiant de la Fonction métier (`BusinessFunctionSpec.id`) associée.
+  final String? businessFunctionId;
+
+  /// Tous les Bounded Contexts liés à ce nœud (utile en mode plat / dédupliqué).
+  final Set<String> associatedBoundedContextIds;
+
+  /// Toutes les Business Capabilities liées à ce nœud.
+  final Set<String> associatedCapabilityIds;
+
+  /// Tous les Produits liés à ce nœud.
+  final Set<String> associatedProductIds;
+
+  /// Toutes les Fonctions métier liées à ce nœud.
+  final Set<String> associatedBusinessFunctionIds;
+
+  /// Clé canonique stable de l'entité (ex. `app:svc_1`, `bc:bc_1`, `c4:c4_1`,
+  /// `actor:act_1`, `cap:cap_1`, `prod:prod_1`, `fn:fn_1`, `dom:dom_1`),
+  /// indépendante du chemin hiérarchique dans les poupées russes.
+  final String? canonicalEntityKey;
+
+  /// Noms des autres contextes parents partageant cette entité (en mode dédupliqué).
+  final List<String> sharedInContexts;
+
+  /// Distance en sauts depuis un pivot en mode Ego-Graph (`0` = pivot, `1..3` = voisin,
+  /// `-1` = voisin de contexte externe grisé, `null` = hors mode ego-graph).
+  final int? hopDistance;
+
+  /// Colonne orientée en mode Ego-Graph (`-3..-1` = amont/entrants, `0` = pivot,
+  /// `+1..+3` = aval/sortants) pour la disposition 3 colonnes `Amont ← Pivot → Aval`.
+  final int? hopSignedColumn;
+
+  /// Vrai si le nœud est affiché uniquement en tant que voisin direct externe au filtre.
+  final bool isContextNeighbor;
+
+  /// Vrai si le nœud satisfait les critères de filtre (faux en mode « Surligner » pour le contexte atténué).
+  final bool isFilterMatch;
+
+  /// Vrai si le nœud est impacté par le projet / initiative actif.
+  final bool isProjectImpacted;
+
   /// Cible d'ouverture directe dans les éditeurs Design.
   final PlanDesignTarget? designTarget;
 
@@ -337,7 +1303,10 @@ enum PlanEdgeKind {
   dependency('Dépendance'),
 
   /// Flux C4 (`C4Relation`).
-  c4Flow('Flux C4');
+  c4Flow('Flux C4'),
+
+  /// Réalisation ArchiMate (`Application Function` / `Applicatif` → `Business Capability`).
+  realization('Réalisation');
 
   /// Construit un type de liaison.
   const PlanEdgeKind(this.label);
@@ -405,8 +1374,9 @@ class PlanEdge {
 /// État immuable des filtres appliqués au visualiseur « Plan ».
 ///
 /// Chaque critère sélectif supporte une sélection multiple (logique OU au sein
-/// d'un même filtre, logique ET entre filtres distincts). Un ensemble vide
-/// signifie « Tous » (aucune restriction sur ce critère).
+/// d'un même filtre, logique ET entre filtres distincts) ainsi qu'un mode
+/// d'exclusion (« Sauf… »). Un ensemble vide signifie « Tous » (aucune
+/// restriction sur ce critère).
 @immutable
 class ArchitecturePlanFilter {
   /// Crée un état de filtres pour le Plan d'architecture.
@@ -414,16 +1384,57 @@ class ArchitecturePlanFilter {
     this.searchQuery = '',
     this.domainIds = const <String>{},
     this.boundedContextIds = const <String>{},
+    this.serviceIds = const <String>{},
+    this.capabilityIds = const <String>{},
+    this.productIds = const <String>{},
+    this.businessFunctionIds = const <String>{},
     this.strategicTypes = const <CapabilityStrategicType>{},
     this.ownerTeams = const <String>{},
     this.maturities = const <CapabilityMaturity>{},
+    this.technologies = const <String>{},
     this.relationTypes = const <DddRelationType>{},
     this.dependencyModes = const <ContextDependencyMode>{},
     this.criticalities = const <ContextDependencyCriticality>{},
+    this.edgeKinds = const <PlanEdgeKind>{},
     this.systemKinds = const <DomainSystemKind>{},
     this.c4ContainerKinds = const <C4ContainerKind>{},
     this.nodeKinds = const <PlanNodeKind>{},
+    this.excludeDomainIds = false,
+    this.excludeBoundedContextIds = false,
+    this.excludeServiceIds = false,
+    this.excludeCapabilityIds = false,
+    this.excludeProductIds = false,
+    this.excludeBusinessFunctionIds = false,
+    this.excludeStrategicTypes = false,
+    this.excludeOwnerTeams = false,
+    this.excludeMaturities = false,
+    this.excludeTechnologies = false,
+    this.excludeEdgeKinds = false,
+    this.excludeSystemKinds = false,
+    this.excludeC4ContainerKinds = false,
+    this.excludeNodeKinds = false,
     this.unlinkedOnly = false,
+    this.pivotEntityKeys = const <String>{},
+    this.neighborhoodHops = 1,
+    this.neighborhoodDirection = PlanNeighborhoodDirection.both,
+    this.pathSourceEntityKey,
+    this.pathTargetEntityKey,
+    this.pathMaxHops = 5,
+    this.deduplicationMode = PlanDeduplicationMode.allowDuplicates,
+    this.displayMode = PlanFilterDisplayMode.isolate,
+    this.includeDirectNeighbors = false,
+    this.hideIsolatedNodes = false,
+    this.minConnections = 0,
+    this.isolateActiveFlow = false,
+    this.interContainerEdgesOnly = false,
+    this.edgeRollupLevel = PlanEdgeRollupLevel.auto,
+    this.edgeHoverVisibility = PlanEdgeHoverVisibility.always,
+    this.cardSizeMode = PlanCardSizeMode.comfortable,
+    this.colorMode = PlanColorMode.strategicDdd,
+    this.projectImpactOnly = false,
+    this.pinnedEntityKeys = const <String>{},
+    this.hiddenEntityKeys = const <String>{},
+    this.expandedNeighborKeys = const <String>{},
   });
 
   /// État sans aucun filtre actif.
@@ -438,6 +1449,18 @@ class ArchitecturePlanFilter {
   /// Identifiants des Bounded Contexts filtrés (vide = tous).
   final Set<String> boundedContextIds;
 
+  /// Identifiants des Applications / Services filtrés (vide = tous).
+  final Set<String> serviceIds;
+
+  /// Identifiants des Business Capabilities filtrées (vide = toutes).
+  final Set<String> capabilityIds;
+
+  /// Identifiants des Produits filtrés (vide = tous).
+  final Set<String> productIds;
+
+  /// Identifiants des Fonctions métier filtrées (vide = toutes).
+  final Set<String> businessFunctionIds;
+
   /// Classifications stratégiques DDD (`Core`, `Supporting`, `Generic`).
   final Set<CapabilityStrategicType> strategicTypes;
 
@@ -446,6 +1469,9 @@ class ArchitecturePlanFilter {
 
   /// Maturités / cycles de vie (`Cible`, `Existante`, `En évolution`, `À décommissionner`).
   final Set<CapabilityMaturity> maturities;
+
+  /// Technologies / stacks / éditeurs (`protocolOrTech` / `vendor`).
+  final Set<String> technologies;
 
   /// Patterns stratégiques DDD de relation (`OHS/PL`, `ACL`, `CS`, `SK`…).
   final Set<DddRelationType> relationTypes;
@@ -456,6 +1482,9 @@ class ArchitecturePlanFilter {
   /// Criticités opérationnelles des relations ou dépendances.
   final Set<ContextDependencyCriticality> criticalities;
 
+  /// Natures de liaisons (`Relation DDD`, `Dépendance`, `Flux C4`, `Réalisation`).
+  final Set<PlanEdgeKind> edgeKinds;
+
   /// Catégories d'urbanisme d'applicatifs (`Front Web`, `BFF`, `Microservice`…).
   final Set<DomainSystemKind> systemKinds;
 
@@ -465,39 +1494,185 @@ class ArchitecturePlanFilter {
   /// Natures de boîtes du Plan (`Capability`, `Bounded Context`, `Application`, `Agrégat`…).
   final Set<PlanNodeKind> nodeKinds;
 
+  /// Si vrai, exclut les [domainIds] sélectionnés (« Sauf… »).
+  final bool excludeDomainIds;
+
+  /// Si vrai, exclut les [boundedContextIds] sélectionnés (« Sauf… »).
+  final bool excludeBoundedContextIds;
+
+  /// Si vrai, exclut les [serviceIds] sélectionnés (« Sauf… »).
+  final bool excludeServiceIds;
+
+  /// Si vrai, exclut les [capabilityIds] sélectionnées (« Sauf… »).
+  final bool excludeCapabilityIds;
+
+  /// Si vrai, exclut les [productIds] sélectionnés (« Sauf… »).
+  final bool excludeProductIds;
+
+  /// Si vrai, exclut les [businessFunctionIds] sélectionnées (« Sauf… »).
+  final bool excludeBusinessFunctionIds;
+
+  /// Si vrai, exclut les [strategicTypes] sélectionnés (« Sauf… »).
+  final bool excludeStrategicTypes;
+
+  /// Si vrai, exclut les [ownerTeams] sélectionnées (« Sauf… »).
+  final bool excludeOwnerTeams;
+
+  /// Si vrai, exclut les [maturities] sélectionnées (« Sauf… »).
+  final bool excludeMaturities;
+
+  /// Si vrai, exclut les [technologies] sélectionnées (« Sauf… »).
+  final bool excludeTechnologies;
+
+  /// Si vrai, exclut les [edgeKinds] sélectionnées (« Sauf… »).
+  final bool excludeEdgeKinds;
+
+  /// Si vrai, exclut les [systemKinds] sélectionnés (« Sauf… »).
+  final bool excludeSystemKinds;
+
+  /// Si vrai, exclut les [c4ContainerKinds] sélectionnés (« Sauf… »).
+  final bool excludeC4ContainerKinds;
+
+  /// Si vrai, exclut les [nodeKinds] sélectionnés (« Sauf… »).
+  final bool excludeNodeKinds;
+
   /// N'affiche que les éléments non rattachés / orphelins.
   final bool unlinkedOnly;
 
+  /// Clés canoniques des éléments pivots autour desquels centrer le graphe (Ego-Graph).
+  final Set<String> pivotEntityKeys;
+
+  /// Nombre de sauts de voisinage autour des pivots (`0..3`).
+  final int neighborhoodHops;
+
+  /// Sens d'exploration autour des pivots (Amont, Aval, ou Les deux).
+  final PlanNeighborhoodDirection neighborhoodDirection;
+
+  /// Clé canonique de départ pour la vue « Chemin A → B ».
+  final String? pathSourceEntityKey;
+
+  /// Clé canonique d'arrivée pour la vue « Chemin A → B ».
+  final String? pathTargetEntityKey;
+
+  /// Longueur maximale des chemins retenus entre source et cible (`1..8`).
+  final int pathMaxHops;
+
+  /// Politique de déduplication des éléments partagés entre plusieurs contextes.
+  final PlanDeduplicationMode deduplicationMode;
+
+  /// Comportement des filtres : isoler (masquer) ou surligner (griser le contexte).
+  final PlanFilterDisplayMode displayMode;
+
+  /// Inclut les voisins directs externes au filtre en style grisé/atténué.
+  final bool includeDirectNeighbors;
+
+  /// Masque les boîtes isolées n'ayant aucune liaison active.
+  final bool hideIsolatedNodes;
+
+  /// Nombre minimal de liaisons actives requises pour afficher une boîte (`0` = désactivé).
+  final int minConnections;
+
+  /// Lorsque un parcours (Flow) est actif, masque les boîtes hors parcours.
+  final bool isolateActiveFlow;
+
+  /// Masque les arêtes internes à un même conteneur parent direct.
+  final bool interContainerEdgesOnly;
+
+  /// Niveau de remontée (roll-up) privilégié des flèches.
+  final PlanEdgeRollupLevel edgeRollupLevel;
+
+  /// Règle d'affichage des liens au survol (tous, origine, destination ou les deux).
+  final PlanEdgeHoverVisibility edgeHoverVisibility;
+
+  /// Mode de dimensionnement des cartes feuilles (Compact, Confort, Large, Auto).
+  final PlanCardSizeMode cardSizeMode;
+
+  /// Mode de coloration thématique des boîtes (DDD, Domaine, Équipe, Maturité, Heatmap).
+  final PlanColorMode colorMode;
+
+  /// Filtre ou surligne uniquement les actifs impactés par le projet actif.
+  final bool projectImpactOnly;
+
+  /// Clés canoniques épinglées manuellement (conservées même si hors filtre).
+  final Set<String> pinnedEntityKeys;
+
+  /// Clés canoniques masquées manuellement (curation boîte par boîte).
+  final Set<String> hiddenEntityKeys;
+
+  /// Clés canoniques dont les voisins directs ont été dépliés incrémentalement.
+  final Set<String> expandedNeighborKeys;
+
   /// Vrai si une recherche textuelle non vide est saisie.
   bool get hasSearch => searchQuery.trim().isNotEmpty;
+
+  /// Vrai si le graphe est centré sur un ou plusieurs pivots (Ego-Graph).
+  bool get hasPivotScope => pivotEntityKeys.any((k) => k.trim().isNotEmpty);
+
+  /// Vrai si un mode « Chemin A → B » complet est actif.
+  bool get hasPathScope =>
+      pathSourceEntityKey != null &&
+      pathSourceEntityKey!.trim().isNotEmpty &&
+      pathTargetEntityKey != null &&
+      pathTargetEntityKey!.trim().isNotEmpty;
+
+  /// Vrai si au moins une curation manuelle (épinglage, masquage ou voisin déplié) est active.
+  bool get hasCuration =>
+      pinnedEntityKeys.isNotEmpty ||
+      hiddenEntityKeys.isNotEmpty ||
+      expandedNeighborKeys.isNotEmpty;
 
   /// Vrai si au moins un filtre portant sur les liaisons (relations/flux) est actif.
   bool get hasEdgeFilter =>
       relationTypes.isNotEmpty ||
       dependencyModes.isNotEmpty ||
-      criticalities.isNotEmpty;
+      criticalities.isNotEmpty ||
+      edgeKinds.isNotEmpty ||
+      interContainerEdgesOnly;
 
   /// Nombre de sélections actives dans les filtres avancés (2e ligne « Plus de filtres »).
   int get advancedActiveCount =>
+      capabilityIds.where((id) => id.isNotEmpty).length +
+      productIds.where((id) => id.isNotEmpty).length +
+      businessFunctionIds.where((id) => id.isNotEmpty).length +
       maturities.length +
+      technologies.where((t) => t.trim().isNotEmpty).length +
       relationTypes.length +
       dependencyModes.length +
       criticalities.length +
+      edgeKinds.length +
       systemKinds.length +
       c4ContainerKinds.length +
       nodeKinds.length +
-      (unlinkedOnly ? 1 : 0);
+      (unlinkedOnly ? 1 : 0) +
+      (displayMode != PlanFilterDisplayMode.isolate ? 1 : 0) +
+      (includeDirectNeighbors ? 1 : 0) +
+      (hideIsolatedNodes ? 1 : 0) +
+      (minConnections > 0 ? 1 : 0) +
+      (interContainerEdgesOnly ? 1 : 0) +
+      (edgeRollupLevel != PlanEdgeRollupLevel.auto ? 1 : 0) +
+      (edgeHoverVisibility != PlanEdgeHoverVisibility.always ? 1 : 0) +
+      (cardSizeMode != PlanCardSizeMode.comfortable ? 1 : 0) +
+      (colorMode != PlanColorMode.strategicDdd ? 1 : 0) +
+      (projectImpactOnly ? 1 : 0);
 
   /// Vrai si au moins un filtre avancé est actif.
   bool get hasAdvancedFilter => advancedActiveCount > 0;
 
-  /// Nombre total de sélections de filtres actives (principaux + avancés).
+  /// Nombre total de sélections de filtres actives (principaux + focus + avancés).
   int get activeCount =>
       (hasSearch ? 1 : 0) +
       domainIds.where((id) => id.isNotEmpty).length +
       boundedContextIds.where((id) => id.isNotEmpty).length +
+      serviceIds.where((id) => id.isNotEmpty).length +
       strategicTypes.length +
       ownerTeams.where((t) => t.trim().isNotEmpty).length +
+      (hasPivotScope ? pivotEntityKeys.length : 0) +
+      (hasPathScope ? 1 : 0) +
+      (deduplicationMode != PlanDeduplicationMode.allowDuplicates ? 1 : 0) +
+      (isolateActiveFlow ? 1 : 0) +
+      pinnedEntityKeys.length +
+      hiddenEntityKeys.length +
+      expandedNeighborKeys.length +
       advancedActiveCount;
 
   /// Vrai si au moins un filtre est actif.
@@ -540,6 +1715,34 @@ class ArchitecturePlanFilter {
     return list;
   }
 
+  /// Extrait la liste triée des technologies, protocoles et éditeurs distincts du [catalog].
+  static List<String> availableTechnologies(DomainCatalog catalog) {
+    final byFold = <String, String>{};
+    void collect(String raw) {
+      for (final token in raw.split(RegExp(r'[/,·|]+'))) {
+        final trimmed = token.trim();
+        if (trimmed.length < 2) continue;
+        byFold.putIfAbsent(trimmed.toLowerCase(), () => trimmed);
+      }
+    }
+
+    for (final svc in catalog.microservices) {
+      collect(svc.vendor);
+    }
+    for (final c4 in catalog.c4Architecture.containers) {
+      collect(c4.technology);
+    }
+    for (final comp in catalog.c4Architecture.components) {
+      collect(comp.technology);
+    }
+    for (final dom in catalog.domains) {
+      if (dom.techStackId != null) collect(dom.techStackId!);
+    }
+    final list = byFold.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return list;
+  }
+
   /// Retourne une copie cohérente vis-à-vis des entités présentes dans [catalog].
   ArchitecturePlanFilter sanitizedFor(DomainCatalog catalog) {
     final catalogDomainIds = <String>{for (final d in catalog.domains) d.id};
@@ -552,9 +1755,37 @@ class ArchitecturePlanFilter {
         if (catalog.boundedContexts.any(
           (bc) =>
               bc.id == id &&
-              (validDomainIds.isEmpty || validDomainIds.contains(bc.domainId)),
+              (validDomainIds.isEmpty ||
+                  excludeDomainIds ||
+                  validDomainIds.contains(bc.domainId)),
         ))
           id,
+    };
+    final catalogServiceIds = <String>{
+      for (final s in catalog.microservices) s.id,
+    };
+    final validServiceIds = <String>{
+      for (final id in serviceIds)
+        if (catalogServiceIds.contains(id)) id,
+    };
+    final catalogCapIds = <String>{
+      for (final c in catalog.enterpriseCapabilities) c.id,
+    };
+    final validCapIds = <String>{
+      for (final id in capabilityIds)
+        if (catalogCapIds.contains(id)) id,
+    };
+    final catalogProductIds = <String>{for (final p in catalog.products) p.id};
+    final validProductIds = <String>{
+      for (final id in productIds)
+        if (catalogProductIds.contains(id)) id,
+    };
+    final catalogFnIds = <String>{
+      for (final f in catalog.businessFunctions) f.id,
+    };
+    final validFnIds = <String>{
+      for (final id in businessFunctionIds)
+        if (catalogFnIds.contains(id)) id,
     };
     final teamsByFold = <String, String>{
       for (final t in availableOwnerTeams(catalog)) t.toLowerCase(): t,
@@ -564,15 +1795,34 @@ class ArchitecturePlanFilter {
         if (teamsByFold.containsKey(t.trim().toLowerCase()))
           teamsByFold[t.trim().toLowerCase()]!,
     };
+    final techsByFold = <String, String>{
+      for (final t in availableTechnologies(catalog)) t.toLowerCase(): t,
+    };
+    final validTechs = <String>{
+      for (final t in technologies)
+        if (techsByFold.containsKey(t.trim().toLowerCase()))
+          techsByFold[t.trim().toLowerCase()]!,
+    };
+
     if (setEquals(validDomainIds, domainIds) &&
         setEquals(validBcIds, boundedContextIds) &&
-        setEquals(validTeams, ownerTeams)) {
+        setEquals(validServiceIds, serviceIds) &&
+        setEquals(validCapIds, capabilityIds) &&
+        setEquals(validProductIds, productIds) &&
+        setEquals(validFnIds, businessFunctionIds) &&
+        setEquals(validTeams, ownerTeams) &&
+        setEquals(validTechs, technologies)) {
       return this;
     }
     return copyWith(
       domainIds: validDomainIds,
       boundedContextIds: validBcIds,
+      serviceIds: validServiceIds,
+      capabilityIds: validCapIds,
+      productIds: validProductIds,
+      businessFunctionIds: validFnIds,
       ownerTeams: validTeams,
+      technologies: validTechs,
     );
   }
 
@@ -581,16 +1831,59 @@ class ArchitecturePlanFilter {
     String? searchQuery,
     Set<String>? domainIds,
     Set<String>? boundedContextIds,
+    Set<String>? serviceIds,
+    Set<String>? capabilityIds,
+    Set<String>? productIds,
+    Set<String>? businessFunctionIds,
     Set<CapabilityStrategicType>? strategicTypes,
     Set<String>? ownerTeams,
     Set<CapabilityMaturity>? maturities,
+    Set<String>? technologies,
     Set<DddRelationType>? relationTypes,
     Set<ContextDependencyMode>? dependencyModes,
     Set<ContextDependencyCriticality>? criticalities,
+    Set<PlanEdgeKind>? edgeKinds,
     Set<DomainSystemKind>? systemKinds,
     Set<C4ContainerKind>? c4ContainerKinds,
     Set<PlanNodeKind>? nodeKinds,
+    bool? excludeDomainIds,
+    bool? excludeBoundedContextIds,
+    bool? excludeServiceIds,
+    bool? excludeCapabilityIds,
+    bool? excludeProductIds,
+    bool? excludeBusinessFunctionIds,
+    bool? excludeStrategicTypes,
+    bool? excludeOwnerTeams,
+    bool? excludeMaturities,
+    bool? excludeTechnologies,
+    bool? excludeEdgeKinds,
+    bool? excludeSystemKinds,
+    bool? excludeC4ContainerKinds,
+    bool? excludeNodeKinds,
     bool? unlinkedOnly,
+    Set<String>? pivotEntityKeys,
+    int? neighborhoodHops,
+    PlanNeighborhoodDirection? neighborhoodDirection,
+    String? pathSourceEntityKey,
+    bool clearPathSourceEntityKey = false,
+    String? pathTargetEntityKey,
+    bool clearPathTargetEntityKey = false,
+    int? pathMaxHops,
+    PlanDeduplicationMode? deduplicationMode,
+    PlanFilterDisplayMode? displayMode,
+    bool? includeDirectNeighbors,
+    bool? hideIsolatedNodes,
+    int? minConnections,
+    bool? isolateActiveFlow,
+    bool? interContainerEdgesOnly,
+    PlanEdgeRollupLevel? edgeRollupLevel,
+    PlanEdgeHoverVisibility? edgeHoverVisibility,
+    PlanCardSizeMode? cardSizeMode,
+    PlanColorMode? colorMode,
+    bool? projectImpactOnly,
+    Set<String>? pinnedEntityKeys,
+    Set<String>? hiddenEntityKeys,
+    Set<String>? expandedNeighborKeys,
   }) => ArchitecturePlanFilter(
     searchQuery: searchQuery ?? this.searchQuery,
     domainIds: domainIds != null
@@ -599,6 +1892,18 @@ class ArchitecturePlanFilter {
     boundedContextIds: boundedContextIds != null
         ? Set<String>.unmodifiable(boundedContextIds)
         : this.boundedContextIds,
+    serviceIds: serviceIds != null
+        ? Set<String>.unmodifiable(serviceIds)
+        : this.serviceIds,
+    capabilityIds: capabilityIds != null
+        ? Set<String>.unmodifiable(capabilityIds)
+        : this.capabilityIds,
+    productIds: productIds != null
+        ? Set<String>.unmodifiable(productIds)
+        : this.productIds,
+    businessFunctionIds: businessFunctionIds != null
+        ? Set<String>.unmodifiable(businessFunctionIds)
+        : this.businessFunctionIds,
     strategicTypes: strategicTypes != null
         ? Set<CapabilityStrategicType>.unmodifiable(strategicTypes)
         : this.strategicTypes,
@@ -608,6 +1913,9 @@ class ArchitecturePlanFilter {
     maturities: maturities != null
         ? Set<CapabilityMaturity>.unmodifiable(maturities)
         : this.maturities,
+    technologies: technologies != null
+        ? Set<String>.unmodifiable(technologies)
+        : this.technologies,
     relationTypes: relationTypes != null
         ? Set<DddRelationType>.unmodifiable(relationTypes)
         : this.relationTypes,
@@ -617,6 +1925,9 @@ class ArchitecturePlanFilter {
     criticalities: criticalities != null
         ? Set<ContextDependencyCriticality>.unmodifiable(criticalities)
         : this.criticalities,
+    edgeKinds: edgeKinds != null
+        ? Set<PlanEdgeKind>.unmodifiable(edgeKinds)
+        : this.edgeKinds,
     systemKinds: systemKinds != null
         ? Set<DomainSystemKind>.unmodifiable(systemKinds)
         : this.systemKinds,
@@ -626,7 +1937,61 @@ class ArchitecturePlanFilter {
     nodeKinds: nodeKinds != null
         ? Set<PlanNodeKind>.unmodifiable(nodeKinds)
         : this.nodeKinds,
+    excludeDomainIds: excludeDomainIds ?? this.excludeDomainIds,
+    excludeBoundedContextIds:
+        excludeBoundedContextIds ?? this.excludeBoundedContextIds,
+    excludeServiceIds: excludeServiceIds ?? this.excludeServiceIds,
+    excludeCapabilityIds: excludeCapabilityIds ?? this.excludeCapabilityIds,
+    excludeProductIds: excludeProductIds ?? this.excludeProductIds,
+    excludeBusinessFunctionIds:
+        excludeBusinessFunctionIds ?? this.excludeBusinessFunctionIds,
+    excludeStrategicTypes:
+        excludeStrategicTypes ?? this.excludeStrategicTypes,
+    excludeOwnerTeams: excludeOwnerTeams ?? this.excludeOwnerTeams,
+    excludeMaturities: excludeMaturities ?? this.excludeMaturities,
+    excludeTechnologies: excludeTechnologies ?? this.excludeTechnologies,
+    excludeEdgeKinds: excludeEdgeKinds ?? this.excludeEdgeKinds,
+    excludeSystemKinds: excludeSystemKinds ?? this.excludeSystemKinds,
+    excludeC4ContainerKinds:
+        excludeC4ContainerKinds ?? this.excludeC4ContainerKinds,
+    excludeNodeKinds: excludeNodeKinds ?? this.excludeNodeKinds,
     unlinkedOnly: unlinkedOnly ?? this.unlinkedOnly,
+    pivotEntityKeys: pivotEntityKeys != null
+        ? Set<String>.unmodifiable(pivotEntityKeys)
+        : this.pivotEntityKeys,
+    neighborhoodHops: (neighborhoodHops ?? this.neighborhoodHops).clamp(0, 3),
+    neighborhoodDirection:
+        neighborhoodDirection ?? this.neighborhoodDirection,
+    pathSourceEntityKey: clearPathSourceEntityKey
+        ? null
+        : (pathSourceEntityKey ?? this.pathSourceEntityKey),
+    pathTargetEntityKey: clearPathTargetEntityKey
+        ? null
+        : (pathTargetEntityKey ?? this.pathTargetEntityKey),
+    pathMaxHops: (pathMaxHops ?? this.pathMaxHops).clamp(1, 8),
+    deduplicationMode: deduplicationMode ?? this.deduplicationMode,
+    displayMode: displayMode ?? this.displayMode,
+    includeDirectNeighbors:
+        includeDirectNeighbors ?? this.includeDirectNeighbors,
+    hideIsolatedNodes: hideIsolatedNodes ?? this.hideIsolatedNodes,
+    minConnections: (minConnections ?? this.minConnections).clamp(0, 50),
+    isolateActiveFlow: isolateActiveFlow ?? this.isolateActiveFlow,
+    interContainerEdgesOnly:
+        interContainerEdgesOnly ?? this.interContainerEdgesOnly,
+    edgeRollupLevel: edgeRollupLevel ?? this.edgeRollupLevel,
+    edgeHoverVisibility: edgeHoverVisibility ?? this.edgeHoverVisibility,
+    cardSizeMode: cardSizeMode ?? this.cardSizeMode,
+    colorMode: colorMode ?? this.colorMode,
+    projectImpactOnly: projectImpactOnly ?? this.projectImpactOnly,
+    pinnedEntityKeys: pinnedEntityKeys != null
+        ? Set<String>.unmodifiable(pinnedEntityKeys)
+        : this.pinnedEntityKeys,
+    hiddenEntityKeys: hiddenEntityKeys != null
+        ? Set<String>.unmodifiable(hiddenEntityKeys)
+        : this.hiddenEntityKeys,
+    expandedNeighborKeys: expandedNeighborKeys != null
+        ? Set<String>.unmodifiable(expandedNeighborKeys)
+        : this.expandedNeighborKeys,
   );
 
   /// Sérialise les filtres actifs en JSON compact déterministe.
@@ -640,21 +2005,90 @@ class ArchitecturePlanFilter {
       if (domainIds.isNotEmpty) 'domainIds': sortedStrings(domainIds),
       if (boundedContextIds.isNotEmpty)
         'boundedContextIds': sortedStrings(boundedContextIds),
+      if (serviceIds.isNotEmpty) 'serviceIds': sortedStrings(serviceIds),
+      if (capabilityIds.isNotEmpty)
+        'capabilityIds': sortedStrings(capabilityIds),
+      if (productIds.isNotEmpty) 'productIds': sortedStrings(productIds),
+      if (businessFunctionIds.isNotEmpty)
+        'businessFunctionIds': sortedStrings(businessFunctionIds),
       if (strategicTypes.isNotEmpty)
         'strategicTypes': sortedEnumNames(strategicTypes),
       if (ownerTeams.isNotEmpty) 'ownerTeams': sortedStrings(ownerTeams),
       if (maturities.isNotEmpty) 'maturities': sortedEnumNames(maturities),
+      if (technologies.isNotEmpty) 'technologies': sortedStrings(technologies),
       if (relationTypes.isNotEmpty)
         'relationTypes': sortedEnumNames(relationTypes),
       if (dependencyModes.isNotEmpty)
         'dependencyModes': sortedEnumNames(dependencyModes),
       if (criticalities.isNotEmpty)
         'criticalities': sortedEnumNames(criticalities),
+      if (edgeKinds.isNotEmpty) 'edgeKinds': sortedEnumNames(edgeKinds),
       if (systemKinds.isNotEmpty) 'systemKinds': sortedEnumNames(systemKinds),
       if (c4ContainerKinds.isNotEmpty)
         'c4ContainerKinds': sortedEnumNames(c4ContainerKinds),
       if (nodeKinds.isNotEmpty) 'nodeKinds': sortedEnumNames(nodeKinds),
+      if (excludeDomainIds && domainIds.isNotEmpty) 'excludeDomainIds': true,
+      if (excludeBoundedContextIds && boundedContextIds.isNotEmpty)
+        'excludeBoundedContextIds': true,
+      if (excludeServiceIds && serviceIds.isNotEmpty)
+        'excludeServiceIds': true,
+      if (excludeCapabilityIds && capabilityIds.isNotEmpty)
+        'excludeCapabilityIds': true,
+      if (excludeProductIds && productIds.isNotEmpty)
+        'excludeProductIds': true,
+      if (excludeBusinessFunctionIds && businessFunctionIds.isNotEmpty)
+        'excludeBusinessFunctionIds': true,
+      if (excludeStrategicTypes && strategicTypes.isNotEmpty)
+        'excludeStrategicTypes': true,
+      if (excludeOwnerTeams && ownerTeams.isNotEmpty)
+        'excludeOwnerTeams': true,
+      if (excludeMaturities && maturities.isNotEmpty)
+        'excludeMaturities': true,
+      if (excludeTechnologies && technologies.isNotEmpty)
+        'excludeTechnologies': true,
+      if (excludeEdgeKinds && edgeKinds.isNotEmpty) 'excludeEdgeKinds': true,
+      if (excludeSystemKinds && systemKinds.isNotEmpty)
+        'excludeSystemKinds': true,
+      if (excludeC4ContainerKinds && c4ContainerKinds.isNotEmpty)
+        'excludeC4ContainerKinds': true,
+      if (excludeNodeKinds && nodeKinds.isNotEmpty) 'excludeNodeKinds': true,
       if (unlinkedOnly) 'unlinkedOnly': true,
+      if (pivotEntityKeys.isNotEmpty)
+        'pivotEntityKeys': sortedStrings(pivotEntityKeys),
+      if (pivotEntityKeys.isNotEmpty && neighborhoodHops != 1)
+        'neighborhoodHops': neighborhoodHops,
+      if (pivotEntityKeys.isNotEmpty &&
+          neighborhoodDirection != PlanNeighborhoodDirection.both)
+        'neighborhoodDirection': neighborhoodDirection.name,
+      if (pathSourceEntityKey != null && pathSourceEntityKey!.trim().isNotEmpty)
+        'pathSourceEntityKey': pathSourceEntityKey!.trim(),
+      if (pathTargetEntityKey != null && pathTargetEntityKey!.trim().isNotEmpty)
+        'pathTargetEntityKey': pathTargetEntityKey!.trim(),
+      if (hasPathScope && pathMaxHops != 5) 'pathMaxHops': pathMaxHops,
+      if (deduplicationMode != PlanDeduplicationMode.allowDuplicates)
+        'deduplicationMode': deduplicationMode.name,
+      if (displayMode != PlanFilterDisplayMode.isolate)
+        'displayMode': displayMode.name,
+      if (includeDirectNeighbors) 'includeDirectNeighbors': true,
+      if (hideIsolatedNodes) 'hideIsolatedNodes': true,
+      if (minConnections > 0) 'minConnections': minConnections,
+      if (isolateActiveFlow) 'isolateActiveFlow': true,
+      if (interContainerEdgesOnly) 'interContainerEdgesOnly': true,
+      if (edgeRollupLevel != PlanEdgeRollupLevel.auto)
+        'edgeRollupLevel': edgeRollupLevel.name,
+      if (edgeHoverVisibility != PlanEdgeHoverVisibility.always)
+        'edgeHoverVisibility': edgeHoverVisibility.name,
+      if (cardSizeMode != PlanCardSizeMode.comfortable)
+        'cardSizeMode': cardSizeMode.name,
+      if (colorMode != PlanColorMode.strategicDdd)
+        'colorMode': colorMode.name,
+      if (projectImpactOnly) 'projectImpactOnly': true,
+      if (pinnedEntityKeys.isNotEmpty)
+        'pinnedEntityKeys': sortedStrings(pinnedEntityKeys),
+      if (hiddenEntityKeys.isNotEmpty)
+        'hiddenEntityKeys': sortedStrings(hiddenEntityKeys),
+      if (expandedNeighborKeys.isNotEmpty)
+        'expandedNeighborKeys': sortedStrings(expandedNeighborKeys),
     };
   }
 
@@ -679,16 +2113,27 @@ class ArchitecturePlanFilter {
       });
     }
 
+    String? optStr(Object? v) {
+      if (v is! String) return null;
+      final t = v.trim();
+      return t.isEmpty ? null : t;
+    }
+
     return ArchitecturePlanFilter(
       searchQuery: (raw['searchQuery'] as String?) ?? '',
       domainIds: parseStrings(raw['domainIds']),
       boundedContextIds: parseStrings(raw['boundedContextIds']),
+      serviceIds: parseStrings(raw['serviceIds']),
+      capabilityIds: parseStrings(raw['capabilityIds']),
+      productIds: parseStrings(raw['productIds']),
+      businessFunctionIds: parseStrings(raw['businessFunctionIds']),
       strategicTypes: parseEnums(
         raw['strategicTypes'],
         CapabilityStrategicType.values,
       ),
       ownerTeams: parseStrings(raw['ownerTeams']),
       maturities: parseEnums(raw['maturities'], CapabilityMaturity.values),
+      technologies: parseStrings(raw['technologies']),
       relationTypes: parseEnums(raw['relationTypes'], DddRelationType.values),
       dependencyModes: parseEnums(
         raw['dependencyModes'],
@@ -698,13 +2143,61 @@ class ArchitecturePlanFilter {
         raw['criticalities'],
         ContextDependencyCriticality.values,
       ),
+      edgeKinds: parseEnums(raw['edgeKinds'], PlanEdgeKind.values),
       systemKinds: parseEnums(raw['systemKinds'], DomainSystemKind.values),
       c4ContainerKinds: parseEnums(
         raw['c4ContainerKinds'],
         C4ContainerKind.values,
       ),
       nodeKinds: parseEnums(raw['nodeKinds'], PlanNodeKind.values),
+      excludeDomainIds: raw['excludeDomainIds'] == true,
+      excludeBoundedContextIds: raw['excludeBoundedContextIds'] == true,
+      excludeServiceIds: raw['excludeServiceIds'] == true,
+      excludeCapabilityIds: raw['excludeCapabilityIds'] == true,
+      excludeProductIds: raw['excludeProductIds'] == true,
+      excludeBusinessFunctionIds: raw['excludeBusinessFunctionIds'] == true,
+      excludeStrategicTypes: raw['excludeStrategicTypes'] == true,
+      excludeOwnerTeams: raw['excludeOwnerTeams'] == true,
+      excludeMaturities: raw['excludeMaturities'] == true,
+      excludeTechnologies: raw['excludeTechnologies'] == true,
+      excludeEdgeKinds: raw['excludeEdgeKinds'] == true,
+      excludeSystemKinds: raw['excludeSystemKinds'] == true,
+      excludeC4ContainerKinds: raw['excludeC4ContainerKinds'] == true,
+      excludeNodeKinds: raw['excludeNodeKinds'] == true,
       unlinkedOnly: raw['unlinkedOnly'] == true,
+      pivotEntityKeys: parseStrings(raw['pivotEntityKeys']),
+      neighborhoodHops: raw['neighborhoodHops'] is num
+          ? (raw['neighborhoodHops'] as num).round().clamp(0, 3)
+          : 1,
+      neighborhoodDirection: PlanNeighborhoodDirection.fromJson(
+        raw['neighborhoodDirection'],
+      ),
+      pathSourceEntityKey: optStr(raw['pathSourceEntityKey']),
+      pathTargetEntityKey: optStr(raw['pathTargetEntityKey']),
+      pathMaxHops: raw['pathMaxHops'] is num
+          ? (raw['pathMaxHops'] as num).round().clamp(1, 8)
+          : 5,
+      deduplicationMode: PlanDeduplicationMode.fromJson(
+        raw['deduplicationMode'],
+      ),
+      displayMode: PlanFilterDisplayMode.fromJson(raw['displayMode']),
+      includeDirectNeighbors: raw['includeDirectNeighbors'] == true,
+      hideIsolatedNodes: raw['hideIsolatedNodes'] == true,
+      minConnections: raw['minConnections'] is num
+          ? (raw['minConnections'] as num).round().clamp(0, 50)
+          : 0,
+      isolateActiveFlow: raw['isolateActiveFlow'] == true,
+      interContainerEdgesOnly: raw['interContainerEdgesOnly'] == true,
+      edgeRollupLevel: PlanEdgeRollupLevel.fromJson(raw['edgeRollupLevel']),
+      edgeHoverVisibility: PlanEdgeHoverVisibility.fromJson(
+        raw['edgeHoverVisibility'],
+      ),
+      cardSizeMode: PlanCardSizeMode.fromJson(raw['cardSizeMode']),
+      colorMode: PlanColorMode.fromJson(raw['colorMode']),
+      projectImpactOnly: raw['projectImpactOnly'] == true,
+      pinnedEntityKeys: parseStrings(raw['pinnedEntityKeys']),
+      hiddenEntityKeys: parseStrings(raw['hiddenEntityKeys']),
+      expandedNeighborKeys: parseStrings(raw['expandedNeighborKeys']),
     );
   }
 
@@ -715,33 +2208,115 @@ class ArchitecturePlanFilter {
           other.searchQuery == searchQuery &&
           setEquals(other.domainIds, domainIds) &&
           setEquals(other.boundedContextIds, boundedContextIds) &&
+          setEquals(other.serviceIds, serviceIds) &&
+          setEquals(other.capabilityIds, capabilityIds) &&
+          setEquals(other.productIds, productIds) &&
+          setEquals(other.businessFunctionIds, businessFunctionIds) &&
           setEquals(other.strategicTypes, strategicTypes) &&
           setEquals(other.ownerTeams, ownerTeams) &&
           setEquals(other.maturities, maturities) &&
+          setEquals(other.technologies, technologies) &&
           setEquals(other.relationTypes, relationTypes) &&
           setEquals(other.dependencyModes, dependencyModes) &&
           setEquals(other.criticalities, criticalities) &&
+          setEquals(other.edgeKinds, edgeKinds) &&
           setEquals(other.systemKinds, systemKinds) &&
           setEquals(other.c4ContainerKinds, c4ContainerKinds) &&
           setEquals(other.nodeKinds, nodeKinds) &&
-          other.unlinkedOnly == unlinkedOnly;
+          other.excludeDomainIds == excludeDomainIds &&
+          other.excludeBoundedContextIds == excludeBoundedContextIds &&
+          other.excludeServiceIds == excludeServiceIds &&
+          other.excludeCapabilityIds == excludeCapabilityIds &&
+          other.excludeProductIds == excludeProductIds &&
+          other.excludeBusinessFunctionIds == excludeBusinessFunctionIds &&
+          other.excludeStrategicTypes == excludeStrategicTypes &&
+          other.excludeOwnerTeams == excludeOwnerTeams &&
+          other.excludeMaturities == excludeMaturities &&
+          other.excludeTechnologies == excludeTechnologies &&
+          other.excludeEdgeKinds == excludeEdgeKinds &&
+          other.excludeSystemKinds == excludeSystemKinds &&
+          other.excludeC4ContainerKinds == excludeC4ContainerKinds &&
+          other.excludeNodeKinds == excludeNodeKinds &&
+          other.unlinkedOnly == unlinkedOnly &&
+          setEquals(other.pivotEntityKeys, pivotEntityKeys) &&
+          other.neighborhoodHops == neighborhoodHops &&
+          other.neighborhoodDirection == neighborhoodDirection &&
+          other.pathSourceEntityKey == pathSourceEntityKey &&
+          other.pathTargetEntityKey == pathTargetEntityKey &&
+          other.pathMaxHops == pathMaxHops &&
+          other.deduplicationMode == deduplicationMode &&
+          other.displayMode == displayMode &&
+          other.includeDirectNeighbors == includeDirectNeighbors &&
+          other.hideIsolatedNodes == hideIsolatedNodes &&
+          other.minConnections == minConnections &&
+          other.isolateActiveFlow == isolateActiveFlow &&
+          other.interContainerEdgesOnly == interContainerEdgesOnly &&
+          other.edgeRollupLevel == edgeRollupLevel &&
+          other.edgeHoverVisibility == edgeHoverVisibility &&
+          other.cardSizeMode == cardSizeMode &&
+          other.colorMode == colorMode &&
+          other.projectImpactOnly == projectImpactOnly &&
+          setEquals(other.pinnedEntityKeys, pinnedEntityKeys) &&
+          setEquals(other.hiddenEntityKeys, hiddenEntityKeys) &&
+          setEquals(other.expandedNeighborKeys, expandedNeighborKeys);
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll(<Object?>[
     searchQuery,
     Object.hashAllUnordered(domainIds),
     Object.hashAllUnordered(boundedContextIds),
+    Object.hashAllUnordered(serviceIds),
+    Object.hashAllUnordered(capabilityIds),
+    Object.hashAllUnordered(productIds),
+    Object.hashAllUnordered(businessFunctionIds),
     Object.hashAllUnordered(strategicTypes),
     Object.hashAllUnordered(ownerTeams),
     Object.hashAllUnordered(maturities),
+    Object.hashAllUnordered(technologies),
     Object.hashAllUnordered(relationTypes),
     Object.hashAllUnordered(dependencyModes),
     Object.hashAllUnordered(criticalities),
+    Object.hashAllUnordered(edgeKinds),
     Object.hashAllUnordered(systemKinds),
     Object.hashAllUnordered(c4ContainerKinds),
     Object.hashAllUnordered(nodeKinds),
+    excludeDomainIds,
+    excludeBoundedContextIds,
+    excludeServiceIds,
+    excludeCapabilityIds,
+    excludeProductIds,
+    excludeBusinessFunctionIds,
+    excludeStrategicTypes,
+    excludeOwnerTeams,
+    excludeMaturities,
+    excludeTechnologies,
+    excludeEdgeKinds,
+    excludeSystemKinds,
+    excludeC4ContainerKinds,
+    excludeNodeKinds,
     unlinkedOnly,
-  );
+    Object.hashAllUnordered(pivotEntityKeys),
+    neighborhoodHops,
+    neighborhoodDirection,
+    pathSourceEntityKey,
+    pathTargetEntityKey,
+    pathMaxHops,
+    deduplicationMode,
+    displayMode,
+    includeDirectNeighbors,
+    hideIsolatedNodes,
+    minConnections,
+    isolateActiveFlow,
+    interContainerEdgesOnly,
+    edgeRollupLevel,
+    edgeHoverVisibility,
+    cardSizeMode,
+    colorMode,
+    projectImpactOnly,
+    Object.hashAllUnordered(pinnedEntityKeys),
+    Object.hashAllUnordered(hiddenEntityKeys),
+    Object.hashAllUnordered(expandedNeighborKeys),
+  ]);
 }
 
 /// Profil de vue sauvegardé pour le visualiseur « Plan » ([ArchitecturePlanView]).
@@ -766,6 +2341,7 @@ class PlanViewProfile {
     this.groupingMode = PlanGroupingMode.byCapability,
     this.zoomDepth = PlanZoomDepth.l1DomainsCapabilities,
     this.filters = ArchitecturePlanFilter.empty,
+    PlanLayoutPlan? layoutPlan,
     this.activeFlowId,
     this.focusNodeId,
     this.showEdges = true,
@@ -774,7 +2350,8 @@ class PlanViewProfile {
     this.zoomScale = 1.0,
     this.isDefault = false,
     DateTime? updatedAt,
-  }) : updatedAt = updatedAt?.toUtc();
+  }) : layoutPlan = layoutPlan ?? PlanLayoutPlan.empty,
+       updatedAt = updatedAt?.toUtc();
 
   /// Identifiant unique stable du profil.
   final String id;
@@ -793,6 +2370,9 @@ class PlanViewProfile {
 
   /// État complet des filtres de la barre de filtres.
   final ArchitecturePlanFilter filters;
+
+  /// Plan de mise en page personnalisé (orientation, couloirs IA, tailles & positions manuelles).
+  final PlanLayoutPlan layoutPlan;
 
   /// Identifiant optionnel du parcours transverse (Flow) activé.
   final String? activeFlowId;
@@ -840,6 +2420,7 @@ class PlanViewProfile {
     required PlanGroupingMode groupingMode,
     required PlanZoomDepth zoomDepth,
     required ArchitecturePlanFilter filters,
+    PlanLayoutPlan? layoutPlan,
     required String? activeFlowId,
     required String? focusNodeId,
     required bool showEdges,
@@ -857,6 +2438,7 @@ class PlanViewProfile {
     return this.groupingMode == groupingMode &&
         this.zoomDepth == zoomDepth &&
         expectedFilters == actualFilters &&
+        this.layoutPlan == (layoutPlan ?? PlanLayoutPlan.empty) &&
         _normalizeOptId(this.activeFlowId) == _normalizeOptId(activeFlowId) &&
         _normalizeOptId(this.focusNodeId) == _normalizeOptId(focusNodeId) &&
         this.showEdges == showEdges &&
@@ -885,6 +2467,7 @@ class PlanViewProfile {
     }
     if (!showEdges) parts.add('Sans flux');
     if (hideEmptyContainers) parts.add('Sans vides');
+    if (layoutPlan.isNotEmpty) parts.add('Mise en page');
     final pct = (zoomScale * 100).round();
     if (pct != 100) parts.add('$pct%');
     return parts.join(' · ');
@@ -898,6 +2481,7 @@ class PlanViewProfile {
     PlanGroupingMode? groupingMode,
     PlanZoomDepth? zoomDepth,
     ArchitecturePlanFilter? filters,
+    PlanLayoutPlan? layoutPlan,
     String? activeFlowId,
     bool clearActiveFlowId = false,
     String? focusNodeId,
@@ -915,6 +2499,7 @@ class PlanViewProfile {
     groupingMode: groupingMode ?? this.groupingMode,
     zoomDepth: zoomDepth ?? this.zoomDepth,
     filters: filters ?? this.filters,
+    layoutPlan: layoutPlan ?? this.layoutPlan,
     activeFlowId: clearActiveFlowId
         ? null
         : (activeFlowId ?? this.activeFlowId),
@@ -930,6 +2515,7 @@ class PlanViewProfile {
   /// Sérialise le profil en JSON déterministe.
   Map<String, Object?> toJson() {
     final filterJson = filters.toJson();
+    final layoutJson = layoutPlan.toJson();
     final normFlow = _normalizeOptId(activeFlowId);
     final normFocus = _normalizeOptId(focusNodeId);
     return <String, Object?>{
@@ -939,6 +2525,7 @@ class PlanViewProfile {
       'groupingMode': groupingMode.name,
       'zoomDepth': zoomDepth.name,
       if (filterJson.isNotEmpty) 'filters': filterJson,
+      if (layoutJson.isNotEmpty) 'layoutPlan': layoutJson,
       'activeFlowId': ?normFlow,
       'focusNodeId': ?normFocus,
       'showEdges': showEdges,
@@ -967,6 +2554,7 @@ class PlanViewProfile {
       groupingMode: PlanGroupingMode.fromJson(raw['groupingMode']),
       zoomDepth: PlanZoomDepth.fromJson(raw['zoomDepth']),
       filters: ArchitecturePlanFilter.fromJson(raw['filters']),
+      layoutPlan: PlanLayoutPlan.fromJson(raw['layoutPlan']),
       activeFlowId: _normalizeOptId(raw['activeFlowId'] as String?),
       focusNodeId: _normalizeOptId(raw['focusNodeId'] as String?),
       showEdges: raw['showEdges'] is bool ? raw['showEdges'] as bool : true,
@@ -992,6 +2580,7 @@ class PlanViewProfile {
           other.groupingMode == groupingMode &&
           other.zoomDepth == zoomDepth &&
           other.filters == filters &&
+          other.layoutPlan == layoutPlan &&
           _normalizeOptId(other.activeFlowId) ==
               _normalizeOptId(activeFlowId) &&
           _normalizeOptId(other.focusNodeId) == _normalizeOptId(focusNodeId) &&
@@ -1010,6 +2599,7 @@ class PlanViewProfile {
     groupingMode,
     zoomDepth,
     filters,
+    layoutPlan,
     _normalizeOptId(activeFlowId),
     _normalizeOptId(focusNodeId),
     showEdges,
@@ -1080,6 +2670,73 @@ class PlanFlowOverlay {
   Set<String> get involvedNodeIds => {for (final s in steps) s.nodeId};
 }
 
+/// Nombre de voisins entrants et sortants actuellement masqués pour une entité.
+@immutable
+class PlanNeighborCounts {
+  /// Crée un compteur de voisins masqués.
+  const PlanNeighborCounts({this.incoming = 0, this.outgoing = 0});
+
+  /// Compteur vide.
+  static const PlanNeighborCounts zero = PlanNeighborCounts();
+
+  /// Nombre de voisins amont (entrants) masqués.
+  final int incoming;
+
+  /// Nombre de voisins aval (sortants) masqués.
+  final int outgoing;
+
+  /// Total des voisins directs masqués.
+  int get total => incoming + outgoing;
+}
+
+/// Statistiques globales du graphe projeté (avant/après filtres) et compteurs
+/// de voisins cachés pour l'exploration incrémentale.
+@immutable
+class PlanGraphStats {
+  /// Crée un bloc de statistiques du graphe.
+  PlanGraphStats({
+    this.totalApplications = 0,
+    this.visibleApplications = 0,
+    this.totalBoundedContexts = 0,
+    this.visibleBoundedContexts = 0,
+    this.totalEdges = 0,
+    this.visibleEdges = 0,
+    this.pathFound,
+    Map<String, PlanNeighborCounts> hiddenNeighborCounts =
+        const <String, PlanNeighborCounts>{},
+  }) : hiddenNeighborCounts = Map<String, PlanNeighborCounts>.unmodifiable(
+         hiddenNeighborCounts,
+       );
+
+  /// Statistiques vides par défaut.
+  static final PlanGraphStats empty = PlanGraphStats();
+
+  /// Nombre total d'applications / conteneurs C4 uniques dans le catalogue.
+  final int totalApplications;
+
+  /// Nombre d'applications / conteneurs C4 visibles après filtrage.
+  final int visibleApplications;
+
+  /// Nombre total de Bounded Contexts dans le catalogue.
+  final int totalBoundedContexts;
+
+  /// Nombre de Bounded Contexts visibles après filtrage.
+  final int visibleBoundedContexts;
+
+  /// Nombre total de liaisons dans le catalogue.
+  final int totalEdges;
+
+  /// Nombre de liaisons visibles après filtrage.
+  final int visibleEdges;
+
+  /// Résultat d'une recherche « Chemin A → B » (`true` trouvé, `false` introuvable,
+  /// `null` hors mode chemin).
+  final bool? pathFound;
+
+  /// Voisins directs masqués indexés par `canonicalEntityKey`.
+  final Map<String, PlanNeighborCounts> hiddenNeighborCounts;
+}
+
 /// Graphe hiérarchique complet prêt à être rendu par `PlanNestedCanvas`.
 @immutable
 class ArchitecturePlanGraph {
@@ -1088,14 +2745,21 @@ class ArchitecturePlanGraph {
     required this.root,
     List<PlanEdge> edges = const <PlanEdge>[],
     List<PlanFlowOverlay> flows = const <PlanFlowOverlay>[],
+    PlanGraphStats? stats,
   }) : edges = List<PlanEdge>.unmodifiable(edges),
-       flows = List<PlanFlowOverlay>.unmodifiable(flows) {
+       flows = List<PlanFlowOverlay>.unmodifiable(flows),
+       stats = stats ?? PlanGraphStats.empty {
     final nodes = <String, PlanNode>{};
     final parents = <String, String>{};
+    final byCanonical = <String, List<PlanNode>>{};
     void index(PlanNode node, String? parentId) {
       nodes[node.id] = node;
       if (parentId != null) {
         parents[node.id] = parentId;
+      }
+      final cKey = node.canonicalEntityKey;
+      if (cKey != null && cKey.isNotEmpty) {
+        byCanonical.putIfAbsent(cKey, () => <PlanNode>[]).add(node);
       }
       for (final child in node.children) {
         index(child, node.id);
@@ -1105,6 +2769,10 @@ class ArchitecturePlanGraph {
     index(root, null);
     _nodeIndex = Map<String, PlanNode>.unmodifiable(nodes);
     _parentIndex = Map<String, String>.unmodifiable(parents);
+    _canonicalIndex = Map<String, List<PlanNode>>.unmodifiable({
+      for (final entry in byCanonical.entries)
+        entry.key: List<PlanNode>.unmodifiable(entry.value),
+    });
   }
 
   /// Nœud racine (`Entreprise`).
@@ -1116,14 +2784,33 @@ class ArchitecturePlanGraph {
   /// Calques de parcours transverses (Sagas & Use Cases).
   final List<PlanFlowOverlay> flows;
 
+  /// Statistiques globales et compteurs de voisins masqués.
+  final PlanGraphStats stats;
+
   late final Map<String, PlanNode> _nodeIndex;
   late final Map<String, String> _parentIndex;
+  late final Map<String, List<PlanNode>> _canonicalIndex;
 
   /// Recherche un nœud par son [id].
   PlanNode? nodeById(String? id) {
     if (id == null) return null;
     return _nodeIndex[id];
   }
+
+  /// Retourne toutes les occurrences d'une entité canonique [canonicalKey].
+  List<PlanNode> nodesByCanonicalKey(String? canonicalKey) {
+    if (canonicalKey == null || canonicalKey.isEmpty) return const <PlanNode>[];
+    return _canonicalIndex[canonicalKey] ?? const <PlanNode>[];
+  }
+
+  /// Retourne la première occurrence d'une entité canonique [canonicalKey].
+  PlanNode? firstNodeByCanonicalKey(String? canonicalKey) {
+    final list = nodesByCanonicalKey(canonicalKey);
+    return list.isEmpty ? null : list.first;
+  }
+
+  /// Retourne l'ensemble de tous les nœuds indexés dans le graphe.
+  Iterable<PlanNode> get allNodes => _nodeIndex.values;
 
   /// Retourne l'identifiant du parent direct de [nodeId], ou `null` pour la racine.
   String? parentIdOf(String nodeId) => _parentIndex[nodeId];
@@ -1172,4 +2859,117 @@ class ArchitecturePlanGraph {
     }
     return null;
   }
+}
+
+/// Instantané immuable de l'état temps réel du visualiseur « Design > Plan
+/// interactif du SI » ([ArchitecturePlanView]), consultable par l'IA et le
+/// serveur MCP via l'outil `get_interactive_plan_graph`.
+@immutable
+class ArchitecturePlanViewSnapshot {
+  /// Crée un instantané de la vue Plan interactif.
+  const ArchitecturePlanViewSnapshot({
+    this.isLive = false,
+    this.groupingMode = PlanGroupingMode.byCapability,
+    this.zoomDepth = PlanZoomDepth.l1DomainsCapabilities,
+    this.filters = ArchitecturePlanFilter.empty,
+    this.activeFlowId,
+    this.focusNodeId,
+    this.selectedNodeId,
+    this.selectedEdgeId,
+    this.showEdges = true,
+    this.hideEmptyContainers = false,
+    this.inspectorVisible = true,
+    this.zoomScale = 1.0,
+    this.activeProfileId,
+    this.activeProfileName,
+    this.isProfileDirty = false,
+  });
+
+  /// État par défaut lorsqu'aucune vue Plan n'a encore été ouverte.
+  static const ArchitecturePlanViewSnapshot empty =
+      ArchitecturePlanViewSnapshot();
+
+  /// Vrai si cet instantané provient d'une vue `ArchitecturePlanView` montée.
+  final bool isLive;
+
+  /// Mode de regroupement actif (`Par Capability Map`, `Par Fonction & Produit`, `Par Domaine`).
+  final PlanGroupingMode groupingMode;
+
+  /// Palier de profondeur sémantique effectif (`L1`..`L6`).
+  final PlanZoomDepth zoomDepth;
+
+  /// Filtres transverses multi-sélection actifs dans `PlanFilterBar`.
+  final ArchitecturePlanFilter filters;
+
+  /// Identifiant du parcours transverse (Flow) actuellement surligné.
+  final String? activeFlowId;
+
+  /// Identifiant du nœud focalisé en drill-down (`null` = racine Entreprise).
+  final String? focusNodeId;
+
+  /// Identifiant du nœud actuellement sélectionné dans l'inspecteur.
+  final String? selectedNodeId;
+
+  /// Identifiant de la liaison actuellement sélectionnée dans l'inspecteur.
+  final String? selectedEdgeId;
+
+  /// Indique si le calque « Flux & Relations » est actif.
+  final bool showEdges;
+
+  /// Indique si l'option « Masquer vides » est active.
+  final bool hideEmptyContainers;
+
+  /// Indique si l'inspecteur latéral est affiché.
+  final bool inspectorVisible;
+
+  /// Facteur de zoom visuel courant.
+  final double zoomScale;
+
+  /// Identifiant du profil de vue sauvegardé actif, le cas échéant.
+  final String? activeProfileId;
+
+  /// Nom du profil de vue sauvegardé actif, le cas échéant.
+  final String? activeProfileName;
+
+  /// Vrai si le profil actif a été modifié par rapport à sa sauvegarde.
+  final bool isProfileDirty;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArchitecturePlanViewSnapshot &&
+          other.isLive == isLive &&
+          other.groupingMode == groupingMode &&
+          other.zoomDepth == zoomDepth &&
+          other.filters == filters &&
+          other.activeFlowId == activeFlowId &&
+          other.focusNodeId == focusNodeId &&
+          other.selectedNodeId == selectedNodeId &&
+          other.selectedEdgeId == selectedEdgeId &&
+          other.showEdges == showEdges &&
+          other.hideEmptyContainers == hideEmptyContainers &&
+          other.inspectorVisible == inspectorVisible &&
+          (other.zoomScale - zoomScale).abs() < 0.005 &&
+          other.activeProfileId == activeProfileId &&
+          other.activeProfileName == activeProfileName &&
+          other.isProfileDirty == isProfileDirty;
+
+  @override
+  int get hashCode => Object.hash(
+    isLive,
+    groupingMode,
+    zoomDepth,
+    filters,
+    activeFlowId,
+    focusNodeId,
+    selectedNodeId,
+    selectedEdgeId,
+    showEdges,
+    hideEmptyContainers,
+    inspectorVisible,
+    zoomScale.toStringAsFixed(2),
+    activeProfileId,
+    activeProfileName,
+    isProfileDirty,
+  );
 }

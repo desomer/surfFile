@@ -1492,5 +1492,129 @@ graphql:
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'onglet Use Cases & RG en Inbound résout automatiquement et persiste les liens manuels',
+      (tester) async {
+        tester.view.physicalSize = const Size(1500, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        var contracts = DomainContracts.parse('models:\n  Order: model\n');
+        final orderNode = contracts.groups.single.children.single;
+        final rgOrder = BusinessRuleSpec(
+          id: 'rg_order_001',
+          code: 'RG-010',
+          title: 'Montant commande positif',
+        );
+        contracts = contracts.withBusinessRules(orderNode.id, [rgOrder]);
+
+        final ucConfirm = ApplicationUseCaseSpec(
+          id: 'uc_confirm',
+          code: 'UC-010',
+          name: 'ConfirmOrder',
+          title: 'Confirmer une commande',
+          inboundPort: 'ConfirmOrderUseCase',
+          linkedSpecRefs: const ['RG-010'],
+        );
+        final ucCancel = ApplicationUseCaseSpec(
+          id: 'uc_cancel',
+          code: 'UC-011',
+          name: 'CancelOrder',
+          title: 'Annuler une commande',
+        );
+
+        var inboundDoc = DomainInboundEndpoints.parse(
+          'orders:\n  POST /api/v1/orders/{orderId}/confirm:\n',
+          externalTypes: const {'Order'},
+        );
+        final ep = inboundDoc.endpoints.single;
+        inboundDoc = inboundDoc.withDetails(
+          ep.id,
+          inboundDoc.detailsFor(ep.id).copyWith(
+            operationId: 'confirmOrder',
+            responsesSource: '200:\n  order: Order!\n',
+          ),
+        );
+
+        final domain = FunctionalDomain(
+          id: 'dom_orders',
+          domainCode: 'orders',
+          name: 'Commandes',
+          contracts: contracts,
+          useCaseOrchestration: UseCaseOrchestrationSpec(
+            useCases: [ucConfirm, ucCancel],
+          ),
+          inboundEndpoints: inboundDoc,
+        );
+        final catalog = DomainCatalog(domains: [domain]);
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(catalog);
+
+        CapabilityUseCaseJumpTarget? jumpedUc;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: InboundEndpointDetailView(
+                controller: controller,
+                domainId: domain.id,
+                document: inboundDoc,
+                endpoint: ep,
+                onJumpToUseCase: (t) => jumpedUc = t,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final tabFinder = find.byKey(const ValueKey('inbound-tab-usecases-rules'));
+        expect(tabFinder, findsOneWidget);
+        await tester.tap(tabFinder);
+        await tester.pumpAndSettle();
+
+        // UC-010 auto-détecté via operationId <-> ConfirmOrderUseCase et RG-010 via UC + Contrat Réponse
+        expect(find.byKey(const ValueKey('inbound-links-uc-card-uc_confirm')), findsOneWidget);
+        expect(find.byKey(const ValueKey('inbound-links-rg-card-rg_order_001')), findsOneWidget);
+
+        // Bascule en mode gestion et associe manuellement UC-011 + RG-010
+        await tester.tap(find.textContaining('Gérer les liens'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('inbound-links-uc-checkbox-uc_cancel')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('inbound-links-rg-checkbox-rg_order_001')));
+        await tester.pumpAndSettle();
+
+        final saved = controller.domainCatalog.domains.single.inboundEndpoints!
+            .detailsFor(ep.id);
+        expect(saved.linkedUseCaseIds, equals(['uc_cancel']));
+        expect(saved.linkedBusinessRuleIds, equals(['rg_order_001']));
+
+        // Round-trip JSON
+        final restored = DomainInboundEndpoints.fromJson(
+          jsonDecode(
+            jsonEncode(
+              controller.domainCatalog.domains.single.inboundEndpoints!.toJson(),
+            ),
+          ),
+        );
+        expect(restored.detailsFor(ep.id).linkedUseCaseIds, equals(['uc_cancel']));
+        expect(
+          restored.detailsFor(ep.id).linkedBusinessRuleIds,
+          equals(['rg_order_001']),
+        );
+
+        await tester.tap(find.byKey(const ValueKey('inbound-links-jump-uc-uc_confirm')));
+        await tester.pumpAndSettle();
+        expect(jumpedUc?.useCaseId, 'uc_confirm');
+      },
+    );
   });
 }

@@ -10,6 +10,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
 import '../models/architecture_decision_record.dart';
+import '../models/architecture_plan_graph.dart';
 import '../models/business_object_model_preferences.dart';
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
@@ -140,10 +141,11 @@ abstract final class SpecForgeToolRegistry {
     'get_context_map_overview',
     'inspect_bounded_context',
     'get_c4_architecture',
+    'get_interactive_plan_graph',
     'run_context_map_coherence_audit',
   };
 
-  /// Ensemble complet des outils de l'atelier Urbanisme & Cartographie SI
+  /// Ensemble complet des outils de l'atelier Urbanisation & Context Map
   /// (lecture/audit + synchronisation déterministe + pilotage UI).
   static const Set<String> contextMapWorkshopToolNames = <String>{
     ...contextMapReadToolNames,
@@ -234,6 +236,7 @@ abstract final class SpecForgeToolRegistry {
     'inspect_system_capabilities',
     'list_business_capabilities',
     'get_context_map_overview',
+    'get_interactive_plan_graph',
     'inspect_bounded_context',
     'inspect_adr',
     'get_example_mapping',
@@ -266,6 +269,7 @@ abstract final class SpecForgeToolRegistry {
     'focus_ux_item',
     'list_business_capabilities',
     'get_context_map_overview',
+    'get_interactive_plan_graph',
     'inspect_adr',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
@@ -340,6 +344,7 @@ abstract final class SpecForgeToolRegistry {
     'focus_cost_item',
     'list_business_capabilities',
     'get_context_map_overview',
+    'get_interactive_plan_graph',
     'inspect_adr',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
@@ -548,6 +553,10 @@ abstract final class SpecForgeToolRegistry {
       'consulte le Modèle C4 du workspace (acteurs Person/Person_Ext, conteneurs L2 rattachés aux Bounded Contexts et flux C4Relation).',
     ),
     (
+      'get_interactive_plan_graph',
+      'lit le graphe « Plan interactif du SI » actuellement affiché (mode de regroupement, profondeur L1–L6, filtres multi-sélection résolus, profil actif, hiérarchie de nœuds visibles, arêtes remontées, parcours et profils sauvegardés).',
+    ),
+    (
       'sync_context_map_from_catalog',
       'exécute ou prévisualise (`dryRun: true`) la synchronisation déterministe non destructive de la Capability Map, des Bounded Contexts, APIs, Events, dépendances et C4 depuis le catalogue Design et le projet actif.',
     ),
@@ -557,7 +566,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     (
       'focus_context_map_item',
-      'pilote l\'atelier « Urbanisme & Cartographie SI » (étape `capabilityMap|boundedContexts|contextMap|applications|c4Model`, filtre domaine, classification stratégique, recherche et sélection d\'un Bounded Context).',
+      'pilote l\'atelier « Urbanisation & Context Map » (étape `capabilityMap|boundedContexts|contextMap|applications|c4Model`, filtre domaine, classification stratégique, recherche et sélection d\'un Bounded Context).',
     ),
     (
       'list_run_tasks',
@@ -810,7 +819,7 @@ abstract final class SpecForgeToolRegistry {
           'kind': <String, Object?>{
             'type': 'string',
             'description':
-                'Filtre optionnel par catégorie d’applicatif (externalApp, openSourceTool, webFront, mobileApp, bff, microservice, monolith).',
+                'Filtre optionnel par catégorie d’applicatif (webFront, mobileApp, bff, microservice, monolith, worker, dataStore, messaging, externalApp, openSourceTool).',
           },
           'query': <String, Object?>{
             'type': 'string',
@@ -1900,6 +1909,63 @@ abstract final class SpecForgeToolRegistry {
       },
     ),
     VibeToolDeclaration(
+      name: 'get_interactive_plan_graph',
+      description:
+          'Lit le graphe « Plan interactif du SI » en cours d’affichage (mode de regroupement, profondeur sémantique L1–L6, filtres multi-sélection actifs et résolus, profil de vue actif, focus de drill-down, nœud/liaison sélectionnés, hiérarchie de nœuds visibles, liaisons remontées entre boîtes, parcours transverses et profils sauvegardés). Permet aussi d’inspecter un profil sauvegardé précis ou de simuler une profondeur / un regroupement différent en lecture seule.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'profileIdOrName': <String, Object?>{
+            'type': 'string',
+            'description':
+                'Identifiant ou nom d’un profil de vue sauvegardé à charger en lecture seule à la place de la vue courante.',
+          },
+          'groupingMode': <String, Object?>{
+            'type': 'string',
+            'enum': <String>['byCapability', 'byProduct', 'byDomain'],
+            'description':
+                'Surcharge optionnelle du mode de regroupement racine (`byCapability`, `byProduct`, `byDomain`).',
+          },
+          'zoomDepth': <String, Object?>{
+            'type': 'string',
+            'enum': <String>['L1', 'L2', 'L3', 'L4', 'L5', 'L6'],
+            'description':
+                'Surcharge optionnelle du palier de profondeur visible (`L1`..`L6`).',
+          },
+          'focusNodeId': <String, Object?>{
+            'type': 'string',
+            'description':
+                'Identifiant d’un nœud du Plan sur lequel centrer le sous-arbre (drill-down).',
+          },
+          'includeAllDescendants': <String, Object?>{
+            'type': 'boolean',
+            'description':
+                'Si true, retourne tous les descendants sous le nœud focalisé quelle que soit la profondeur zoomDepth (false par défaut = respecte exactement ce qui est déplié à l’écran).',
+          },
+          'includeEdges': <String, Object?>{
+            'type': 'boolean',
+            'description':
+                'Inclut la liste des liaisons (relations DDD, dépendances, flux C4, réalisations) résolues sur les nœuds visibles (true par défaut).',
+          },
+          'includeFlows': <String, Object?>{
+            'type': 'boolean',
+            'description':
+                'Inclut le détail du parcours actif et la liste des parcours transverses disponibles (true par défaut).',
+          },
+          'includeAttributes': <String, Object?>{
+            'type': 'boolean',
+            'description':
+                'Inclut les descriptions longues et attributs détaillés des nœuds (automatiquement activé en L6, false sinon par défaut).',
+          },
+          'maxNodes': <String, Object?>{
+            'type': 'integer',
+            'description':
+                'Nombre maximal de nœuds retournés dans la hiérarchie (par défaut 250, max 1000).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
       name: 'sync_context_map_from_catalog',
       description: 'Synchronise de manière déterministe, idempotente et non destructive la Capability Map, les Bounded Contexts, les APIs exposées, les Events publiés, les dépendances et le Modèle C4 depuis le DomainCatalog et le projet Spec actif.',
       parametersSchema: <String, Object?>{
@@ -1931,7 +1997,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'focus_context_map_item',
-      description: 'Pilote l’atelier « Urbanisme & Cartographie SI » : change d’étape du wizard (capabilityMap, boundedContexts, contextMap, applications, c4Model), filtre par domaine/classification stratégique/recherche ou sélectionne un Bounded Context.',
+      description: 'Pilote l’atelier « Urbanisation & Context Map » : change d’étape du wizard (capabilityMap, boundedContexts, contextMap, applications, c4Model), filtre par domaine/classification stratégique/recherche ou sélectionne un Bounded Context.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
@@ -2673,6 +2739,7 @@ abstract final class SpecForgeToolRegistry {
     onRenameWorkspaceProject,
     Future<void> Function(DomainCatalog updated)? onUpdateDomainCatalog,
     ContextMapFocusSnapshot Function()? readContextMapFocus,
+    ArchitecturePlanViewSnapshot? Function()? readArchitecturePlanSnapshot,
     void Function({
       String? stageName,
       String? domainId,
@@ -2740,6 +2807,7 @@ abstract final class SpecForgeToolRegistry {
     readActiveDesignDomainId: readActiveDesignDomainId,
     onUpdateDomainContracts: onUpdateDomainContracts,
     readContextMapFocus: readContextMapFocus,
+    readArchitecturePlanSnapshot: readArchitecturePlanSnapshot,
     onFocusContextMap: onFocusContextMap,
     readRunCatalog: readRunCatalog,
     readBuildCatalog: readBuildCatalog,
@@ -2849,6 +2917,7 @@ abstract final class SpecForgeToolRegistry {
     onRenameWorkspaceProject,
     Future<void> Function(DomainCatalog updated)? onUpdateDomainCatalog,
     ContextMapFocusSnapshot Function()? readContextMapFocus,
+    ArchitecturePlanViewSnapshot? Function()? readArchitecturePlanSnapshot,
     void Function({
       String? stageName,
       String? domainId,
@@ -6017,6 +6086,12 @@ abstract final class SpecForgeToolRegistry {
             call: call,
             catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
           ),
+      'get_interactive_plan_graph': (call) async =>
+          DesignArchitectureToolExecutor.executeGetInteractivePlanGraph(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+            snapshot: readArchitecturePlanSnapshot?.call(),
+          ),
       'sync_context_map_from_catalog': (call) async =>
           DesignArchitectureToolExecutor.executeSyncContextMapFromCatalog(
             call: call,
@@ -6486,6 +6561,14 @@ abstract final class SpecForgeToolRegistry {
         return 'Bounded Context inspecté';
       case 'get_c4_architecture':
         return '${data['actorsCount'] ?? 0} acteur(s), ${data['containersCount'] ?? 0} conteneur(s), ${data['relationsCount'] ?? 0} flux C4';
+      case 'get_interactive_plan_graph':
+        final vs = data['viewState'] is Map ? data['viewState'] as Map : null;
+        final sum = data['summary'] is Map ? data['summary'] as Map : null;
+        final mode = vs?['groupingModeLabel'] ?? 'Plan';
+        final depth = vs?['zoomDepth'] ?? 'L1';
+        final nodes = sum?['returnedNodesCount'] ?? 0;
+        final edges = sum?['visibleEdgesCount'] ?? 0;
+        return '$mode ($depth) · $nodes nœud(s), $edges liaison(s)';
       case 'sync_context_map_from_catalog':
         final prefix = data['dryRun'] == true ? '[Aperçu] ' : '';
         return '$prefix${data['summary'] ?? 'Synchronisé'}';

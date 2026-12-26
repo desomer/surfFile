@@ -250,6 +250,11 @@ class DomainContracts {
     return targets;
   }
 
+  static final RegExp _legacyExtendsHintRegex = RegExp(
+    r'^Hérite de\s*:\s*([A-Za-z_][A-Za-z0-9_-]*)',
+    multiLine: true,
+  );
+
   /// Détail de [entry] : l'objet stocké, ou un objet vide de même ID. Le nom
   /// technique suit le nom DSL et le nom métier le titre de l'entrée.
   BusinessObjectSpec objectFor(JsonNode entry) {
@@ -265,6 +270,142 @@ class DomainContracts {
           name: name,
           technicalName: technicalName,
         );
+  }
+
+  /// Entrée parente directement héritée par [entry] via `extendsObjectId`
+  /// (ou l'indication historique `Hérite de : <Parent>` dans sa description),
+  /// ou `null` si aucun parent résolu n'existe dans ce document.
+  JsonNode? parentEntryOf(JsonNode entry) {
+    final obj = objectFor(entry);
+    var ref = obj.extendsObjectId?.trim() ?? '';
+    if (ref.isEmpty && obj.description.isNotEmpty) {
+      final match = _legacyExtendsHintRegex.firstMatch(obj.description);
+      if (match != null) {
+        ref = match.group(1) ?? '';
+      }
+    }
+    if (ref.isEmpty) return null;
+    final byId = entryById(ref);
+    if (byId != null && byId.id != entry.id) return byId;
+    final needle = ref.toLowerCase();
+    final strippedNeedle =
+        needle.startsWith('obj_') && needle.length > 4
+            ? needle.substring(4)
+            : needle;
+    for (final group in groups) {
+      for (final candidate in group.children) {
+        if (candidate.id == entry.id) continue;
+        final techLower = technicalNameOf(candidate).toLowerCase();
+        final nameLower = candidate.name.trim().toLowerCase();
+        if (techLower == needle ||
+            nameLower == needle ||
+            techLower == strippedNeedle ||
+            nameLower == strippedNeedle) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Chaîne d'héritage ordonnée de l'ancêtre racine jusqu'à [entry] inclus.
+  /// Protégée contre les cycles d'héritage.
+  List<JsonNode> inheritanceChainOf(JsonNode entry) {
+    final reverseChain = <JsonNode>[entry];
+    final visited = <String>{entry.id};
+    var current = entry;
+    while (true) {
+      final parent = parentEntryOf(current);
+      if (parent == null || !visited.add(parent.id)) break;
+      reverseChain.add(parent);
+      current = parent;
+    }
+    return List<JsonNode>.unmodifiable(reverseChain.reversed);
+  }
+
+  /// Liste détaillée des attributs effectifs de [entry] (ancêtre → enfant),
+  /// précisant pour chacun son entrée d'origine, s'il est hérité et s'il
+  /// redéfinit un attribut parent.
+  List<
+    ({
+      BusinessAttribute attribute,
+      JsonNode sourceEntry,
+      bool isInherited,
+      bool isOverridden,
+    })
+  >
+  resolvedAttributesOf(JsonNode entry) {
+    final chain = inheritanceChainOf(entry);
+    final byName =
+        <
+          String,
+          ({
+            BusinessAttribute attribute,
+            JsonNode sourceEntry,
+            bool isInherited,
+            bool isOverridden,
+          })
+        >{};
+    for (final level in chain) {
+      final levelObj = objectFor(level);
+      final isSelf = level.id == entry.id;
+      for (final attr in levelObj.attributes) {
+        final key = attr.name.toLowerCase();
+        final hadAncestor = byName.containsKey(key);
+        byName[key] = (
+          attribute: attr,
+          sourceEntry: level,
+          isInherited: !isSelf,
+          isOverridden: isSelf && hadAncestor,
+        );
+      }
+    }
+    return List.unmodifiable(byName.values);
+  }
+
+  /// Liste fusionnée des attributs effectifs de [entry] en incluant les champs
+  /// hérités via `extendsObjectId` (du parent le plus haut vers l'enfant).
+  /// En cas de redéfinition de même nom, l'enfant l'emporte.
+  List<BusinessAttribute> effectiveAttributesOf(JsonNode entry) =>
+      List<BusinessAttribute>.unmodifiable([
+        for (final item in resolvedAttributesOf(entry)) item.attribute,
+      ]);
+
+  /// Liste fusionnée des relations effectives de [entry], en excluant les
+  /// collisions de nom avec les attributs effectifs ainsi que les relations
+  /// techniques d'héritage (`extends`).
+  List<BusinessRelation> effectiveRelationsOf(
+    JsonNode entry, {
+    Set<String>? excludedAttributeNames,
+  }) {
+    final excluded =
+        excludedAttributeNames ??
+        {for (final a in effectiveAttributesOf(entry)) a.name.toLowerCase()};
+    final chain = inheritanceChainOf(entry);
+    final byName = <String, BusinessRelation>{};
+    for (final level in chain) {
+      final levelObj = objectFor(level);
+      for (final rel in levelObj.relations) {
+        final key = rel.name.toLowerCase();
+        if (excluded.contains(key)) continue;
+        if (levelObj.extendsObjectId != null && key == 'extends') continue;
+        byName[key] = rel;
+      }
+    }
+    return List<BusinessRelation>.unmodifiable(byName.values);
+  }
+
+  /// Retourne le [BusinessObjectSpec] de [entry] enrichi avec ses attributs
+  /// et relations effectifs (propres + hérités via `extendsObjectId`).
+  BusinessObjectSpec effectiveObjectFor(JsonNode entry) {
+    final base = objectFor(entry);
+    if (parentEntryOf(entry) == null) return base;
+    final attrs = effectiveAttributesOf(entry);
+    final rels = effectiveRelationsOf(
+      entry,
+      excludedAttributeNames: {for (final a in attrs) a.name.toLowerCase()},
+    );
+    return base.copyWith(attributes: attrs, relations: rels);
   }
 
   /// Couche Domain (Architecture Hexagonale) de [entry], ou [HexagonalDomainLayerSpec.empty].
@@ -391,6 +532,41 @@ class DomainContracts {
         businessRules: businessRules,
         catalogChatMessages: List<SpecChatMessage>.unmodifiable(messages),
       );
+
+  /// Retourne une copie conservant la structure de ce document mais en
+  /// reprenant les historiques de chat IA depuis [other].
+  DomainContracts withAllChatsFrom(DomainContracts other) {
+    final entryIds = <String>{
+      for (final group in groups)
+        for (final child in group.children) child.id,
+    };
+    final nextChats = <String, List<SpecChatMessage>>{};
+    for (final id in entryIds) {
+      final msgs = other.chats[id] ?? chats[id];
+      if (msgs != null && msgs.isNotEmpty) {
+        nextChats[id] = msgs;
+      }
+    }
+    final nextLayerChats = <String, List<SpecChatMessage>>{};
+    for (final id in entryIds) {
+      final msgs = other.domainLayerChats[id] ?? domainLayerChats[id];
+      if (msgs != null && msgs.isNotEmpty) {
+        nextLayerChats[id] = msgs;
+      }
+    }
+    return DomainContracts._(
+      source,
+      groups,
+      removed,
+      details,
+      objects: objects,
+      chats: Map.unmodifiable(nextChats),
+      domainLayers: domainLayers,
+      domainLayerChats: Map.unmodifiable(nextLayerChats),
+      businessRules: businessRules,
+      catalogChatMessages: other.catalogChatMessages,
+    );
+  }
 
   /// Applique [next] avec l'algorithme de [JsonModel] : une entrée déplacée
   /// dans une autre rubrique, renommée, retypée ou recollée garde son ID et

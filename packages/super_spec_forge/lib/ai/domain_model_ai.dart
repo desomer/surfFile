@@ -60,8 +60,9 @@ abstract final class DomainModelAiAgent {
           issue.targetRef == objectId ||
           issue.targetRef.startsWith('$objectId.');
 
-  /// Projet temporaire de la fiche de [entry] : son objet, puis un objet vide
-  /// par autre entrée référençable du domaine. Il alimente l'arbre, les
+  /// Projet temporaire de la fiche de [entry] : son objet, puis les autres
+  /// entrées référençables du domaine (avec leurs attributs et `extendsObjectId`
+  /// afin de résoudre l'héritage et les références). Il alimente l'arbre, les
   /// éditeurs d'attributs, le bloc de focus du prompt et les outils IA.
   static SpecForgeProject modelProject(
     DomainContracts contracts,
@@ -69,17 +70,20 @@ abstract final class DomainModelAiAgent {
     required String domainId,
     required BusinessObjectModelPreferences modelPreferences,
   }) {
-    final stubs = [
+    final relatedObjects = [
       for (final MapEntry(key: id, value: technicalName)
           in contracts.referenceTargetsOf(entry).entries)
-        BusinessObjectSpec(
-          id: id,
-          name: switch (contracts.details[id]?.title) {
-            final title? when title.isNotEmpty => title,
-            _ => contracts.entryById(id)?.name ?? technicalName,
-          },
-          technicalName: technicalName,
-        ),
+        if (contracts.entryById(id) case final otherNode?)
+          contracts.objectFor(otherNode).copyWith(technicalName: technicalName)
+        else
+          BusinessObjectSpec(
+            id: id,
+            name: switch (contracts.details[id]?.title) {
+              final title? when title.isNotEmpty => title,
+              _ => technicalName,
+            },
+            technicalName: technicalName,
+          ),
     ];
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     return SpecForgeProject(
@@ -88,7 +92,7 @@ abstract final class DomainModelAiAgent {
       initialIdea: '',
       createdAt: epoch,
       updatedAt: epoch,
-      businessObjects: [contracts.objectFor(entry), ...stubs],
+      businessObjects: [contracts.objectFor(entry), ...relatedObjects],
       businessObjectModelPreferences: modelPreferences,
     );
   }

@@ -1,5 +1,5 @@
 /// Service pur de suivi et de rapprochement de modération (IA, Reverse Spec,
-/// Reverse Design) pour les 5 étapes du wizard « Urbanisme & Cartographie SI »
+/// Reverse Design) pour les 5 étapes du wizard « Urbanisation & Context Map »
 /// ([ContextMapModerationTracker]).
 library;
 
@@ -10,7 +10,7 @@ import '../models/reverse_spec_moderation.dart';
 import '../models/system_capability.dart';
 
 /// Calcule les différences entre deux versions de [DomainCatalog] sur tous les
-/// artefacts du wizard « Urbanisme & Cartographie SI » afin d'enregistrer les
+/// artefacts du wizard « Urbanisation & Context Map » afin d'enregistrer les
 /// ajouts et modifications en attente de validation (`pendingReview`), et
 /// nettoie les entrées de modération pointant vers des éléments supprimés.
 abstract final class ContextMapModerationTracker {
@@ -66,7 +66,7 @@ abstract final class ContextMapModerationTracker {
       };
 
   /// Compare [before] et [after] sur l'ensemble des actifs du wizard
-  /// « Urbanisme & Cartographie SI » et retourne [after] enrichi des entrées de
+  /// « Urbanisation & Context Map » et retourne [after] enrichi des entrées de
   /// modération (`pendingReview`, `added`/`modified`) pour chaque élément ajouté
   /// ou modifié, tout en purgeant les entrées d'éléments supprimés.
   static DomainCatalog recordCatalogChanges({
@@ -240,8 +240,8 @@ abstract final class ContextMapModerationTracker {
       idOf: (s) => s.id,
       kind: ReverseSpecArtifactKind.system,
       sameSemantics: (a, b) =>
-          a.copyWith(capabilitiesChat: const []) ==
-          b.copyWith(capabilitiesChat: const []),
+          a.copyWith(capabilitiesChat: const [], clearCanvasPosition: true) ==
+          b.copyWith(capabilitiesChat: const [], clearCanvasPosition: true),
       contextOf: (s) => sourceContext.isNotEmpty ? sourceContext : s.name,
     );
     final prevFnById = <String, SystemCapability>{

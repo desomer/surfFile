@@ -170,7 +170,7 @@ Objectif : couvrir E03 et FEAT-01.
 ```
 
 ## Parcours Onboarding
-Règle RG-001 et exigence EXF-002.
+Règle RG-001, RG-M-001, RG-ORD-012 et exigence EXF-002.
 
 ### Cas particuliers
 Détails complémentaires.''',
@@ -184,7 +184,10 @@ Détails complémentaires.''',
         'Parcours Onboarding@8',
         'Cas particuliers@11',
       ]);
-      expect(mdStruct.detectedCodes, containsAll(['E03', 'FEAT-01', 'RG-001', 'EXF-002']));
+      expect(
+        mdStruct.detectedCodes,
+        containsAll(['E03', 'FEAT-01', 'RG-001', 'RG-M-001', 'RG-ORD-012', 'EXF-002']),
+      );
 
       final jsonDoc = VibeChatAttachment.text(
         name: 'brief/index.json',

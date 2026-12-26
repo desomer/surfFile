@@ -9,6 +9,7 @@ import 'build_tech_stack_profile.dart';
 import 'business_rule_spec.dart';
 import 'c4_architecture_spec.dart';
 import 'context_map_spec.dart';
+import 'context_map_view_profile.dart';
 import 'domain_contracts.dart';
 import 'domain_inbound_endpoints.dart';
 import 'domain_iteration_snapshot.dart';
@@ -20,6 +21,37 @@ import 'spec_stage_chat.dart';
 import 'system_capability.dart';
 import 'usecase_orchestration_spec.dart';
 import 'value_object_spec.dart';
+
+/// Famille d'urbanisme regroupant les catégories de [DomainSystemKind] pour
+/// les filtres rapides et la matrice Capabilities × Applicatifs.
+enum DomainSystemFamily {
+  /// Canaux et interfaces utilisateurs (Front Web, App Mobile, BFF).
+  channels('Canaux / Fronts', 'Canaux'),
+
+  /// Applicatifs serveur internes (Services, Monolithes, Batchs / Workers / CLI).
+  backend('Applicatifs Backend', 'Backend'),
+
+  /// Briques techniques, données et infrastructure (Bases de données, Brokers, Outils OSS).
+  dataAndInfra('Données & Infra', 'Données & Infra'),
+
+  /// Systèmes et APIs externes / tiers hors organisation.
+  external('Externes / Tiers', 'Externes');
+
+  /// Construit une famille d'urbanisme.
+  const DomainSystemFamily(this.label, this.shortLabel);
+
+  /// Libellé complet affiché dans les menus et infobulles.
+  final String label;
+
+  /// Libellé compact affiché dans les filtres rapides et badges.
+  final String shortLabel;
+
+  /// Ensemble des catégories [DomainSystemKind] appartenant à cette famille.
+  Set<DomainSystemKind> get kinds => <DomainSystemKind>{
+    for (final kind in DomainSystemKind.values)
+      if (kind.family == this) kind,
+  };
+}
 
 /// Catégorie d'urbanisme d'un système ou service rattaché à un domaine.
 enum DomainSystemKind {
@@ -38,10 +70,27 @@ enum DomainSystemKind {
   /// Application monolithique ou cœur applicatif unifié.
   monolith('Application monolithique', 'Monolithe', 'Applications monolithiques'),
 
+  /// Traitement batch, worker asynchrone, consumer ou outil CLI interne.
+  worker('Batch / Worker / CLI', 'Worker / CLI', 'Batchs / Workers / CLI'),
+
+  /// Base de données, moteur de recherche, cache ou stockage objet.
+  dataStore(
+    'Base de données / Stockage',
+    'Base / Stockage',
+    'Bases de données & Stockage',
+  ),
+
+  /// Broker de messages, bus d'événements, file ou API Gateway.
+  messaging(
+    'Broker / Bus / Gateway',
+    'Broker / Bus',
+    'Brokers / Bus & Gateways',
+  ),
+
   /// Application ou API externe / tierce (Stripe, SendGrid, SAP, etc.).
   externalApp('Application externe', 'App externe', 'Applications externes'),
 
-  /// Outil open-source auto-hébergé ou déployé (Keycloak, Kafka, MinIO, Meilisearch…).
+  /// Outil open-source auto-hébergé ou déployé (Keycloak, Camunda, Grafana…).
   openSourceTool('Tools openSource', 'Tools openSource', 'Tools openSource');
 
   /// Construit une catégorie d'urbanisme.
@@ -56,24 +105,53 @@ enum DomainSystemKind {
   /// Libellé pluriel utilisé dans les regroupements.
   final String pluralLabel;
 
+  /// Famille d'urbanisme à laquelle appartient cette catégorie.
+  DomainSystemFamily get family => switch (this) {
+    DomainSystemKind.webFront ||
+    DomainSystemKind.mobileApp ||
+    DomainSystemKind.bff => DomainSystemFamily.channels,
+    DomainSystemKind.microservice ||
+    DomainSystemKind.monolith ||
+    DomainSystemKind.worker => DomainSystemFamily.backend,
+    DomainSystemKind.dataStore ||
+    DomainSystemKind.messaging ||
+    DomainSystemKind.openSourceTool => DomainSystemFamily.dataAndInfra,
+    DomainSystemKind.externalApp => DomainSystemFamily.external,
+  };
+
   /// Indique s'il s'agit d'une application/API externe au SI ou au domaine.
   bool get isExternal => this == DomainSystemKind.externalApp;
 
   /// Indique s'il s'agit d'un outil open-source déployé / auto-hébergé.
   bool get isOpenSourceTool => this == DomainSystemKind.openSourceTool;
 
-  /// Indique s'il s'agit d'un outil ou système tiers hors code interne (sans stack Build dédiée).
-  bool get isOffTheShelf => isExternal || isOpenSourceTool;
+  /// Indique s'il s'agit d'un traitement batch, worker ou CLI interne.
+  bool get isWorker => this == DomainSystemKind.worker;
+
+  /// Indique s'il s'agit d'une base de données, d'un cache ou d'un stockage.
+  bool get isDataStore => this == DomainSystemKind.dataStore;
+
+  /// Indique s'il s'agit d'un broker, bus d'événements ou gateway.
+  bool get isMessaging => this == DomainSystemKind.messaging;
+
+  /// Indique s'il s'agit d'une brique technique de données ou d'infrastructure
+  /// (Base / Stockage, Broker / Bus, Tools openSource).
+  bool get isInfrastructure => isDataStore || isMessaging || isOpenSourceTool;
+
+  /// Indique s'il s'agit d'un outil, brique infra ou système tiers hors code
+  /// interne (sans stack Build dédiée).
+  bool get isOffTheShelf => isExternal || isInfrastructure;
 
   /// Indique s'il s'agit d'une application frontale (Web ou Mobile).
   bool get isFrontend =>
       this == DomainSystemKind.webFront || this == DomainSystemKind.mobileApp;
 
-  /// Indique s'il s'agit d'un composant serveur interne (BFF, Service, Monolithe).
+  /// Indique s'il s'agit d'un composant serveur interne (BFF, Service, Monolithe, Worker/CLI).
   bool get isBackend =>
       this == DomainSystemKind.bff ||
       this == DomainSystemKind.microservice ||
-      this == DomainSystemKind.monolith;
+      this == DomainSystemKind.monolith ||
+      this == DomainSystemKind.worker;
 
   /// Désérialise une catégorie de système (`microservice` par défaut si absente).
   static DomainSystemKind fromJson(Object? raw) {
@@ -84,7 +162,7 @@ enum DomainSystemKind {
       for (final kind in values) {
         if (trimmed == kind.name) return kind;
       }
-      final norm = trimmed.toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_');
+      final norm = trimmed.toLowerCase().replaceAll(RegExp(r'[\s\-/]+'), '_');
       switch (norm) {
         case 'externalapp':
         case 'external_app':
@@ -128,6 +206,43 @@ enum DomainSystemKind {
         case 'application_monolithique':
         case 'app_monolithique':
           return DomainSystemKind.monolith;
+        case 'worker':
+        case 'batch':
+        case 'cli':
+        case 'job':
+        case 'cron':
+        case 'consumer':
+        case 'batch_worker':
+        case 'worker_cli':
+        case 'batch_worker_cli':
+        case 'async_worker':
+          return DomainSystemKind.worker;
+        case 'datastore':
+        case 'data_store':
+        case 'database':
+        case 'db':
+        case 'bdd':
+        case 'storage':
+        case 'cache':
+        case 'base_de_donnees':
+        case 'base_de_données':
+        case 'base_stockage':
+        case 'stockage':
+          return DomainSystemKind.dataStore;
+        case 'messaging':
+        case 'message_broker':
+        case 'messagebroker':
+        case 'broker':
+        case 'bus':
+        case 'event_bus':
+        case 'eventbus':
+        case 'gateway':
+        case 'api_gateway':
+        case 'apigateway':
+        case 'queue':
+        case 'broker_bus':
+        case 'broker_bus_gateway':
+          return DomainSystemKind.messaging;
       }
     }
     throw FormatException('Catégorie de système inconnue : $raw');
@@ -759,6 +874,8 @@ class Microservice {
     this.vendor = '',
     this.capabilities = const <SystemCapability>[],
     this.capabilitiesChat = const <SpecChatMessage>[],
+    this.canvasX,
+    this.canvasY,
   });
 
   /// Identifiant technique.
@@ -797,6 +914,12 @@ class Microservice {
 
   /// Historique de conversation IA dédié aux capabilities de ce système ou service.
   final List<SpecChatMessage> capabilitiesChat;
+
+  /// Position horizontale persistée sur le graphe Context Map (optionnelle).
+  final double? canvasX;
+
+  /// Position verticale persistée sur le graphe Context Map (optionnelle).
+  final double? canvasY;
 
   /// Nombre total de sous-capabilities rattachées aux capabilities de ce système.
   int get totalSubCapabilitiesCount => capabilities.fold<int>(
@@ -900,6 +1023,9 @@ class Microservice {
     String? vendor,
     List<SystemCapability>? capabilities,
     List<SpecChatMessage>? capabilitiesChat,
+    double? canvasX,
+    double? canvasY,
+    bool clearCanvasPosition = false,
   }) => Microservice(
     id: id ?? this.id,
     domainId: domainId ?? this.domainId,
@@ -919,6 +1045,8 @@ class Microservice {
     capabilitiesChat: capabilitiesChat == null
         ? this.capabilitiesChat
         : List<SpecChatMessage>.unmodifiable(capabilitiesChat),
+    canvasX: clearCanvasPosition ? null : (canvasX ?? this.canvasX),
+    canvasY: clearCanvasPosition ? null : (canvasY ?? this.canvasY),
   );
 
   /// Sérialise le système ou service.
@@ -940,6 +1068,8 @@ class Microservice {
       'capabilities': [for (final cap in capabilities) cap.toJson()],
     if (capabilitiesChat.isNotEmpty)
       'capabilitiesChat': [for (final msg in capabilitiesChat) msg.toJson()],
+    if (canvasX != null) 'canvasX': canvasX,
+    if (canvasY != null) 'canvasY': canvasY,
   };
 
   /// Désérialise un système ou service (rétrocompatible si `kind` ou `capabilities` sont absents).
@@ -979,6 +1109,8 @@ class Microservice {
                   SpecChatMessage.fromJson(Map<String, Object?>.from(msg)),
             ])
           : const <SpecChatMessage>[],
+      canvasX: (raw['canvasX'] as num?)?.toDouble(),
+      canvasY: (raw['canvasY'] as num?)?.toDouble(),
     );
     item.validate();
     return item;
@@ -999,7 +1131,9 @@ class Microservice {
           other.promptsExportDirectory == promptsExportDirectory &&
           other.vendor == vendor &&
           listEquals(other.capabilities, capabilities) &&
-          listEquals(other.capabilitiesChat, capabilitiesChat);
+          listEquals(other.capabilitiesChat, capabilitiesChat) &&
+          other.canvasX == canvasX &&
+          other.canvasY == canvasY;
 
   @override
   int get hashCode => Object.hash(
@@ -1015,6 +1149,8 @@ class Microservice {
     vendor,
     Object.hashAll(capabilities),
     Object.hashAll(capabilitiesChat),
+    canvasX,
+    canvasY,
   );
 }
 
@@ -1299,6 +1435,8 @@ class DomainCatalog {
         const <BusinessProcessSpec>[],
     C4ArchitectureSpec? c4Architecture,
     List<PlanViewProfile> planViewProfiles = const <PlanViewProfile>[],
+    List<ContextMapViewProfile> contextMapViewProfiles =
+        const <ContextMapViewProfile>[],
     List<SpecChatMessage> architectureChat = const <SpecChatMessage>[],
     List<SpecChatMessage> domainsChat = const <SpecChatMessage>[],
     ReverseSpecModerationRegistry? reverseSpecModeration,
@@ -1339,6 +1477,9 @@ class DomainCatalog {
        ),
        c4Architecture = c4Architecture ?? C4ArchitectureSpec.empty,
        planViewProfiles = List<PlanViewProfile>.unmodifiable(planViewProfiles),
+       contextMapViewProfiles = List<ContextMapViewProfile>.unmodifiable(
+         contextMapViewProfiles,
+       ),
        architectureChat = List<SpecChatMessage>.unmodifiable(architectureChat),
        domainsChat = List<SpecChatMessage>.unmodifiable(domainsChat),
        reverseSpecModeration =
@@ -1404,6 +1545,9 @@ class DomainCatalog {
 
   /// Profils de vue sauvegardés pour le visualiseur « Design > Plan ».
   final List<PlanViewProfile> planViewProfiles;
+
+  /// Profils de vue sauvegardés pour l'atelier « Design > Urbanisation & Context Map ».
+  final List<ContextMapViewProfile> contextMapViewProfiles;
 
   /// Historique de conversation IA de l'atelier d'urbanisme (Capability Map / Context Map / C4).
   final List<SpecChatMessage> architectureChat;
@@ -1550,55 +1694,130 @@ class DomainCatalog {
         boundedContexts.where((bc) => bc.systemIds.contains(serviceId)),
       );
 
+  /// Recherche une fonction applicative ([SystemCapability]) et son applicatif
+  /// propriétaire par son identifiant [systemCapabilityId].
+  ({Microservice service, SystemCapability capability})? systemCapabilityById(
+    String? systemCapabilityId,
+  ) {
+    final trimmed = systemCapabilityId?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    for (final svc in microservices) {
+      for (final cap in svc.capabilities) {
+        if (cap.id == trimmed) {
+          return (service: svc, capability: cap);
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Retourne les Business Capabilities ([EnterpriseCapability]) réalisées par
+  /// la fonction applicative [systemCapabilityId] (lien ArchiMate *Realization*).
+  List<EnterpriseCapability> enterpriseCapabilitiesForSystemCapability(
+    String systemCapabilityId,
+  ) {
+    final trimmed = systemCapabilityId.trim();
+    if (trimmed.isEmpty) return const <EnterpriseCapability>[];
+    return List<EnterpriseCapability>.unmodifiable(
+      enterpriseCapabilities.where(
+        (cap) => cap.linkedSystemCapabilityIds.contains(trimmed),
+      ),
+    );
+  }
+
+  /// Retourne l'ensemble des Business Capabilities ([EnterpriseCapability])
+  /// réalisées par l'applicatif [serviceId], soit directement via ses fonctions
+  /// applicatives (`linkedSystemCapabilityIds`), soit via ses Bounded Contexts.
+  List<EnterpriseCapability> enterpriseCapabilitiesForService(
+    String serviceId,
+  ) {
+    final svc = serviceById(serviceId);
+    if (svc == null) return const <EnterpriseCapability>[];
+    final bcIds = <String>{
+      for (final bc in boundedContextsForService(serviceId)) bc.id,
+    };
+    final bcCapIds = <String>{
+      for (final bc in boundedContextsForService(serviceId))
+        ...bc.capabilityIds,
+    };
+    final svcCapIds = <String>{for (final c in svc.capabilities) c.id};
+    return List<EnterpriseCapability>.unmodifiable([
+      for (final cap in enterpriseCapabilities)
+        if (bcCapIds.contains(cap.id) ||
+            cap.linkedBoundedContextIds.any(bcIds.contains) ||
+            cap.linkedSystemCapabilityIds.any(svcCapIds.contains))
+          cap,
+    ]);
+  }
+
   /// Retourne une copie du catalogue après suppression d'un applicatif
   /// ([removedServiceId]) et nettoyage en cascade de ses références dans les
   /// capabilities, Bounded Contexts, dépendances et modèle C4.
-  DomainCatalog withoutService(String removedServiceId) => copyWith(
-    microservices: microservicesWithout(removedServiceId),
-    boundedContexts: [
-      for (final bc in boundedContexts)
-        bc.withoutSystemReference(removedServiceId),
-    ],
-    contextDependencies: [
-      for (final dep in contextDependencies)
-        if (dep.targetSystemId == removedServiceId &&
-            (dep.targetContextId == null ||
-                dep.targetContextId!.trim().isEmpty))
-          // La dépendance pointait uniquement vers le système supprimé : on la retire.
-          ...const <ContextDependency>[]
-        else
-          dep.copyWith(
-            clearSourceServiceId: dep.sourceServiceId == removedServiceId,
-            clearTargetSystemId: dep.targetSystemId == removedServiceId,
-          ),
-    ],
-    c4Architecture: c4Architecture.withoutMicroserviceReference(
-      removedServiceId,
-    ),
-    products: [
-      for (final prod in products)
-        prod.linkedSystemIds.contains(removedServiceId)
-            ? prod.copyWith(
-                linkedSystemIds: prod.linkedSystemIds
-                    .where((id) => id != removedServiceId)
-                    .toList(),
-              )
-            : prod,
-    ],
-    businessProcesses: [
-      for (final proc in businessProcesses)
-        proc.steps.any((s) => s.serviceId == removedServiceId)
-            ? proc.copyWith(
-                steps: [
-                  for (final step in proc.steps)
-                    step.serviceId == removedServiceId
-                        ? step.copyWith(clearServiceId: true)
-                        : step,
-                ],
-              )
-            : proc,
-    ],
-  );
+  DomainCatalog withoutService(String removedServiceId) {
+    final removedSysCapIds = <String>{
+      for (final svc in microservices)
+        if (svc.id == removedServiceId)
+          for (final cap in svc.capabilities) cap.id,
+    };
+    return copyWith(
+      microservices: microservicesWithout(removedServiceId),
+      enterpriseCapabilities: removedSysCapIds.isEmpty
+          ? enterpriseCapabilities
+          : [
+              for (final cap in enterpriseCapabilities)
+                cap.linkedSystemCapabilityIds.any(removedSysCapIds.contains)
+                    ? cap.copyWith(
+                        linkedSystemCapabilityIds: cap.linkedSystemCapabilityIds
+                            .where((id) => !removedSysCapIds.contains(id))
+                            .toList(),
+                      )
+                    : cap,
+            ],
+      boundedContexts: [
+        for (final bc in boundedContexts)
+          bc.withoutSystemReference(removedServiceId),
+      ],
+      contextDependencies: [
+        for (final dep in contextDependencies)
+          if (dep.targetSystemId == removedServiceId &&
+              (dep.targetContextId == null ||
+                  dep.targetContextId!.trim().isEmpty))
+            // La dépendance pointait uniquement vers le système supprimé : on la retire.
+            ...const <ContextDependency>[]
+          else
+            dep.copyWith(
+              clearSourceServiceId: dep.sourceServiceId == removedServiceId,
+              clearTargetSystemId: dep.targetSystemId == removedServiceId,
+            ),
+      ],
+      c4Architecture: c4Architecture.withoutMicroserviceReference(
+        removedServiceId,
+      ),
+      products: [
+        for (final prod in products)
+          prod.linkedSystemIds.contains(removedServiceId)
+              ? prod.copyWith(
+                  linkedSystemIds: prod.linkedSystemIds
+                      .where((id) => id != removedServiceId)
+                      .toList(),
+                )
+              : prod,
+      ],
+      businessProcesses: [
+        for (final proc in businessProcesses)
+          proc.steps.any((s) => s.serviceId == removedServiceId)
+              ? proc.copyWith(
+                  steps: [
+                    for (final step in proc.steps)
+                      step.serviceId == removedServiceId
+                          ? step.copyWith(clearServiceId: true)
+                          : step,
+                  ],
+                )
+              : proc,
+      ],
+    );
+  }
 
   /// Retourne une copie du catalogue après suppression d'un Bounded Context
   /// ([removedBcId]) et nettoyage en cascade des relations, dépendances,
@@ -2147,6 +2366,14 @@ class DomainCatalog {
     for (final profile in planViewProfiles) {
       profile.validate();
     }
+
+    _validateUniqueIds(
+      contextMapViewProfiles.map((p) => p.id),
+      'profil de vue Context Map',
+    );
+    for (final profile in contextMapViewProfiles) {
+      profile.validate();
+    }
   }
 
   static void _validateUniqueIds(Iterable<String> ids, String entity) {
@@ -2189,6 +2416,7 @@ class DomainCatalog {
     List<BusinessProcessSpec>? businessProcesses,
     C4ArchitectureSpec? c4Architecture,
     List<PlanViewProfile>? planViewProfiles,
+    List<ContextMapViewProfile>? contextMapViewProfiles,
     List<SpecChatMessage>? architectureChat,
     List<SpecChatMessage>? domainsChat,
     ReverseSpecModerationRegistry? reverseSpecModeration,
@@ -2214,6 +2442,8 @@ class DomainCatalog {
     businessProcesses: businessProcesses ?? this.businessProcesses,
     c4Architecture: c4Architecture ?? this.c4Architecture,
     planViewProfiles: planViewProfiles ?? this.planViewProfiles,
+    contextMapViewProfiles:
+        contextMapViewProfiles ?? this.contextMapViewProfiles,
     architectureChat: architectureChat ?? this.architectureChat,
     domainsChat: domainsChat ?? this.domainsChat,
     reverseSpecModeration:
@@ -2268,6 +2498,10 @@ class DomainCatalog {
     if (!c4Architecture.isEmpty) 'c4Architecture': c4Architecture.toJson(),
     if (planViewProfiles.isNotEmpty)
       'planViewProfiles': [for (final item in planViewProfiles) item.toJson()],
+    if (contextMapViewProfiles.isNotEmpty)
+      'contextMapViewProfiles': [
+        for (final item in contextMapViewProfiles) item.toJson(),
+      ],
     if (architectureChat.isNotEmpty)
       'architectureChat': [for (final msg in architectureChat) msg.toJson()],
     if (domainsChat.isNotEmpty)
@@ -2301,6 +2535,7 @@ class DomainCatalog {
     final rawBusinessProcesses = raw['businessProcesses'];
     final rawC4 = raw['c4Architecture'];
     final rawPlanProfiles = raw['planViewProfiles'];
+    final rawContextMapProfiles = raw['contextMapViewProfiles'];
     final rawArchChat = raw['architectureChat'];
     final rawDomainsChat = raw['domainsChat'];
     final catalog = DomainCatalog(
@@ -2397,6 +2632,12 @@ class DomainCatalog {
                 PlanViewProfile.fromJson(item),
             ]
           : const <PlanViewProfile>[],
+      contextMapViewProfiles: rawContextMapProfiles is List
+          ? <ContextMapViewProfile>[
+              for (final item in rawContextMapProfiles)
+                ContextMapViewProfile.fromJson(item),
+            ]
+          : const <ContextMapViewProfile>[],
       architectureChat: rawArchChat is List
           ? <SpecChatMessage>[
               for (final msg in rawArchChat)

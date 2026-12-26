@@ -1289,7 +1289,7 @@ abstract final class OpenSpecSddExporter {
   }) {
     final stack = _resolveTechStack(domain, catalog, service: selectedService);
     final details = contracts.details[entry.id];
-    final objectSpec = contracts.objectFor(entry);
+    final objectSpec = contracts.effectiveObjectFor(entry);
     final refTargets = contracts.referenceTargetsOf(entry);
     final layer = contracts.domainLayers[entry.id];
     final rules =

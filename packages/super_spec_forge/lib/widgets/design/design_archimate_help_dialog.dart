@@ -241,6 +241,8 @@ class DesignArchiMateHelpDialog extends StatelessWidget {
                   ],
                 ),
               ),
+              // Encadré pédagogique : chaîne d'articulation Capability → Use Cases / Sagas
+              _buildExecutionChainCard(context, colors),
               // Encadré pédagogique : pourquoi combiner Urbanisme / DDD et ArchiMate 3.2
               _buildDualApproachCard(context, colors),
               // Encadré pédagogique : Domaine applicatif & Règle d'or Capability vs Application Function
@@ -424,6 +426,275 @@ class DesignArchiMateHelpDialog extends StatelessWidget {
                 color: colors.onSurfaceVariant,
                 height: 1.35,
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExecutionChainCard(BuildContext context, ColorScheme colors) {
+    final theme = Theme.of(context);
+    final accent = colors.primary;
+    return Container(
+      key: const ValueKey('design-archimate-execution-chain-card'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 10,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.route_rounded, size: 16, color: accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Comment s’enchaînent ces notions — de la Capability aux Use Cases / Sagas ?',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          // Schéma visuel de la chaîne de réalisation / orchestration
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLow.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: colors.outlineVariant.withValues(alpha: 0.8),
+              ),
+            ),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _buildChainNode(
+                  context,
+                  label: 'Capability (L1/L2)',
+                  color: _toneColor(_LayerTone.strategy, colors),
+                ),
+                _buildChainArrow(context, colors, 'réalisée par'),
+                _buildChainNode(
+                  context,
+                  label: 'Bounded Context',
+                  color: _toneColor(_LayerTone.domain, colors),
+                ),
+                _buildChainArrow(context, colors, 'implémenté par'),
+                _buildChainNode(
+                  context,
+                  label: 'Applicatif',
+                  color: _toneColor(_LayerTone.application, colors),
+                ),
+                _buildChainArrow(context, colors, 'porte'),
+                _buildChainNode(
+                  context,
+                  label: 'Fonction applicative',
+                  color: _toneColor(_LayerTone.application, colors),
+                ),
+                _buildChainArrow(context, colors, 'orchestrée par'),
+                _buildChainNode(
+                  context,
+                  label: 'Use Cases / Sagas',
+                  color: _toneColor(_LayerTone.application, colors),
+                ),
+              ],
+            ),
+          ),
+          // Explication de chaque transition (du Quoi stratégique au Comment exécutable)
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _buildChainStepTile(
+                    context,
+                    colors: colors,
+                    step: '1',
+                    title: 'Capability (L1/L2) → réalisée par → Bounded Context',
+                    description:
+                        'La Business Capability définit ce que l’entreprise sait faire (stable dans le temps). Elle est réalisée sur le plan DDD par un ou plusieurs Bounded Contexts qui fixent le langage ubiquitaire, les règles métier et l’Owner Team.',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildChainStepTile(
+                    context,
+                    colors: colors,
+                    step: '2',
+                    title: 'Bounded Context → implémenté par → Applicatif',
+                    description:
+                        'Un Bounded Context reste une frontière sémantique : il est implémenté concrètement par un ou plusieurs Applicatifs (Application Component : microservice, BFF, front, monolithe ou progiciel déployable).',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _buildChainStepTile(
+                    context,
+                    colors: colors,
+                    step: '3',
+                    title: 'Applicatif → porte → Fonction applicative',
+                    description:
+                        'Chaque Applicatif porte des Fonctions applicatives (Application Function L1/L2) correspondant à ses grands traitements internes. Elles concrétisent la Capability dans le SI et évoluent si la solution technique change.',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildChainStepTile(
+                    context,
+                    colors: colors,
+                    step: '4',
+                    title: 'Fonction applicative → orchestrée par → Use Cases / Sagas',
+                    description:
+                        'En architecture hexagonale / CQRS, une Fonction applicative est orchestrée à l’exécution par des Use Cases (commandes/requêtes unitaires) et, sur plusieurs agrégats ou applicatifs, par des Sagas avec compensations.',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            'Exemple : « Facturation client » (Capability) → Billing (Bounded Context) → billing-service (Applicatif) → « Émission & relance de facture » (Fonction applicative) → IssueInvoiceUseCase / InvoicePaymentSaga (Use Cases / Sagas).',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurface,
+              fontWeight: FontWeight.w500,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChainNode(
+    BuildContext context, {
+    required String label,
+    required Color color,
+  }) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        label,
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChainArrow(
+    BuildContext context,
+    ColorScheme colors,
+    String relationLabel,
+  ) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          relationLabel,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontSize: 10.5,
+            color: colors.onSurfaceVariant,
+            fontStyle: FontStyle.italic,
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 26,
+              height: 1.5,
+              color: colors.outline.withValues(alpha: 0.8),
+            ),
+            Icon(
+              Icons.arrow_forward_rounded,
+              size: 13,
+              color: colors.outline,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChainStepTile(
+    BuildContext context, {
+    required ColorScheme colors,
+    required String step,
+    required String title,
+    required String description,
+  }) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.7)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 18,
+                height: 18,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colors.primary.withValues(alpha: 0.16),
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  step,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: colors.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  title,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.primary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurface,
+              height: 1.38,
             ),
           ),
         ],

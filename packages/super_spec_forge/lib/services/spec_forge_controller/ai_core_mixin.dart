@@ -66,7 +66,7 @@ String _frontendDesignContextKey(
 ) => 'frontendDesign:${_frontendDesignScopeKey(domainId, mode)}';
 
 // ---------------------------------------------------------------------------
-// Chat IA de l'atelier Urbanisme & Cartographie SI
+// Chat IA de l'atelier Urbanisation & Context Map
 // ---------------------------------------------------------------------------
 
 const String _architectureContextKey = 'architecture_context_map';
@@ -76,6 +76,36 @@ const String _domainManagementContextKey = 'domain_management';
 /// Moteur IA partagé : streaming des agents, registre d’outils, aperçus JS purs et enregistrement des contextes IA.
 mixin _SpecForgeAiCoreMixin
     on _SpecForgeControllerBase, _SpecForgeWorkspaceMixin {
+  /// Exécute un tour conversationnel LLM + Tools spécialisé pour composer
+  /// intelligemment une vue du « Plan interactif du SI » ([ArchitecturePlanView]).
+  Future<PlanAiLensTurnResult> askArchitecturePlanAi({
+    required String prompt,
+    required PlanGroupingMode currentGroupingMode,
+    required PlanZoomDepth currentZoomDepth,
+    required ArchitecturePlanFilter currentFilters,
+    required bool showEdges,
+    required bool hideEmptyContainers,
+    String? activeFlowId,
+    List<({String role, String text})> history = const [],
+    void Function(String status, List<VibeToolTrace> traces)? onProgress,
+  }) {
+    return ArchitecturePlanAiAgent.runTurn(
+      aiService: _aiService,
+      catalog: _domainCatalog,
+      currentGroupingMode: currentGroupingMode,
+      currentZoomDepth: currentZoomDepth,
+      currentFilters: currentFilters,
+      showEdges: showEdges,
+      hideEmptyContainers: hideEmptyContainers,
+      activeFlowId: activeFlowId,
+      liveSnapshot: _architecturePlanSnapshot,
+      speedMode: _speedMode,
+      userPrompt: prompt,
+      history: history,
+      onProgress: onProgress,
+    );
+  }
+
   /// Retourne le code JavaScript pur mis en cache pour la session courante, ou `null`.
   String? pureJsPreviewOf(String cacheKey) => _pureJsPreviewCache[cacheKey];
 
@@ -412,6 +442,7 @@ mixin _SpecForgeAiCoreMixin
           },
       onUpdateDomainCatalog: updateDomainCatalog,
       readContextMapFocus: () => contextMapFocusSnapshot,
+      readArchitecturePlanSnapshot: () => architecturePlanSnapshot,
       onFocusContextMap:
           ({
             stageName,
@@ -792,6 +823,7 @@ mixin _SpecForgeAiCoreMixin
           readAdrCatalog: () => _adrCatalog,
           readAdrFocus: () => adrFocusSnapshot,
           readContextMapFocus: () => contextMapFocusSnapshot,
+          readArchitecturePlanSnapshot: () => architecturePlanSnapshot,
           readRunCatalog: () => _runCatalog,
           readBuildCatalog: () => requestsCatalogFor(RequestsBacklogScope.build),
           readWorkshopCollabIndex: () => _workshopCollabIndex,

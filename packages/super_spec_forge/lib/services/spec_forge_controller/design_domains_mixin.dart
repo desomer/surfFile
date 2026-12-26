@@ -233,8 +233,9 @@ mixin _SpecForgeDesignDomainsMixin
   /// Met à jour le document de contrats sans modifier les autres domaines.
   Future<void> updateDomainContracts(
     String domainId,
-    DomainContracts document,
-  ) {
+    DomainContracts document, {
+    bool recordUndo = true,
+  }) {
     if (!_domainCatalog.domains.any((d) => d.id == domainId)) {
       throw StateError('Le domaine sélectionné n’existe plus.');
     }
@@ -249,14 +250,16 @@ mixin _SpecForgeDesignDomainsMixin
         ],
         updatedAt: DateTime.now().toUtc(),
       ),
+      recordUndo: recordUndo,
     );
   }
 
   /// Met à jour le document des points d'entrée entrants d'un domaine.
   Future<void> updateDomainInboundEndpoints(
     String domainId,
-    DomainInboundEndpoints document,
-  ) {
+    DomainInboundEndpoints document, {
+    bool recordUndo = true,
+  }) {
     if (!_domainCatalog.domains.any((d) => d.id == domainId)) {
       throw StateError('Le domaine sélectionné n’existe plus.');
     }
@@ -271,14 +274,16 @@ mixin _SpecForgeDesignDomainsMixin
         ],
         updatedAt: DateTime.now().toUtc(),
       ),
+      recordUndo: recordUndo,
     );
   }
 
   /// Met à jour le document de mapping sortant (ACL) d'un domaine.
   Future<void> updateDomainOutboundMappings(
     String domainId,
-    DomainOutboundMappings document,
-  ) {
+    DomainOutboundMappings document, {
+    bool recordUndo = true,
+  }) {
     if (!_domainCatalog.domains.any((d) => d.id == domainId)) {
       throw StateError('Le domaine sélectionné n’existe plus.');
     }
@@ -293,6 +298,7 @@ mixin _SpecForgeDesignDomainsMixin
         ],
         updatedAt: DateTime.now().toUtc(),
       ),
+      recordUndo: recordUndo,
     );
   }
 
@@ -622,6 +628,7 @@ mixin _SpecForgeDesignDomainsMixin
         entryId,
         chat: update(contracts.domainLayerChats[entryId] ?? const []),
       ),
+      recordUndo: false,
     );
     return true;
   }
@@ -640,6 +647,7 @@ mixin _SpecForgeDesignDomainsMixin
         entryId,
         chat: update(contracts.chats[entryId] ?? const []),
       ),
+      recordUndo: false,
     );
     return true;
   }
@@ -896,6 +904,7 @@ mixin _SpecForgeDesignDomainsMixin
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       final started = await _updateDomainModelChat(
         domainId,
         entryId,
@@ -1055,6 +1064,7 @@ mixin _SpecForgeDesignDomainsMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
@@ -1291,6 +1301,7 @@ mixin _SpecForgeDesignDomainsMixin
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       final started = await _updateDomainLayerChat(
         domainId,
         entryId,
@@ -1437,6 +1448,7 @@ mixin _SpecForgeDesignDomainsMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
@@ -1472,6 +1484,7 @@ mixin _SpecForgeDesignDomainsMixin
         domainsChat: List<SpecChatMessage>.unmodifiable(next),
         updatedAt: DateTime.now().toUtc(),
       ),
+      recordUndo: false,
     );
   }
 
@@ -1663,6 +1676,7 @@ mixin _SpecForgeDesignDomainsMixin
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       await _setDomainManagementChatMessages([
         for (final message in domainManagementChatMessages)
           if (message.id == answered?.id) answered! else message,
@@ -1801,6 +1815,7 @@ mixin _SpecForgeDesignDomainsMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
@@ -1837,6 +1852,7 @@ mixin _SpecForgeDesignDomainsMixin
     await updateDomainContracts(
       domainId,
       current.withCatalogChatMessages(messages),
+      recordUndo: false,
     );
   }
 
@@ -2102,6 +2118,7 @@ mixin _SpecForgeDesignDomainsMixin
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       await _setDomainContractsChatMessages(domainId, [
         for (final message in domainContractsChat(domainId))
           if (message.id == answered?.id) answered! else message,
@@ -2244,6 +2261,7 @@ mixin _SpecForgeDesignDomainsMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;

@@ -220,10 +220,13 @@ abstract final class ReverseSpecDesignImporter {
       if (referencedSystemIds.isNotEmpty && !referencedSystemIds.contains(sys.id)) {
         continue;
       }
+      final sysCodeLower = sys.code.trim().toLowerCase();
       final match = microservices
           .where(
             (m) =>
                 m.id == sys.id ||
+                (sysCodeLower.isNotEmpty &&
+                    m.serviceCode.trim().toLowerCase() == sysCodeLower) ||
                 m.name.trim().toLowerCase() == sys.name.trim().toLowerCase(),
           )
           .firstOrNull;
@@ -239,7 +242,11 @@ abstract final class ReverseSpecDesignImporter {
         domId,
         () => <String>{},
       );
-      final code = _uniqueKebabCode(sys.name, usedCodes, fallback: 'service');
+      final code = _uniqueKebabCode(
+        sys.code.trim().isNotEmpty ? sys.code.trim() : sys.name,
+        usedCodes,
+        fallback: 'service',
+      );
       final created = Microservice(
         id: sys.id,
         domainId: domId,
@@ -378,8 +385,27 @@ abstract final class ReverseSpecDesignImporter {
           existingEvNames.add(ev.name.trim().toLowerCase());
         }
 
-        if (addedApis.isNotEmpty || addedEvents.isNotEmpty) {
+        final incomingSysIds = <String>[
+          for (final sId in bc.systemIds) ?systemIdMap[sId],
+        ];
+        final nextSystemIds = <String>{
+          ...existingBc.systemIds,
+          ...incomingSysIds,
+        };
+        final addedSystemIds = nextSystemIds.length != existingBc.systemIds.length;
+        final nextOwnerTeam = existingBc.ownerTeam.trim().isEmpty &&
+                bc.ownerTeam.trim().isNotEmpty
+            ? _clampLen(bc.ownerTeam, 255)
+            : existingBc.ownerTeam;
+        final ownerTeamEnriched = nextOwnerTeam != existingBc.ownerTeam;
+
+        if (addedApis.isNotEmpty ||
+            addedEvents.isNotEmpty ||
+            addedSystemIds ||
+            ownerTeamEnriched) {
           boundedContexts[matchIdx] = existingBc.copyWith(
+            ownerTeam: nextOwnerTeam,
+            systemIds: nextSystemIds.toList(growable: false),
             exposedApis: <ExposedApiSpec>[
               ...existingBc.exposedApis,
               ...addedApis,
@@ -541,9 +567,12 @@ abstract final class ReverseSpecDesignImporter {
           ? bcById[linkedBcIds.first]
           : null;
 
+      final capCodeLower = cap.code.trim().toLowerCase();
       final matchIdx = capabilities.indexWhere(
         (c) =>
             c.id == cap.id ||
+            (capCodeLower.isNotEmpty &&
+                c.code.trim().toLowerCase() == capCodeLower) ||
             c.name.trim().toLowerCase() == cap.name.trim().toLowerCase(),
       );
       if (matchIdx >= 0) {
@@ -664,20 +693,68 @@ abstract final class ReverseSpecDesignImporter {
     final capIndexById = <String, int>{
       for (var i = 0; i < capabilities.length; i++) capabilities[i].id: i,
     };
+    final capIndexByCode = <String, int>{
+      for (var i = 0; i < capabilities.length; i++)
+        capabilities[i].code.trim().toLowerCase(): i,
+    };
+    final capIndexByName = <String, int>{
+      for (var i = 0; i < capabilities.length; i++)
+        capabilities[i].name.trim().toLowerCase(): i,
+    };
 
-    void linkRealization(String sysCapId, List<String> realizedRawCapIds) {
+    int? resolveCapabilityIndex(String rawRef) {
+      final trimmed = rawRef.trim();
+      if (trimmed.isEmpty) return null;
+      final mapped = capIdMap[trimmed] ?? trimmed;
+      final byId = capIndexById[mapped];
+      if (byId != null) return byId;
+      final lower = trimmed.toLowerCase();
+      return capIndexByCode[lower] ?? capIndexByName[lower];
+    }
+
+    void linkRealization(
+      String sysCapId,
+      List<String> realizedRawCapIds, {
+      required String domainId,
+      String? bcId,
+    }) {
       for (final rawCapId in realizedRawCapIds) {
-        final mappedCapId = capIdMap[rawCapId] ?? rawCapId;
-        final idx = capIndexById[mappedCapId];
+        final idx = resolveCapabilityIndex(rawCapId);
         if (idx == null) continue;
         final cap = capabilities[idx];
-        if (cap.linkedSystemCapabilityIds.contains(sysCapId)) continue;
-        capabilities[idx] = cap.copyWith(
-          linkedSystemCapabilityIds: <String>[
-            ...cap.linkedSystemCapabilityIds,
-            sysCapId,
-          ],
-        );
+        final nextSysCaps = <String>{
+          ...cap.linkedSystemCapabilityIds,
+          sysCapId,
+        };
+        final nextDomains = <String>{
+          ...cap.linkedDomainIds,
+          if (domainId.isNotEmpty) domainId,
+        };
+        final nextBcs = <String>{
+          ...cap.linkedBoundedContextIds,
+          if (bcId != null && bcId.isNotEmpty) bcId,
+        };
+        if (nextSysCaps.length != cap.linkedSystemCapabilityIds.length ||
+            nextDomains.length != cap.linkedDomainIds.length ||
+            nextBcs.length != cap.linkedBoundedContextIds.length) {
+          capabilities[idx] = cap.copyWith(
+            linkedSystemCapabilityIds: nextSysCaps.toList(growable: false),
+            linkedDomainIds: nextDomains.toList(growable: false),
+            linkedBoundedContextIds: nextBcs.toList(growable: false),
+          );
+          if (bcId != null && bcId.isNotEmpty) {
+            final bcIdx = boundedContexts.indexWhere((b) => b.id == bcId);
+            if (bcIdx >= 0 &&
+                !boundedContexts[bcIdx].capabilityIds.contains(cap.id)) {
+              boundedContexts[bcIdx] = boundedContexts[bcIdx].copyWith(
+                capabilityIds: <String>[
+                  ...boundedContexts[bcIdx].capabilityIds,
+                  cap.id,
+                ],
+              );
+            }
+          }
+        }
       }
     }
 
@@ -801,7 +878,12 @@ abstract final class ReverseSpecDesignImporter {
             svcCaps[existingIdx] = existingFn.copyWith(subCapabilities: subs);
             microservices[svcIdx] = service.copyWith(capabilities: svcCaps);
           }
-          linkRealization(existingFn.id, fn.realizedCapabilityIds);
+          linkRealization(
+            existingFn.id,
+            fn.realizedCapabilityIds,
+            domainId: service.domainId,
+            bcId: mappedBcId,
+          );
           continue;
         }
 
@@ -825,7 +907,12 @@ abstract final class ReverseSpecDesignImporter {
         svcCaps.add(createdFn);
         microservices[svcIdx] = service.copyWith(capabilities: svcCaps);
         applicationFunctionsAdded++;
-        linkRealization(createdFn.id, fn.realizedCapabilityIds);
+        linkRealization(
+          createdFn.id,
+          fn.realizedCapabilityIds,
+          domainId: service.domainId,
+          bcId: mappedBcId,
+        );
         moderationEntries.add(
           ReverseSpecModerationEntry(
             artifactKind: ReverseSpecArtifactKind.applicationFunction,

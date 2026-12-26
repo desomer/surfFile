@@ -1,5 +1,5 @@
 /// Agent IA spécialisé d'Architecte Entreprise & DDD pour l'atelier
-/// « Urbanisme & Cartographie SI » (Capability Map, Context Map & Modèle C4)
+/// « Urbanisation & Context Map » (Capability Map, Context Map & Modèle C4)
 /// ([ContextMapAiAgent], [ContextMapPatchResult]).
 library;
 
@@ -16,6 +16,276 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/system_capability.dart';
 import 'spec_app_tools.dart';
+
+/// Catégorie d'artefact ciblable dans le focus prioritaire IA du wizard
+/// Urbanisation & Context Map.
+enum ContextMapFocusKind {
+  /// Business Capability L1/L2 (étape 1).
+  capability('Capability', 'Business Capability'),
+
+  /// Fonction métier (étape 1).
+  businessFunction('Fonction métier', 'Fonction Métier'),
+
+  /// Produit métier (étape 1).
+  product('Produit', 'Produit'),
+
+  /// Chaîne de valeur (étape 1).
+  valueStream('Value Stream', 'Chaîne de Valeur'),
+
+  /// Processus métier (étape 1).
+  businessProcess('Processus', 'Processus Métier'),
+
+  /// Bounded Context DDD (étape 2).
+  boundedContext('BC', 'Bounded Context'),
+
+  /// Relation stratégique DDD (étape 3).
+  relation('Relation DDD', 'Relation DDD'),
+
+  /// Dépendance technique / externe (étape 3).
+  dependency('Dépendance', 'Dépendance'),
+
+  /// Applicatif / Service / Outil (étape 4).
+  application('Applicatif', 'Applicatif / Service'),
+
+  /// Acteur C4 (étape 5).
+  c4Actor('Acteur C4', 'Acteur C4'),
+
+  /// Conteneur C4 (étape 5).
+  c4Container('Conteneur C4', 'Conteneur C4'),
+
+  /// Flux / Relation C4 (étape 5).
+  c4Relation('Flux C4', 'Flux C4');
+
+  const ContextMapFocusKind(this.shortLabel, this.label);
+
+  /// Libellé court affiché dans les puces du chat.
+  final String shortLabel;
+
+  /// Libellé complet utilisé dans les infobulles et le prompt IA.
+  final String label;
+}
+
+/// Élément explicitement ciblé par l'utilisateur pour définir un scope
+/// prioritaire multi-éléments sur le chat IA du wizard Urbanisation & Context Map.
+class ContextMapFocusItem {
+  /// Crée un élément de focus prioritaire IA.
+  const ContextMapFocusItem({
+    required this.kind,
+    required this.id,
+    required this.label,
+    this.subtitle = '',
+  });
+
+  /// Catégorie d'artefact ciblé.
+  final ContextMapFocusKind kind;
+
+  /// Identifiant canonique de l'artefact dans [DomainCatalog].
+  final String id;
+
+  /// Libellé affiché dans la puce du chat IA.
+  final String label;
+
+  /// Précision optionnelle (code, pattern, domaine…).
+  final String subtitle;
+
+  /// Clé unique stable permettant l'indexation multi-catégories.
+  String get focusKey => '${kind.name}:$id';
+
+  /// Filtre [items] pour ne conserver que les éléments encore présents dans
+  /// [catalog], en rafraîchissant leurs libellés si modifiés.
+  static List<ContextMapFocusItem> pruneToCatalog(
+    Iterable<ContextMapFocusItem> items,
+    DomainCatalog catalog,
+  ) {
+    final result = <ContextMapFocusItem>[];
+    for (final item in items) {
+      final refreshed = _refreshFromCatalog(item, catalog);
+      if (refreshed != null) result.add(refreshed);
+    }
+    return result;
+  }
+
+  static ContextMapFocusItem? _refreshFromCatalog(
+    ContextMapFocusItem item,
+    DomainCatalog catalog,
+  ) => switch (item.kind) {
+    ContextMapFocusKind.capability => () {
+      final m = catalog.enterpriseCapabilities
+          .where((c) => c.id == item.id)
+          .firstOrNull;
+      return m == null
+          ? null
+          : ContextMapFocusItem(
+              kind: item.kind,
+              id: m.id,
+              label: m.name,
+              subtitle: m.code,
+            );
+    }(),
+    ContextMapFocusKind.businessFunction => () {
+      final m = catalog.businessFunctions
+          .where((f) => f.id == item.id)
+          .firstOrNull;
+      return m == null
+          ? null
+          : ContextMapFocusItem(
+              kind: item.kind,
+              id: m.id,
+              label: m.name,
+              subtitle: m.code,
+            );
+    }(),
+    ContextMapFocusKind.product => () {
+      final m = catalog.products.where((p) => p.id == item.id).firstOrNull;
+      return m == null
+          ? null
+          : ContextMapFocusItem(
+              kind: item.kind,
+              id: m.id,
+              label: m.name,
+              subtitle: m.code,
+            );
+    }(),
+    ContextMapFocusKind.valueStream => () {
+      final m = catalog.valueStreams.where((v) => v.id == item.id).firstOrNull;
+      return m == null
+          ? null
+          : ContextMapFocusItem(
+              kind: item.kind,
+              id: m.id,
+              label: m.name,
+              subtitle: m.code,
+            );
+    }(),
+    ContextMapFocusKind.businessProcess => () {
+      final m = catalog.businessProcesses
+          .where((p) => p.id == item.id)
+          .firstOrNull;
+      return m == null
+          ? null
+          : ContextMapFocusItem(
+              kind: item.kind,
+              id: m.id,
+              label: m.name,
+              subtitle: m.code,
+            );
+    }(),
+    ContextMapFocusKind.boundedContext => () {
+      final m = catalog.boundedContexts
+          .where((bc) => bc.id == item.id)
+          .firstOrNull;
+      return m == null
+          ? null
+          : ContextMapFocusItem(
+              kind: item.kind,
+              id: m.id,
+              label: m.name,
+              subtitle: m.code,
+            );
+    }(),
+    ContextMapFocusKind.relation => () {
+      final m = catalog.contextMapRelations
+          .where((r) => r.id == item.id)
+          .firstOrNull;
+      if (m == null) return null;
+      final up =
+          catalog.boundedContextById(m.upstreamContextId)?.name ??
+          m.upstreamContextId;
+      final down =
+          catalog.boundedContextById(m.downstreamContextId)?.name ??
+          m.downstreamContextId;
+      return ContextMapFocusItem(
+        kind: item.kind,
+        id: m.id,
+        label: '$up → $down',
+        subtitle: m.relationType.shortCode,
+      );
+    }(),
+    ContextMapFocusKind.dependency => () {
+      final m = catalog.contextDependencies
+          .where((d) => d.id == item.id)
+          .firstOrNull;
+      if (m == null) return null;
+      final src =
+          catalog.boundedContextById(m.sourceContextId)?.name ??
+          m.sourceContextId;
+      final dst =
+          catalog.boundedContextById(m.targetContextId)?.name ??
+          (m.targetSystemId == null
+              ? null
+              : catalog.serviceById(m.targetSystemId!)?.name) ??
+          m.targetContextId ??
+          m.targetSystemId ??
+          '';
+      final fallbackLabel = dst.isNotEmpty ? '$src → $dst' : src;
+      return ContextMapFocusItem(
+        kind: item.kind,
+        id: m.id,
+        label: m.contractOrEvent.trim().isNotEmpty
+            ? '$fallbackLabel (${m.contractOrEvent.trim()})'
+            : fallbackLabel,
+        subtitle: m.mode.label,
+      );
+    }(),
+    ContextMapFocusKind.application => () {
+      final m = catalog.microservices.where((s) => s.id == item.id).firstOrNull;
+      return m == null
+          ? null
+          : ContextMapFocusItem(
+              kind: item.kind,
+              id: m.id,
+              label: m.name,
+              subtitle: m.serviceCode,
+            );
+    }(),
+    ContextMapFocusKind.c4Actor => () {
+      final m = catalog.c4Architecture.actors
+          .where((a) => a.id == item.id)
+          .firstOrNull;
+      return m == null
+          ? null
+          : ContextMapFocusItem(kind: item.kind, id: m.id, label: m.name);
+    }(),
+    ContextMapFocusKind.c4Container => () {
+      final m = catalog.c4Architecture.containers
+          .where((c) => c.id == item.id)
+          .firstOrNull;
+      return m == null
+          ? null
+          : ContextMapFocusItem(
+              kind: item.kind,
+              id: m.id,
+              label: m.name,
+              subtitle: m.kind.label,
+            );
+    }(),
+    ContextMapFocusKind.c4Relation => () {
+      final m = catalog.c4Architecture.relations
+          .where((r) => r.id == item.id)
+          .firstOrNull;
+      return m == null
+          ? null
+          : ContextMapFocusItem(
+              kind: item.kind,
+              id: m.id,
+              label: m.label.trim().isNotEmpty ? m.label : item.label,
+              subtitle: m.technology,
+            );
+    }(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContextMapFocusItem &&
+          other.kind == kind &&
+          other.id == id &&
+          other.label == label &&
+          other.subtitle == subtitle;
+
+  @override
+  int get hashCode => Object.hash(kind, id, label, subtitle);
+}
 
 /// Résultat d'application d'un patch IA sur la cartographie d'architecture.
 class ContextMapPatchResult {
@@ -102,7 +372,7 @@ abstract final class ContextMapAiAgent {
   static const String systemInstruction = r'''
 Tu es un Architecte Entreprise & Urbaniste SI senior, expert en Domain-Driven Design stratégique (Capability Mapping, Bounded Contexts, Context Mapping, Team Topologies) et en Modèle C4 (System Context & Container Diagram).
 
-Tu interviens dans l'atelier **Urbanisme & Cartographie SI** (Capability Map → Bounded Contexts → Context Map (DDD) → Applicatifs / Microservices → Modèle C4) qui couvre les 5 niveaux de l'architecture moderne :
+Tu interviens dans l'atelier **Urbanisation & Context Map** (Capability Map → Bounded Contexts → Context Map (DDD) → Applicatifs / Microservices → Modèle C4) qui couvre les 5 niveaux de l'architecture moderne :
 Capability Map → Bounded Contexts → Context Map (DDD) → Applicatifs / Microservices → Modèle C4.
 
 Pour chaque Bounded Context d'entreprise, tu veilles à qualifier :
@@ -115,7 +385,7 @@ Pour chaque Bounded Context d'entreprise, tu veilles à qualifier :
    - `partnership` (P), `sharedKernel` (SK), `customerSupplier` (CS), `conformist` (CF), `antiCorruptionLayer` (ACL), `openHostService` (OHS), `publishedLanguage` (PL), `ohsPublishedLanguage` (OHS/PL), `separateWays` (SW), `bigBallOfMud` (BBoM).
    - Toujours distinguer l'Upstream (fournisseur/émetteur) du Downstream (consommateur) pour les relations orientées.
 7. **Dépendances** : couplages techniques (`syncApi`, `asyncEvent`, `sharedDatabase`, `batchFile`, `librarySdk`), criticité (`low`, `medium`, `high`, `critical`), protocole et contrat/événement échangé (entre Bounded Contexts ou vers des applications externes / outils open-source existants).
-8. **Capability Map (ArchiMate Strategy)** : **Business Capabilities** métier stables L1/L2 (groupes nominaux indépendants des applications, de l'organigramme et de la technologie), reliées aux Bounded Contexts. **Ne crée jamais d'Application Functions, d'écrans ou de verbes d'action techniques** dans `upsertCapabilities` : ceux-ci relèvent des Fonctions applicatives portées par chaque `Application Component`.
+8. **Capability Map (ArchiMate Strategy)** : **Business Capabilities** métier stables L1/L2 (groupes nominaux indépendants des applications, de l'organigramme et de la technologie), reliées aux Bounded Contexts (`linkedBoundedContextIds`) et aux fonctions applicatives qui les réalisent (`linkedSystemCapabilityIds`, lien ArchiMate *Realization*). **Ne crée jamais d'Application Functions, d'écrans ou de verbes d'action techniques** dans `upsertCapabilities` : ceux-ci relèvent des Fonctions applicatives portées par chaque `Application Component`.
 9. **Modèle C4** : Acteurs (`Person`/`Person_Ext`), Conteneurs (`webApp`, `mobileApp`, `bff`, `apiService`, `worker`, `database`, `messageBroker`, `cache`, `externalSystem`) rattachés aux Bounded Contexts et flux `C4Relation`.
 10. **Architecture Métier étendue** : lors de l'analyse de l'onglet *Capability Map*, qualifier systématiquement les **Fonctions Métier** (`upsertBusinessFunctions`), les **Chaînes de Valeur** (`upsertValueStreams`), et lorsque pertinent les **Produits** (`upsertProducts`) et **Processus Métier** (`upsertBusinessProcesses`), en les reliant aux Capabilities L1/L2, aux Domaines et aux Bounded Contexts.
 11. **Applicatifs & Systèmes (`upsertSystems`, `mergeSystems`, `removeSystemIds`)** : tu peux créer, mettre à jour, fusionner deux doublons (remappage automatique des liens BC, dépendances, C4, produits et processus) et supprimer un applicatif orphelin ou redondant directement via `specPatch`.
@@ -123,6 +393,7 @@ Pour chaque Bounded Context d'entreprise, tu veilles à qualifier :
 RÈGLES STRICTES :
 - N'invente jamais un `domainId` inexistant dans le catalogue fourni ; pour un `systemId`, utilise un ID existant ou crée-le d'abord dans `upsertSystems` du même `specPatch`. Si aucun domaine n'existe encore, signale-le clairement dans `message` sans fabriquer de `domainId` fictif.
 - Lors d'une mise à jour, conserve les `id` existants des éléments modifiés afin d'éviter les doublons.
+- **Focus prioritaire multi-éléments** : lorsque le prompt contient un bloc `=== FOCUS PRIORITAIRE (SCOPE SÉLECTIONNÉ PAR L’UTILISATEUR) ===`, concentre ton analyse et ton `specPatch` en priorité sur ces éléments ciblés (en conservant leurs `id`), sans modifier ni supprimer les autres éléments du catalogue sauf demande explicite.
 - Réponds STRICTEMENT au format JSON enveloppé attendu (`{"message": "...", "askUser": null, "specPatch": {...}}`). Si tu poses des questions via `"askUser"`, inclus toujours `"default"` et `"allowOther": true` sur chaque question à choix (`"single"`, `"multi"`, `"boolean"`).
 ''';
 
@@ -148,7 +419,7 @@ Tu dois répondre avec un unique objet JSON valide :
         "domainId": "dom_sales",
         "serviceCode": "orders-api",
         "name": "Orders API",
-        "kind": "externalApp|openSourceTool|webFront|mobileApp|bff|microservice|monolith",
+        "kind": "webFront|mobileApp|bff|microservice|monolith|worker|dataStore|messaging|externalApp|openSourceTool",
         "vendor": "",
         "description": "Responsabilité du système ou applicatif",
         "isActive": true
@@ -166,7 +437,8 @@ Tu dois répondre avec un unique objet JSON valide :
         "maturity": "existing",
         "ownerTeam": "Squad Checkout",
         "linkedDomainIds": ["dom_sales"],
-        "linkedBoundedContextIds": ["bc_ordering"]
+        "linkedBoundedContextIds": ["bc_ordering"],
+        "linkedSystemCapabilityIds": ["cap_orders_create"]
       }
     ],
     "removeCapabilityIds": [],
@@ -369,15 +641,30 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
     String activeTabLabel = 'Context Map',
     String? focusedDomainId,
     String? focusedBoundedContextId,
+    List<ContextMapFocusItem> focusedItems = const <ContextMapFocusItem>[],
     bool forceFollowUpQuestions = false,
     SpecForgeProject? activeProject,
     CompanyGlossary? companyGlossary,
   }) {
     final encoder = const JsonEncoder.withIndent('  ');
+    final activeFocused = ContextMapFocusItem.pruneToCatalog(
+      focusedItems,
+      domainCatalog,
+    );
     final snapshot = <String, Object?>{
       'activeTab': activeTabLabel,
       'focusedDomainId': ?focusedDomainId,
       'focusedBoundedContextId': ?focusedBoundedContextId,
+      if (activeFocused.isNotEmpty)
+        'focusedItems': [
+          for (final item in activeFocused)
+            {
+              'kind': item.kind.name,
+              'id': item.id,
+              'label': item.label,
+              if (item.subtitle.isNotEmpty) 'subtitle': item.subtitle,
+            },
+        ],
       'domains': [
         for (final d in domainCatalog.domains)
           {
@@ -426,7 +713,26 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
       'c4Architecture': domainCatalog.c4Architecture.toJson(),
     };
 
-    final b = StringBuffer()
+    final b = StringBuffer();
+    if (activeFocused.isNotEmpty) {
+      b
+        ..writeln(
+          '=== FOCUS PRIORITAIRE (SCOPE SÉLECTIONNÉ PAR L’UTILISATEUR — ${activeFocused.length} élément(s)) ===',
+        )
+        ..writeln(
+          'L’utilisateur a explicitement sélectionné les éléments suivants comme périmètre prioritaire. '
+          'Concentre ton analyse et ton `specPatch` EN PRIORITÉ sur ces éléments (en conservant leurs `id`), '
+          'sans modifier ni supprimer les autres éléments du catalogue sauf demande explicite :',
+        );
+      for (final item in activeFocused) {
+        b.writeln(
+          '- [${item.kind.label}] id: "${item.id}" | "${item.label}"'
+          '${item.subtitle.isEmpty ? '' : ' (${item.subtitle})'}',
+        );
+      }
+      b.writeln();
+    }
+    b
       ..writeln('=== ÉTAT COURANT DE LA CARTOGRAPHIE SI ===')
       ..writeln(encoder.convert(snapshot))
       ..writeln();
@@ -610,6 +916,8 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
           capabilities: existing?.capabilities ?? const <SystemCapability>[],
           capabilitiesChat:
               existing?.capabilitiesChat ?? const <SpecChatMessage>[],
+          canvasX: existing?.canvasX,
+          canvasY: existing?.canvasY,
         );
         nextSys.validate();
         if (existingIdx >= 0) {
@@ -761,6 +1069,22 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
       return bcIdByKey[t] ?? bcIdByKey[t.toLowerCase()];
     }
 
+    final sysCapIdByKey = <String, String>{
+      for (final svc in working.microservices)
+        for (final sc in svc.capabilities) ...{
+          sc.id: sc.id,
+          '${svc.serviceCode.toLowerCase()}:${sc.code.toLowerCase()}': sc.id,
+          sc.code.toLowerCase(): sc.id,
+          sc.name.trim().toLowerCase(): sc.id,
+        },
+    };
+    String? resolveSysCap(Object? raw) {
+      if (raw is! String) return null;
+      final t = raw.trim();
+      if (t.isEmpty) return null;
+      return sysCapIdByKey[t] ?? sysCapIdByKey[t.toLowerCase()];
+    }
+
     // 2. Enterprise Capabilities
     final removeCapIds = _stringSet(patch['removeCapabilityIds']);
     final caps = List<EnterpriseCapability>.from(working.enterpriseCapabilities);
@@ -805,6 +1129,12 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
                   if (resolveBc(b) != null) resolveBc(b)!,
               ]
             : (existing?.linkedBoundedContextIds ?? const <String>[]);
+        final linkedSysCaps = map.containsKey('linkedSystemCapabilityIds')
+            ? [
+                for (final sc in _stringList(map['linkedSystemCapabilityIds']))
+                  if (resolveSysCap(sc) != null) resolveSysCap(sc)!,
+              ]
+            : (existing?.linkedSystemCapabilityIds ?? const <String>[]);
         final rawParent = (map['parentCapabilityId'] as String?)?.trim();
         final nextCap = EnterpriseCapability(
           id: id,
@@ -827,8 +1157,7 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
               : (existing?.ownerTeam ?? ''),
           linkedDomainIds: linkedDomains,
           linkedBoundedContextIds: linkedBcs,
-          linkedSystemCapabilityIds:
-              existing?.linkedSystemCapabilityIds ?? const <String>[],
+          linkedSystemCapabilityIds: linkedSysCaps,
           isActive: map['isActive'] as bool? ?? (existing?.isActive ?? true),
         );
         nextCap.validate();

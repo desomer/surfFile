@@ -848,6 +848,7 @@ mixin _SpecForgeDesignValueObjectsMixin
           ),
           updatedAt: now,
         ),
+        recordUndo: false,
       );
       return true;
     }
@@ -866,6 +867,7 @@ mixin _SpecForgeDesignValueObjectsMixin
         ],
         updatedAt: now,
       ),
+      recordUndo: false,
     );
     return true;
   }
@@ -1086,6 +1088,7 @@ mixin _SpecForgeDesignValueObjectsMixin
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       final started = await _updateValueObjectsChat(
         scope,
         domainId,
@@ -1290,6 +1293,7 @@ mixin _SpecForgeDesignValueObjectsMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;

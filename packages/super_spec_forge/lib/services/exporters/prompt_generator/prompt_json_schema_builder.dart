@@ -232,9 +232,24 @@ abstract final class PromptJsonSchemaBuilder {
           refTargets[attr.referenceObjectId] ??
           attr.referenceObjectId;
 
+      final targetEffectiveAttrs = target != null
+          ? SpecSuperDesignerExporter.resolveEffectiveAttributes(
+              project,
+              target,
+            )
+          : const <BusinessAttribute>[];
+      final targetEffectiveRels = target != null
+          ? SpecSuperDesignerExporter.resolveEffectiveRelations(
+              project,
+              target,
+              excludedAttributeNames: {
+                for (final a in targetEffectiveAttrs) a.name,
+              },
+            )
+          : const <BusinessRelation>[];
       if (target != null &&
           !visited.contains(target.id) &&
-          (target.attributes.isNotEmpty || target.relations.isNotEmpty)) {
+          (targetEffectiveAttrs.isNotEmpty || targetEffectiveRels.isNotEmpty)) {
         final resolvedSchema = _buildObjectSchema(
           project: project,
           obj: target,

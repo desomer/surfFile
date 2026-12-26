@@ -14,6 +14,198 @@ import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_stage_quick_actions.dart';
+
+/// Construit les actions rapides contextuelles du chat IA de l'atelier ADR
+/// ([AdrChatPane]) selon le scope actif, le catalogue ADR et la fiche
+/// sélectionnée [selectedAdr].
+List<SpecChatQuickAction> buildAdrQuickActions({
+  required AdrCatalog adrCatalog,
+  required DomainCatalog domainCatalog,
+  required ValueChanged<String> onSendPrompt,
+  FunctionalDomain? focusedDomain,
+  ArchitectureDecisionRecord? selectedAdr,
+  AdrScope? activeScopeFilter,
+  AdrKind? activeKindFilter,
+  DateTime? now,
+}) {
+  final referenceNow = (now ?? DateTime.now()).toUtc();
+  final reviewHorizon = referenceNow.add(const Duration(days: 30));
+
+  final adrDomain =
+      selectedAdr?.scope == AdrScope.domain && selectedAdr?.domainId != null
+      ? domainCatalog.domains
+            .where((d) => d.id == selectedAdr!.domainId)
+            .firstOrNull
+      : null;
+  final effectiveDomain = focusedDomain ?? adrDomain;
+  final scopeTarget = effectiveDomain != null
+      ? 'le domaine applicatif « ${effectiveDomain.name} » (${effectiveDomain.domainCode})'
+      : 'le workspace (portée transverse)';
+
+  final proposedRecords = adrCatalog.records
+      .where((r) => r.status == AdrStatus.proposed)
+      .toList();
+  final dueReviewRecords = adrCatalog.records
+      .where(
+        (r) =>
+            r.status == AdrStatus.accepted &&
+            r.reviewDate != null &&
+            !r.reviewDate!.isAfter(reviewHorizon),
+      )
+      .toList();
+  final governanceCount = <String>{
+    for (final r in proposedRecords) r.id,
+    for (final r in dueReviewRecords) r.id,
+  }.length;
+
+  final missingImpactsOrLinks =
+      selectedAdr != null &&
+      (selectedAdr.systemImpacts.isEmpty ||
+          (selectedAdr.linkedServiceIds.isEmpty &&
+              selectedAdr.linkedBoundedContextIds.isEmpty &&
+              selectedAdr.linkedCapabilityIds.isEmpty));
+
+  final missingRulesOrFinOps =
+      selectedAdr != null &&
+      (selectedAdr.enforcementRules.isEmpty ||
+          selectedAdr.verificationCriteria.isEmpty ||
+          selectedAdr.implementationSteps.isEmpty ||
+          selectedAdr.costImpact == null);
+
+  final stackHint = domainCatalog.techStacks.isEmpty
+      ? ''
+      : ' (stacks disponibles : ${domainCatalog.techStacks.take(5).map((s) => s.name).join(', ')})';
+
+  return <SpecChatQuickAction>[
+    SpecChatQuickAction(
+      id: 'adr-qa-discover',
+      label: effectiveDomain != null
+          ? 'Proposer ADR (${effectiveDomain.domainCode})'
+          : 'Proposer ADR manquants',
+      tooltip:
+          'Identifier les décisions structurantes manquantes à partir des applicatifs, Bounded Contexts, Context Map, contrats et NFR',
+      icon: Icons.gavel_rounded,
+      isPrimary: true,
+      onPressed: () => onSendPrompt(
+        effectiveDomain != null
+            ? 'Analyse $scopeTarget (applicatifs, Bounded Contexts, Context Map, contrats, Sagas et exigences NFR) et propose les ADR MADR structurants manquants sans dupliquer les ADR existants.'
+            : 'Analyse $scopeTarget (applicatifs, Bounded Contexts, relations Context Map, sécurité, messaging, observabilité, persistance, CI/CD) et propose les ADR transverses manquants sans dupliquer les ADR existants.',
+      ),
+    ),
+    SpecChatQuickAction(
+      id: 'adr-qa-build',
+      label: 'Proposer ADR Build',
+      tooltip:
+          'Formaliser des ADR de nature Build (`kind: "build"`) ciblant une stack technique et ses couches avec des `enforcementRules`',
+      icon: Icons.construction_outlined,
+      onPressed: () => onSendPrompt(
+        'Propose des ADR de nature Build (`kind: "build"`) pertinents pour $scopeTarget$stackHint, en renseignant `techStackId`, les couches ciblées (`buildLayers`) et des `enforcementRules` directement exploitables lors de la génération de code.',
+      ),
+    ),
+    if (adrCatalog.records.length >= 2)
+      SpecChatQuickAction(
+        id: 'adr-qa-audit-coherence',
+        label: 'Auditer cohérence & doublons',
+        tooltip:
+            'Détecter contradictions entre ADR acceptés, doublons potentiels à fusionner/remplacer (`supersedesIds`) et trous de gouvernance',
+        icon: Icons.fact_check_outlined,
+        onPressed: () => onSendPrompt(
+          'Audite l’ensemble des ADR du catalogue (utilise `inspect_adr` si besoin) : détecte les contradictions entre décisions `accepted`, les ADR redondants ou chevauchants (à consolider ou remplacer via `supersedesIds`) et les angles morts de gouvernance.',
+        ),
+      ),
+    if (selectedAdr != null)
+      SpecChatQuickAction(
+        id: 'adr-qa-challenge-selected',
+        label: 'Challenger ${selectedAdr.code}',
+        tooltip:
+            'Challenger les drivers, comparer au moins 2 options pour/contre, expliciter compromis négatifs, risques et clause de révision',
+        icon: Icons.psychology_outlined,
+        onPressed: () => onSendPrompt(
+          'Challenge ${selectedAdr.code} (« ${selectedAdr.title} ») en conservant son `id` et son `number` : renforce les `decisionDrivers`, complète les `optionsConsidered` (pour/contre), explicite les compromis négatifs (`negativeConsequences`), les `risks` avec mitigations et la clause de révision (`reviewDate` / `reviewTrigger`).',
+        ),
+      ),
+    if (selectedAdr != null)
+      SpecChatQuickAction(
+        id: 'adr-qa-impacts-selected',
+        label: missingImpactsOrLinks
+            ? 'Impacts & liens (à compléter)'
+            : 'Impacts & traçabilité',
+        tooltip:
+            'Analyser les `systemImpacts` sur tous les applicatifs du workspace et relier BC, Capabilities, services et références Spec',
+        icon: Icons.hub_outlined,
+        onPressed: () => onSendPrompt(
+          'Analyse en détail les impacts de ${selectedAdr.code} (« ${selectedAdr.title} ») sur tous les applicatifs du workspace (`systemImpacts` : `impactType`, `severity`, `breakingChange`, `summary`, `requiredActions`) et complète sa traçabilité (`linkedServiceIds`, `linkedBoundedContextIds`, `linkedCapabilityIds`, `linkedSpecRefs`). Conserve son `id` et son `number`.',
+        ),
+      ),
+    if (selectedAdr != null && missingRulesOrFinOps)
+      SpecChatQuickAction(
+        id: 'adr-qa-rules-finops-selected',
+        label: 'Règles, vérif. & FinOps',
+        tooltip:
+            'Compléter `enforcementRules`, `verificationCriteria`, `implementationSteps`, `costImpact` et `qualityImpacts` sur cet ADR',
+        icon: Icons.checklist_rtl_rounded,
+        onPressed: () => onSendPrompt(
+          'Complète la gouvernance opérationnelle de ${selectedAdr.code} (« ${selectedAdr.title} ») en conservant son `id` et son `number` : ajoute des `enforcementRules` actionnables, les `verificationCriteria`, un plan `implementationSteps`, l’impact FinOps (`costImpact`) et les axes qualité (`qualityImpacts`).',
+        ),
+      ),
+    if (selectedAdr != null && selectedAdr.mermaidDiagram.isEmpty)
+      SpecChatQuickAction(
+        id: 'adr-qa-mermaid-selected',
+        label: 'Schéma Mermaid',
+        tooltip:
+            'Générer un diagramme Mermaid illustrant clairement l’architecture retenue dans cet ADR',
+        icon: Icons.schema_outlined,
+        onPressed: () => onSendPrompt(
+          'Ajoute un diagramme Mermaid clair et synthétique (`mermaidDiagram`) sur ${selectedAdr.code} (« ${selectedAdr.title} ») illustrant l’architecture et les flux retenus, en conservant son `id`, son `number` et son contenu existant.',
+        ),
+      ),
+    if (selectedAdr != null && selectedAdr.status == AdrStatus.accepted)
+      SpecChatQuickAction(
+        id: 'adr-qa-supersede-selected',
+        label: 'Remplacer ${selectedAdr.code}',
+        tooltip:
+            'Créer un nouvel ADR qui remplace ${selectedAdr.code} via `supersedesIds` sans écraser l’historique',
+        icon: Icons.swap_horiz_rounded,
+        onPressed: () => onSendPrompt(
+          'Propose un nouvel ADR qui remplace ${selectedAdr.code} (« ${selectedAdr.title} ») via `supersedesIds` (sans écraser l’historique), en détaillant le nouveau contexte, les options et le plan de transition.',
+        ),
+      ),
+    if (selectedAdr != null && selectedAdr.status == AdrStatus.proposed)
+      SpecChatQuickAction(
+        id: 'adr-qa-accept-selected',
+        label: 'Valider ${selectedAdr.code}',
+        tooltip:
+            'Vérifier la complétude MADR de ${selectedAdr.code} et le passer au statut `accepted` si tout est prêt',
+        icon: Icons.verified_outlined,
+        onPressed: () => onSendPrompt(
+          'Effectue une revue finale de complétude MADR sur ${selectedAdr.code} (« ${selectedAdr.title} ») : complète tout point mineur manquant et passe son statut à `accepted` (ou pose tes dernières questions bloquantes via `askUser`).',
+        ),
+      ),
+    if (governanceCount > 0)
+      SpecChatQuickAction(
+        id: 'adr-qa-governance-pending',
+        label: () {
+          if (proposedRecords.isNotEmpty && dueReviewRecords.isNotEmpty) {
+            return 'Arbitrer (${proposedRecords.length} prop. · ${dueReviewRecords.length} rév.)';
+          }
+          if (proposedRecords.isNotEmpty) {
+            return 'Arbitrer ${proposedRecords.length} proposé${proposedRecords.length > 1 ? 's' : ''}';
+          }
+          return 'Réviser ${dueReviewRecords.length} ADR';
+        }(),
+        tooltip:
+            'Synthétiser les ADR en statut Proposé ou proches de leur date de révision pour les arbitrer',
+        icon: Icons.event_repeat_rounded,
+        onPressed: () => onSendPrompt(
+          'Fais le point de gouvernance sur les ADR en attente d’arbitrage ou de révision : '
+          '${proposedRecords.isNotEmpty ? 'Proposés : ${proposedRecords.map((r) => '${r.code} (« ${r.title} »)').join(', ')}. ' : ''}'
+          '${dueReviewRecords.isNotEmpty ? 'À réviser : ${dueReviewRecords.map((r) => '${r.code} (« ${r.title} »)').join(', ')}. ' : ''}'
+          'Recommande pour chacun la décision à prendre (accepter, rejeter, prolonger ou remplacer via `supersedesIds`).',
+        ),
+      ),
+  ];
+}
 
 /// Conversation avec l'Architecte Solution IA pour identifier, arbitrer,
 /// rédiger et faire évoluer les ADR du workspace et des domaines.
@@ -437,6 +629,19 @@ class _AdrChatPaneState extends State<AdrChatPane> {
                     );
                   },
                 ),
+        ),
+        SpecChatQuickActionsBar(
+          barKey: const ValueKey('$_keyPrefix-quick-actions'),
+          sending: busy,
+          actions: buildAdrQuickActions(
+            adrCatalog: _controller.adrCatalog,
+            domainCatalog: _controller.domainCatalog,
+            focusedDomain: widget.focusedDomain,
+            selectedAdr: widget.selectedAdr,
+            activeScopeFilter: widget.activeScopeFilter,
+            activeKindFilter: widget.activeKindFilter,
+            onSendPrompt: _send,
+          ),
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),

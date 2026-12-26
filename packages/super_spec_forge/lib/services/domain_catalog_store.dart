@@ -31,6 +31,7 @@ import '../models/architecture_plan_graph.dart';
 import '../models/build_tech_stack_profile.dart';
 import '../models/c4_architecture_spec.dart';
 import '../models/context_map_spec.dart';
+import '../models/context_map_view_profile.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
 import '../models/domain_inbound_endpoints.dart';
@@ -218,6 +219,7 @@ class DomainCatalogStore {
       businessProcesses: arch.businessProcesses,
       c4Architecture: arch.c4Architecture,
       planViewProfiles: arch.planViewProfiles,
+      contextMapViewProfiles: arch.contextMapViewProfiles,
       architectureChat: arch.architectureChat,
       domainsChat: await domainsChatFuture,
       reverseSpecModeration: await moderationFuture,
@@ -410,6 +412,7 @@ class DomainCatalogStore {
       List<BusinessProcessSpec> businessProcesses,
       C4ArchitectureSpec c4Architecture,
       List<PlanViewProfile> planViewProfiles,
+      List<ContextMapViewProfile> contextMapViewProfiles,
       List<SpecChatMessage> architectureChat,
     })
   >
@@ -426,6 +429,7 @@ class DomainCatalogStore {
         businessProcesses: const <BusinessProcessSpec>[],
         c4Architecture: C4ArchitectureSpec.empty,
         planViewProfiles: const <PlanViewProfile>[],
+        contextMapViewProfiles: const <ContextMapViewProfile>[],
         architectureChat: const <SpecChatMessage>[],
       );
     }
@@ -472,6 +476,10 @@ class DomainCatalogStore {
       File('${architectureDirectory.path}${sep}plan_view_profiles.json'),
       PlanViewProfile.fromJson,
     );
+    final contextMapProfilesFuture = _loadListSection<ContextMapViewProfile>(
+      File('${architectureDirectory.path}${sep}context_map_view_profiles.json'),
+      ContextMapViewProfile.fromJson,
+    );
     final chatFuture = _loadChatFile(
       File('${architectureDirectory.path}${sep}chat.json'),
     );
@@ -487,6 +495,7 @@ class DomainCatalogStore {
       procFuture,
       c4Future,
       planProfilesFuture,
+      contextMapProfilesFuture,
       chatFuture,
     ]);
 
@@ -508,6 +517,7 @@ class DomainCatalogStore {
           ? C4ArchitectureSpec.empty
           : C4ArchitectureSpec.fromJson(c4Payload),
       planViewProfiles: await planProfilesFuture,
+      contextMapViewProfiles: await contextMapProfilesFuture,
       architectureChat: await chatFuture,
     );
   }
@@ -524,6 +534,7 @@ class DomainCatalogStore {
         catalog.businessProcesses.isNotEmpty ||
         !catalog.c4Architecture.isEmpty ||
         catalog.planViewProfiles.isNotEmpty ||
+        catalog.contextMapViewProfiles.isNotEmpty ||
         catalog.architectureChat.isNotEmpty;
 
     if (!hasAny) {
@@ -559,6 +570,9 @@ class DomainCatalogStore {
     );
     final planProfilesFile = File(
       '${architectureDirectory.path}${sep}plan_view_profiles.json',
+    );
+    final contextMapProfilesFile = File(
+      '${architectureDirectory.path}${sep}context_map_view_profiles.json',
     );
     final chatFile = File('${architectureDirectory.path}${sep}chat.json');
 
@@ -602,6 +616,11 @@ class DomainCatalogStore {
       _syncListSection(
         planProfilesFile,
         catalog.planViewProfiles,
+        (p) => p.toJson(),
+      ),
+      _syncListSection(
+        contextMapProfilesFile,
+        catalog.contextMapViewProfiles,
         (p) => p.toJson(),
       ),
       if (!catalog.c4Architecture.isEmpty)

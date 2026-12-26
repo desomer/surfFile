@@ -84,7 +84,7 @@ class ModelPromptContext {
         (node != null ? contracts?.details[node.id] : null) ??
         ContractDetails(title: item.subtitle, version: item.version);
     final objectSpec = node != null && contracts != null
-        ? contracts.objectFor(node)
+        ? contracts.effectiveObjectFor(node)
         : BusinessObjectSpec(
             id: item.id,
             name: item.subtitle.isNotEmpty ? item.subtitle : item.name,

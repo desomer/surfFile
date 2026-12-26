@@ -6,7 +6,7 @@
 /// 1. Domaines applicatifs & Environnements
 /// 2. Applicatifs & Capabilities
 /// 3. Décisions d'architecture (ADR MADR)
-/// 4. Urbanisme & Cartographie SI — Capability Map, Context Map & Modèle C4 (diagrammes Mermaid)
+/// 4. Urbanisation & Context Map — Capability Map, Context Map & Modèle C4 (diagrammes Mermaid)
 /// 5. Modèles & Contrats (DSL, Couche Domain Hexagonale 7 volets & RG)
 /// 6. Catalogue des Value Objects (Shared Kernel & Domaine)
 /// 7. Mapping sortant (ACL, ports sortants & résilience)
@@ -597,7 +597,7 @@ abstract final class TechnicalDossierExporter {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Urbanisme & Cartographie SI
+  // 4. Urbanisation & Context Map
   // ---------------------------------------------------------------------------
   static TechnicalDossierSection _buildContextMapC4Section({
     required List<FunctionalDomain> scopedDomains,
@@ -611,7 +611,7 @@ abstract final class TechnicalDossierExporter {
         catalog.c4Architecture.containers.length;
 
     final b = StringBuffer()
-      ..writeln('## 4. Urbanisme & Cartographie SI (Capability Map, Context Map & C4)')
+      ..writeln('## 4. Urbanisation & Context Map (Capability Map, Context Map & C4)')
       ..writeln();
 
     if (total == 0) {
@@ -639,7 +639,7 @@ abstract final class TechnicalDossierExporter {
     return TechnicalDossierSection(
       id: 'context_map',
       stepNumber: 4,
-      title: 'Urbanisme & Cartographie SI',
+      title: 'Urbanisation & Context Map',
       group: TechnicalDossierGroup.urbanArchitecture,
       itemCount: total,
       badge:
@@ -834,7 +834,7 @@ abstract final class TechnicalDossierExporter {
       for (final entry in entries) {
         totalModels++;
         final details = contracts.details[entry.id];
-        final objectSpec = contracts.objectFor(entry);
+        final objectSpec = contracts.effectiveObjectFor(entry);
         final refTargets = contracts.referenceTargetsOf(entry);
         final layer = contracts.domainLayers[entry.id];
         final rules =

@@ -403,6 +403,25 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     }
   }
 
+  /// Instantané temps réel de la vue « Design > Plan interactif du SI »,
+  /// ou `null` si le Plan n'a pas encore été affiché dans cette session.
+  ArchitecturePlanViewSnapshot? get architecturePlanSnapshot =>
+      _architecturePlanSnapshot;
+
+  /// Enregistre l'état courant du Plan interactif (filtres, regroupement,
+  /// profondeur, focus, sélection, profil actif) afin qu'il soit lisible par
+  /// l'outil IA / MCP `get_interactive_plan_graph`.
+  void updateArchitecturePlanSnapshot(
+    ArchitecturePlanViewSnapshot snapshot, {
+    bool notify = false,
+  }) {
+    if (_architecturePlanSnapshot == snapshot) return;
+    _architecturePlanSnapshot = snapshot;
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
   /// Met à jour l'objet métier focalisé dans l'atelier (en réinitialisant l'attribut).
   void focusBusinessObject(String? objectId) =>
       focusBusinessSelection(objectId: objectId);
@@ -754,6 +773,10 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     _modelPreferences = BusinessObjectModelPreferences.defaults;
     _enterpriseRateCard = EnterpriseRateCard.defaults;
     _domainCatalog = DomainCatalog.empty;
+    _domainCatalogUndoStack.clear();
+    _domainCatalogRedoStack.clear();
+    _domainCatalogUndoBatchDepth = 0;
+    _domainCatalogBatchSnapshot = null;
     _adrCatalog = AdrCatalog.empty;
     _runRecurringTasks = const <RunRecurringTask>[];
     _runBacklogRegistry = RequestsBacklogRegistry.defaultForScope(
@@ -815,7 +838,8 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     _useCaseActiveTab.clear();
     _pureJsPreviewCache.clear();
     _sendingUseCaseDomainId = null;
-    _systemsServicesActiveFilter.clear();
+    _systemsServicesActiveFilters.clear();
+    _allDomainsSystemsServicesChat = const <SpecChatMessage>[];
     _sendingSystemsServicesDomainId = null;
     _sendingSystemCapabilitiesKey = null;
     _sendingValueObjectsKey = null;

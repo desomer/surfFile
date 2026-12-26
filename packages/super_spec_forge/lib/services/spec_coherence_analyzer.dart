@@ -14,6 +14,7 @@ import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
 import 'cross_feature_object_analyzer.dart';
 import 'exporters/event_storming_dsl_codec.dart';
+import 'exporters/spec_super_designer_exporter.dart';
 import 'glossary_governance_analyzer.dart';
 
 /// Vérifie la cohérence référentielle et la complétude d'un [SpecForgeProject].
@@ -490,7 +491,9 @@ abstract final class SpecCoherenceAnalyzer {
     }
 
     for (final obj in project.businessObjects) {
-      if (obj.attributes.isEmpty) {
+      final effectiveAttrs =
+          SpecSuperDesignerExporter.resolveEffectiveAttributes(project, obj);
+      if (effectiveAttrs.isEmpty) {
         issues.add(
           SpecCoherenceIssue(
             id: 'coh_obj_no_attrs_${obj.id}',

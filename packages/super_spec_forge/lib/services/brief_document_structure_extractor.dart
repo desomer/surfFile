@@ -58,7 +58,7 @@ abstract final class BriefDocumentStructureExtractor {
     r'(class|enum|interface|mixin|extension|def|function|struct|trait)\s+([A-Za-z_][A-Za-z0-9_]*)',
   );
   static final RegExp _domainCodeRegex = RegExp(
-    r'\b(?:INIT-\d{1,4}|FEAT-\d{1,4}|EXF-\d{1,4}|ENF-\d{1,4}|RG-\d{1,4}|US-\d{1,4}|ADR-\d{1,4}|BC-\d{1,4}|SCR-\d{1,4}|JRN-\d{1,4}|BDD-\d{1,4}|SCN-\d{1,4}|FIX-\d{1,4}|EM-\d{1,4}|E\d{2})\b',
+    r'\b(?:INIT-\d{1,4}|FEAT-\d{1,4}|EXF-\d{1,4}|ENF-\d{1,4}|RG-(?:[A-Z0-9]+-)?\d{1,4}|US-\d{1,4}|ADR-\d{1,4}|BC-\d{1,4}|SCR-\d{1,4}|JRN-\d{1,4}|BDD-\d{1,4}|SCN-\d{1,4}|FIX-\d{1,4}|EM-\d{1,4}|E\d{2})\b',
   );
 
   static const Set<String> _codeExtensions = <String>{

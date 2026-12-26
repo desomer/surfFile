@@ -17,6 +17,7 @@ import '../models/domain_inbound_endpoints.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/usecase_orchestration_spec.dart';
+import '../services/endpoint_usecase_links_resolver.dart';
 import 'spec_app_tools.dart';
 import 'spec_prompt_builder.dart';
 
@@ -129,6 +130,8 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3, 
       "description": "Expose le Use Case UC-001 (GetProductPrice)...",
       "security": "bearerAuth|apiKey|oauth2|basicAuth|public|",
       "tags": ["pricing", "products"],
+      "linkedUseCaseCodes": ["UC-001"],
+      "linkedBusinessRuleCodes": ["RG-001"],
       "version": "0.1.0",
       "deprecated": false,
       "asyncProtocol": "kafka|amqp|mqtt|ws|nats|redis|sqs|sns|googlepubsub|stomp (uniquement pour AsyncAPI)",
@@ -414,6 +417,9 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3, 
   static ({DomainInboundEndpoints document, String summary}) applyPatch(
     DomainInboundEndpoints current,
     Map<String, Object?> patch, {
+    FunctionalDomain? domain,
+    DomainCatalog? catalog,
+    SpecForgeProject? activeProject,
     Set<String> externalTypes = const <String>{},
   }) {
     final rawEndpoints = patch['endpoints'];
@@ -588,6 +594,22 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3, 
         ...existing.responsePropertyMeta,
         ...item.responsePropertyMeta,
       };
+      final resolvedUseCaseIds = item.hasLinkedUseCases
+          ? EndpointUseCaseLinksResolver.resolveUseCaseIds(
+              item.linkedUseCaseRefs,
+              domain: domain,
+              keepUnresolved: domain == null,
+            )
+          : existing.linkedUseCaseIds;
+      final resolvedBusinessRuleIds = item.hasLinkedBusinessRules
+          ? EndpointUseCaseLinksResolver.resolveBusinessRuleIds(
+              item.linkedBusinessRuleRefs,
+              domain: domain,
+              catalog: catalog,
+              activeProject: activeProject,
+              keepUnresolved: domain == null,
+            )
+          : existing.linkedBusinessRuleIds;
 
       final nextDetail = existing.copyWith(
         title: item.title ?? existing.title,
@@ -613,6 +635,8 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3, 
         responsesSource: responsesSource,
         requestPropertyMeta: mergedReqMeta,
         responsePropertyMeta: mergedResMeta,
+        linkedUseCaseIds: resolvedUseCaseIds,
+        linkedBusinessRuleIds: resolvedBusinessRuleIds,
       );
       nextDoc = nextDoc.withDetails(ep.id, nextDetail);
     }
@@ -691,6 +715,10 @@ class _PatchEndpoint {
     this.responsesSource,
     this.requestPropertyMeta = const {},
     this.responsePropertyMeta = const {},
+    this.hasLinkedUseCases = false,
+    this.linkedUseCaseRefs = const <String>[],
+    this.hasLinkedBusinessRules = false,
+    this.linkedBusinessRuleRefs = const <String>[],
   });
 
   final String group;
@@ -712,6 +740,10 @@ class _PatchEndpoint {
   final String? responsesSource;
   final Map<String, EndpointPropertyMeta> requestPropertyMeta;
   final Map<String, EndpointPropertyMeta> responsePropertyMeta;
+  final bool hasLinkedUseCases;
+  final List<String> linkedUseCaseRefs;
+  final bool hasLinkedBusinessRules;
+  final List<String> linkedBusinessRuleRefs;
 
   factory _PatchEndpoint.fromJson(
     Map<String, Object?> raw, {
@@ -787,6 +819,20 @@ class _PatchEndpoint {
               if ('$item'.trim().isNotEmpty) '$item'.trim(),
           ]
         : null;
+    final hasLinkedUseCases =
+        raw.containsKey('linkedUseCaseIds') ||
+        raw.containsKey('linkedUseCaseCodes');
+    final linkedUseCaseRefs = <String>[
+      ..._parseStringRefList(raw['linkedUseCaseIds']),
+      ..._parseStringRefList(raw['linkedUseCaseCodes']),
+    ];
+    final hasLinkedBusinessRules =
+        raw.containsKey('linkedBusinessRuleIds') ||
+        raw.containsKey('linkedBusinessRuleCodes');
+    final linkedBusinessRuleRefs = <String>[
+      ..._parseStringRefList(raw['linkedBusinessRuleIds']),
+      ..._parseStringRefList(raw['linkedBusinessRuleCodes']),
+    ];
 
     return _PatchEndpoint(
       group: '${raw['group'] ?? (isAsync ? 'events' : (isGraphQl ? 'graphql' : 'rest'))}'.trim(),
@@ -820,7 +866,19 @@ class _PatchEndpoint {
       responsesSource: resSource,
       requestPropertyMeta: _parseMetaMap(raw['requestPropertyMeta']),
       responsePropertyMeta: _parseMetaMap(raw['responsePropertyMeta']),
+      hasLinkedUseCases: hasLinkedUseCases,
+      linkedUseCaseRefs: linkedUseCaseRefs,
+      hasLinkedBusinessRules: hasLinkedBusinessRules,
+      linkedBusinessRuleRefs: linkedBusinessRuleRefs,
     );
+  }
+
+  static List<String> _parseStringRefList(Object? raw) {
+    if (raw is! List) return const <String>[];
+    return <String>[
+      for (final item in raw)
+        if (item != null && '$item'.trim().isNotEmpty) '$item'.trim(),
+    ];
   }
 
   static String? _normalizeMultilineYaml(Object? raw) {

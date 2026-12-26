@@ -187,7 +187,7 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
     final contracts = widget.domain.contracts;
     final entry = contracts?.entryById(entryId);
     if (entry == null || contracts == null) return null;
-    return contracts.objectFor(entry);
+    return contracts.effectiveObjectFor(entry);
   }
 
   List<Map<String, Object?>> _buildDomainTreeRows() {

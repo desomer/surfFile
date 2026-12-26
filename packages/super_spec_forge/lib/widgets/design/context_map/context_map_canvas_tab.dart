@@ -1,7 +1,8 @@
 /// Onglet « Context Map » de l'atelier d'urbanisme : graphe interactif Flutter
 /// déplaçable/zoomable (Bounded Contexts colorés Core/Supporting/Generic,
 /// Owner Team, compteurs APIs/Events, flèches courbes annotées des patterns DDD
-/// et dépendances externes) + vue Matrice/Liste CRUD ([ContextMapCanvasTab]).
+/// et dépendances externes) + vues dédiées Relations DDD & Dépendances CRUD
+/// ([ContextMapCanvasTab]).
 library;
 
 import 'dart:math' as math;
@@ -9,17 +10,20 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../../ai/context_map_ai.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
+import '../../../services/context_map_auto_layout.dart';
 import '../../reverse_spec_moderation_badge.dart';
 import '../../spec_forge_prism_scope.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
 import 'context_map_filter_bar.dart';
+import 'context_map_wizard_stepper.dart' show ContextMapFocusToggleButton;
 
-enum _ContextMapViewMode { matrix, canvas }
+enum _ContextMapViewMode { relations, dependencies, canvas }
 
 /// Couleur d'accent pour un niveau de criticité.
 Color criticalityColor(
@@ -40,10 +44,13 @@ class ContextMapCanvasTab extends StatefulWidget {
     required this.onCatalogChanged,
     this.selectedBoundedContextId,
     this.onSelectBoundedContext,
+    this.onOpenInPlan,
     this.filters,
     this.filterDomainId,
     this.filterStrategicType,
     this.searchQuery = '',
+    this.focusedKeys = const <String>{},
+    this.onToggleFocusItem,
     super.key,
   });
 
@@ -59,8 +66,22 @@ class ContextMapCanvasTab extends StatefulWidget {
   /// Callback lors d'une sélection sur le graphe.
   final ValueChanged<String?>? onSelectBoundedContext;
 
+  /// Raccourci vers la vue « Plan » pré-filtrée sur le périmètre courant.
+  final void Function({
+    String? domainId,
+    String? boundedContextId,
+    String? searchQuery,
+  })?
+  onOpenInPlan;
+
   /// Filtres transverses globaux.
   final ContextMapFilterState? filters;
+
+  /// Clés (`focusKey`) des éléments ciblés dans le focus prioritaire IA.
+  final Set<String> focusedKeys;
+
+  /// Callback basculant l'inclusion d'un élément dans le focus prioritaire IA.
+  final ValueChanged<ContextMapFocusItem>? onToggleFocusItem;
 
   /// Filtre domaine optionnel.
   final String? filterDomainId;
@@ -81,9 +102,35 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
   static const double _extNodeWidth = 190;
   static const double _extNodeHeight = 76;
 
-  _ContextMapViewMode _mode = _ContextMapViewMode.matrix;
+  _ContextMapViewMode _mode = _ContextMapViewMode.relations;
   final TransformationController _transformCtrl = TransformationController();
   final Map<String, Offset> _dragOffsets = <String, Offset>{};
+  final Map<String, Offset> _extDragOffsets = <String, Offset>{};
+  ContextMapLayoutResult? _transientLayout;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_mode == _ContextMapViewMode.canvas) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _triggerAutoLayoutOnDisplay(
+          canEdit: SpecForgePrismScope.of(context).canEdit,
+        );
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ContextMapCanvasTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.catalog != oldWidget.catalog &&
+        _mode == _ContextMapViewMode.canvas &&
+        _transientLayout != null &&
+        !SpecForgePrismScope.of(context).canEdit) {
+      _transientLayout = _computeAutoLayoutResult();
+    }
+  }
 
   @override
   void dispose() {
@@ -95,28 +142,28 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
       widget.filters ??
       ContextMapFilterState(
         searchQuery: widget.searchQuery,
-        domainId: widget.filterDomainId,
-        strategicType: widget.filterStrategicType,
+        domainIds:
+            widget.filterDomainId != null && widget.filterDomainId!.isNotEmpty
+            ? <String>{widget.filterDomainId!}
+            : const <String>{},
+        strategicTypes: widget.filterStrategicType != null
+            ? <CapabilityStrategicType>{widget.filterStrategicType!}
+            : const <CapabilityStrategicType>{},
       );
 
   bool _matchesBcScope(BoundedContext bc, ContextMapFilterState f) {
-    if (f.domainId != null &&
-        f.domainId!.isNotEmpty &&
-        bc.domainId != f.domainId) {
+    if (f.domainIds.isNotEmpty && !f.domainIds.contains(bc.domainId)) {
       return false;
     }
-    if (f.boundedContextId != null &&
-        f.boundedContextId!.isNotEmpty &&
-        bc.id != f.boundedContextId) {
+    if (f.boundedContextIds.isNotEmpty &&
+        !f.boundedContextIds.contains(bc.id)) {
       return false;
     }
-    if (f.strategicType != null && bc.strategicType != f.strategicType) {
+    if (f.strategicTypes.isNotEmpty &&
+        !f.strategicTypes.contains(bc.strategicType)) {
       return false;
     }
-    if (f.ownerTeam != null &&
-        f.ownerTeam!.isNotEmpty &&
-        bc.ownerTeam.trim().toLowerCase() !=
-            f.ownerTeam!.trim().toLowerCase()) {
+    if (!f.matchesOwnerTeam(bc.ownerTeam)) {
       return false;
     }
     return true;
@@ -145,13 +192,16 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     final f = _effectiveFilters;
     final q = f.searchQuery.trim().toLowerCase();
     return widget.catalog.contextMapRelations.where((r) {
-      if (f.relationType != null && r.relationType != f.relationType) {
+      if (f.relationTypes.isNotEmpty &&
+          !f.relationTypes.contains(r.relationType)) {
         return false;
       }
-      if (f.dependencyMode != null && r.dependencyMode != f.dependencyMode) {
+      if (f.dependencyModes.isNotEmpty &&
+          !f.dependencyModes.contains(r.dependencyMode)) {
         return false;
       }
-      if (f.criticality != null && r.criticality != f.criticality) {
+      if (f.criticalities.isNotEmpty &&
+          !f.criticalities.contains(r.criticality)) {
         return false;
       }
       if (f.onlyPendingModeration &&
@@ -190,10 +240,11 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     final f = _effectiveFilters;
     final q = f.searchQuery.trim().toLowerCase();
     return widget.catalog.contextDependencies.where((d) {
-      if (f.dependencyMode != null && d.mode != f.dependencyMode) {
+      if (f.dependencyModes.isNotEmpty && !f.dependencyModes.contains(d.mode)) {
         return false;
       }
-      if (f.criticality != null && d.criticality != f.criticality) {
+      if (f.criticalities.isNotEmpty &&
+          !f.criticalities.contains(d.criticality)) {
         return false;
       }
       if (f.onlyPendingModeration &&
@@ -203,11 +254,11 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
           )) {
         return false;
       }
-      if (f.systemKind != null) {
+      if (f.systemKinds.isNotEmpty) {
         final svc = d.targetSystemId != null
             ? widget.catalog.serviceById(d.targetSystemId)
             : null;
-        if (svc == null || svc.kind != f.systemKind) return false;
+        if (svc == null || !f.systemKinds.contains(svc.kind)) return false;
       }
       if (f.hasBoundedContextScopeFilter &&
           !scopedBcIds.contains(d.sourceContextId) &&
@@ -243,6 +294,8 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
   Offset _positionForBc(BoundedContext bc, int index) {
     final live = _dragOffsets[bc.id];
     if (live != null) return live;
+    final transient = _transientLayout?.bcPositions[bc.id];
+    if (transient != null) return transient;
     if (bc.canvasX != null && bc.canvasY != null) {
       return Offset(bc.canvasX!, bc.canvasY!);
     }
@@ -252,62 +305,185 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     return Offset(60 + col * 320.0, 56 + row * 190.0);
   }
 
+  Offset _positionForExt(String extId, int index, double defaultY) {
+    final live = _extDragOffsets[extId];
+    if (live != null) return live;
+    final transient = _transientLayout?.extPositions[extId];
+    if (transient != null) return transient;
+    final svc = widget.catalog.serviceById(extId);
+    if (svc != null && svc.canvasX != null && svc.canvasY != null) {
+      return Offset(svc.canvasX!, svc.canvasY!);
+    }
+    return Offset(60.0 + index * 240.0, defaultY);
+  }
+
+  ContextMapLayoutResult _computeAutoLayoutResult() {
+    final bcs = widget.catalog.boundedContexts;
+    final extIds = <String>{
+      for (final dep in widget.catalog.contextDependencies)
+        if (dep.targetSystemId != null && dep.targetContextId == null)
+          dep.targetSystemId!,
+    }.toList();
+
+    return ContextMapAutoLayout.compute(
+      boundedContexts: bcs,
+      externalSystemIds: extIds,
+      relations: widget.catalog.contextMapRelations,
+      dependencies: widget.catalog.contextDependencies,
+      bcWidth: _nodeWidth,
+      bcHeight: _nodeHeight,
+      extWidth: _extNodeWidth,
+      extHeight: _extNodeHeight,
+    );
+  }
+
+  void _triggerAutoLayoutOnDisplay({required bool canEdit}) {
+    if (widget.catalog.boundedContexts.isEmpty) return;
+    if (canEdit) {
+      _autoLayout();
+    } else {
+      final layout = _computeAutoLayoutResult();
+      setState(() {
+        _dragOffsets.clear();
+        _extDragOffsets.clear();
+        _transientLayout = layout;
+        _transformCtrl.value = Matrix4.identity();
+      });
+    }
+  }
+
   Future<void> _autoLayout() async {
     final bcs = widget.catalog.boundedContexts;
     if (bcs.isEmpty) return;
-    // Regrouper par classification stratégique (Core en haut, Supporting au milieu, Generic en bas)
-    final bands = <CapabilityStrategicType, List<BoundedContext>>{
-      CapabilityStrategicType.core: [],
-      CapabilityStrategicType.supporting: [],
-      CapabilityStrategicType.generic: [],
-    };
-    for (final bc in bcs) {
-      bands[bc.strategicType]!.add(bc);
-    }
-    final positions = <String, Offset>{};
-    var y = 48.0;
-    for (final type in CapabilityStrategicType.values) {
-      final list = bands[type]!;
-      if (list.isEmpty) continue;
-      for (var i = 0; i < list.length; i++) {
-        positions[list[i].id] = Offset(60.0 + i * 320.0, y);
-      }
-      y += 200.0;
-    }
+    final layout = _computeAutoLayoutResult();
+
     _dragOffsets.clear();
+    _extDragOffsets.clear();
+    _transientLayout = layout;
     _transformCtrl.value = Matrix4.identity();
-    await widget.onCatalogChanged(
-      widget.catalog.copyWith(
-        boundedContexts: [
-          for (final bc in bcs)
-            bc.copyWith(
-              canvasX: positions[bc.id]?.dx,
-              canvasY: positions[bc.id]?.dy,
-            ),
-        ],
-        updatedAt: DateTime.now().toUtc(),
-      ),
-    );
+
+    final changed =
+        bcs.any((bc) {
+          final target = layout.bcPositions[bc.id];
+          return target != null &&
+              (bc.canvasX != target.dx || bc.canvasY != target.dy);
+        }) ||
+        widget.catalog.microservices.any((svc) {
+          final target = layout.extPositions[svc.id];
+          if (target != null) {
+            return svc.canvasX != target.dx || svc.canvasY != target.dy;
+          }
+          return svc.canvasX != null || svc.canvasY != null;
+        });
+
+    if (!changed) {
+      if (mounted) {
+        setState(() => _transientLayout = null);
+      }
+      return;
+    }
+
+    try {
+      await widget.onCatalogChanged(
+        widget.catalog.copyWith(
+          boundedContexts: [
+            for (final bc in bcs)
+              bc.copyWith(
+                canvasX: layout.bcPositions[bc.id]?.dx,
+                canvasY: layout.bcPositions[bc.id]?.dy,
+              ),
+          ],
+          microservices: [
+            for (final svc in widget.catalog.microservices)
+              if (layout.extPositions.containsKey(svc.id))
+                svc.copyWith(
+                  canvasX: layout.extPositions[svc.id]!.dx,
+                  canvasY: layout.extPositions[svc.id]!.dy,
+                )
+              else if (svc.canvasX != null || svc.canvasY != null)
+                svc.copyWith(clearCanvasPosition: true)
+              else
+                svc,
+          ],
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      );
+    } finally {
+      if (_transientLayout == layout) {
+        if (mounted) {
+          setState(() => _transientLayout = null);
+        } else {
+          _transientLayout = null;
+        }
+      }
+    }
   }
 
   Future<void> _commitDragPosition(BoundedContext bc, Offset pos) async {
     final clamped = Offset(
-      pos.dx.clamp(16.0, 2400.0),
-      pos.dy.clamp(16.0, 1800.0),
+      pos.dx.clamp(16.0, 10000.0),
+      pos.dy.clamp(16.0, 6000.0),
     );
-    _dragOffsets.remove(bc.id);
-    await widget.onCatalogChanged(
-      widget.catalog.copyWith(
-        boundedContexts: [
-          for (final item in widget.catalog.boundedContexts)
-            if (item.id == bc.id)
-              item.copyWith(canvasX: clamped.dx, canvasY: clamped.dy)
-            else
-              item,
-        ],
-        updatedAt: DateTime.now().toUtc(),
-      ),
+    try {
+      await widget.onCatalogChanged(
+        widget.catalog.copyWith(
+          boundedContexts: [
+            for (final item in widget.catalog.boundedContexts)
+              if (item.id == bc.id)
+                item.copyWith(canvasX: clamped.dx, canvasY: clamped.dy)
+              else
+                item,
+          ],
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      );
+    } finally {
+      if (_dragOffsets[bc.id] == pos) {
+        if (mounted) {
+          setState(() => _dragOffsets.remove(bc.id));
+        } else {
+          _dragOffsets.remove(bc.id);
+        }
+      }
+    }
+  }
+
+  Future<void> _commitExtDragPosition(String extId, Offset pos) async {
+    final clamped = Offset(
+      pos.dx.clamp(16.0, 10000.0),
+      pos.dy.clamp(16.0, 6000.0),
     );
+    final hasSvc = widget.catalog.microservices.any((m) => m.id == extId);
+    if (!hasSvc) {
+      if (mounted) {
+        setState(() => _extDragOffsets[extId] = clamped);
+      } else {
+        _extDragOffsets[extId] = clamped;
+      }
+      return;
+    }
+    try {
+      await widget.onCatalogChanged(
+        widget.catalog.copyWith(
+          microservices: [
+            for (final item in widget.catalog.microservices)
+              if (item.id == extId)
+                item.copyWith(canvasX: clamped.dx, canvasY: clamped.dy)
+              else
+                item,
+          ],
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      );
+    } finally {
+      if (_extDragOffsets[extId] == pos) {
+        if (mounted) {
+          setState(() => _extDragOffsets.remove(extId));
+        } else {
+          _extDragOffsets.remove(extId);
+        }
+      }
+    }
   }
 
   Future<void> _editRelation({ContextMapRelation? existing}) async {
@@ -423,7 +599,14 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
           descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
           notionId: ContextMapWizardNotions.contextMapDependencies,
         );
+    final activeMode =
+        (!showDependencies && _mode == _ContextMapViewMode.dependencies)
+        ? _ContextMapViewMode.relations
+        : _mode;
     final bcs = _filteredBcs;
+    final scopedIds = _scopedBcs.map((b) => b.id).toSet();
+    final rels = _filteredRelations(scopedIds);
+    final deps = _filteredDependencies(scopedIds);
 
     return Column(
       key: const ValueKey('context-map-canvas-tab'),
@@ -439,26 +622,70 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
             children: [
               SegmentedButton<_ContextMapViewMode>(
                 key: const ValueKey('context-map-mode-toggle'),
-                segments: const [
+                segments: [
                   ButtonSegment(
-                    value: _ContextMapViewMode.matrix,
-                    icon: Icon(Icons.table_rows_outlined, size: 16),
-                    label: Text('Relations & Dépendances'),
+                    value: _ContextMapViewMode.relations,
+                    icon: const Icon(Icons.table_rows_outlined, size: 16),
+                    label: Text(
+                      'Relations DDD (${rels.length})',
+                      key: const ValueKey('context-map-mode-relations-label'),
+                    ),
                   ),
-                  ButtonSegment(
+                  if (showDependencies)
+                    ButtonSegment(
+                      value: _ContextMapViewMode.dependencies,
+                      icon: const Icon(Icons.link_rounded, size: 16),
+                      label: Text(
+                        'Dépendances (${deps.length})',
+                        key: const ValueKey(
+                          'context-map-mode-dependencies-label',
+                        ),
+                      ),
+                    ),
+                  const ButtonSegment(
                     value: _ContextMapViewMode.canvas,
                     icon: Icon(Icons.hub_outlined, size: 16),
-                    label: Text('Graphe interactif'),
+                    label: Text(
+                      'Graphe interactif',
+                      key: ValueKey('context-map-mode-canvas-label'),
+                    ),
                   ),
                 ],
-                selected: {_mode},
-                onSelectionChanged: (s) => setState(() => _mode = s.first),
+                selected: {activeMode},
+                onSelectionChanged: (s) {
+                  final nextMode = s.first;
+                  if (nextMode == _mode) return;
+                  setState(() {
+                    _mode = nextMode;
+                    if (nextMode != _ContextMapViewMode.canvas) {
+                      _transientLayout = null;
+                    }
+                  });
+                  if (nextMode == _ContextMapViewMode.canvas) {
+                    _triggerAutoLayoutOnDisplay(canEdit: canEdit);
+                  }
+                },
               ),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  if (_mode == _ContextMapViewMode.canvas) ...[
+                  if (widget.onOpenInPlan != null)
+                    OutlinedButton.icon(
+                      key: const ValueKey('context-map-open-plan-btn'),
+                      onPressed: () {
+                        final f = _effectiveFilters;
+                        widget.onOpenInPlan!(
+                          domainId: f.singleDomainId,
+                          boundedContextId:
+                              widget.selectedBoundedContextId ??
+                              f.singleBoundedContextId,
+                        );
+                      },
+                      icon: const Icon(Icons.layers_outlined, size: 16),
+                      label: const Text('Explorer dans le Plan SI'),
+                    ),
+                  if (activeMode == _ContextMapViewMode.canvas) ...[
                     if (canEdit)
                       OutlinedButton.icon(
                         key: const ValueKey('context-map-auto-layout-btn'),
@@ -480,19 +707,33 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                     ),
                   ],
                   if (canEdit && showDependencies)
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('context-map-add-dependency-btn'),
-                      onPressed: () => _editDependency(),
-                      icon: const Icon(Icons.link_rounded, size: 16),
-                      label: const Text('Dépendance'),
-                    ),
+                    activeMode == _ContextMapViewMode.dependencies
+                        ? FilledButton.icon(
+                            key: const ValueKey('context-map-add-dependency-btn'),
+                            onPressed: () => _editDependency(),
+                            icon: const Icon(Icons.link_rounded, size: 16),
+                            label: const Text('Dépendance'),
+                          )
+                        : FilledButton.tonalIcon(
+                            key: const ValueKey('context-map-add-dependency-btn'),
+                            onPressed: () => _editDependency(),
+                            icon: const Icon(Icons.link_rounded, size: 16),
+                            label: const Text('Dépendance'),
+                          ),
                   if (canEdit)
-                    FilledButton.icon(
-                      key: const ValueKey('context-map-add-relation-btn'),
-                      onPressed: () => _editRelation(),
-                      icon: const Icon(Icons.add_rounded, size: 17),
-                      label: const Text('Relation DDD'),
-                    ),
+                    activeMode == _ContextMapViewMode.dependencies
+                        ? FilledButton.tonalIcon(
+                            key: const ValueKey('context-map-add-relation-btn'),
+                            onPressed: () => _editRelation(),
+                            icon: const Icon(Icons.add_rounded, size: 17),
+                            label: const Text('Relation DDD'),
+                          )
+                        : FilledButton.icon(
+                            key: const ValueKey('context-map-add-relation-btn'),
+                            onPressed: () => _editRelation(),
+                            icon: const Icon(Icons.add_rounded, size: 17),
+                            label: const Text('Relation DDD'),
+                          ),
                 ],
               ),
             ],
@@ -500,9 +741,23 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
         ),
         const Divider(height: 1),
         Expanded(
-          child: _mode == _ContextMapViewMode.canvas
-              ? _buildInteractiveCanvas(context, bcs, colors)
-              : _buildMatrixView(context, bcs, colors),
+          child: switch (activeMode) {
+            _ContextMapViewMode.canvas => _buildInteractiveCanvas(
+              context,
+              bcs,
+              colors,
+            ),
+            _ContextMapViewMode.dependencies => _buildDependenciesView(
+              context,
+              colors,
+              deps,
+            ),
+            _ContextMapViewMode.relations => _buildRelationsView(
+              context,
+              colors,
+              rels,
+            ),
+          },
         ),
       ],
     );
@@ -520,16 +775,16 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     final deps = _filteredDependencies(scopedIds);
 
     final hasEdgeFilter =
-        f.relationType != null ||
-        f.dependencyMode != null ||
-        f.criticality != null ||
-        f.systemKind != null;
+        f.relationTypes.isNotEmpty ||
+        f.dependencyModes.isNotEmpty ||
+        f.criticalities.isNotEmpty ||
+        f.systemKinds.isNotEmpty;
 
-    // Inclut les voisins reliés au BC focalisé et filtre par arêtes actives si demandé
+    // Inclut les voisins reliés aux BC focalisés et filtre par arêtes actives si demandé
     final List<BoundedContext> canvasBcs;
-    if (f.boundedContextId != null && f.boundedContextId!.isNotEmpty) {
+    if (f.boundedContextIds.isNotEmpty) {
       final neighborIds = <String>{
-        f.boundedContextId!,
+        ...f.boundedContextIds,
         for (final r in rels) ...[r.upstreamContextId, r.downstreamContextId],
         for (final d in deps) ...[
           d.sourceContextId,
@@ -599,9 +854,10 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
       160,
       (m, p) => math.max(m, p.dy + _nodeHeight),
     );
+    final defaultExtY = maxBcY + 90.0;
     final extPositions = <String, Offset>{
       for (var i = 0; i < extIds.length; i++)
-        extIds[i]: Offset(60.0 + i * 240.0, maxBcY + 90.0),
+        extIds[i]: _positionForExt(extIds[i], i, defaultExtY),
     };
 
     final canvasWidth = math.max(
@@ -619,13 +875,20 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
       ].fold<double>(680.0, math.max),
     );
 
-    final edges = <_CanvasEdge>[];
+    final rawEdges = <({String pairKey, _CanvasEdge edge})>[];
+    String pairKeyFor(String a, String b) =>
+        a.compareTo(b) <= 0 ? '$a|$b' : '$b|$a';
+
     for (final rel in rels) {
       final from = bcPositions[rel.upstreamContextId];
       final to = bcPositions[rel.downstreamContextId];
       if (from == null || to == null) continue;
-      edges.add(
-        _CanvasEdge(
+      rawEdges.add((
+        pairKey: pairKeyFor(
+          'bc:${rel.upstreamContextId}',
+          'bc:${rel.downstreamContextId}',
+        ),
+        edge: _CanvasEdge(
           start: Offset(from.dx + _nodeWidth / 2, from.dy + _nodeHeight / 2),
           end: Offset(to.dx + _nodeWidth / 2, to.dy + _nodeHeight / 2),
           label:
@@ -634,24 +897,28 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
           isDashed: rel.dependencyMode == ContextDependencyMode.asyncEvent,
           isSymmetric: rel.relationType.isSymmetric,
         ),
-      );
+      ));
     }
     for (final dep in deps) {
       final from = bcPositions[dep.sourceContextId];
       if (from == null) continue;
       Offset? to;
+      String? targetKey;
       if (dep.targetContextId != null &&
           bcPositions.containsKey(dep.targetContextId)) {
         final p = bcPositions[dep.targetContextId]!;
         to = Offset(p.dx + _nodeWidth / 2, p.dy + _nodeHeight / 2);
+        targetKey = 'bc:${dep.targetContextId!}';
       } else if (dep.targetSystemId != null &&
           extPositions.containsKey(dep.targetSystemId)) {
         final p = extPositions[dep.targetSystemId]!;
         to = Offset(p.dx + _extNodeWidth / 2, p.dy + _extNodeHeight / 2);
+        targetKey = 'ext:${dep.targetSystemId!}';
       }
-      if (to == null) continue;
-      edges.add(
-        _CanvasEdge(
+      if (to == null || targetKey == null) continue;
+      rawEdges.add((
+        pairKey: pairKeyFor('bc:${dep.sourceContextId}', targetKey),
+        edge: _CanvasEdge(
           start: Offset(from.dx + _nodeWidth / 2, from.dy + _nodeHeight / 2),
           end: to,
           label: dep.contractOrEvent.isNotEmpty
@@ -661,8 +928,27 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
           isDashed: dep.mode == ContextDependencyMode.asyncEvent,
           isSymmetric: false,
         ),
-      );
+      ));
     }
+
+    // Sépare visuellement les arêtes parallèles partageant les mêmes extrémités
+    final pairTotals = <String, int>{};
+    for (final item in rawEdges) {
+      pairTotals[item.pairKey] = (pairTotals[item.pairKey] ?? 0) + 1;
+    }
+    final pairSeen = <String, int>{};
+    final edges = <_CanvasEdge>[
+      for (final item in rawEdges)
+        () {
+          final total = pairTotals[item.pairKey]!;
+          final index = pairSeen[item.pairKey] ?? 0;
+          pairSeen[item.pairKey] = index + 1;
+          final spread = total <= 1
+              ? 0.0
+              : (index - (total - 1) / 2.0) * 34.0;
+          return item.edge.withParallelOffset(spread);
+        }(),
+    ];
 
     return Stack(
       children: [
@@ -777,128 +1063,149 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
       bc.id,
     );
     final bcModStyle = moderationCardDecoration(bcMod, colors);
+    final isDragging = _dragOffsets.containsKey(bc.id);
     return Positioned(
       left: pos.dx,
       top: pos.dy,
       width: _nodeWidth,
       height: _nodeHeight,
-      child: GestureDetector(
-        onTap: () => widget.onSelectBoundedContext?.call(bc.id),
-        onPanUpdate: canEdit
-            ? (details) {
-                final current = _dragOffsets[bc.id] ?? pos;
-                setState(() {
-                  _dragOffsets[bc.id] = current + details.delta;
-                });
-              }
-            : null,
-        onPanEnd: canEdit
-            ? (_) {
-                final finalPos = _dragOffsets[bc.id];
-                if (finalPos != null) {
-                  _commitDragPosition(bc, finalPos);
+      child: MouseRegion(
+        cursor: canEdit
+            ? (isDragging
+                  ? SystemMouseCursors.grabbing
+                  : SystemMouseCursors.grab)
+            : SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () => widget.onSelectBoundedContext?.call(bc.id),
+          onPanUpdate: canEdit
+              ? (details) {
+                  final current = _dragOffsets[bc.id] ?? pos;
+                  setState(() {
+                    _dragOffsets[bc.id] = Offset(
+                      (current.dx + details.delta.dx).clamp(16.0, 10000.0),
+                      (current.dy + details.delta.dy).clamp(16.0, 6000.0),
+                    );
+                  });
                 }
-              }
-            : null,
-        child: Material(
-          key: ValueKey('context-map-node-${bc.id}'),
-          elevation: selected ? 4 : 1,
-          color: bcModStyle.cardBg ?? colors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: selected
-                  ? accent
-                  : (bcModStyle.cardBorder ?? accent.withValues(alpha: 0.65)),
-              width: selected ? 2.5 : (bcModStyle.cardBorder != null ? 2.0 : 1.5),
+              : null,
+          onPanEnd: canEdit
+              ? (_) {
+                  final finalPos = _dragOffsets[bc.id];
+                  if (finalPos != null) {
+                    _commitDragPosition(bc, finalPos);
+                  }
+                }
+              : null,
+          onPanCancel: canEdit
+              ? () {
+                  final finalPos = _dragOffsets[bc.id];
+                  if (finalPos != null) {
+                    _commitDragPosition(bc, finalPos);
+                  }
+                }
+              : null,
+          child: Material(
+            key: ValueKey('context-map-node-${bc.id}'),
+            elevation: selected || isDragging ? 4 : 1,
+            color: bcModStyle.cardBg ?? colors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: selected
+                    ? accent
+                    : (bcModStyle.cardBorder ?? accent.withValues(alpha: 0.65)),
+                width: selected
+                    ? 2.5
+                    : (bcModStyle.cardBorder != null ? 2.0 : 1.5),
+              ),
             ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        bc.strategicType.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: accent,
-                          fontWeight: FontWeight.w700,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    if (showTechCodes)
-                      Expanded(
-                        child: Tooltip(
-                          message: bc.code,
-                          child: Text(
-                            bc.code,
-                            textAlign: TextAlign.end,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          bc.strategicType.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: accent,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                  ],
-                ),
-                Text(
-                  bc.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.groups_outlined,
-                      size: 13,
-                      color: colors.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        bc.ownerTeam.isEmpty ? 'Sans équipe' : bc.ownerTeam,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onSurfaceVariant,
+                      const SizedBox(width: 6),
+                      if (showTechCodes)
+                        Expanded(
+                          child: Tooltip(
+                            message: bc.code,
+                            child: Text(
+                              bc.code,
+                              textAlign: TextAlign.end,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (!isLight)
+                    ],
+                  ),
                   Text(
-                    isExpert
-                        ? '${bc.exposedApis.length} API · ${bc.publishedEvents.length} Ev. · (${pos.dx.round()},${pos.dy.round()})'
-                        : '${bc.exposedApis.length} API · ${bc.publishedEvents.length} Event(s) · ${bc.systemIds.length} App.',
+                    bc.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w600,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-              ],
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.groups_outlined,
+                        size: 13,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          bc.ownerTeam.isEmpty ? 'Sans équipe' : bc.ownerTeam,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (!isLight)
+                    Text(
+                      isExpert
+                          ? '${bc.exposedApis.length} API · ${bc.publishedEvents.length} Ev. · (${pos.dx.round()},${pos.dy.round()})'
+                          : '${bc.exposedApis.length} API · ${bc.publishedEvents.length} Event(s) · ${bc.systemIds.length} App.',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -913,181 +1220,308 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     ColorScheme colors,
   ) {
     final theme = Theme.of(context);
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
     final svc = widget.catalog.serviceById(extId);
+    final isDragging = _extDragOffsets.containsKey(extId);
     return Positioned(
       left: pos.dx,
       top: pos.dy,
       width: _extNodeWidth,
       height: _extNodeHeight,
-      child: Material(
-        elevation: 1,
-        color: colors.errorContainer.withValues(alpha: 0.35),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: colors.error.withValues(alpha: 0.6)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                svc?.kind.shortLabel ?? 'Système externe',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.error,
-                  fontWeight: FontWeight.w700,
-                ),
+      child: MouseRegion(
+        cursor: canEdit
+            ? (isDragging
+                  ? SystemMouseCursors.grabbing
+                  : SystemMouseCursors.grab)
+            : SystemMouseCursors.basic,
+        child: GestureDetector(
+          onPanUpdate: canEdit
+              ? (details) {
+                  final current = _extDragOffsets[extId] ?? pos;
+                  setState(() {
+                    _extDragOffsets[extId] = Offset(
+                      (current.dx + details.delta.dx).clamp(16.0, 10000.0),
+                      (current.dy + details.delta.dy).clamp(16.0, 6000.0),
+                    );
+                  });
+                }
+              : null,
+          onPanEnd: canEdit
+              ? (_) {
+                  final finalPos = _extDragOffsets[extId];
+                  if (finalPos != null) {
+                    _commitExtDragPosition(extId, finalPos);
+                  }
+                }
+              : null,
+          onPanCancel: canEdit
+              ? () {
+                  final finalPos = _extDragOffsets[extId];
+                  if (finalPos != null) {
+                    _commitExtDragPosition(extId, finalPos);
+                  }
+                }
+              : null,
+          child: Material(
+            key: ValueKey('context-map-ext-node-$extId'),
+            elevation: isDragging ? 4 : 1,
+            color: colors.errorContainer.withValues(alpha: 0.35),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(
+                color: colors.error.withValues(alpha: isDragging ? 0.95 : 0.6),
+                width: isDragging ? 2.0 : 1.0,
               ),
-              Text(
-                svc?.name ?? extId,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    svc?.kind.shortLabel ?? 'Système externe',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    svc?.name ?? extId,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildMatrixView(
+  Widget _buildRelationsView(
     BuildContext context,
-    List<BoundedContext> bcs,
     ColorScheme colors,
+    List<ContextMapRelation> rels,
   ) {
     final theme = Theme.of(context);
     final prism = SpecForgePrismScope.of(context);
-    final showDependencies =
-        prism.infoLevel.isExpert ||
-        SpecForgePageVisibilityScope.isNotionVisible(
-          context,
-          descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
-          notionId: ContextMapWizardNotions.contextMapDependencies,
-        );
-    final scopedIds = _scopedBcs.map((b) => b.id).toSet();
-    final rels = _filteredRelations(scopedIds);
-    final deps = _filteredDependencies(scopedIds);
+    final trailingWidth =
+        (widget.onToggleFocusItem != null ? 32.0 : 0.0) +
+        (prism.isArchitectExpert ? 0.0 : 32.0) +
+        (prism.canEdit ? 72.0 : 0.0);
 
-    return SingleChildScrollView(
-      key: const ValueKey('context-map-matrix-view'),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 20,
-        children: [
-          Text(
-            'Relations DDD (${rels.length})',
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          if (rels.isEmpty)
-            Text(
-              prism.canEdit
-                  ? 'Aucune relation DDD déclarée. Cliquez sur « + Relation DDD » pour modéliser OHS/PL, ACL, Customer-Supplier, Shared Kernel…'
-                  : 'Aucune relation DDD déclarée.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 680;
+        return SingleChildScrollView(
+          key: const ValueKey('context-map-matrix-view'),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    'Relations DDD (${rels.length})',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
-            )
-          else
-            Column(
-              spacing: 8,
-              children: [
-                for (final rel in rels)
-                  PrismCardExpertScope(
-                    toggleKey: ValueKey('prism-card-expert-rel-${rel.id}'),
-                    builder: (cardCtx, expertToggle, isLocalExpert) {
-                      final cardPrism = SpecForgePrismScope.of(cardCtx);
-                      final cardIsLight = cardPrism.infoLevel.isLight;
-                      final cardIsExpert = cardPrism.infoLevel.isExpert;
-                      final cardCanEdit = cardPrism.canEdit;
-                      final subtitleText = cardIsLight
-                          ? '${rel.relationType.label} · ${rel.dependencyMode.shortLabel}'
-                          : [
-                              if (cardIsExpert) 'id: ${rel.id}',
-                              rel.relationType.label,
-                              rel.dependencyMode.label,
-                              'Criticité : ${rel.criticality.label}',
-                              if (rel.protocol.isNotEmpty) rel.protocol,
-                              if (rel.consumedApis.isNotEmpty)
-                                'APIs : ${rel.consumedApis.join(', ')}',
-                              if (rel.consumedEvents.isNotEmpty)
-                                'Events : ${rel.consumedEvents.join(', ')}',
-                              if (rel.description.isNotEmpty) rel.description,
-                            ].join(' · ');
+              if (rels.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    prism.canEdit
+                        ? 'Aucune relation DDD déclarée. Cliquez sur « + Relation DDD » pour modéliser OHS/PL, ACL, Customer-Supplier, Shared Kernel…'
+                        : 'Aucune relation DDD déclarée.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else ...[
+                if (isWide)
+                  _ContextMapLinkColumnHeader(
+                    badgeLabel: 'PATTERN',
+                    badgeWidth: 110,
+                    sourceLabel: 'SOURCE · UPSTREAM',
+                    targetLabel: 'DESTINATION · DOWNSTREAM',
+                    sourceAccent: colors.primary,
+                    targetAccent: colors.tertiary,
+                    trailingWidth: trailingWidth,
+                  ),
+                Column(
+                  spacing: 10,
+                  children: [
+                    for (final rel in rels)
+                      PrismCardExpertScope(
+                        toggleKey: ValueKey('prism-card-expert-rel-${rel.id}'),
+                        builder: (cardCtx, expertToggle, isLocalExpert) {
+                          final cardPrism = SpecForgePrismScope.of(cardCtx);
+                          final cardIsLight = cardPrism.infoLevel.isLight;
+                          final cardIsExpert = cardPrism.infoLevel.isExpert;
+                          final cardCanEdit = cardPrism.canEdit;
 
-                      final upstreamName =
-                          widget.catalog
-                              .boundedContextById(rel.upstreamContextId)
-                              ?.name ??
-                          rel.upstreamContextId;
-                      final downstreamName =
-                          widget.catalog
-                              .boundedContextById(rel.downstreamContextId)
-                              ?.name ??
-                          rel.downstreamContextId;
-
-                      final relMod = widget.catalog.reverseSpecModeration
-                          .entryFor(
-                            ReverseSpecArtifactKind.contextMapRelation,
-                            rel.id,
+                          final upstreamBc = widget.catalog.boundedContextById(
+                            rel.upstreamContextId,
                           );
-                      final relModStyle = moderationCardDecoration(
-                        relMod,
-                        colors,
-                      );
+                          final downstreamBc = widget.catalog
+                              .boundedContextById(rel.downstreamContextId);
+                          final upstreamName =
+                              upstreamBc?.name ?? rel.upstreamContextId;
+                          final downstreamName =
+                              downstreamBc?.name ?? rel.downstreamContextId;
+                          final isSymmetric = rel.relationType.isSymmetric;
 
-                      return Card(
-                        key: ValueKey('ddd-relation-${rel.id}'),
-                        elevation: 0,
-                        margin: EdgeInsets.zero,
-                        color: relModStyle.cardBg,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          side: BorderSide(
-                            color:
-                                relModStyle.cardBorder ?? colors.outlineVariant,
-                            width: relModStyle.borderWidth,
-                          ),
-                        ),
-                        child: ListTile(
-                          leading: Tooltip(
-                            key: ValueKey('ddd-relation-badge-tooltip-${rel.id}'),
-                            waitDuration: const Duration(milliseconds: 250),
-                            constraints: const BoxConstraints(maxWidth: 440),
-                            message: _relationBadgeTooltip(
-                              rel,
-                              upstreamName: upstreamName,
-                              downstreamName: downstreamName,
-                            ),
-                            child: Chip(
-                              visualDensity: VisualDensity.compact,
-                              label: Text(
-                                rel.relationType.shortCode,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
+                          final relMod = widget.catalog.reverseSpecModeration
+                              .entryFor(
+                                ReverseSpecArtifactKind.contextMapRelation,
+                                rel.id,
+                              );
+                          final relModStyle = moderationCardDecoration(
+                            relMod,
+                            colors,
+                          );
+
+                          final extraDetails = cardIsLight
+                              ? const <String>[]
+                              : <String>[
+                                  if (cardIsExpert) 'id: ${rel.id}',
+                                  'Criticité : ${rel.criticality.label}',
+                                  if (rel.protocol.isNotEmpty) rel.protocol,
+                                  if (rel.consumedApis.isNotEmpty)
+                                    'APIs : ${rel.consumedApis.join(', ')}',
+                                  if (rel.consumedEvents.isNotEmpty)
+                                    'Events : ${rel.consumedEvents.join(', ')}',
+                                  if (rel.description.isNotEmpty)
+                                    rel.description,
+                                ];
+
+                          final relFocusItem = ContextMapFocusItem(
+                            kind: ContextMapFocusKind.relation,
+                            id: rel.id,
+                            label: '$upstreamName → $downstreamName',
+                            subtitle: rel.relationType.shortCode,
+                          );
+                          final isRelFocused = widget.focusedKeys.contains(
+                            relFocusItem.focusKey,
+                          );
+
+                          return _ContextMapLinkCard(
+                            cardKey: ValueKey('ddd-relation-${rel.id}'),
+                            isWide: isWide,
+                            badgeWidth: 110,
+                            trailingWidth: trailingWidth,
+                            isFocused: isRelFocused,
+                            onTap: widget.onToggleFocusItem == null
+                                ? null
+                                : () => widget.onToggleFocusItem!(relFocusItem),
+                            cardBg: relModStyle.cardBg,
+                            cardBorder: relModStyle.cardBorder,
+                            borderWidth: relModStyle.borderWidth,
+                            badgeWidget: Tooltip(
+                              key: ValueKey(
+                                'ddd-relation-badge-tooltip-${rel.id}',
+                              ),
+                              waitDuration: const Duration(milliseconds: 250),
+                              constraints: const BoxConstraints(maxWidth: 440),
+                              message: _relationBadgeTooltip(
+                                rel,
+                                upstreamName: upstreamName,
+                                downstreamName: downstreamName,
+                              ),
+                              child: _LinkPatternBadge(
+                                label: rel.relationType.shortCode,
+                                accent: _relationTypeBadgeAccent(
+                                  rel.relationType,
+                                  colors,
                                 ),
                               ),
                             ),
-                          ),
-                          title: Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
+                            sourceTileKey: ValueKey(
+                              'ddd-relation-source-${rel.id}',
+                            ),
+                            targetTileKey: ValueKey(
+                              'ddd-relation-target-${rel.id}',
+                            ),
+                            sourceRoleLabel: isSymmetric ? 'PAIR' : 'U',
+                            targetRoleLabel: isSymmetric ? 'PAIR' : 'D',
+                            sourceName: upstreamName,
+                            targetName: downstreamName,
+                            sourceTooltip: _endpointTooltip(
+                              role: isSymmetric
+                                  ? 'Contexte pair'
+                                  : 'Source (Upstream / fournisseur)',
+                              name: upstreamName,
+                              bc: upstreamBc,
+                            ),
+                            targetTooltip: _endpointTooltip(
+                              role: isSymmetric
+                                  ? 'Contexte pair'
+                                  : 'Destination (Downstream / consommateur)',
+                              name: downstreamName,
+                              bc: downstreamBc,
+                            ),
+                            sourceAccent: colors.primary,
+                            targetAccent: isSymmetric
+                                ? colors.secondary
+                                : colors.tertiary,
+                            sourceStrategicDotColor: upstreamBc != null
+                                ? strategicTypeColor(
+                                    upstreamBc.strategicType,
+                                    colors,
+                                  )
+                                : null,
+                            targetStrategicDotColor: downstreamBc != null
+                                ? strategicTypeColor(
+                                    downstreamBc.strategicType,
+                                    colors,
+                                  )
+                                : null,
+                            isSymmetric: isSymmetric,
+                            isAsync:
+                                rel.dependencyMode ==
+                                ContextDependencyMode.asyncEvent,
+                            metadataChildren: [
                               Text(
-                                '$upstreamName '
-                                '${rel.relationType.isSymmetric ? '↔' : '→'} '
-                                '$downstreamName',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
+                                rel.relationType.label,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
+                              _LinkMetaPill(
+                                label: cardIsLight
+                                    ? rel.dependencyMode.shortLabel
+                                    : rel.dependencyMode.label,
+                                icon:
+                                    rel.dependencyMode ==
+                                        ContextDependencyMode.asyncEvent
+                                    ? Icons.waves_rounded
+                                    : Icons.bolt_rounded,
+                                accent:
+                                    rel.dependencyMode ==
+                                        ContextDependencyMode.asyncEvent
+                                    ? colors.tertiary
+                                    : colors.primary,
+                              ),
+                              if (extraDetails.isNotEmpty)
+                                Text(
+                                  extraDetails.join(' · '),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
                               if (relMod != null)
                                 ReverseSpecModerationBadge(
                                   entry: relMod,
@@ -1114,118 +1548,234 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                                       : null,
                                 ),
                             ],
-                          ),
-                          subtitle: Text(subtitleText),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
+                            trailingActions: [
+                              if (widget.onToggleFocusItem != null)
+                                () {
+                                  final upLabel =
+                                      widget.catalog
+                                          .boundedContextById(
+                                            rel.upstreamContextId,
+                                          )
+                                          ?.name ??
+                                      rel.upstreamContextId;
+                                  final downLabel =
+                                      widget.catalog
+                                          .boundedContextById(
+                                            rel.downstreamContextId,
+                                          )
+                                          ?.name ??
+                                      rel.downstreamContextId;
+                                  final item = ContextMapFocusItem(
+                                    kind: ContextMapFocusKind.relation,
+                                    id: rel.id,
+                                    label: '$upLabel → $downLabel',
+                                    subtitle: rel.relationType.shortCode,
+                                  );
+                                  return ContextMapFocusToggleButton(
+                                    item: item,
+                                    isFocused: widget.focusedKeys.contains(
+                                      item.focusKey,
+                                    ),
+                                    onToggle: () =>
+                                        widget.onToggleFocusItem!(item),
+                                  );
+                                }(),
                               expertToggle,
                               if (cardCanEdit) ...[
                                 IconButton(
+                                  tooltip: 'Modifier la relation',
+                                  visualDensity: VisualDensity.compact,
+                                  style: IconButton.styleFrom(
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 32,
+                                    minHeight: 32,
+                                  ),
+                                  padding: const EdgeInsets.all(6),
                                   icon: const Icon(
                                     Icons.edit_outlined,
-                                    size: 18,
+                                    size: 17,
                                   ),
                                   onPressed: () =>
                                       _editRelation(existing: rel),
                                 ),
                                 IconButton(
+                                  tooltip: 'Supprimer la relation',
+                                  visualDensity: VisualDensity.compact,
+                                  style: IconButton.styleFrom(
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 32,
+                                    minHeight: 32,
+                                  ),
+                                  padding: const EdgeInsets.all(6),
                                   icon: const Icon(
                                     Icons.delete_outline,
-                                    size: 18,
+                                    size: 17,
                                   ),
                                   onPressed: () => _deleteRelation(rel),
                                 ),
                               ],
                             ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-              ],
-            ),
-          if (showDependencies) ...[
-            const Divider(),
-            Text(
-              'Dépendances techniques & externes (${deps.length})',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (deps.isEmpty)
-              Text(
-                'Aucune dépendance technique déclarée.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
+                          );
+                        },
+                      ),
+                  ],
                 ),
-              )
-            else
-              Column(
-                spacing: 8,
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildDependenciesView(
+    BuildContext context,
+    ColorScheme colors,
+    List<ContextDependency> deps,
+  ) {
+    final theme = Theme.of(context);
+    final prism = SpecForgePrismScope.of(context);
+    final trailingWidth =
+        (widget.onToggleFocusItem != null ? 32.0 : 0.0) +
+        (prism.isArchitectExpert ? 0.0 : 32.0) +
+        (prism.canEdit ? 72.0 : 0.0);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 680;
+        return SingleChildScrollView(
+          key: const ValueKey('context-map-dependencies-view'),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Row(
                 children: [
-                  for (final dep in deps)
-                    PrismCardExpertScope(
-                      toggleKey: ValueKey('prism-card-expert-dep-${dep.id}'),
-                      builder: (cardCtx, expertToggle, isLocalExpert) {
-                        final cardPrism = SpecForgePrismScope.of(cardCtx);
-                        final cardIsLight = cardPrism.infoLevel.isLight;
-                        final cardIsExpert = cardPrism.infoLevel.isExpert;
-                        final cardCanEdit = cardPrism.canEdit;
-                        final subtitleText = cardIsLight
-                            ? 'Criticité : ${dep.criticality.label}'
-                            : [
-                                if (cardIsExpert) 'id: ${dep.id}',
-                                'Criticité : ${dep.criticality.label}',
-                                if (dep.protocol.isNotEmpty) dep.protocol,
-                                if (dep.contractOrEvent.isNotEmpty)
-                                  dep.contractOrEvent,
-                                if (dep.description.isNotEmpty) dep.description,
-                              ].join(' · ');
+                  Text(
+                    'Dépendances techniques & externes (${deps.length})',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              if (deps.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    prism.canEdit
+                        ? 'Aucune dépendance technique déclarée. Cliquez sur « Dépendance » pour modéliser un appel API, un flux événementiel, un batch ou un couplage SDK.'
+                        : 'Aucune dépendance technique déclarée.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else ...[
+                if (isWide)
+                  _ContextMapLinkColumnHeader(
+                    badgeLabel: 'MODE',
+                    badgeWidth: 76,
+                    sourceLabel: 'SOURCE',
+                    targetLabel: 'DESTINATION / SYSTÈME CIBLE',
+                    sourceAccent: colors.primary,
+                    targetAccent: colors.tertiary,
+                    trailingWidth: trailingWidth,
+                  ),
+                Column(
+                  spacing: 10,
+                  children: [
+                    for (final dep in deps)
+                      PrismCardExpertScope(
+                        toggleKey: ValueKey('prism-card-expert-dep-${dep.id}'),
+                        builder: (cardCtx, expertToggle, isLocalExpert) {
+                          final cardPrism = SpecForgePrismScope.of(cardCtx);
+                          final cardIsLight = cardPrism.infoLevel.isLight;
+                          final cardIsExpert = cardPrism.infoLevel.isExpert;
+                          final cardCanEdit = cardPrism.canEdit;
 
-                        final sourceName =
-                            widget.catalog
-                                .boundedContextById(dep.sourceContextId)
-                                ?.name ??
-                            dep.sourceContextId;
-                        final targetName = dep.targetSystemId != null
-                            ? (widget.catalog
-                                      .serviceById(dep.targetSystemId)
-                                      ?.name ??
-                                  dep.targetSystemId!)
-                            : (widget.catalog
-                                      .boundedContextById(dep.targetContextId)
-                                      ?.name ??
-                                  dep.targetContextId ??
-                                  '');
+                          final sourceBc = widget.catalog.boundedContextById(
+                            dep.sourceContextId,
+                          );
+                          final targetBc = dep.targetContextId != null
+                              ? widget.catalog.boundedContextById(
+                                  dep.targetContextId,
+                                )
+                              : null;
+                          final targetSvc = dep.targetSystemId != null
+                              ? widget.catalog.serviceById(dep.targetSystemId)
+                              : null;
+                          final isExternalTarget =
+                              dep.targetSystemId != null &&
+                              dep.targetContextId == null;
 
-                        final depMod = widget.catalog.reverseSpecModeration
-                            .entryFor(
-                              ReverseSpecArtifactKind.contextDependency,
-                              dep.id,
-                            );
-                        final depModStyle = moderationCardDecoration(
-                          depMod,
-                          colors,
-                        );
+                          final sourceName =
+                              sourceBc?.name ?? dep.sourceContextId;
+                          final targetName = dep.targetSystemId != null
+                              ? (targetSvc?.name ?? dep.targetSystemId!)
+                              : (targetBc?.name ?? dep.targetContextId ?? '');
 
-                        return Card(
-                          key: ValueKey('context-dep-${dep.id}'),
-                          elevation: 0,
-                          margin: EdgeInsets.zero,
-                          color: depModStyle.cardBg,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: BorderSide(
-                              color:
-                                  depModStyle.cardBorder ??
-                                  colors.outlineVariant,
-                              width: depModStyle.borderWidth,
-                            ),
-                          ),
-                          child: ListTile(
-                            leading: Tooltip(
-                              key: ValueKey('context-dep-badge-tooltip-${dep.id}'),
+                          final depMod = widget.catalog.reverseSpecModeration
+                              .entryFor(
+                                ReverseSpecArtifactKind.contextDependency,
+                                dep.id,
+                              );
+                          final depModStyle = moderationCardDecoration(
+                            depMod,
+                            colors,
+                          );
+                          final critAccent = criticalityColor(
+                            dep.criticality,
+                            colors,
+                          );
+
+                          final extraDetails = cardIsLight
+                              ? const <String>[]
+                              : <String>[
+                                  if (cardIsExpert) 'id: ${dep.id}',
+                                  if (dep.protocol.isNotEmpty) dep.protocol,
+                                  if (dep.contractOrEvent.isNotEmpty)
+                                    dep.contractOrEvent,
+                                  if (dep.description.isNotEmpty)
+                                    dep.description,
+                                ];
+
+                          final depBaseTitle = '$sourceName → $targetName';
+                          final depFocusItem = ContextMapFocusItem(
+                            kind: ContextMapFocusKind.dependency,
+                            id: dep.id,
+                            label: dep.contractOrEvent.trim().isNotEmpty
+                                ? '$depBaseTitle (${dep.contractOrEvent.trim()})'
+                                : depBaseTitle,
+                            subtitle: dep.mode.label,
+                          );
+                          final isDepFocused = widget.focusedKeys.contains(
+                            depFocusItem.focusKey,
+                          );
+
+                          return _ContextMapLinkCard(
+                            cardKey: ValueKey('context-dep-${dep.id}'),
+                            isWide: isWide,
+                            badgeWidth: 76,
+                            trailingWidth: trailingWidth,
+                            isFocused: isDepFocused,
+                            onTap: widget.onToggleFocusItem == null
+                                ? null
+                                : () => widget.onToggleFocusItem!(depFocusItem),
+                            cardBg: depModStyle.cardBg,
+                            cardBorder: depModStyle.cardBorder,
+                            borderWidth: depModStyle.borderWidth,
+                            badgeWidget: Tooltip(
+                              key: ValueKey(
+                                'context-dep-badge-tooltip-${dep.id}',
+                              ),
                               waitDuration: const Duration(milliseconds: 250),
                               constraints: const BoxConstraints(maxWidth: 440),
                               message: _dependencyBadgeTooltip(
@@ -1233,84 +1783,210 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                                 sourceName: sourceName,
                                 targetName: targetName,
                               ),
-                              child: Chip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(dep.mode.shortLabel),
+                              child: _LinkPatternBadge(
+                                label: dep.mode.shortLabel,
+                                accent: critAccent,
                               ),
                             ),
-                            title: Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
+                            sourceTileKey: ValueKey(
+                              'context-dep-source-${dep.id}',
+                            ),
+                            targetTileKey: ValueKey(
+                              'context-dep-target-${dep.id}',
+                            ),
+                            sourceRoleLabel: 'SRC',
+                            targetRoleLabel: isExternalTarget ? 'EXT' : 'DST',
+                            targetLeadingIcon: isExternalTarget
+                                ? Icons.cloud_outlined
+                                : null,
+                            sourceName: sourceName,
+                            targetName: targetName,
+                            sourceTooltip: _endpointTooltip(
+                              role: 'Contexte source',
+                              name: sourceName,
+                              bc: sourceBc,
+                            ),
+                            targetTooltip: isExternalTarget
+                                ? 'Système cible (${targetSvc?.kind.shortLabel ?? 'Externe'}) : $targetName'
+                                : _endpointTooltip(
+                                    role: 'Contexte destination',
+                                    name: targetName,
+                                    bc: targetBc,
+                                  ),
+                            sourceAccent: colors.primary,
+                            targetAccent: isExternalTarget
+                                ? colors.error
+                                : colors.tertiary,
+                            sourceStrategicDotColor: sourceBc != null
+                                ? strategicTypeColor(
+                                    sourceBc.strategicType,
+                                    colors,
+                                  )
+                                : null,
+                            targetStrategicDotColor: targetBc != null
+                                ? strategicTypeColor(
+                                    targetBc.strategicType,
+                                    colors,
+                                  )
+                                : null,
+                            isSymmetric: false,
+                            isAsync:
+                                dep.mode == ContextDependencyMode.asyncEvent,
+                            metadataChildren: [
+                              _LinkMetaPill(
+                                label: 'Criticité : ${dep.criticality.label}',
+                                accent: critAccent,
+                              ),
+                              if (isExternalTarget && targetSvc != null)
+                                _LinkMetaPill(
+                                  label: targetSvc.kind.shortLabel,
+                                  icon: Icons.dns_outlined,
+                                  accent: colors.error,
+                                ),
+                              if (extraDetails.isNotEmpty)
                                 Text(
-                                  '$sourceName → $targetName',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
+                                  extraDetails.join(' · '),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
                                   ),
                                 ),
-                                if (depMod != null)
-                                  ReverseSpecModerationBadge(
-                                    entry: depMod,
-                                    showQuickApprove: cardCanEdit,
-                                    onModerate: cardCanEdit
-                                        ? (status, {reviewerNote}) async {
-                                            final nextReg = widget
-                                                .catalog
-                                                .reverseSpecModeration
-                                                .withStatus(
-                                                  kind: ReverseSpecArtifactKind
-                                                      .contextDependency,
-                                                  artifactId: dep.id,
-                                                  status: status,
-                                                  reviewerNote: reviewerNote,
-                                                );
-                                            await widget.onCatalogChanged(
-                                              widget.catalog.copyWith(
-                                                reverseSpecModeration: nextReg,
-                                                updatedAt:
-                                                    DateTime.now().toUtc(),
-                                              ),
-                                            );
-                                          }
-                                        : null,
-                                  ),
-                              ],
-                            ),
-                            subtitle: Text(subtitleText),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                expertToggle,
-                                if (cardCanEdit) ...[
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.edit_outlined,
-                                      size: 18,
+                              if (depMod != null)
+                                ReverseSpecModerationBadge(
+                                  entry: depMod,
+                                  showQuickApprove: cardCanEdit,
+                                  onModerate: cardCanEdit
+                                      ? (status, {reviewerNote}) async {
+                                          final nextReg = widget
+                                              .catalog
+                                              .reverseSpecModeration
+                                              .withStatus(
+                                                kind: ReverseSpecArtifactKind
+                                                    .contextDependency,
+                                                artifactId: dep.id,
+                                                status: status,
+                                                reviewerNote: reviewerNote,
+                                              );
+                                          await widget.onCatalogChanged(
+                                            widget.catalog.copyWith(
+                                              reverseSpecModeration: nextReg,
+                                              updatedAt:
+                                                  DateTime.now().toUtc(),
+                                            ),
+                                          );
+                                        }
+                                      : null,
+                                ),
+                            ],
+                            trailingActions: [
+                              if (widget.onToggleFocusItem != null)
+                                () {
+                                  final dstLabel =
+                                      targetBc?.name ??
+                                      targetSvc?.name ??
+                                      dep.targetContextId ??
+                                      dep.targetSystemId ??
+                                      '';
+                                  final baseTitle =
+                                      '${sourceBc?.name ?? dep.sourceContextId} → $dstLabel';
+                                  final depTitle =
+                                      dep.contractOrEvent.trim().isNotEmpty
+                                      ? '$baseTitle (${dep.contractOrEvent.trim()})'
+                                      : baseTitle;
+                                  final item = ContextMapFocusItem(
+                                    kind: ContextMapFocusKind.dependency,
+                                    id: dep.id,
+                                    label: depTitle,
+                                    subtitle: dep.mode.label,
+                                  );
+                                  return ContextMapFocusToggleButton(
+                                    item: item,
+                                    isFocused: widget.focusedKeys.contains(
+                                      item.focusKey,
                                     ),
-                                    onPressed: () =>
-                                        _editDependency(existing: dep),
+                                    onToggle: () =>
+                                        widget.onToggleFocusItem!(item),
+                                  );
+                                }(),
+                              expertToggle,
+                              if (cardCanEdit) ...[
+                                IconButton(
+                                  tooltip: 'Modifier la dépendance',
+                                  visualDensity: VisualDensity.compact,
+                                  style: IconButton.styleFrom(
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
                                   ),
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.delete_outline,
-                                      size: 18,
-                                    ),
-                                    onPressed: () => _deleteDependency(dep),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 32,
+                                    minHeight: 32,
                                   ),
-                                ],
+                                  padding: const EdgeInsets.all(6),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 17,
+                                  ),
+                                  onPressed: () =>
+                                      _editDependency(existing: dep),
+                                ),
+                                IconButton(
+                                  tooltip: 'Supprimer la dépendance',
+                                  visualDensity: VisualDensity.compact,
+                                  style: IconButton.styleFrom(
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 32,
+                                    minHeight: 32,
+                                  ),
+                                  padding: const EdgeInsets.all(6),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 17,
+                                  ),
+                                  onPressed: () => _deleteDependency(dep),
+                                ),
                               ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                ],
-              ),
-          ],
-        ],
-      ),
+                            ],
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
+  }
+
+  Color _relationTypeBadgeAccent(DddRelationType type, ColorScheme colors) =>
+      switch (type) {
+        DddRelationType.ohsPublishedLanguage ||
+        DddRelationType.openHostService ||
+        DddRelationType.publishedLanguage => colors.primary,
+        DddRelationType.antiCorruptionLayer => Colors.deepOrange.shade600,
+        DddRelationType.bigBallOfMud => colors.error,
+        DddRelationType.partnership ||
+        DddRelationType.sharedKernel ||
+        DddRelationType.separateWays => colors.secondary,
+        DddRelationType.customerSupplier ||
+        DddRelationType.conformist => colors.tertiary,
+      };
+
+  String _endpointTooltip({
+    required String role,
+    required String name,
+    BoundedContext? bc,
+  }) {
+    final parts = <String>[
+      '$role : $name',
+      if (bc != null) 'Classification : ${bc.strategicType.label}',
+      if (bc != null && bc.ownerTeam.trim().isNotEmpty)
+        'Équipe : ${bc.ownerTeam.trim()}',
+    ];
+    return parts.join('\n');
   }
 
   String _relationBadgeTooltip(
@@ -1354,6 +2030,7 @@ class _CanvasEdge {
     required this.color,
     required this.isDashed,
     required this.isSymmetric,
+    this.parallelOffset = 0.0,
   });
 
   final Offset start;
@@ -1362,6 +2039,17 @@ class _CanvasEdge {
   final Color color;
   final bool isDashed;
   final bool isSymmetric;
+  final double parallelOffset;
+
+  _CanvasEdge withParallelOffset(double offset) => _CanvasEdge(
+    start: start,
+    end: end,
+    label: label,
+    color: color,
+    isDashed: isDashed,
+    isSymmetric: isSymmetric,
+    parallelOffset: offset,
+  );
 }
 
 class _ContextMapEdgePainter extends CustomPainter {
@@ -1397,10 +2085,38 @@ class _ContextMapEdgePainter extends CustomPainter {
         ..strokeWidth = 2.0
         ..style = PaintingStyle.stroke;
 
-      final mid = Offset(
+      final dx = edge.end.dx - edge.start.dx;
+      final dy = edge.end.dy - edge.start.dy;
+      final dist = math.sqrt(dx * dx + dy * dy);
+      final center = Offset(
         (edge.start.dx + edge.end.dx) / 2,
-        (edge.start.dy + edge.end.dy) / 2 - 24,
+        (edge.start.dy + edge.end.dy) / 2,
       );
+
+      // Sur une même rangée, les liens qui enjambent d'autres cartes s'arquent au-dessus
+      final isSameRow = dy.abs() < 24.0;
+      Offset mid;
+      if (isSameRow && dx.abs() > 360.0) {
+        final archLift =
+            72.0 + ((dx.abs() - 360.0) * 0.14).clamp(0.0, 96.0);
+        mid = Offset(center.dx, center.dy - archLift - edge.parallelOffset);
+      } else if (dist > 1e-3 && edge.parallelOffset != 0.0) {
+        // Normale unitaire stable (indépendante du sens start/end) pour séparer les arêtes parallèles
+        final flip =
+            (edge.start.dx < edge.end.dx ||
+                (edge.start.dx == edge.end.dx && edge.start.dy <= edge.end.dy))
+            ? 1.0
+            : -1.0;
+        final nx = (-dy / dist) * flip;
+        final ny = (dx / dist) * flip;
+        mid = Offset(
+          center.dx + nx * edge.parallelOffset,
+          center.dy + ny * edge.parallelOffset - 16.0,
+        );
+      } else {
+        mid = Offset(center.dx, center.dy - 24.0);
+      }
+
       final path = Path()
         ..moveTo(edge.start.dx, edge.start.dy)
         ..quadraticBezierTo(mid.dx, mid.dy, edge.end.dx, edge.end.dy);
@@ -1412,10 +2128,7 @@ class _ContextMapEdgePainter extends CustomPainter {
       }
 
       // Flèche au point milieu
-      final angle = math.atan2(
-        edge.end.dy - edge.start.dy,
-        edge.end.dx - edge.start.dx,
-      );
+      final angle = math.atan2(dy, dx);
       final labelCenter = Offset(
         0.25 * edge.start.dx + 0.5 * mid.dx + 0.25 * edge.end.dx,
         0.25 * edge.start.dy + 0.5 * mid.dy + 0.25 * edge.end.dy,
@@ -1428,7 +2141,7 @@ class _ContextMapEdgePainter extends CustomPainter {
         _drawArrowHead(canvas, arrowTip, angle, edge.color);
       }
 
-      // Pastille de libellé
+      // Pastille de libellé compacte
       final tp = TextPainter(
         text: TextSpan(
           text: edge.label,
@@ -1439,6 +2152,8 @@ class _ContextMapEdgePainter extends CustomPainter {
           ),
         ),
         textDirection: TextDirection.ltr,
+        maxLines: 2,
+        ellipsis: '…',
       )..layout(maxWidth: 180);
 
       final rect = Rect.fromCenter(
@@ -1790,19 +2505,28 @@ class _ContextDependencyDialogState extends State<_ContextDependencyDialog> {
               spacing: 12,
               children: [
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: _sourceContextId,
                   decoration: const InputDecoration(
                     labelText: 'Bounded Context source *',
                   ),
                   items: [
                     for (final bc in bcs)
-                      DropdownMenuItem(value: bc.id, child: Text(bc.name)),
+                      DropdownMenuItem(
+                        value: bc.id,
+                        child: Text(
+                          bc.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => _sourceContextId = v);
                   },
                 ),
                 DropdownButtonFormField<String?>(
+                  isExpanded: true,
                   initialValue: bcs.any((b) => b.id == _targetContextId)
                       ? _targetContextId
                       : null,
@@ -1818,12 +2542,17 @@ class _ContextDependencyDialogState extends State<_ContextDependencyDialog> {
                       if (bc.id != _sourceContextId)
                         DropdownMenuItem<String?>(
                           value: bc.id,
-                          child: Text(bc.name),
+                          child: Text(
+                            bc.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                   ],
                   onChanged: (v) => setState(() => _targetContextId = v),
                 ),
                 DropdownButtonFormField<String?>(
+                  isExpanded: true,
                   initialValue: services.any((s) => s.id == _targetSystemId)
                       ? _targetSystemId
                       : null,
@@ -1838,7 +2567,11 @@ class _ContextDependencyDialogState extends State<_ContextDependencyDialog> {
                     for (final s in services)
                       DropdownMenuItem<String?>(
                         value: s.id,
-                        child: Text('${s.name} (${s.kind.shortLabel})'),
+                        child: Text(
+                          '${s.name} (${s.kind.shortLabel})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                   ],
                   validator: (_) =>
@@ -1938,6 +2671,677 @@ class _ContextDependencyDialogState extends State<_ContextDependencyDialog> {
           child: const Text('Enregistrer'),
         ),
       ],
+    );
+  }
+}
+
+class _ContextMapLinkColumnHeader extends StatelessWidget {
+  const _ContextMapLinkColumnHeader({
+    required this.badgeLabel,
+    required this.badgeWidth,
+    required this.sourceLabel,
+    required this.targetLabel,
+    required this.sourceAccent,
+    required this.targetAccent,
+    required this.trailingWidth,
+  });
+
+  final String badgeLabel;
+  final double badgeWidth;
+  final String sourceLabel;
+  final String targetLabel;
+  final Color sourceAccent;
+  final Color targetAccent;
+  final double trailingWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final headerStyle = theme.textTheme.labelSmall?.copyWith(
+      fontSize: 10.5,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.7,
+      color: colors.onSurfaceVariant,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      child: Row(
+        children: [
+          SizedBox(
+            width: badgeWidth,
+            child: Text(badgeLabel, style: headerStyle),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Row(
+              spacing: 6,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: sourceAccent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    sourceLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: headerStyle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: _FlowDirectionConnector.horizontalWidth),
+          Expanded(
+            child: Row(
+              spacing: 6,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: targetAccent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    targetLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: headerStyle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (trailingWidth > 0) ...[
+            const SizedBox(width: 10),
+            SizedBox(width: trailingWidth),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ContextMapLinkCard extends StatelessWidget {
+  const _ContextMapLinkCard({
+    required this.cardKey,
+    required this.isWide,
+    required this.badgeWidth,
+    required this.trailingWidth,
+    required this.badgeWidget,
+    required this.sourceTileKey,
+    required this.targetTileKey,
+    required this.sourceRoleLabel,
+    required this.targetRoleLabel,
+    required this.sourceName,
+    required this.targetName,
+    required this.sourceTooltip,
+    required this.targetTooltip,
+    required this.sourceAccent,
+    required this.targetAccent,
+    required this.isSymmetric,
+    required this.isAsync,
+    required this.metadataChildren,
+    required this.trailingActions,
+    this.cardBg,
+    this.cardBorder,
+    this.borderWidth = 1.0,
+    this.isFocused = false,
+    this.onTap,
+    this.targetLeadingIcon,
+    this.sourceStrategicDotColor,
+    this.targetStrategicDotColor,
+  });
+
+  final Key cardKey;
+  final bool isWide;
+  final double badgeWidth;
+  final double trailingWidth;
+  final Widget badgeWidget;
+  final Key sourceTileKey;
+  final Key targetTileKey;
+  final String sourceRoleLabel;
+  final String targetRoleLabel;
+  final String sourceName;
+  final String targetName;
+  final String sourceTooltip;
+  final String targetTooltip;
+  final Color sourceAccent;
+  final Color targetAccent;
+  final bool isSymmetric;
+  final bool isAsync;
+  final List<Widget> metadataChildren;
+  final List<Widget> trailingActions;
+  final Color? cardBg;
+  final Color? cardBorder;
+  final double borderWidth;
+  final bool isFocused;
+  final VoidCallback? onTap;
+  final IconData? targetLeadingIcon;
+  final Color? sourceStrategicDotColor;
+  final Color? targetStrategicDotColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
+    final sourceTile = _EndpointReliefTile(
+      key: sourceTileKey,
+      roleLabel: sourceRoleLabel,
+      name: sourceName,
+      tooltip: sourceTooltip,
+      accent: sourceAccent,
+      isTarget: false,
+      strategicDotColor: sourceStrategicDotColor,
+    );
+
+    final targetTile = _EndpointReliefTile(
+      key: targetTileKey,
+      roleLabel: targetRoleLabel,
+      name: targetName,
+      tooltip: targetTooltip,
+      accent: targetAccent,
+      isTarget: true,
+      leadingIcon: targetLeadingIcon,
+      strategicDotColor: targetStrategicDotColor,
+    );
+
+    return Card(
+      key: cardKey,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      color: isFocused
+          ? colors.primaryContainer.withValues(alpha: 0.22)
+          : (cardBg ?? colors.surfaceContainerLow),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: isFocused
+              ? colors.primary
+              : (cardBorder ?? colors.outlineVariant.withValues(alpha: 0.65)),
+          width: isFocused ? 1.8 : borderWidth,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: isWide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: badgeWidth,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: badgeWidget,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 7,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(child: sourceTile),
+                            _FlowDirectionConnector(
+                              sourceAccent: sourceAccent,
+                              targetAccent: targetAccent,
+                              isSymmetric: isSymmetric,
+                              isAsync: isAsync,
+                            ),
+                            Expanded(child: targetTile),
+                          ],
+                        ),
+                        if (metadataChildren.isNotEmpty)
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: metadataChildren,
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (trailingWidth > 0) ...[
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: trailingWidth,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: trailingActions,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  Row(
+                    children: [
+                      badgeWidget,
+                      const Spacer(),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: trailingActions,
+                      ),
+                    ],
+                  ),
+                  sourceTile,
+                  _FlowDirectionConnector(
+                    sourceAccent: sourceAccent,
+                    targetAccent: targetAccent,
+                    isSymmetric: isSymmetric,
+                    isAsync: isAsync,
+                    vertical: true,
+                  ),
+                  targetTile,
+                  if (metadataChildren.isNotEmpty)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: metadataChildren,
+                    ),
+                ],
+              ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EndpointReliefTile extends StatelessWidget {
+  const _EndpointReliefTile({
+    required this.roleLabel,
+    required this.name,
+    required this.tooltip,
+    required this.accent,
+    required this.isTarget,
+    this.leadingIcon,
+    this.strategicDotColor,
+    super.key,
+  });
+
+  final String roleLabel;
+  final String name;
+  final String tooltip;
+  final Color accent;
+  final bool isTarget;
+  final IconData? leadingIcon;
+  final Color? strategicDotColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final baseSurface = isTarget
+        ? colors.surfaceContainerHighest
+        : colors.surfaceContainerHigh;
+    final fillColor = Color.alphaBlend(
+      accent.withValues(alpha: isDark ? 0.13 : 0.07),
+      baseSurface,
+    );
+
+    return Tooltip(
+      waitDuration: const Duration(milliseconds: 350),
+      message: tooltip,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: fillColor,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: accent.withValues(alpha: isDark ? 0.42 : 0.30),
+            width: 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.07),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8.5),
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 3.5,
+                child: ColoredBox(color: accent),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(11, 8, 10, 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: isDark ? 0.24 : 0.14),
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color: accent.withValues(alpha: isDark ? 0.45 : 0.32),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 3,
+                        children: [
+                          if (leadingIcon != null)
+                            Icon(leadingIcon, size: 11, color: accent),
+                          Text(
+                            roleLabel,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.35,
+                              color: accent,
+                              height: 1.1,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          height: 1.25,
+                          color: colors.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (strategicDotColor != null) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: strategicDotColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FlowDirectionConnector extends StatelessWidget {
+  const _FlowDirectionConnector({
+    required this.sourceAccent,
+    required this.targetAccent,
+    required this.isSymmetric,
+    required this.isAsync,
+    this.vertical = false,
+  });
+
+  static const double horizontalWidth = 58.0;
+
+  final Color sourceAccent;
+  final Color targetAccent;
+  final bool isSymmetric;
+  final bool isAsync;
+  final bool vertical;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final midColor =
+        Color.lerp(sourceAccent, targetAccent, 0.55) ?? targetAccent;
+
+    final badge = Container(
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: colors.surfaceContainerHighest,
+        border: Border.all(
+          color: midColor.withValues(alpha: isDark ? 0.78 : 0.62),
+          width: 1.4,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Icon(
+        vertical
+            ? (isSymmetric
+                  ? Icons.swap_vert_rounded
+                  : Icons.arrow_downward_rounded)
+            : (isSymmetric
+                  ? Icons.sync_alt_rounded
+                  : Icons.arrow_forward_rounded),
+        size: 14,
+        color: midColor,
+      ),
+    );
+
+    if (vertical) {
+      return SizedBox(height: 26, child: Center(child: badge));
+    }
+
+    return SizedBox(
+      width: horizontalWidth,
+      height: 28,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _FlowConnectorLinePainter(
+                sourceColor: sourceAccent,
+                targetColor: targetAccent,
+                isDashed: isAsync,
+                isSymmetric: isSymmetric,
+              ),
+            ),
+          ),
+          badge,
+        ],
+      ),
+    );
+  }
+}
+
+class _FlowConnectorLinePainter extends CustomPainter {
+  const _FlowConnectorLinePainter({
+    required this.sourceColor,
+    required this.targetColor,
+    required this.isDashed,
+    required this.isSymmetric,
+  });
+
+  final Color sourceColor;
+  final Color targetColor;
+  final bool isDashed;
+  final bool isSymmetric;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    final startX = isSymmetric ? 5.0 : 2.0;
+    final endX = size.width - 5.0;
+    if (endX <= startX) return;
+
+    final linePaint = Paint()
+      ..shader = LinearGradient(
+        colors: [
+          sourceColor.withValues(alpha: 0.75),
+          targetColor.withValues(alpha: 0.90),
+        ],
+      ).createShader(Rect.fromLTWH(startX, y - 1, endX - startX, 2))
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    if (isDashed) {
+      const dash = 4.0;
+      const gap = 3.5;
+      var x = startX;
+      while (x < endX) {
+        final next = math.min(x + dash, endX);
+        canvas.drawLine(Offset(x, y), Offset(next, y), linePaint);
+        x += dash + gap;
+      }
+    } else {
+      canvas.drawLine(Offset(startX, y), Offset(endX, y), linePaint);
+    }
+
+    final rightArrow = Path()
+      ..moveTo(size.width - 1.5, y)
+      ..lineTo(size.width - 7.0, y - 3.6)
+      ..lineTo(size.width - 7.0, y + 3.6)
+      ..close();
+    canvas.drawPath(
+      rightArrow,
+      Paint()..color = targetColor.withValues(alpha: 0.92),
+    );
+
+    if (isSymmetric) {
+      final leftArrow = Path()
+        ..moveTo(1.5, y)
+        ..lineTo(7.0, y - 3.6)
+        ..lineTo(7.0, y + 3.6)
+        ..close();
+      canvas.drawPath(
+        leftArrow,
+        Paint()..color = sourceColor.withValues(alpha: 0.92),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FlowConnectorLinePainter oldDelegate) =>
+      oldDelegate.sourceColor != sourceColor ||
+      oldDelegate.targetColor != targetColor ||
+      oldDelegate.isDashed != isDashed ||
+      oldDelegate.isSymmetric != isSymmetric;
+}
+
+class _LinkPatternBadge extends StatelessWidget {
+  const _LinkPatternBadge({required this.label, required this.accent});
+
+  final String label;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final bg = Color.alphaBlend(
+      accent.withValues(alpha: isDark ? 0.16 : 0.10),
+      colors.surfaceContainerHighest,
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.45 : 0.34),
+          width: 1,
+        ),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: colors.onSurface,
+        ),
+      ),
+    );
+  }
+}
+
+class _LinkMetaPill extends StatelessWidget {
+  const _LinkMetaPill({
+    required this.label,
+    required this.accent,
+    this.icon,
+  });
+
+  final String label;
+  final Color accent;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.16 : 0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.34 : 0.24),
+          width: 0.8,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          if (icon != null) Icon(icon, size: 11.5, color: accent),
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: isDark ? accent : theme.colorScheme.onSurface,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

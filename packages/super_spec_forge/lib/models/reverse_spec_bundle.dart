@@ -172,7 +172,7 @@ class ReverseSpecCoverageEntry {
   /// Chemin ou zone inspectée/exclue.
   final String path;
 
-  /// Statut (`inspected`, `excluded`, `notInspected`).
+  /// Statut (`inspected`, `partial`, `notInspected`, `excluded`).
   final String status;
 
   /// Raison ou commentaire.
@@ -181,12 +181,26 @@ class ReverseSpecCoverageEntry {
   /// Bounded Context associé (optionnel).
   final String boundedContextId;
 
+  /// Normalise les variantes de statut de couverture vers le jeu canonique.
+  static String normalizeStatus(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return 'inspected';
+    final lower = trimmed.toLowerCase();
+    if (lower == 'partiallyinspected' || lower == 'partially_inspected') {
+      return 'partial';
+    }
+    if (lower == 'not_inspected' || lower == 'notinspected') {
+      return 'notInspected';
+    }
+    return trimmed;
+  }
+
   /// Désérialise depuis JSON.
   factory ReverseSpecCoverageEntry.fromJson(Object? raw) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
     return ReverseSpecCoverageEntry(
       path: _str(map['path']),
-      status: _str(map['status']).isEmpty ? 'inspected' : _str(map['status']),
+      status: normalizeStatus(_str(map['status'])),
       reason: _str(map['reason']),
       boundedContextId: _str(map['boundedContextId']),
     );
@@ -2129,6 +2143,7 @@ class ReverseSpecSystem {
   ReverseSpecSystem({
     required this.id,
     required this.name,
+    this.code = '',
     this.kind = '',
     this.description = '',
     this.assessment = 'observed',
@@ -2137,6 +2152,9 @@ class ReverseSpecSystem {
 
   /// Identifiant stable (`sys-...`).
   final String id;
+
+  /// Code canonique en kebab-case (repris de `existingSystems` lorsqu'il existe).
+  final String code;
 
   /// Nom du système.
   final String name;
@@ -2157,9 +2175,13 @@ class ReverseSpecSystem {
   factory ReverseSpecSystem.fromJson(Object? raw) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
     final name = _str(map['name']);
+    final code = _str(map['code']).isNotEmpty
+        ? _str(map['code'])
+        : _str(map['serviceCode']);
     return ReverseSpecSystem(
       id: _str(map['id']).isEmpty ? 'sys_${name.hashCode.abs()}' : _str(map['id']),
       name: name.isEmpty ? 'Système' : name,
+      code: code,
       kind: _str(map['kind']),
       description: _str(map['description']),
       assessment: _str(map['assessment']).isEmpty

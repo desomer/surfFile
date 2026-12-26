@@ -22,6 +22,15 @@ class PlanInspectorPanel extends StatelessWidget {
     required this.onDrillDownNode,
     required this.onOpenDesignTarget,
     required this.onClose,
+    this.filters = ArchitecturePlanFilter.empty,
+    this.layoutPlan,
+    this.onCenterOnNode,
+    this.onTogglePinNode,
+    this.onHideNode,
+    this.onExpandNodeNeighbors,
+    this.onSetPathSource,
+    this.onSetPathTarget,
+    this.onSetHubRailSide,
     super.key,
   });
 
@@ -34,11 +43,17 @@ class PlanInspectorPanel extends StatelessWidget {
   /// Nœud sélectionné (prioritaire si non nul).
   final PlanNode? selectedNode;
 
-  /// Liaison sélectionnée si aucun nœud n'est sélectionné.
+  /// Liaison sélectionnée si aucun n'œud n'est sélectionné.
   final PlanEdge? selectedEdge;
 
   /// Calque de parcours transverse actif.
   final PlanFlowOverlay? activeFlow;
+
+  /// État courant des filtres (pour afficher les statuts Pivot / Épinglé).
+  final ArchitecturePlanFilter filters;
+
+  /// Plan de mise en page courant (pour afficher/modifier le bord Rail Hub d'un bloc).
+  final PlanLayoutPlan? layoutPlan;
 
   /// Sélectionne un nœud depuis une liste d'enfants ou de relations.
   final ValueChanged<PlanNode> onSelectNode;
@@ -51,6 +66,27 @@ class PlanInspectorPanel extends StatelessWidget {
 
   /// Ferme l'inspecteur.
   final VoidCallback onClose;
+
+  /// Centre le graphe autour du nœud sélectionné.
+  final ValueChanged<PlanNode>? onCenterOnNode;
+
+  /// Épingle ou désépingle le nœud sélectionné.
+  final ValueChanged<PlanNode>? onTogglePinNode;
+
+  /// Masque le nœud sélectionné.
+  final ValueChanged<PlanNode>? onHideNode;
+
+  /// Déplie les voisins masqués du nœud sélectionné.
+  final ValueChanged<PlanNode>? onExpandNodeNeighbors;
+
+  /// Définit le nœud comme départ (A) de chemin.
+  final ValueChanged<PlanNode>? onSetPathSource;
+
+  /// Définit le nœud comme arrivée (B) de chemin.
+  final ValueChanged<PlanNode>? onSetPathTarget;
+
+  /// Épingle le nœud en Rail Transverse sur un des 4 bords (ou `null` pour le remettre dans les couloirs).
+  final void Function(PlanNode node, PlanHubRailSide? side)? onSetHubRailSide;
 
   @override
   Widget build(BuildContext context) {
@@ -150,6 +186,13 @@ class PlanInspectorPanel extends StatelessWidget {
     final relatedEdges = graph.edges
         .where((e) => e.sourceNodeId == node.id || e.targetNodeId == node.id)
         .toList();
+    final cKey = node.canonicalEntityKey;
+    final hasCanonical = cKey != null && cKey.isNotEmpty && !node.isVirtual;
+    final isPivot = hasCanonical && filters.pivotEntityKeys.contains(cKey);
+    final isPinned = hasCanonical && filters.pinnedEntityKeys.contains(cKey);
+    final hiddenNb = hasCanonical
+        ? graph.stats.hiddenNeighborCounts[cKey]
+        : null;
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -242,6 +285,152 @@ class PlanInspectorPanel extends StatelessWidget {
               ),
           ],
         ),
+        if (hasCanonical &&
+            (onCenterOnNode != null ||
+                onTogglePinNode != null ||
+                onHideNode != null ||
+                onExpandNodeNeighbors != null)) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              if (onCenterOnNode != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('plan-inspector-center-btn'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => onCenterOnNode!(node),
+                  icon: Icon(
+                    isPivot
+                        ? Icons.location_disabled_rounded
+                        : Icons.my_location_rounded,
+                    size: 14,
+                  ),
+                  label: Text(
+                    isPivot ? 'Quitter le centrage' : 'Centrer (±1)',
+                  ),
+                ),
+              if (onExpandNodeNeighbors != null &&
+                  hiddenNb != null &&
+                  hiddenNb.total > 0)
+                OutlinedButton.icon(
+                  key: const ValueKey('plan-inspector-expand-neighbors-btn'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => onExpandNodeNeighbors!(node),
+                  icon: const Icon(Icons.hub_outlined, size: 14),
+                  label: Text('+${hiddenNb.total} voisin(s)'),
+                ),
+              if (onTogglePinNode != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('plan-inspector-pin-btn'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => onTogglePinNode!(node),
+                  icon: Icon(
+                    isPinned
+                        ? Icons.push_pin_rounded
+                        : Icons.push_pin_outlined,
+                    size: 14,
+                  ),
+                  label: Text(isPinned ? 'Désépingler' : 'Épingler'),
+                ),
+              if (onHideNode != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('plan-inspector-hide-btn'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => onHideNode!(node),
+                  icon: const Icon(Icons.visibility_off_outlined, size: 14),
+                  label: const Text('Masquer'),
+                ),
+              if (onSetPathSource != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('plan-inspector-path-src-btn'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => onSetPathSource!(node),
+                  icon: const Icon(Icons.logout_rounded, size: 14),
+                  label: const Text('Chemin A →'),
+                ),
+              if (onSetPathTarget != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('plan-inspector-path-dst-btn'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => onSetPathTarget!(node),
+                  icon: const Icon(Icons.login_rounded, size: 14),
+                  label: const Text('→ Chemin B'),
+                ),
+            ],
+          ),
+        if (hasCanonical &&
+            node.id != focusNodeId &&
+            onSetHubRailSide != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Rail Hub Transverse (bord)',
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          () {
+            final currentSide = layoutPlan?.hubRailSideFor(cKey);
+            return Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  key: const ValueKey('plan-inspector-rail-none'),
+                  label: const Text('Normal'),
+                  selected: currentSide == null,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (selected) {
+                    if (selected) onSetHubRailSide!(node, null);
+                  },
+                ),
+                for (final side in PlanHubRailSide.values)
+                  ChoiceChip(
+                    key: ValueKey('plan-inspector-rail-${side.name}'),
+                    label: Text(side.label),
+                    selected: currentSide == side,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) {
+                      onSetHubRailSide!(node, selected ? side : null);
+                    },
+                  ),
+              ],
+            );
+          }(),
+        ],
+        ],
+        if (node.sharedInContexts.isNotEmpty) ...[
+          const Divider(height: 22),
+          Text(
+            'Contextes associés (${node.sharedInContexts.length})',
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final ctx in node.sharedInContexts)
+                _InfoChip(label: ctx, color: colors.secondary),
+            ],
+          ),
+        ],
         if (node.attributes.isNotEmpty) ...[
           const Divider(height: 24),
           Text(

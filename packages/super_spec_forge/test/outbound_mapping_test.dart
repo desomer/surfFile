@@ -789,5 +789,154 @@ github:
         );
       },
     );
+
+    testWidgets(
+      'onglet Use Cases & RG détecte automatiquement les dépendances et persiste les liens manuels',
+      (tester) async {
+        tester.view.physicalSize = const Size(1500, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        var contracts = DomainContracts.parse('models:\n  Sale: model\n');
+        final saleNode = contracts.groups.single.children.single;
+        final rg1 = BusinessRuleSpec(
+          id: 'rg_sale_001',
+          code: 'RG-001',
+          title: 'Secret opérateur valide requis',
+        );
+        final rg2 = BusinessRuleSpec(
+          id: 'rg_sale_002',
+          code: 'RG-002',
+          title: 'Clé PGP vérifiée',
+        );
+        contracts = contracts.withBusinessRules(saleNode.id, [rg1, rg2]);
+
+        final uc1 = ApplicationUseCaseSpec(
+          id: 'uc_067',
+          code: 'UC-067',
+          name: 'ExecuteBulkStrategyAction',
+          title: 'Exécuter une action de masse',
+          outboundPorts: const ['UserPasswordHashService'],
+          linkedSpecRefs: const ['RG-001'],
+          businessRules: const ['Fallback CRON si cache expiré'],
+        );
+        final uc2 = ApplicationUseCaseSpec(
+          id: 'uc_051',
+          code: 'UC-051',
+          name: 'TransmitEnrichedOrder',
+          title: 'Transmettre une commande enrichie',
+        );
+
+        var outboundDoc = DomainOutboundMappings.parse('''
+external:
+  GET /v1/projects/{projectId}/secrets/{secretId}/versions/{version}:access:
+''');
+        final call = outboundDoc.calls.single;
+        outboundDoc = outboundDoc.withDetails(
+          call.id,
+          outboundDoc.detailsFor(call.id).copyWith(
+            outboundPortName: 'UserPasswordHashService',
+            requestDomainEntryId: saleNode.id,
+          ),
+        );
+
+        final domain = FunctionalDomain(
+          id: 'dom_oms',
+          domainCode: 'oms',
+          name: 'OMS',
+          contracts: contracts,
+          useCaseOrchestration: UseCaseOrchestrationSpec(
+            useCases: [uc1, uc2],
+          ),
+          outboundMappings: outboundDoc,
+        );
+        final catalog = DomainCatalog(domains: [domain]);
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(catalog);
+
+        CapabilityUseCaseJumpTarget? jumpedUc;
+        CapabilityBusinessRuleJumpTarget? jumpedRg;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OutboundMappingDetailView(
+                controller: controller,
+                domainId: domain.id,
+                document: outboundDoc,
+                call: call,
+                onJumpToUseCase: (t) => jumpedUc = t,
+                onJumpToBusinessRule: (t) => jumpedRg = t,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Ouvre le 5e onglet Use Cases & RG
+        final tabFinder = find.byKey(const ValueKey('outbound-tab-usecases-rules'));
+        expect(tabFinder, findsOneWidget);
+        await tester.tap(tabFinder);
+        await tester.pumpAndSettle();
+
+        // UC-067 détecté auto via Port UserPasswordHashService + RG-001/RG-002 via UC & modèle + règle inline
+        expect(find.byKey(const ValueKey('outbound-links-uc-card-uc_067')), findsOneWidget);
+        expect(find.byKey(const ValueKey('outbound-links-uc-card-uc_051')), findsNothing);
+        expect(find.byKey(const ValueKey('outbound-links-rg-card-rg_sale_001')), findsOneWidget);
+        expect(find.text('Fallback CRON si cache expiré'), findsOneWidget);
+
+        // Épingle le lien auto UC-067 -> persisté dans le contrôleur
+        await tester.tap(find.byKey(const ValueKey('outbound-links-pin-uc-uc_067')));
+        await tester.pumpAndSettle();
+        var savedDetails = controller.domainCatalog.domains.single.outboundMappings!
+            .detailsFor(call.id);
+        expect(savedDetails.linkedUseCaseIds, equals(['uc_067']));
+
+        // Bascule en mode « Gérer les liens » et coche UC-051 + RG-002
+        await tester.tap(find.textContaining('Gérer les liens'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('outbound-links-uc-checkbox-uc_051')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('outbound-links-rg-checkbox-rg_sale_002')));
+        await tester.pumpAndSettle();
+
+        savedDetails = controller.domainCatalog.domains.single.outboundMappings!
+            .detailsFor(call.id);
+        expect(savedDetails.linkedUseCaseIds, containsAll(['uc_067', 'uc_051']));
+        expect(savedDetails.linkedBusinessRuleIds, equals(['rg_sale_002']));
+
+        // Round-trip JSON des liens persistés
+        final restored = DomainOutboundMappings.fromJson(
+          jsonDecode(
+            jsonEncode(
+              controller.domainCatalog.domains.single.outboundMappings!.toJson(),
+            ),
+          ),
+        );
+        expect(
+          restored.detailsFor(call.id).linkedUseCaseIds,
+          equals(['uc_067', 'uc_051']),
+        );
+        expect(
+          restored.detailsFor(call.id).linkedBusinessRuleIds,
+          equals(['rg_sale_002']),
+        );
+
+        // Saut vers Use Case et RG
+        await tester.tap(find.byKey(const ValueKey('outbound-links-jump-uc-uc_067')));
+        await tester.pumpAndSettle();
+        expect(jumpedUc?.useCaseId, 'uc_067');
+        await tester.tap(find.byKey(const ValueKey('outbound-links-jump-rg-rg_sale_001')));
+        await tester.pumpAndSettle();
+        expect(jumpedRg?.ruleId, 'rg_sale_001');
+      },
+    );
   });
 }

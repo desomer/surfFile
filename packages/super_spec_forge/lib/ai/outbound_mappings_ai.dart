@@ -20,6 +20,7 @@ import '../models/domain_outbound_mappings.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/usecase_orchestration_spec.dart';
+import '../services/endpoint_usecase_links_resolver.dart';
 import 'spec_app_tools.dart';
 import 'spec_prompt_builder.dart';
 
@@ -111,6 +112,8 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
       "outboundPortMethod": "createIntent",
       "requestDomainModel": "Order",
       "responseDomainModel": "Payment",
+      "linkedUseCaseCodes": ["UC-001"],
+      "linkedBusinessRuleCodes": ["RG-001"],
       "asyncProtocol": "kafka|amqp|mqtt|sqs|sns (uniquement si PUBLISH/SEND)",
       "messageName": "PriceUpdatedEvent (uniquement si PUBLISH/SEND)",
       "contentType": "application/json",
@@ -393,6 +396,7 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
     Map<String, Object?> patch, {
     FunctionalDomain? domain,
     DomainCatalog? catalog,
+    SpecForgeProject? activeProject,
     Set<String> externalTypes = const <String>{},
   }) {
     final rawCalls = patch['calls'] ?? patch['endpoints'];
@@ -566,6 +570,22 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
       final resolvedResModelId =
           _resolveDomainEntryId(item.responseDomainModel, domain, catalog) ??
           existing.responseDomainEntryId;
+      final resolvedUseCaseIds = item.hasLinkedUseCases
+          ? EndpointUseCaseLinksResolver.resolveUseCaseIds(
+              item.linkedUseCaseRefs,
+              domain: domain,
+              keepUnresolved: domain == null,
+            )
+          : existing.linkedUseCaseIds;
+      final resolvedBusinessRuleIds = item.hasLinkedBusinessRules
+          ? EndpointUseCaseLinksResolver.resolveBusinessRuleIds(
+              item.linkedBusinessRuleRefs,
+              domain: domain,
+              catalog: catalog,
+              activeProject: activeProject,
+              keepUnresolved: domain == null,
+            )
+          : existing.linkedBusinessRuleIds;
 
       final nextDetail = existing.copyWith(
         title: item.title ?? existing.title,
@@ -604,6 +624,8 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
             ? item.errorMappings
             : existing.errorMappings,
         resilience: item.resilience ?? existing.resilience,
+        linkedUseCaseIds: resolvedUseCaseIds,
+        linkedBusinessRuleIds: resolvedBusinessRuleIds,
       );
       nextDoc = nextDoc.withDetails(call.id, nextDetail);
     }
@@ -772,6 +794,10 @@ class _PatchOutboundCall {
     this.hasErrorMappings = false,
     this.errorMappings = const [],
     this.resilience,
+    this.hasLinkedUseCases = false,
+    this.linkedUseCaseRefs = const <String>[],
+    this.hasLinkedBusinessRules = false,
+    this.linkedBusinessRuleRefs = const <String>[],
   });
 
   final String group;
@@ -802,6 +828,10 @@ class _PatchOutboundCall {
   final bool hasErrorMappings;
   final List<OutboundErrorMappingRule> errorMappings;
   final OutboundResiliencePolicy? resilience;
+  final bool hasLinkedUseCases;
+  final List<String> linkedUseCaseRefs;
+  final bool hasLinkedBusinessRules;
+  final List<String> linkedBusinessRuleRefs;
 
   factory _PatchOutboundCall.fromJson(
     Map<String, Object?> raw, {
@@ -874,6 +904,20 @@ class _PatchOutboundCall {
     final rawReqMap = raw['requestMappings'];
     final rawResMap = raw['responseMappings'];
     final rawErrMap = raw['errorMappings'];
+    final hasLinkedUseCases =
+        raw.containsKey('linkedUseCaseIds') ||
+        raw.containsKey('linkedUseCaseCodes');
+    final linkedUseCaseRefs = <String>[
+      ..._parseStringRefList(raw['linkedUseCaseIds']),
+      ..._parseStringRefList(raw['linkedUseCaseCodes']),
+    ];
+    final hasLinkedBusinessRules =
+        raw.containsKey('linkedBusinessRuleIds') ||
+        raw.containsKey('linkedBusinessRuleCodes');
+    final linkedBusinessRuleRefs = <String>[
+      ..._parseStringRefList(raw['linkedBusinessRuleIds']),
+      ..._parseStringRefList(raw['linkedBusinessRuleCodes']),
+    ];
 
     return _PatchOutboundCall(
       group: '${raw['group'] ?? (isAsync ? 'events' : (isGraphQl ? 'graphql' : 'external'))}'.trim(),
@@ -955,7 +999,19 @@ class _PatchOutboundCall {
       resilience: raw['resilience'] is Map
           ? OutboundResiliencePolicy.fromJson(raw['resilience'])
           : null,
+      hasLinkedUseCases: hasLinkedUseCases,
+      linkedUseCaseRefs: linkedUseCaseRefs,
+      hasLinkedBusinessRules: hasLinkedBusinessRules,
+      linkedBusinessRuleRefs: linkedBusinessRuleRefs,
     );
+  }
+
+  static List<String> _parseStringRefList(Object? raw) {
+    if (raw is! List) return const <String>[];
+    return <String>[
+      for (final item in raw)
+        if (item != null && '$item'.trim().isNotEmpty) '$item'.trim(),
+    ];
   }
 
   static String? _normalizeMultilineYaml(Object? raw) {

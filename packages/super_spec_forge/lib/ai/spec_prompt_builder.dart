@@ -1167,7 +1167,7 @@ abstract final class SpecPromptBuilder {
         .where((s) => s.kind.isExternal)
         .toList();
     final openSourceTools = activeSystems
-        .where((s) => s.kind.isOpenSourceTool)
+        .where((s) => s.kind.isInfrastructure)
         .toList();
     final frontendApps = activeSystems
         .where((s) => s.kind.isFrontend)

@@ -12,6 +12,7 @@ import 'dart:ui' show PathMetric;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'spec_forge_ideal_workflow_schema.dart';
 import 'spec_forge_overview_nodes.dart';
 import 'spec_forge_solution_nodes.dart';
 
@@ -50,6 +51,7 @@ class _SpecForgeOverviewDiagramViewState
 
   OverviewNodeCategory? _selectedCategoryFilter;
   bool _rationaleExpanded = true;
+  bool _idealWorkflowExpanded = true;
   String? _hoveredNodeId;
   String? _pendingHoverNodeId;
   String? _pinnedNodeId;
@@ -313,10 +315,11 @@ class _SpecForgeOverviewDiagramViewState
                         final widthScale =
                             availableWidth /
                             SpecForgeOverviewCatalog.canvasWidth;
-                        final heightScale = _rationaleExpanded
-                            ? 1.0
-                            : availableHeight /
-                                  SpecForgeOverviewCatalog.canvasHeight;
+                        final heightScale =
+                            (_rationaleExpanded || _idealWorkflowExpanded)
+                                ? 1.0
+                                : availableHeight /
+                                      SpecForgeOverviewCatalog.canvasHeight;
                         final scale = math
                             .min(1.0, math.min(widthScale, heightScale))
                             .clamp(0.76, 1.0);
@@ -358,6 +361,20 @@ class _SpecForgeOverviewDiagramViewState
                             availableWidth: availableWidth,
                           ),
                         );
+                        final idealWorkflowSection = ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: sectionMaxWidth,
+                          ),
+                          child: SpecForgeIdealWorkflowSchema(
+                            expanded: _idealWorkflowExpanded,
+                            onToggleExpanded: () => setState(
+                              () => _idealWorkflowExpanded =
+                                  !_idealWorkflowExpanded,
+                            ),
+                            availableWidth: availableWidth,
+                            onOpenDestination: widget.onOpenDestination,
+                          ),
+                        );
                         final impactCostSection = ConstrainedBox(
                           constraints: BoxConstraints(
                             maxWidth: sectionMaxWidth,
@@ -383,6 +400,13 @@ class _SpecForgeOverviewDiagramViewState
                                   horizontal: sideMargin,
                                 ),
                                 child: Center(child: rationaleSection),
+                              ),
+                              const SizedBox(height: 14),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: sideMargin,
+                                ),
+                                child: Center(child: idealWorkflowSection),
                               ),
                               const SizedBox(height: 14),
                               needsHorizontalScroll

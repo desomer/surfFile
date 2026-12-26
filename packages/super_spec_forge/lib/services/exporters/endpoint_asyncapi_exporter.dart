@@ -322,9 +322,10 @@ abstract final class EndpointAsyncApiExporter {
         }
         if (matched != null) {
           final obj = contracts.objectFor(matched);
+          final effectiveAttrs = contracts.effectiveAttributesOf(matched);
           final props = <String, Object?>{};
           final required = <String>[];
-          for (final attr in obj.attributes) {
+          for (final attr in effectiveAttrs) {
             props[attr.name] = <String, Object?>{
               'type': _jsonSchemaType(attr.type.dslKeyword),
               if (attr.description.isNotEmpty) 'description': attr.description,

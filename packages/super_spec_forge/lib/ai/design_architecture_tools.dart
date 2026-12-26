@@ -12,6 +12,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
 import '../models/architecture_decision_record.dart';
+import '../models/architecture_plan_graph.dart';
 import '../models/build_design_item.dart';
 import '../models/build_tech_stack_profile.dart';
 import '../models/business_object_model_preferences.dart';
@@ -31,6 +32,7 @@ import '../models/run/run_request.dart';
 import '../models/spec_forge_project.dart';
 import '../models/system_capability.dart';
 import '../models/value_object_spec.dart';
+import '../services/architecture_plan_builder.dart';
 import '../services/context_map_coherence_analyzer.dart';
 import '../services/context_map_sync_service.dart';
 import '../services/frontend_navigation_diagnostics.dart';
@@ -40,7 +42,7 @@ import '../services/spec_design_drift_analyzer.dart';
 import 'domain_contracts_ai.dart';
 
 /// Instantané immuable de l'état de navigation et de filtres actifs dans
-/// l'atelier « Urbanisme & Cartographie SI ».
+/// l'atelier « Urbanisation & Context Map ».
 @immutable
 class ContextMapFocusSnapshot {
   /// Construit un instantané de focus Context Map.
@@ -891,6 +893,536 @@ abstract final class DesignArchitectureToolExecutor {
         if (hasBcArg) 'boundedContextId': resolvedBcId,
         if (hasStrategicArg) 'strategicType': resolvedStrategic?.name,
         if (hasQueryArg) 'searchQuery': searchQuery,
+      },
+    );
+  }
+
+  /// Exécute `get_interactive_plan_graph` : restitue l'état courant (mode de
+  /// regroupement, profondeur L1–L6, filtres multi-sélection résolus, profil
+  /// actif, focus de drill-down, sélection et parcours actif) ainsi que le
+  /// graphe hiérarchique projeté (nœuds visibles, arêtes remontées façon
+  /// IcePanel, parcours et profils sauvegardés) du visualiseur « Plan
+  /// interactif du SI ».
+  static VibeToolResult executeGetInteractivePlanGraph({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+    ArchitecturePlanViewSnapshot? snapshot,
+  }) {
+    final profileArg = (call.arguments['profileIdOrName'] as String?)?.trim();
+    final groupingOverrideRaw = (call.arguments['groupingMode'] as String?)
+        ?.trim();
+    final zoomOverrideRaw = call.arguments['zoomDepth'];
+    final focusOverrideRaw = (call.arguments['focusNodeId'] as String?)?.trim();
+    final includeAllDescendants =
+        call.arguments['includeAllDescendants'] == true;
+    final includeEdges = call.arguments['includeEdges'] != false;
+    final includeFlows = call.arguments['includeFlows'] != false;
+    final rawIncludeAttrs = call.arguments['includeAttributes'];
+    final rawMaxNodes = call.arguments['maxNodes'];
+    final maxNodes = rawMaxNodes is num
+        ? rawMaxNodes.toInt().clamp(1, 1000)
+        : 250;
+
+    // 1. Résolution de la source (profil demandé > vue live > profil par défaut > défaut vierge)
+    late final String source;
+    late final PlanGroupingMode baseGroupingMode;
+    late final PlanZoomDepth baseZoomDepth;
+    late final ArchitecturePlanFilter baseFilters;
+    String? baseActiveFlowId;
+    String? baseFocusNodeId;
+    String? baseSelectedNodeId;
+    String? baseSelectedEdgeId;
+    bool showEdges = true;
+    bool hideEmptyContainers = false;
+    bool inspectorVisible = true;
+    double zoomScale = 1.0;
+    PlanViewProfile? activeProfile;
+    bool isProfileDirty = false;
+
+    if (profileArg != null && profileArg.isNotEmpty) {
+      final foldedArg = _fold(profileArg);
+      final matchedProfile = catalog.planViewProfiles
+          .where(
+            (p) =>
+                p.id == profileArg || _fold(p.name) == foldedArg,
+          )
+          .firstOrNull;
+      if (matchedProfile == null) {
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          isError: true,
+          data: <String, Object?>{
+            'error':
+                'Profil de vue Plan introuvable : « $profileArg ».',
+            'availableProfiles': [
+              for (final p in catalog.planViewProfiles)
+                <String, Object?>{'id': p.id, 'name': p.name},
+            ],
+          },
+        );
+      }
+      source = 'profile_override';
+      activeProfile = matchedProfile;
+      baseGroupingMode = matchedProfile.groupingMode;
+      baseZoomDepth = matchedProfile.zoomDepth;
+      baseFilters = matchedProfile.filters;
+      baseActiveFlowId = matchedProfile.activeFlowId;
+      baseFocusNodeId = matchedProfile.focusNodeId;
+      showEdges = matchedProfile.showEdges;
+      hideEmptyContainers = matchedProfile.hideEmptyContainers;
+      inspectorVisible = matchedProfile.inspectorVisible;
+      zoomScale = matchedProfile.zoomScale;
+    } else if (snapshot != null && snapshot.isLive) {
+      source = 'live_view';
+      baseGroupingMode = snapshot.groupingMode;
+      baseZoomDepth = snapshot.zoomDepth;
+      baseFilters = snapshot.filters;
+      baseActiveFlowId = snapshot.activeFlowId;
+      baseFocusNodeId = snapshot.focusNodeId;
+      baseSelectedNodeId = snapshot.selectedNodeId;
+      baseSelectedEdgeId = snapshot.selectedEdgeId;
+      showEdges = snapshot.showEdges;
+      hideEmptyContainers = snapshot.hideEmptyContainers;
+      inspectorVisible = snapshot.inspectorVisible;
+      zoomScale = snapshot.zoomScale;
+      if (snapshot.activeProfileId != null) {
+        activeProfile = catalog.planViewProfiles
+            .where((p) => p.id == snapshot.activeProfileId)
+            .firstOrNull;
+      }
+      isProfileDirty = snapshot.isProfileDirty;
+    } else {
+      final defaultProfile = catalog.planViewProfiles
+          .where((p) => p.isDefault)
+          .firstOrNull;
+      if (defaultProfile != null) {
+        source = 'default_profile';
+        activeProfile = defaultProfile;
+        baseGroupingMode = defaultProfile.groupingMode;
+        baseZoomDepth = defaultProfile.zoomDepth;
+        baseFilters = defaultProfile.filters;
+        baseActiveFlowId = defaultProfile.activeFlowId;
+        baseFocusNodeId = defaultProfile.focusNodeId;
+        showEdges = defaultProfile.showEdges;
+        hideEmptyContainers = defaultProfile.hideEmptyContainers;
+        inspectorVisible = defaultProfile.inspectorVisible;
+        zoomScale = defaultProfile.zoomScale;
+      } else {
+        source = 'default_empty';
+        baseGroupingMode = PlanGroupingMode.byCapability;
+        baseZoomDepth = PlanZoomDepth.l1DomainsCapabilities;
+        baseFilters = ArchitecturePlanFilter.empty;
+      }
+    }
+
+    // 2. Surcharges optionnelles passées par l'appelant
+    PlanGroupingMode effectiveGroupingMode = baseGroupingMode;
+    if (groupingOverrideRaw != null && groupingOverrideRaw.isNotEmpty) {
+      final matched = PlanGroupingMode.values
+          .where(
+            (m) =>
+                m.name.toLowerCase() == groupingOverrideRaw.toLowerCase() ||
+                _fold(m.label) == _fold(groupingOverrideRaw),
+          )
+          .firstOrNull;
+      if (matched == null) {
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          isError: true,
+          data: <String, Object?>{
+            'error':
+                'Mode de regroupement invalide : « $groupingOverrideRaw ».',
+            'allowedValues': [for (final m in PlanGroupingMode.values) m.name],
+          },
+        );
+      }
+      effectiveGroupingMode = matched;
+    }
+
+    final requestedZoomDepth = zoomOverrideRaw != null
+        ? PlanZoomDepth.fromJson(zoomOverrideRaw)
+        : baseZoomDepth;
+    final effectiveFilters = baseFilters.sanitizedFor(catalog);
+
+    // 3. Construction du graphe projeté identique à ArchitecturePlanView
+    final graph = ArchitecturePlanBuilder.build(
+      catalog,
+      groupingMode: effectiveGroupingMode,
+      filter: effectiveFilters,
+      hideEmptyContainers: hideEmptyContainers,
+    );
+
+    final targetFocusId =
+        (focusOverrideRaw != null && focusOverrideRaw.isNotEmpty)
+        ? focusOverrideRaw
+        : baseFocusNodeId;
+    final focusNode = graph.nodeById(targetFocusId) ?? graph.root;
+    final minDepth = (focusNode.depth + 1).clamp(1, PlanZoomDepth.values.length);
+    final effectiveZoomDepth = PlanZoomDepth.fromDepth(
+      requestedZoomDepth.depth < minDepth ? minDepth : requestedZoomDepth.depth,
+    );
+    final includeAttributes = rawIncludeAttrs is bool
+        ? rawIncludeAttrs
+        : effectiveZoomDepth.depth >= PlanZoomDepth.l6DetailedSpecs.depth;
+
+    final selectedNode = graph.nodeById(baseSelectedNodeId);
+    final selectedEdge = baseSelectedEdgeId == null
+        ? null
+        : graph.edges.where((e) => e.id == baseSelectedEdgeId).firstOrNull;
+    final activeFlow = baseActiveFlowId == null
+        ? null
+        : graph.flows.where((f) => f.id == baseActiveFlowId).firstOrNull;
+
+    // 4. Sérialisation de la hiérarchie visible (jusqu'à effectiveZoomDepth ou complète)
+    final maxVisibleDepth = includeAllDescendants
+        ? 99
+        : effectiveZoomDepth.depth;
+    final visibleNodeIds = <String>{};
+    final visibleNodesByKind = <String, int>{};
+    var returnedNodesCount = 0;
+    var truncated = false;
+
+    int countTotalNodes(PlanNode node) {
+      var total = 1;
+      for (final child in node.children) {
+        total += countTotalNodes(child);
+      }
+      return total;
+    }
+
+    int countVisibleSubtree(PlanNode node) {
+      var total = 1;
+      if (node.depth < maxVisibleDepth) {
+        for (final child in node.children) {
+          total += countVisibleSubtree(child);
+        }
+      }
+      return total;
+    }
+
+    Map<String, Object?>? serializeNode(PlanNode node) {
+      if (returnedNodesCount >= maxNodes) {
+        truncated = true;
+        return null;
+      }
+      returnedNodesCount++;
+      visibleNodeIds.add(node.id);
+      if (!node.isVirtual && node.kind != PlanNodeKind.enterprise) {
+        visibleNodesByKind[node.kind.name] =
+            (visibleNodesByKind[node.kind.name] ?? 0) + 1;
+      }
+
+      final isCollapsed =
+          !includeAllDescendants &&
+          node.depth >= maxVisibleDepth &&
+          node.children.isNotEmpty;
+      final serializedChildren = <Map<String, Object?>>[];
+      if (!isCollapsed && node.children.isNotEmpty) {
+        for (final child in node.children) {
+          final entry = serializeNode(child);
+          if (entry != null) {
+            serializedChildren.add(entry);
+          }
+        }
+      }
+
+      final hiddenByKind = isCollapsed
+          ? <String, int>{
+              for (final e in node.countDescendantsByKind().entries)
+                e.key.name: e.value,
+            }
+          : const <String, int>{};
+
+      return <String, Object?>{
+        'id': node.id,
+        'kind': node.kind.name,
+        'kindLabel': node.kind.label,
+        'title': node.title,
+        if (node.subtitle.isNotEmpty) 'subtitle': node.subtitle,
+        if (node.code.isNotEmpty) 'code': node.code,
+        'depth': node.depth,
+        if (node.strategicType != null)
+          'strategicType': node.strategicType!.name,
+        if (node.maturity != null) 'maturity': node.maturity!.name,
+        if (node.ownerTeam.isNotEmpty) 'ownerTeam': node.ownerTeam,
+        if (node.protocolOrTech.isNotEmpty)
+          'protocolOrTech': node.protocolOrTech,
+        if (node.systemKind != null) 'systemKind': node.systemKind!.name,
+        if (node.c4ContainerKind != null)
+          'c4ContainerKind': node.c4ContainerKind!.name,
+        if (node.badges.isNotEmpty) 'badges': node.badges,
+        if (node.domainId != null) 'domainId': node.domainId,
+        if (node.boundedContextId != null)
+          'boundedContextId': node.boundedContextId,
+        if (node.serviceId != null) 'serviceId': node.serviceId,
+        if (node.isVirtual) 'isVirtual': true,
+        if (node.isUnlinked) 'isUnlinked': true,
+        if (includeAttributes && node.description.trim().isNotEmpty)
+          'description': node.description.trim(),
+        if (includeAttributes && node.attributes.isNotEmpty)
+          'attributes': node.attributes,
+        if (isCollapsed) ...<String, Object?>{
+          'collapsed': true,
+          'hiddenDescendantsCount': node.totalDescendantsCount,
+          if (hiddenByKind.isNotEmpty) 'hiddenDescendantsByKind': hiddenByKind,
+        },
+        if (serializedChildren.isNotEmpty) 'children': serializedChildren,
+      };
+    }
+
+    final hierarchyJson = serializeNode(focusNode);
+    final totalNodesInFilteredGraph = countTotalNodes(graph.root);
+    final visibleNodesCount = countVisibleSubtree(focusNode);
+
+    // 5. Résolution des arêtes visibles (avec remontée IcePanel sur ancêtres visibles)
+    final resolvedEdges = <Map<String, Object?>>[];
+    if (includeEdges) {
+      for (final edge in graph.edges) {
+        final visibleSrc = graph.resolveVisibleEndpoint(
+          edge.sourceNodeId,
+          visibleNodeIds,
+          stopAtRootId: focusNode.id,
+        );
+        final visibleTgt = graph.resolveVisibleEndpoint(
+          edge.targetNodeId,
+          visibleNodeIds,
+          stopAtRootId: focusNode.id,
+        );
+        if (visibleSrc == null ||
+            visibleTgt == null ||
+            visibleSrc == visibleTgt) {
+          continue;
+        }
+        // Évite les arêtes remontant toutes deux jusqu'à la racine de focus englobante
+        if (visibleSrc == focusNode.id || visibleTgt == focusNode.id) {
+          continue;
+        }
+        final rawSrcNode = graph.nodeById(edge.sourceNodeId);
+        final rawTgtNode = graph.nodeById(edge.targetNodeId);
+        final visSrcNode = graph.nodeById(visibleSrc);
+        final visTgtNode = graph.nodeById(visibleTgt);
+        resolvedEdges.add(<String, Object?>{
+          'id': edge.id,
+          'kind': edge.kind.name,
+          'kindLabel': edge.kind.label,
+          'label': edge.label,
+          'sourceNodeId': edge.sourceNodeId,
+          if (rawSrcNode != null) 'sourceTitle': rawSrcNode.title,
+          'targetNodeId': edge.targetNodeId,
+          if (rawTgtNode != null) 'targetTitle': rawTgtNode.title,
+          'visibleSourceNodeId': visibleSrc,
+          if (visSrcNode != null) 'visibleSourceTitle': visSrcNode.title,
+          'visibleTargetNodeId': visibleTgt,
+          if (visTgtNode != null) 'visibleTargetTitle': visTgtNode.title,
+          'liftedToAncestor':
+              visibleSrc != edge.sourceNodeId ||
+              visibleTgt != edge.targetNodeId,
+          if (edge.protocol.isNotEmpty) 'protocol': edge.protocol,
+          if (edge.relationType != null)
+            'relationType': edge.relationType!.name,
+          if (edge.dependencyMode != null)
+            'dependencyMode': edge.dependencyMode!.name,
+          'criticality': edge.criticality.name,
+          'isAsync': edge.isAsync,
+          'isSymmetric': edge.isSymmetric,
+          if (edge.description.trim().isNotEmpty)
+            'description': edge.description.trim(),
+        });
+      }
+    }
+
+    // 6. Résolution lisible des filtres actifs
+    final domainById = <String, FunctionalDomain>{
+      for (final d in catalog.domains) d.id: d,
+    };
+    final bcById = <String, BoundedContext>{
+      for (final bc in catalog.boundedContexts) bc.id: bc,
+    };
+
+    Map<String, Object?> serializeBriefNode(PlanNode node) => <String, Object?>{
+      'id': node.id,
+      'kind': node.kind.name,
+      'kindLabel': node.kind.label,
+      'title': node.title,
+      if (node.code.isNotEmpty) 'code': node.code,
+      'depth': node.depth,
+    };
+
+    Map<String, Object?>? serializeActiveFlow(PlanFlowOverlay? flow) {
+      if (flow == null) return null;
+      return <String, Object?>{
+        'id': flow.id,
+        'title': flow.title,
+        'kindLabel': flow.kindLabel,
+        if (flow.domainId != null) 'domainId': flow.domainId,
+        if (flow.description.trim().isNotEmpty)
+          'description': flow.description.trim(),
+        'steps': [
+          for (final step in flow.steps)
+            <String, Object?>{
+              'stepNumber': step.stepNumber,
+              'nodeId': step.nodeId,
+              if (graph.nodeById(step.nodeId) != null)
+                'nodeTitle': graph.nodeById(step.nodeId)!.title,
+              'label': step.label,
+              if (step.detail.isNotEmpty) 'detail': step.detail,
+            },
+        ],
+      };
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'source': source,
+        'viewState': <String, Object?>{
+          'groupingMode': effectiveGroupingMode.name,
+          'groupingModeLabel': effectiveGroupingMode.label,
+          'zoomDepth': effectiveZoomDepth.shortLabel,
+          'zoomDepthName': effectiveZoomDepth.name,
+          'zoomDepthLabel': effectiveZoomDepth.label,
+          'zoomDepthLevel': effectiveZoomDepth.depth,
+          'showEdges': showEdges,
+          'hideEmptyContainers': hideEmptyContainers,
+          'inspectorVisible': inspectorVisible,
+          'zoomScale': double.parse(zoomScale.toStringAsFixed(2)),
+          'activeProfile': activeProfile != null
+              ? <String, Object?>{
+                  'id': activeProfile.id,
+                  'name': activeProfile.name,
+                  'isDefault': activeProfile.isDefault,
+                  'isDirty': isProfileDirty,
+                }
+              : null,
+          'focusNode': serializeBriefNode(focusNode),
+          'breadcrumbs': [
+            for (final crumb in graph.breadcrumbsTo(focusNode.id))
+              serializeBriefNode(crumb),
+          ],
+          'selectedNode': selectedNode != null
+              ? serializeBriefNode(selectedNode)
+              : null,
+          'selectedEdge': selectedEdge != null
+              ? <String, Object?>{
+                  'id': selectedEdge.id,
+                  'kind': selectedEdge.kind.name,
+                  'label': selectedEdge.label,
+                  'sourceNodeId': selectedEdge.sourceNodeId,
+                  'targetNodeId': selectedEdge.targetNodeId,
+                }
+              : null,
+          'activeFlow': serializeActiveFlow(activeFlow),
+        },
+        'filters': <String, Object?>{
+          'hasAnyFilter': effectiveFilters.hasAnyFilter,
+          'activeCount': effectiveFilters.activeCount,
+          'raw': effectiveFilters.toJson(),
+          'resolved': <String, Object?>{
+            if (effectiveFilters.searchQuery.trim().isNotEmpty)
+              'searchQuery': effectiveFilters.searchQuery.trim(),
+            if (effectiveFilters.domainIds.isNotEmpty)
+              'domains': [
+                for (final id in effectiveFilters.domainIds)
+                  <String, Object?>{
+                    'id': id,
+                    if (domainById[id] != null)
+                      'code': domainById[id]!.domainCode,
+                    if (domainById[id] != null) 'name': domainById[id]!.name,
+                  },
+              ],
+            if (effectiveFilters.boundedContextIds.isNotEmpty)
+              'boundedContexts': [
+                for (final id in effectiveFilters.boundedContextIds)
+                  <String, Object?>{
+                    'id': id,
+                    if (bcById[id] != null) 'code': bcById[id]!.code,
+                    if (bcById[id] != null) 'name': bcById[id]!.name,
+                  },
+              ],
+            if (effectiveFilters.strategicTypes.isNotEmpty)
+              'strategicTypes': [
+                for (final t in CapabilityStrategicType.values)
+                  if (effectiveFilters.strategicTypes.contains(t)) t.name,
+              ],
+            if (effectiveFilters.ownerTeams.isNotEmpty)
+              'ownerTeams': effectiveFilters.ownerTeams.toList()..sort(),
+            if (effectiveFilters.maturities.isNotEmpty)
+              'maturities': [
+                for (final m in CapabilityMaturity.values)
+                  if (effectiveFilters.maturities.contains(m)) m.name,
+              ],
+            if (effectiveFilters.relationTypes.isNotEmpty)
+              'relationTypes': [
+                for (final r in DddRelationType.values)
+                  if (effectiveFilters.relationTypes.contains(r)) r.name,
+              ],
+            if (effectiveFilters.dependencyModes.isNotEmpty)
+              'dependencyModes': [
+                for (final m in ContextDependencyMode.values)
+                  if (effectiveFilters.dependencyModes.contains(m)) m.name,
+              ],
+            if (effectiveFilters.criticalities.isNotEmpty)
+              'criticalities': [
+                for (final c in ContextDependencyCriticality.values)
+                  if (effectiveFilters.criticalities.contains(c)) c.name,
+              ],
+            if (effectiveFilters.systemKinds.isNotEmpty)
+              'systemKinds': [
+                for (final k in DomainSystemKind.values)
+                  if (effectiveFilters.systemKinds.contains(k)) k.name,
+              ],
+            if (effectiveFilters.c4ContainerKinds.isNotEmpty)
+              'c4ContainerKinds': [
+                for (final k in C4ContainerKind.values)
+                  if (effectiveFilters.c4ContainerKinds.contains(k)) k.name,
+              ],
+            if (effectiveFilters.nodeKinds.isNotEmpty)
+              'nodeKinds': [
+                for (final k in PlanNodeKind.values)
+                  if (effectiveFilters.nodeKinds.contains(k)) k.name,
+              ],
+            'unlinkedOnly': effectiveFilters.unlinkedOnly,
+          },
+        },
+        'summary': <String, Object?>{
+          'totalNodesInFilteredGraph': totalNodesInFilteredGraph,
+          'visibleNodesCount': visibleNodesCount,
+          'returnedNodesCount': returnedNodesCount,
+          'truncated': truncated,
+          'visibleNodesByKind': visibleNodesByKind,
+          'totalEdgesInFilteredGraph': graph.edges.length,
+          'visibleEdgesCount': resolvedEdges.length,
+          'availableFlowsCount': graph.flows.length,
+          'savedProfilesCount': catalog.planViewProfiles.length,
+        },
+        'hierarchy': hierarchyJson,
+        if (includeEdges) 'edges': resolvedEdges,
+        if (includeFlows)
+          'availableFlows': [
+            for (final flow in graph.flows)
+              <String, Object?>{
+                'id': flow.id,
+                'title': flow.title,
+                'kindLabel': flow.kindLabel,
+                'stepsCount': flow.steps.length,
+                'isActive': activeFlow?.id == flow.id,
+              },
+          ],
+        'savedProfiles': [
+          for (final profile in catalog.planViewProfiles)
+            <String, Object?>{
+              'id': profile.id,
+              'name': profile.name,
+              if (profile.description.trim().isNotEmpty)
+                'description': profile.description.trim(),
+              'summary': profile.summaryLine,
+              'isDefault': profile.isDefault,
+              'isActive': activeProfile?.id == profile.id,
+            },
+        ],
       },
     );
   }
@@ -1820,6 +2352,10 @@ abstract final class DesignArchitectureToolExecutor {
           if (isAsync && details.messageName.isNotEmpty)
             'messageName': details.messageName,
           if (details.description.isNotEmpty) 'description': details.description,
+          if (details.linkedUseCaseIds.isNotEmpty)
+            'linkedUseCaseIds': details.linkedUseCaseIds,
+          if (details.linkedBusinessRuleIds.isNotEmpty)
+            'linkedBusinessRuleIds': details.linkedBusinessRuleIds,
           if (includeSchemas) 'requestSource': details.requestSource,
           if (includeSchemas) 'responsesSource': details.responsesSource,
         });
@@ -1933,6 +2469,10 @@ abstract final class DesignArchitectureToolExecutor {
           'requestMappingsCount': details.requestMappings.length,
           'responseMappingsCount': details.responseMappings.length,
           'errorMappingsCount': details.errorMappings.length,
+          if (details.linkedUseCaseIds.isNotEmpty)
+            'linkedUseCaseIds': details.linkedUseCaseIds,
+          if (details.linkedBusinessRuleIds.isNotEmpty)
+            'linkedBusinessRuleIds': details.linkedBusinessRuleIds,
           'resilience': details.resilience.toJson(),
           if (includeMappings)
             'requestMappings': [

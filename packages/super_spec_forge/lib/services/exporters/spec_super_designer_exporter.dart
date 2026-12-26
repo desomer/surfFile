@@ -1034,7 +1034,7 @@ abstract final class SpecSuperDesignerExporter {
       if (target != null && target.aggregateRoot) {
         // Relation vers un autre agrégat racine : référence par identifiant (DDD)
         // afin d'éviter la duplication récursive d'agrégats entre repositories.
-        final targetIdAttr = target.attributes
+        final targetIdAttr = resolveEffectiveAttributes(project, target)
             .where((a) => a.name == 'id')
             .firstOrNull;
         final targetAlias =
@@ -1262,7 +1262,7 @@ abstract final class SpecSuperDesignerExporter {
           rel.cardinality == BusinessRelationCardinality.manyToMany;
       final Object? value;
       if (target != null && target.aggregateRoot) {
-        value = _sampleReferenceIdForTarget(target);
+        value = _sampleReferenceIdForTarget(project, target);
       } else if (target != null && !visited.contains(target.id)) {
         value = _buildSampleRecord(
           project,
@@ -1279,8 +1279,13 @@ abstract final class SpecSuperDesignerExporter {
     return record;
   }
 
-  static Object _sampleReferenceIdForTarget(BusinessObjectSpec target) {
-    final idAttr = target.attributes.where((a) => a.name == 'id').firstOrNull;
+  static Object _sampleReferenceIdForTarget(
+    SpecForgeProject project,
+    BusinessObjectSpec target,
+  ) {
+    final idAttr = resolveEffectiveAttributes(project, target)
+        .where((a) => a.name == 'id')
+        .firstOrNull;
     if (idAttr != null) {
       if (idAttr.schemaConstraints.hasConst &&
           idAttr.schemaConstraints.constValue != null) {

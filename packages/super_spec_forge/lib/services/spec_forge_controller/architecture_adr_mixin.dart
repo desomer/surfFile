@@ -691,6 +691,7 @@ mixin _SpecForgeArchitectureAdrMixin
         architectureChat: List<SpecChatMessage>.unmodifiable(next),
         updatedAt: DateTime.now().toUtc(),
       ),
+      recordUndo: false,
     );
   }
 
@@ -700,6 +701,7 @@ mixin _SpecForgeArchitectureAdrMixin
     String activeTabLabel = 'Context Map',
     String? focusedDomainId,
     String? focusedBoundedContextId,
+    List<ContextMapFocusItem> focusedItems = const <ContextMapFocusItem>[],
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool requestsMoreQuestions = false,
   }) async {
@@ -719,6 +721,7 @@ mixin _SpecForgeArchitectureAdrMixin
       activeTabLabel: activeTabLabel,
       focusedDomainId: focusedDomainId,
       focusedBoundedContextId: focusedBoundedContextId,
+      focusedItems: focusedItems,
       attachments: attachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
@@ -732,6 +735,7 @@ mixin _SpecForgeArchitectureAdrMixin
     String activeTabLabel = 'Context Map',
     String? focusedDomainId,
     String? focusedBoundedContextId,
+    List<ContextMapFocusItem> focusedItems = const <ContextMapFocusItem>[],
     bool usedDefaults = false,
     bool askMore = false,
   }) async {
@@ -751,6 +755,7 @@ mixin _SpecForgeArchitectureAdrMixin
       activeTabLabel: activeTabLabel,
       focusedDomainId: focusedDomainId,
       focusedBoundedContextId: focusedBoundedContextId,
+      focusedItems: focusedItems,
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -767,6 +772,7 @@ mixin _SpecForgeArchitectureAdrMixin
     String activeTabLabel = 'Context Map',
     String? focusedDomainId,
     String? focusedBoundedContextId,
+    List<ContextMapFocusItem> focusedItems = const <ContextMapFocusItem>[],
   }) async {
     if (_isSending) return;
     final target = architectureChatMessages
@@ -782,6 +788,7 @@ mixin _SpecForgeArchitectureAdrMixin
       activeTabLabel: activeTabLabel,
       focusedDomainId: focusedDomainId,
       focusedBoundedContextId: focusedBoundedContextId,
+      focusedItems: focusedItems,
       afterAskUserReply: true,
       answered: target.copyWith(
         askUserAnswers: defaults,
@@ -796,6 +803,7 @@ mixin _SpecForgeArchitectureAdrMixin
     String activeTabLabel = 'Context Map',
     String? focusedDomainId,
     String? focusedBoundedContextId,
+    List<ContextMapFocusItem> focusedItems = const <ContextMapFocusItem>[],
   }) async {
     if (_isSending) return;
     final lastUser = architectureChatMessages.lastWhere(
@@ -813,6 +821,7 @@ mixin _SpecForgeArchitectureAdrMixin
       activeTabLabel: activeTabLabel,
       focusedDomainId: focusedDomainId,
       focusedBoundedContextId: focusedBoundedContextId,
+      focusedItems: focusedItems,
       attachments: lastUser.attachments,
       afterAskUserReply: false,
     );
@@ -832,6 +841,7 @@ mixin _SpecForgeArchitectureAdrMixin
     required String activeTabLabel,
     String? focusedDomainId,
     String? focusedBoundedContextId,
+    List<ContextMapFocusItem> focusedItems = const <ContextMapFocusItem>[],
     bool forceFollowUpQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
@@ -846,6 +856,7 @@ mixin _SpecForgeArchitectureAdrMixin
           activeTabLabel: activeTabLabel,
           focusedDomainId: focusedDomainId,
           focusedBoundedContextId: focusedBoundedContextId,
+          focusedItems: focusedItems,
           forceFollowUpQuestions: forceFollowUpQuestions,
           activeProject: _project,
           companyGlossary: _companyGlossary,
@@ -886,6 +897,7 @@ mixin _SpecForgeArchitectureAdrMixin
           onHybridSearchWorkspace: hybridSearchWorkspace,
           onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
           readContextMapFocus: () => contextMapFocusSnapshot,
+          readArchitecturePlanSnapshot: () => architecturePlanSnapshot,
           onFocusContextMap:
               ({
                 stageName,
@@ -928,145 +940,148 @@ mixin _SpecForgeArchitectureAdrMixin
     notifyListeners();
 
     try {
-      await _setArchitectureChatMessages([
-        for (final message in architectureChatMessages)
-          if (message.id == answered?.id) answered! else message,
-        userMessage,
-      ]);
+      await _runDomainCatalogUndoBatch(() async {
+        await _setArchitectureChatMessages([
+          for (final message in architectureChatMessages)
+            if (message.id == answered?.id) answered! else message,
+          userMessage,
+        ]);
 
-      for (
-        var attempt = 0;
-        attempt < SpecForgeController.maxRecoveryAttempts;
-        attempt++
-      ) {
-        if (_stopRequested) break;
-        if (attempt > 0) {
-          _streamingMessage = null;
-          _streamingStatus =
-              'Reprise automatique (${attempt + 1}/${SpecForgeController.maxRecoveryAttempts})…';
-          notifyListeners();
-        }
-        final parser = SpecStreamParser();
-        SpecAgentResponse? parsedResponse;
-        try {
-          final response = await _streamAgentResponse(
-            parser: parser,
-            stage: SpecForgeStage.specifications,
-            prompt: currentPrompt,
-            attachments: attachments,
-            registry: registry,
-            toolTraces: turnToolTraces,
-            patchStatus: 'Mise à jour Context Map & C4…',
-            systemInstructionOverride: ContextMapAiAgent.systemInstruction,
-            staticGuideOverride: ContextMapAiAgent.staticGuide,
-            allowedToolNames: effectiveTools,
-            contextScopeKey: _architectureContextKey,
-            contextTitle: 'Architecte Context Map & C4',
-          );
-          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
-          if (response == null) {
-            final partial = parser.snapshot().message?.trim() ?? '';
+        for (
+          var attempt = 0;
+          attempt < SpecForgeController.maxRecoveryAttempts;
+          attempt++
+        ) {
+          if (_stopRequested) break;
+          if (attempt > 0) {
+            _streamingMessage = null;
+            _streamingStatus =
+                'Reprise automatique (${attempt + 1}/${SpecForgeController.maxRecoveryAttempts})…';
+            notifyListeners();
+          }
+          final parser = SpecStreamParser();
+          SpecAgentResponse? parsedResponse;
+          try {
+            final response = await _streamAgentResponse(
+              parser: parser,
+              stage: SpecForgeStage.specifications,
+              prompt: currentPrompt,
+              attachments: attachments,
+              registry: registry,
+              toolTraces: turnToolTraces,
+              patchStatus: 'Mise à jour Context Map & C4…',
+              systemInstructionOverride: ContextMapAiAgent.systemInstruction,
+              staticGuideOverride: ContextMapAiAgent.staticGuide,
+              allowedToolNames: effectiveTools,
+              contextScopeKey: _architectureContextKey,
+              contextTitle: 'Architecte Context Map & C4',
+            );
+            final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+            if (response == null) {
+              final partial = parser.snapshot().message?.trim() ?? '';
+              await append(
+                SpecChatMessage(
+                  id: 'archmsg_${shortid.generate()}',
+                  isUser: false,
+                  usage: _consumeActiveTurnUsage(),
+                  text: partial.isNotEmpty
+                      ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                      : 'Réflexion IA interrompue par l’utilisateur.',
+                  toolTraces: traces,
+                ),
+              );
+              return;
+            }
+            parsedResponse = response;
+
+            var patchSummary = '';
+            final patch = response.specPatch;
+            var nextCatalog = _domainCatalog;
+            if (patch != null && patch.isNotEmpty) {
+              final applied = ContextMapAiAgent.applyPatch(
+                nextCatalog,
+                patch: patch,
+              );
+              nextCatalog = applied.catalog;
+              patchSummary = applied.summary;
+            }
+            final trackedCatalog =
+                ContextMapModerationTracker.recordCatalogChanges(
+                  before: catalogBeforeTurn,
+                  after: nextCatalog,
+                  origin: ReverseSpecModerationOrigin.ai,
+                  sourceContext: 'IA · $activeTabLabel',
+                  assessment: ReverseSpecAssessment.inferred,
+                );
+            if (trackedCatalog != _domainCatalog) {
+              await updateDomainCatalog(trackedCatalog);
+            }
             await append(
               SpecChatMessage(
                 id: 'archmsg_${shortid.generate()}',
                 isUser: false,
                 usage: _consumeActiveTurnUsage(),
-                text: partial.isNotEmpty
-                    ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
-                    : 'Réflexion IA interrompue par l’utilisateur.',
+                text: response.message,
                 toolTraces: traces,
+                askUser: response.askUser,
+                appliedPatchSummary: patchSummary,
               ),
             );
             return;
-          }
-          parsedResponse = response;
-
-          var patchSummary = '';
-          final patch = response.specPatch;
-          var nextCatalog = _domainCatalog;
-          if (patch != null && patch.isNotEmpty) {
-            final applied = ContextMapAiAgent.applyPatch(
-              nextCatalog,
-              patch: patch,
+          } catch (error, stack) {
+            final cause = _describeErrorCause(error);
+            priorCauses.add(
+              'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
             );
-            nextCatalog = applied.catalog;
-            patchSummary = applied.summary;
-          }
-          final trackedCatalog = ContextMapModerationTracker.recordCatalogChanges(
-            before: catalogBeforeTurn,
-            after: nextCatalog,
-            origin: ReverseSpecModerationOrigin.ai,
-            sourceContext: 'IA · $activeTabLabel',
-            assessment: ReverseSpecAssessment.inferred,
-          );
-          if (trackedCatalog != _domainCatalog) {
-            await updateDomainCatalog(trackedCatalog);
-          }
-          await append(
-            SpecChatMessage(
-              id: 'archmsg_${shortid.generate()}',
-              isUser: false,
-              usage: _consumeActiveTurnUsage(),
-              text: response.message,
-              toolTraces: traces,
-              askUser: response.askUser,
-              appliedPatchSummary: patchSummary,
-            ),
-          );
-          return;
-        } catch (error, stack) {
-          final cause = _describeErrorCause(error);
-          priorCauses.add(
-            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
-          );
-          saveError(
-            '[SpecForge Context Map IA] Tentative ${attempt + 1}/${SpecForgeController.maxRecoveryAttempts} : $cause',
-            stack,
-          );
-          final isValidationError =
-              error is FormatException ||
-              error is ArgumentError ||
-              error is StateError;
-          if (attempt < SpecForgeController.maxRecoveryAttempts - 1 &&
-              isValidationError) {
-            final retryProject =
-                _project ??
-                SpecForgeProject.fromIdea(
-                  idea: 'Cartographie Context Map',
-                  name: 'Context Map',
-                  id: 'context_map_retry',
-                );
-            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
-              refreshedTurnPrompt: buildPrompt(afterReply: afterAskUserReply),
-              priorCauses: priorCauses,
-              salvage: SpecSalvageOutcome.none(
-                retryProject,
-                wasTruncated: parsedResponse == null,
+            saveError(
+              '[SpecForge Context Map IA] Tentative ${attempt + 1}/${SpecForgeController.maxRecoveryAttempts} : $cause',
+              stack,
+            );
+            final isValidationError =
+                error is FormatException ||
+                error is ArgumentError ||
+                error is StateError;
+            if (attempt < SpecForgeController.maxRecoveryAttempts - 1 &&
+                isValidationError) {
+              final retryProject =
+                  _project ??
+                  SpecForgeProject.fromIdea(
+                    idea: 'Cartographie Context Map',
+                    name: 'Context Map',
+                    id: 'context_map_retry',
+                  );
+              currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+                refreshedTurnPrompt: buildPrompt(afterReply: afterAskUserReply),
+                priorCauses: priorCauses,
+                salvage: SpecSalvageOutcome.none(
+                  retryProject,
+                  wasTruncated: parsedResponse == null,
+                ),
+                rawFailedResponse: parser.rawText,
+              );
+              continue;
+            }
+            _lastError = cause;
+            await append(
+              SpecChatMessage(
+                id: 'archmsg_${shortid.generate()}',
+                isUser: false,
+                usage: _consumeActiveTurnUsage(),
+                text:
+                    'Erreur lors de l’appel à l’Architecte Context Map '
+                    '(${attempt + 1}/${SpecForgeController.maxRecoveryAttempts} tentative(s)) :\n'
+                    '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+                toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+                failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
               ),
-              rawFailedResponse: parser.rawText,
             );
-            continue;
+            return;
+          } finally {
+            _activeStreamSubscription = null;
+            _activeStreamCompleter = null;
           }
-          _lastError = cause;
-          await append(
-            SpecChatMessage(
-              id: 'archmsg_${shortid.generate()}',
-              isUser: false,
-              usage: _consumeActiveTurnUsage(),
-              text:
-                  'Erreur lors de l’appel à l’Architecte Context Map '
-                  '(${attempt + 1}/${SpecForgeController.maxRecoveryAttempts} tentative(s)) :\n'
-                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
-              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
-              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
-            ),
-          );
-          return;
-        } finally {
-          _activeStreamSubscription = null;
-          _activeStreamCompleter = null;
         }
-      }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
@@ -1087,6 +1102,7 @@ mixin _SpecForgeArchitectureAdrMixin
     String activeTabLabel = 'Context Map',
     String? focusedDomainId,
     String? focusedBoundedContextId,
+    List<ContextMapFocusItem> focusedItems = const <ContextMapFocusItem>[],
   }) {
     final effectiveTools = _project != null
         ? ContextMapAiAgent.toolNames
@@ -1100,6 +1116,7 @@ mixin _SpecForgeArchitectureAdrMixin
       activeTabLabel: activeTabLabel,
       focusedDomainId: focusedDomainId,
       focusedBoundedContextId: focusedBoundedContextId,
+      focusedItems: focusedItems,
       forceFollowUpQuestions: false,
       activeProject: _project,
       companyGlossary: _companyGlossary,

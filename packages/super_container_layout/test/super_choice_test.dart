@@ -346,11 +346,15 @@ void main() {
             );
             await tester.pumpAndSettle();
 
+            final choiceBox = tester.renderObject<RenderBox>(
+              find.byType(SuperChoice),
+            );
             final decBox = tester.renderObject<RenderBox>(
               find.byType(InputDecorator),
             );
             final labelBox = tester.renderObject<RenderBox>(find.text(label));
             final childBox = tester.renderObject<RenderBox>(childFinder);
+            final choiceTop = choiceBox.localToGlobal(Offset.zero).dy;
             final labelTop = labelBox.localToGlobal(Offset.zero).dy;
             final labelBottom = labelTop + labelBox.size.height * 0.75;
             final childTop = childBox.localToGlobal(Offset.zero).dy;
@@ -361,6 +365,12 @@ void main() {
               greaterThanOrEqualTo(3.5),
               reason:
                   'Label overlaps child for ${variant.name} (radius=$radius, scale=$textScale)',
+            );
+            expect(
+              labelTop,
+              greaterThanOrEqualTo(choiceTop),
+              reason:
+                  'Floating label extends above SuperChoice bounds for ${variant.name} (radius=$radius, scale=$textScale)',
             );
             if (radius == null &&
                 variant != ChoiceVariant.dropdown &&
@@ -374,6 +384,127 @@ void main() {
             }
           }
         }
+      },
+    );
+
+    testWidgets(
+      'outlined choice floating label stays unclipped inside zero-margin SuperLayout and SuperContainer',
+      (tester) async {
+        const label = 'Site';
+        for (final variant in [
+          ChoiceVariant.dropdown,
+          ChoiceVariant.searchAnchor,
+        ]) {
+          for (final textScale in [1.0, 1.5]) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: ThemeData(
+                  useMaterial3: true,
+                  platform: TargetPlatform.windows,
+                ),
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    textScaler: TextScaler.linear(textScale),
+                  ),
+                  child: Scaffold(
+                    body: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: 320,
+                        child: SuperContainer(
+                          style: const ContainerStyle(padding: 0, margin: 0),
+                          child: SuperLayout(
+                            shrinkWrap: true,
+                            editable: false,
+                            config: const SuperLayoutConfig(
+                              placements: {
+                                SuperLayoutZone.center: ['site_filter'],
+                              },
+                            ),
+                            slots: [
+                              BuilderSlot(
+                                id: 'site_filter',
+                                label: 'Site',
+                                builder: (_) => SuperValue(
+                                  id: 'site_filter_${variant.name}_$textScale',
+                                  config: SuperValueConfig(
+                                    mode: SuperValueMode.input,
+                                    kind: SuperValueKind.choice,
+                                    label: label,
+                                    initialText: 'fr',
+                                    choice: SuperChoiceConfig(
+                                      variant: variant,
+                                      options: sampleOptions,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            final containerTop = tester
+                .renderObject<RenderBox>(find.byType(SuperContainer))
+                .localToGlobal(Offset.zero)
+                .dy;
+            final layoutTop = tester
+                .renderObject<RenderBox>(find.byType(SuperLayout))
+                .localToGlobal(Offset.zero)
+                .dy;
+            final labelTop = tester
+                .renderObject<RenderBox>(find.text(label))
+                .localToGlobal(Offset.zero)
+                .dy;
+
+            expect(
+              labelTop,
+              greaterThanOrEqualTo(layoutTop),
+              reason:
+                  'Floating label clipped by SuperLayout for ${variant.name} (scale=$textScale)',
+            );
+            expect(
+              labelTop,
+              greaterThanOrEqualTo(containerTop),
+              reason:
+                  'Floating label clipped by SuperContainer for ${variant.name} (scale=$textScale)',
+            );
+          }
+        }
+
+        // Sans label, aucun espace supérieur n'est ajouté au-dessus de l'InputDecorator.
+        await tester.pumpWidget(
+          host(
+            const SuperValue(
+              id: 'drop-no-label',
+              config: SuperValueConfig(
+                mode: SuperValueMode.input,
+                kind: SuperValueKind.choice,
+                initialText: 'fr',
+                choice: SuperChoiceConfig(
+                  variant: ChoiceVariant.dropdown,
+                  options: sampleOptions,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final choiceTop = tester
+            .renderObject<RenderBox>(find.byType(SuperChoice))
+            .localToGlobal(Offset.zero)
+            .dy;
+        final decTop = tester
+            .renderObject<RenderBox>(find.byType(InputDecorator))
+            .localToGlobal(Offset.zero)
+            .dy;
+        expect(decTop, closeTo(choiceTop, 0.01));
       },
     );
   });

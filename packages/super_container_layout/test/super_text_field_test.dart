@@ -842,4 +842,95 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'outlined floating label stays unclipped inside zero-margin SuperLayout and SuperContainer',
+    (tester) async {
+      const label = 'Site';
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            useMaterial3: true,
+            platform: TargetPlatform.windows,
+          ),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 320,
+                child: SuperContainer(
+                  style: const ContainerStyle(padding: 0, margin: 0),
+                  child: SuperLayout(
+                    shrinkWrap: true,
+                    editable: false,
+                    config: const SuperLayoutConfig(
+                      placements: {
+                        SuperLayoutZone.center: ['site_input'],
+                      },
+                    ),
+                    slots: [
+                      BuilderSlot(
+                        id: 'site_input',
+                        label: 'Site',
+                        builder: (_) => const SuperValue(
+                          id: 'site_input',
+                          config: SuperValueConfig(
+                            mode: SuperValueMode.input,
+                            label: label,
+                            initialText: 'Tous les sites',
+                            field: SuperTextFieldConfig(
+                              variant: TextFieldVariant.outlined,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final containerTop = tester
+          .renderObject<RenderBox>(find.byType(SuperContainer))
+          .localToGlobal(Offset.zero)
+          .dy;
+      final layoutTop = tester
+          .renderObject<RenderBox>(find.byType(SuperLayout))
+          .localToGlobal(Offset.zero)
+          .dy;
+      final labelTop = tester
+          .renderObject<RenderBox>(find.text(label))
+          .localToGlobal(Offset.zero)
+          .dy;
+
+      expect(labelTop, greaterThanOrEqualTo(layoutTop));
+      expect(labelTop, greaterThanOrEqualTo(containerTop));
+
+      // Avec FloatingLabelBehavior.never, aucun espace supérieur n'est ajouté.
+      await mount(
+        tester,
+        const SuperValueConfig(
+          mode: SuperValueMode.input,
+          label: label,
+          field: SuperTextFieldConfig(
+            variant: TextFieldVariant.outlined,
+            floatingLabel: FloatingLabelBehavior.never,
+          ),
+        ),
+      );
+      final fieldTop = tester
+          .renderObject<RenderBox>(find.byType(SuperTextField))
+          .localToGlobal(Offset.zero)
+          .dy;
+      final inputTop = tester
+          .renderObject<RenderBox>(find.byType(TextField))
+          .localToGlobal(Offset.zero)
+          .dy;
+      expect(inputTop, closeTo(fieldTop, 0.01));
+    },
+  );
 }

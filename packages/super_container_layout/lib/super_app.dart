@@ -56,6 +56,7 @@ import 'widgets/surfaces/neon_surface.dart';
 import 'widgets/surfaces/styled_surface.dart';
 import 'widgets/editing/overlay/editor_viewport_preview.dart';
 import 'widgets/editing/overlay/editor_page_annotations.dart';
+import 'widgets/editing/ai/vibe_auto_improve.dart';
 import 'widgets/editing/overlay/style_edit_banner_bridge.dart';
 import 'widgets/editing/slots/editor_slot.dart';
 import 'widgets/appearance/appearance_scope.dart';
@@ -80,6 +81,8 @@ class SuperApp extends StatefulWidget {
     this.replaceDefaultDesignGuide = false,
     this.customDesignSystemStore,
     this.specBridgeController,
+    this.vibeAutomationController,
+    this.aiResponseGenerator,
     this.pickDirectory,
     this.fontManager,
     this.manageWindowEffects = true,
@@ -108,6 +111,12 @@ class SuperApp extends StatefulWidget {
 
   /// Contrôleur optionnel du pont Spec ↔ SuperDesigner (specs par page).
   final SpecBridgeSessionController? specBridgeController;
+
+  /// Contrôleur optionnel pilotant la séquence « Amélioration auto » dans le chat Vibe IA.
+  final VibeChatAutomationController? vibeAutomationController;
+
+  /// Générateur de réponse IA injectable (principalement utilisé pour les tests).
+  final Future<String> Function(String prompt)? aiResponseGenerator;
 
   /// Sélecteur de dossier injectable transmis aux dialogues éditeur (ex. SpecBridge).
   final DirectoryPickerCallback? pickDirectory;
@@ -844,6 +853,8 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
               replaceDefaultDesignGuide: widget.replaceDefaultDesignGuide,
               customDesignSystemStore: widget.customDesignSystemStore,
               specBridgeController: widget.specBridgeController,
+              vibeAutomationController: widget.vibeAutomationController,
+              aiResponseGenerator: widget.aiResponseGenerator,
               pickDirectory: widget.pickDirectory,
               validateAppearance: (appearance) =>
                   widget.pageRouting?.validate(appearance.pageCatalog),

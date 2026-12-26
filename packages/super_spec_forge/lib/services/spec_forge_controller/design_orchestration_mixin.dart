@@ -71,8 +71,9 @@ mixin _SpecForgeDesignOrchestrationMixin
   /// Enregistre la spécification « Cas d’usage & orchestration » du domaine [domainId].
   Future<void> updateUseCaseOrchestration(
     String domainId,
-    UseCaseOrchestrationSpec spec,
-  ) {
+    UseCaseOrchestrationSpec spec, {
+    bool recordUndo = true,
+  }) {
     if (!_domainCatalog.domains.any((d) => d.id == domainId)) {
       throw StateError('Le domaine sélectionné n’existe plus.');
     }
@@ -88,6 +89,7 @@ mixin _SpecForgeDesignOrchestrationMixin
         ],
         updatedAt: DateTime.now().toUtc(),
       ),
+      recordUndo: recordUndo,
     );
   }
 
@@ -104,6 +106,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     await updateUseCaseOrchestration(
       domainId,
       current.copyWith(chatMessages: update(current.chatMessages)),
+      recordUndo: false,
     );
     return true;
   }
@@ -306,6 +309,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       final started = await _updateUseCaseOrchestrationChat(
         domainId,
         (chat) => [
@@ -481,6 +485,7 @@ mixin _SpecForgeDesignOrchestrationMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
@@ -525,6 +530,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     await updateDomainInboundEndpoints(
       domainId,
       current.withChatMessages(transform(current.chatMessages)),
+      recordUndo: false,
     );
     return true;
   }
@@ -737,6 +743,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       final started = await _updateInboundEndpointsChat(
         domainId,
         (chat) => [
@@ -809,6 +816,9 @@ mixin _SpecForgeDesignOrchestrationMixin
             final applied = InboundEndpointsAiAgent.applyPatch(
               nextDoc,
               patch,
+              domain: currentDomain,
+              catalog: _domainCatalog,
+              activeProject: _project,
               externalTypes: _inboundExternalTypesFor(currentDomain),
             );
             var patchedDoc = applied.document;
@@ -906,6 +916,7 @@ mixin _SpecForgeDesignOrchestrationMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
@@ -933,6 +944,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     await updateDomainOutboundMappings(
       domainId,
       current.withChatMessages(transform(current.chatMessages)),
+      recordUndo: false,
     );
     return true;
   }
@@ -1145,6 +1157,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       final started = await _updateOutboundMappingsChat(
         domainId,
         (chat) => [
@@ -1217,6 +1230,7 @@ mixin _SpecForgeDesignOrchestrationMixin
               patch,
               domain: currentDomain,
               catalog: _domainCatalog,
+              activeProject: _project,
               externalTypes: _inboundExternalTypesFor(currentDomain),
             );
             var patchedDoc = applied.document;
@@ -1314,6 +1328,7 @@ mixin _SpecForgeDesignOrchestrationMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;

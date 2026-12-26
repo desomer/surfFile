@@ -584,9 +584,9 @@ abstract final class QaWizardNotions {
 }
 
 /// Constantes des identifiants de notions configurables de la page
-/// `Design › Urbanisme & Cartographie SI` (`context_map_wizard`).
+/// `Design › Urbanisation & Context Map` (`context_map_wizard`).
 abstract final class ContextMapWizardNotions {
-  /// Identifiant de la page `Design › Urbanisme & Cartographie SI`.
+  /// Identifiant de la page `Design › Urbanisation & Context Map`.
   static const String pageId = 'context_map_wizard';
 
   /// Étape 1 : Capability Map (Capabilities, Fonctions, Produits, Value Streams).
@@ -1110,11 +1110,11 @@ abstract final class SpecForgePageVisibilityCatalog {
         ],
       );
 
-  /// Descripteur complet de la page `Design › Urbanisme & Cartographie SI`.
+  /// Descripteur complet de la page `Design › Urbanisation & Context Map`.
   static const SpecForgePageVisibilityDescriptor contextMapWizard =
       SpecForgePageVisibilityDescriptor(
         pageId: ContextMapWizardNotions.pageId,
-        title: 'Design › Urbanisme & Cartographie SI',
+        title: 'Design › Urbanisation & Context Map',
         subtitle:
             'Choisissez les étapes, panneaux et notions d’urbanisme visibles selon le profil métier (Product, Architect, Dev × Intermédiaire / Expert).',
         notions: <PageVisibilityNotion>[
@@ -1198,7 +1198,7 @@ abstract final class SpecForgePageVisibilityCatalog {
             group: 'Espace de travail & Assistant IA',
             defaultHiddenProfileIds: <String>{_productIntermediate},
           ),
-          // --- Groupe 3 : Notions des ateliers Urbanisme & Cartographie SI ---
+          // --- Groupe 3 : Notions des ateliers Urbanisation & Context Map ---
           PageVisibilityNotion(
             id: ContextMapWizardNotions.capabilitySubViews,
             label: 'Sous-vues Fonctions, Produits & Value Streams',

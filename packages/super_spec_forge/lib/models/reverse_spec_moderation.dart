@@ -731,11 +731,19 @@ class ReverseSpecAuditCoverageItem {
   /// Désérialise depuis JSON.
   factory ReverseSpecAuditCoverageItem.fromJson(Object? raw) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
+    final rawStatus = (map['status'] as String?)?.trim() ?? '';
+    final lowerStatus = rawStatus.toLowerCase();
+    final normalizedStatus = rawStatus.isEmpty
+        ? 'inspected'
+        : (lowerStatus == 'partiallyinspected' ||
+                  lowerStatus == 'partially_inspected'
+              ? 'partial'
+              : (lowerStatus == 'not_inspected' || lowerStatus == 'notinspected'
+                    ? 'notInspected'
+                    : rawStatus));
     return ReverseSpecAuditCoverageItem(
       path: (map['path'] as String?)?.trim() ?? '',
-      status: ((map['status'] as String?)?.trim() ?? '').isEmpty
-          ? 'inspected'
-          : (map['status'] as String).trim(),
+      status: normalizedStatus,
       reason: (map['reason'] as String?)?.trim() ?? '',
       boundedContextId: (map['boundedContextId'] as String?)?.trim() ?? '',
     );

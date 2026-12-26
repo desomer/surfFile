@@ -182,7 +182,7 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           theoryPrinciple:
               'Le Strategic Design distingue les domaines Core, Supporting et Generic, isole chaque modèle dans un Bounded Context avec son Owner Team et explicite les relations amont/aval (OHS/PL, ACL, Shared Kernel, Customer/Supplier).',
           specForgeApplication:
-              'Le Wizard Urbanisme SI (5 étapes) relie de façon vivante Capability Map L1/L2 → Bounded Contexts → Context Map DDD interactive → Applicatifs → Modèle C4 (L1/L2), complété par la vue Plan zoomable et des audits de cohérence déterministes.',
+              'Le Wizard Urbanisation & Context Map (5 étapes) relie de façon vivante Capability Map L1/L2 → Bounded Contexts → Context Map DDD interactive → Applicatifs → Modèle C4 (L1/L2), complété par le Plan interactif du SI zoomable et des audits de cohérence déterministes.',
           artefacts: <String>[
             'Capability Map L1/L2 & Value Streams',
             'Context Map DDD & Dépendances critiques',
@@ -190,7 +190,7 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           ],
           icon: Icons.account_tree_rounded,
           action: SolutionQuickAction(
-            label: 'Urbanisme & Context Map',
+            label: 'Urbanisation & Context Map',
             destination: SpecForgeSolutionDestination.designContextMap,
             icon: Icons.account_tree_rounded,
             primary: true,

@@ -5,8 +5,9 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:shortid/shortid.dart';
 
+import '../../../ai/context_map_ai.dart';
+import '../../../models/architecture_decision_record.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/reverse_spec_moderation.dart';
@@ -16,8 +17,8 @@ import '../../reverse_spec_moderation_badge.dart';
 import '../../spec_forge_prism_scope.dart';
 import 'business_architecture_subviews.dart';
 import 'context_map_filter_bar.dart';
-
-final RegExp _capCodeRegex = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
+import 'context_map_wizard_stepper.dart' show ContextMapFocusToggleButton;
+import 'enterprise_capability_editor_dialog.dart';
 
 enum _CapabilitySubView {
   capabilities,
@@ -40,11 +41,17 @@ class CapabilityMapTab extends StatefulWidget {
   const CapabilityMapTab({
     required this.catalog,
     required this.onCatalogChanged,
+    this.adrCatalog,
     this.filters,
     this.filterDomainId,
     this.filterStrategicType,
     this.searchQuery = '',
     this.onSelectBoundedContext,
+    this.onOpenServiceCapabilities,
+    this.onOpenAdr,
+    this.onOpenInPlan,
+    this.focusedKeys = const <String>{},
+    this.onToggleFocusItem,
     super.key,
   });
 
@@ -53,6 +60,9 @@ class CapabilityMapTab extends StatefulWidget {
 
   /// Callback de persistance du catalogue mis à jour.
   final Future<void> Function(DomainCatalog next) onCatalogChanged;
+
+  /// Catalogue ADR optionnel pour afficher les décisions applicables sur chaque capability.
+  final AdrCatalog? adrCatalog;
 
   /// Filtres transverses globaux (prime sur les paramètres legacy individuels).
   final ContextMapFilterState? filters;
@@ -69,6 +79,27 @@ class CapabilityMapTab extends StatefulWidget {
   /// Navigation vers un Bounded Context dans l'onglet dédié.
   final ValueChanged<String>? onSelectBoundedContext;
 
+  /// Navigation vers les fonctions applicatives d'un applicatif (`domainId`, `serviceId`).
+  final void Function(String domainId, String serviceId)?
+      onOpenServiceCapabilities;
+
+  /// Clés (`focusKey`) des éléments actuellement ciblés dans le focus IA.
+  final Set<String> focusedKeys;
+
+  /// Callback basculant l'inclusion d'un élément dans le focus prioritaire IA.
+  final ValueChanged<ContextMapFocusItem>? onToggleFocusItem;
+
+  /// Navigation vers une fiche ADR donnée (`adrId`).
+  final ValueChanged<String>? onOpenAdr;
+
+  /// Navigation vers la vue « Plan » pré-filtrée sur cette capability.
+  final void Function({
+    String? domainId,
+    String? boundedContextId,
+    String? searchQuery,
+  })?
+  onOpenInPlan;
+
   @override
   State<CapabilityMapTab> createState() => _CapabilityMapTabState();
 }
@@ -83,38 +114,43 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
       widget.filters ??
       ContextMapFilterState(
         searchQuery: widget.searchQuery,
-        domainId: widget.filterDomainId,
-        strategicType: widget.filterStrategicType,
+        domainIds:
+            widget.filterDomainId != null && widget.filterDomainId!.isNotEmpty
+            ? <String>{widget.filterDomainId!}
+            : const <String>{},
+        strategicTypes: widget.filterStrategicType != null
+            ? <CapabilityStrategicType>{widget.filterStrategicType!}
+            : const <CapabilityStrategicType>{},
       );
   ValueChanged<String>? get onSelectBoundedContext =>
       widget.onSelectBoundedContext;
 
   bool _matches(EnterpriseCapability cap) {
     final f = _effectiveFilters;
-    if (f.strategicType != null && cap.strategicType != f.strategicType) {
+    if (f.strategicTypes.isNotEmpty &&
+        !f.strategicTypes.contains(cap.strategicType)) {
       return false;
     }
-    if (f.maturity != null && cap.maturity != f.maturity) {
+    if (f.maturities.isNotEmpty && !f.maturities.contains(cap.maturity)) {
       return false;
     }
-    if (f.domainId != null && f.domainId!.isNotEmpty) {
+    if (f.domainIds.isNotEmpty) {
       final matchesDomain =
-          cap.linkedDomainIds.contains(f.domainId) ||
+          cap.linkedDomainIds.any(f.domainIds.contains) ||
           cap.linkedBoundedContextIds.any(
-            (bcId) => catalog.boundedContextById(bcId)?.domainId == f.domainId,
+            (bcId) => f.domainIds.contains(
+              catalog.boundedContextById(bcId)?.domainId,
+            ),
           );
       if (!matchesDomain) return false;
     }
-    if (f.boundedContextId != null && f.boundedContextId!.isNotEmpty) {
-      if (!cap.linkedBoundedContextIds.contains(f.boundedContextId)) {
+    if (f.boundedContextIds.isNotEmpty) {
+      if (!cap.linkedBoundedContextIds.any(f.boundedContextIds.contains)) {
         return false;
       }
     }
-    if (f.ownerTeam != null && f.ownerTeam!.isNotEmpty) {
-      if (cap.ownerTeam.trim().toLowerCase() !=
-          f.ownerTeam!.trim().toLowerCase()) {
-        return false;
-      }
+    if (!f.matchesOwnerTeam(cap.ownerTeam)) {
+      return false;
     }
     if (f.unlinkedOnly && cap.linkedBoundedContextIds.isNotEmpty) {
       return false;
@@ -147,13 +183,11 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
     EnterpriseCapability? existing,
     String? initialParentId,
   }) async {
-    final result = await showDialog<EnterpriseCapability>(
-      context: context,
-      builder: (_) => _EnterpriseCapabilityDialog(
-        catalog: catalog,
-        existing: existing,
-        initialParentId: initialParentId,
-      ),
+    final result = await showEnterpriseCapabilityEditorDialog(
+      context,
+      catalog: catalog,
+      existing: existing,
+      initialParentId: initialParentId,
     );
     if (result == null) return;
     final list = List<EnterpriseCapability>.from(catalog.enterpriseCapabilities);
@@ -333,12 +367,16 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
               catalog: catalog,
               onCatalogChanged: onCatalogChanged,
               filters: _effectiveFilters,
+              focusedKeys: widget.focusedKeys,
+              onToggleFocusItem: widget.onToggleFocusItem,
             ),
             _CapabilitySubView.valueStreamsProcesses =>
               ValueStreamsAndProcessesSubView(
                 catalog: catalog,
                 onCatalogChanged: onCatalogChanged,
                 filters: _effectiveFilters,
+                focusedKeys: widget.focusedKeys,
+                onToggleFocusItem: widget.onToggleFocusItem,
               ),
             _CapabilitySubView.capabilities => displayedRoots.isEmpty
                 ? Center(
@@ -524,24 +562,41 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
           if (cap.ownerTeam.isNotEmpty) cap.ownerTeam,
         ];
 
+        final capFocusItem = ContextMapFocusItem(
+          kind: ContextMapFocusKind.capability,
+          id: cap.id,
+          label: cap.name,
+          subtitle: cap.code,
+        );
+        final isFocused = widget.focusedKeys.contains(capFocusItem.focusKey);
+
         return Card(
           key: ValueKey('enterprise-cap-${cap.id}'),
           elevation: 0,
+          clipBehavior: Clip.antiAlias,
           margin: EdgeInsets.zero,
-          color: modStyle.cardBg,
+          color: isFocused
+              ? colors.primaryContainer.withValues(alpha: 0.22)
+              : modStyle.cardBg,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
-              color: modStyle.cardBorder ?? colors.outlineVariant,
-              width: modStyle.borderWidth,
+              color: isFocused
+                  ? colors.primary
+                  : (modStyle.cardBorder ?? colors.outlineVariant),
+              width: isFocused ? 1.8 : modStyle.borderWidth,
             ),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
-              children: [
+          child: InkWell(
+            onTap: widget.onToggleFocusItem == null
+                ? null
+                : () => widget.onToggleFocusItem!(capFocusItem),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -564,7 +619,24 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
                         ],
                       ),
                     ),
+                    if (widget.onToggleFocusItem != null)
+                      ContextMapFocusToggleButton(
+                        item: capFocusItem,
+                        isFocused: isFocused,
+                        onToggle: () => widget.onToggleFocusItem!(capFocusItem),
+                      ),
                     expertToggle,
+                    if (widget.onOpenInPlan != null)
+                      IconButton(
+                        key: ValueKey('cap-open-plan-${cap.id}'),
+                        tooltip: 'Explorer dans le Plan interactif du SI',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => widget.onOpenInPlan!(
+                          domainId: cap.linkedDomainIds.firstOrNull,
+                          searchQuery: cap.name,
+                        ),
+                        icon: const Icon(Icons.layers_outlined, size: 16),
+                      ),
                     if (cardCanEdit) ...[
                       IconButton(
                         tooltip: 'Ajouter une sous-capability L2',
@@ -678,6 +750,99 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
                           ),
                       ],
                     ),
+                if (cap.linkedSystemCapabilityIds.isNotEmpty)
+                  if (cardIsLight)
+                    Text(
+                      '${cap.linkedSystemCapabilityIds.length} fonction(s) applicative(s) réalisante(s)',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.secondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    )
+                  else
+                    Wrap(
+                      key: ValueKey('cap-realizations-${cap.id}'),
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final sysCapId in cap.linkedSystemCapabilityIds)
+                          Builder(
+                            builder: (context) {
+                              final match = catalog.systemCapabilityById(
+                                sysCapId,
+                              );
+                              final label = match == null
+                                  ? sysCapId
+                                  : '${match.capability.name} · ${match.service.name}';
+                              return ActionChip(
+                                key: ValueKey(
+                                  'cap-realization-chip-${cap.id}-$sysCapId',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                avatar: Icon(
+                                  Icons.account_tree_outlined,
+                                  size: 13,
+                                  color: match == null
+                                      ? colors.error
+                                      : colors.secondary,
+                                ),
+                                label: Text(
+                                  label,
+                                  style: theme.textTheme.labelSmall,
+                                ),
+                                tooltip: match == null
+                                    ? 'Fonction applicative introuvable ($sysCapId)'
+                                    : 'Réalisée par ${match.service.name} (${match.capability.code})',
+                                onPressed: match == null ||
+                                        widget.onOpenServiceCapabilities == null
+                                    ? null
+                                    : () => widget.onOpenServiceCapabilities!(
+                                        match.service.domainId,
+                                        match.service.id,
+                                      ),
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                if (widget.adrCatalog != null)
+                  Builder(
+                    builder: (context) {
+                      final adrs = widget.adrCatalog!.forCapability(
+                        cap.id,
+                        boundedContextIds: cap.linkedBoundedContextIds,
+                      );
+                      if (adrs.isEmpty) return const SizedBox.shrink();
+                      return Wrap(
+                        key: ValueKey('cap-adrs-${cap.id}'),
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final adr in adrs)
+                            ActionChip(
+                              key: ValueKey('cap-adr-chip-${cap.id}-${adr.id}'),
+                              visualDensity: VisualDensity.compact,
+                              avatar: Icon(
+                                Icons.gavel_rounded,
+                                size: 13,
+                                color: colors.tertiary,
+                              ),
+                              label: Text(
+                                '${adr.code} · ${adr.title}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall,
+                              ),
+                              tooltip:
+                                  '${adr.code} (${adr.status.label}) : ${adr.title}',
+                              onPressed: widget.onOpenAdr == null
+                                  ? null
+                                  : () => widget.onOpenAdr!(adr.id),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                 if (children.isNotEmpty) ...[
                   const Divider(height: 8),
                   Column(
@@ -696,56 +861,94 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
                               subMod,
                               colors,
                             );
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color:
-                                    subStyle.cardBg ??
-                                    colors.surfaceContainerLow,
+                            final subFocusItem = ContextMapFocusItem(
+                              kind: ContextMapFocusKind.capability,
+                              id: sub.id,
+                              label: sub.name,
+                              subtitle: sub.code,
+                            );
+                            final isSubFocused = widget.focusedKeys.contains(
+                              subFocusItem.focusKey,
+                            );
+                            return Material(
+                              color: isSubFocused
+                                  ? colors.primaryContainer.withValues(
+                                      alpha: 0.28,
+                                    )
+                                  : (subStyle.cardBg ??
+                                        colors.surfaceContainerLow),
+                              shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(8),
-                                border: subStyle.cardBorder != null
-                                    ? Border.all(
-                                        color: subStyle.cardBorder!,
-                                        width: subStyle.borderWidth,
+                                side: isSubFocused
+                                    ? BorderSide(
+                                        color: colors.primary,
+                                        width: 1.5,
                                       )
-                                    : null,
+                                    : (subStyle.cardBorder != null
+                                          ? BorderSide(
+                                              color: subStyle.cardBorder!,
+                                              width: subStyle.borderWidth,
+                                            )
+                                          : BorderSide.none),
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                spacing: 4,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              sub.name,
-                                              style: theme.textTheme.bodySmall
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                            ),
-                                            if (!cardIsLight)
-                                              Text(
-                                                '${showTechCodes && (cardIsExpert || cardRoleExpert) ? '${sub.code} · ' : ''}'
-                                                '${sub.strategicType.label} · ${sub.maturity.shortLabel}',
-                                                style: theme
-                                                    .textTheme
-                                                    .labelSmall
-                                                    ?.copyWith(
-                                                      color: colors
-                                                          .onSurfaceVariant,
-                                                    ),
-                                              ),
-                                          ],
-                                        ),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: widget.onToggleFocusItem == null
+                                    ? null
+                                    : () => widget.onToggleFocusItem!(
+                                        subFocusItem,
                                       ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 6,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    spacing: 4,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  sub.name,
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                ),
+                                                if (!cardIsLight)
+                                                  Text(
+                                                    '${showTechCodes && (cardIsExpert || cardRoleExpert) ? '${sub.code} · ' : ''}'
+                                                    '${sub.strategicType.label} · ${sub.maturity.shortLabel}',
+                                                    style: theme
+                                                        .textTheme
+                                                        .labelSmall
+                                                        ?.copyWith(
+                                                          color: colors
+                                                              .onSurfaceVariant,
+                                                        ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (widget.onToggleFocusItem != null)
+                                            ContextMapFocusToggleButton(
+                                              item: subFocusItem,
+                                              isFocused: isSubFocused,
+                                              onToggle: () => widget
+                                                  .onToggleFocusItem!(
+                                                subFocusItem,
+                                              ),
+                                            ),
                                       if (cardCanEdit) ...[
                                         IconButton(
                                           visualDensity: VisualDensity.compact,
@@ -785,13 +988,16 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
                                     ),
                                 ],
                               ),
-                            );
+                            ),
+                          ),
+                        );
                           },
                         ),
                     ],
                   ),
                 ],
               ],
+            ),
             ),
           ),
         );
@@ -800,263 +1006,3 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
   }
 }
 
-class _EnterpriseCapabilityDialog extends StatefulWidget {
-  const _EnterpriseCapabilityDialog({
-    required this.catalog,
-    this.existing,
-    this.initialParentId,
-  });
-
-  final DomainCatalog catalog;
-  final EnterpriseCapability? existing;
-  final String? initialParentId;
-
-  @override
-  State<_EnterpriseCapabilityDialog> createState() =>
-      _EnterpriseCapabilityDialogState();
-}
-
-class _EnterpriseCapabilityDialogState
-    extends State<_EnterpriseCapabilityDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameCtrl;
-  late final TextEditingController _codeCtrl;
-  late final TextEditingController _ownerCtrl;
-  late final TextEditingController _descCtrl;
-  late CapabilityStrategicType _strategicType;
-  late CapabilityMaturity _maturity;
-  String? _parentId;
-  late Set<String> _selectedBcIds;
-
-  @override
-  void initState() {
-    super.initState();
-    final ex = widget.existing;
-    _nameCtrl = TextEditingController(text: ex?.name ?? '');
-    _codeCtrl = TextEditingController(text: ex?.code ?? '');
-    _ownerCtrl = TextEditingController(text: ex?.ownerTeam ?? '');
-    _descCtrl = TextEditingController(text: ex?.description ?? '');
-    _strategicType = ex?.strategicType ?? CapabilityStrategicType.core;
-    _maturity = ex?.maturity ?? CapabilityMaturity.existing;
-    _parentId = ex?.parentCapabilityId ?? widget.initialParentId;
-    _selectedBcIds = <String>{...?ex?.linkedBoundedContextIds};
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _codeCtrl.dispose();
-    _ownerCtrl.dispose();
-    _descCtrl.dispose();
-    super.dispose();
-  }
-
-  void _autoSlug(String name) {
-    if (widget.existing != null || _codeCtrl.text.trim().isNotEmpty) return;
-    final slug = name
-        .toLowerCase()
-        .replaceAll(RegExp(r'[àâä]'), 'a')
-        .replaceAll(RegExp(r'[éèêë]'), 'e')
-        .replaceAll(RegExp(r'[îï]'), 'i')
-        .replaceAll(RegExp(r'[ôö]'), 'o')
-        .replaceAll(RegExp(r'[ùûü]'), 'u')
-        .replaceAll('ç', 'c')
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-+|-+$'), '');
-    if (slug.length >= 2) _codeCtrl.text = slug;
-  }
-
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
-    final linkedDomains = <String>{
-      for (final bcId in _selectedBcIds)
-        if (widget.catalog.boundedContextById(bcId) != null)
-          widget.catalog.boundedContextById(bcId)!.domainId,
-    };
-    final result = EnterpriseCapability(
-      id: widget.existing?.id ?? 'ecap_${shortid.generate()}',
-      code: _codeCtrl.text.trim(),
-      name: _nameCtrl.text.trim(),
-      description: _descCtrl.text.trim(),
-      parentCapabilityId: _parentId,
-      strategicType: _strategicType,
-      maturity: _maturity,
-      ownerTeam: _ownerCtrl.text.trim(),
-      linkedDomainIds: linkedDomains.toList(),
-      linkedBoundedContextIds: _selectedBcIds.toList(),
-      linkedSystemCapabilityIds:
-          widget.existing?.linkedSystemCapabilityIds ?? const <String>[],
-    );
-    Navigator.of(context).pop(result);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final parentCandidates = widget.catalog.enterpriseCapabilities
-        .where((c) => c.id != widget.existing?.id && c.isRoot)
-        .toList();
-    return AlertDialog(
-      title: Text(
-        widget.existing == null
-            ? 'Nouvelle capability d’entreprise'
-            : 'Modifier la capability',
-      ),
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                TextFormField(
-                  key: const ValueKey('ecap-name-field'),
-                  controller: _nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom métier *',
-                    hintText: 'Ex. Gestion des commandes',
-                  ),
-                  onEditingComplete: () => _autoSlug(_nameCtrl.text),
-                  validator: (v) => (v == null || v.trim().length < 2)
-                      ? 'Au moins 2 caractères requis.'
-                      : null,
-                ),
-                TextFormField(
-                  key: const ValueKey('ecap-code-field'),
-                  controller: _codeCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Code kebab-case *',
-                    hintText: 'Ex. order-management',
-                  ),
-                  validator: (v) {
-                    final s = v?.trim() ?? '';
-                    if (s.length < 2 || !_capCodeRegex.hasMatch(s)) {
-                      return 'Code kebab-case requis (ex. order-management).';
-                    }
-                    final dup = widget.catalog.enterpriseCapabilities.any(
-                      (c) =>
-                          c.id != widget.existing?.id &&
-                          c.code.toLowerCase() == s.toLowerCase(),
-                    );
-                    if (dup) return 'Ce code existe déjà.';
-                    return null;
-                  },
-                ),
-                Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<CapabilityStrategicType>(
-                        isExpanded: true,
-                        initialValue: _strategicType,
-                        decoration: const InputDecoration(
-                          labelText: 'Classification DDD',
-                        ),
-                        items: [
-                          for (final t in CapabilityStrategicType.values)
-                            DropdownMenuItem(value: t, child: Text(t.label)),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _strategicType = v);
-                        },
-                      ),
-                    ),
-                    Expanded(
-                      child: DropdownButtonFormField<CapabilityMaturity>(
-                        isExpanded: true,
-                        initialValue: _maturity,
-                        decoration: const InputDecoration(
-                          labelText: 'Maturité',
-                        ),
-                        items: [
-                          for (final m in CapabilityMaturity.values)
-                            DropdownMenuItem(value: m, child: Text(m.label)),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _maturity = v);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                if (parentCandidates.isNotEmpty)
-                  DropdownButtonFormField<String?>(
-                    initialValue: parentCandidates.any((c) => c.id == _parentId)
-                        ? _parentId
-                        : null,
-                    decoration: const InputDecoration(
-                      labelText: 'Capability parente L1 (optionnel)',
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Aucune (Capability racine L1)'),
-                      ),
-                      for (final p in parentCandidates)
-                        DropdownMenuItem<String?>(
-                          value: p.id,
-                          child: Text(p.name),
-                        ),
-                    ],
-                    onChanged: (v) => setState(() => _parentId = v),
-                  ),
-                TextFormField(
-                  controller: _ownerCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Owner Team / Direction métier',
-                    hintText: 'Ex. Squad Checkout',
-                  ),
-                ),
-                TextFormField(
-                  controller: _descCtrl,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Description',
-                  ),
-                ),
-                if (widget.catalog.boundedContexts.isNotEmpty) ...[
-                  Text(
-                    'Bounded Contexts réalisant cette capability',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final bc in widget.catalog.boundedContexts)
-                        FilterChip(
-                          label: Text(bc.name),
-                          selected: _selectedBcIds.contains(bc.id),
-                          onSelected: (selected) => setState(() {
-                            if (selected) {
-                              _selectedBcIds.add(bc.id);
-                            } else {
-                              _selectedBcIds.remove(bc.id);
-                            }
-                          }),
-                        ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Annuler'),
-        ),
-        FilledButton(
-          key: const ValueKey('ecap-save-btn'),
-          onPressed: _submit,
-          child: const Text('Enregistrer'),
-        ),
-      ],
-    );
-  }
-}

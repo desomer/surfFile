@@ -4,12 +4,18 @@
 /// et à l'export Markdown/Mermaid ([ArchitectureContextMapView]).
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
 
+import '../../../ai/context_map_ai.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/spec_forge_page_visibility.dart';
+import '../../../models/system_capability.dart' show CapabilityStrategicType;
+import '../../../services/context_map_coherence_analyzer.dart';
 import '../../../services/context_map_moderation_tracker.dart';
 import '../../../services/context_map_sync_service.dart';
 import '../../../services/exporters/context_map_markdown_exporter.dart';
@@ -23,9 +29,11 @@ import 'architecture_context_map_chat_pane.dart';
 import 'bounded_contexts_tab.dart';
 import 'c4_model_tab.dart';
 import 'capability_map_tab.dart';
+import 'context_map_audit_panel.dart';
 import 'context_map_canvas_tab.dart';
 import 'context_map_filter_bar.dart';
 import 'context_map_notions_help_dialog.dart';
+import 'context_map_view_profiles_control.dart';
 import 'context_map_wizard_stepper.dart';
 
 /// Vue unifiée de l'espace Design « Pour l’urbaniste & architecte » structurée
@@ -44,6 +52,8 @@ class ArchitectureContextMapView extends StatefulWidget {
     this.onOpenServiceCapabilities,
     this.onOpenInboundEntryPoints,
     this.onOpenOutboundMapping,
+    this.onOpenAdr,
+    this.onOpenInPlan,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -87,6 +97,18 @@ class ArchitectureContextMapView extends StatefulWidget {
   /// applicatif backend optionnel et les filtres initiaux.
   final BoundedContextDesignPageCallback? onOpenOutboundMapping;
 
+  /// Callback ouvrant une fiche ADR donnée (`adrId`).
+  final ValueChanged<String>? onOpenAdr;
+
+  /// Callback ouvrant la vue « Plan » pré-filtrée sur un domaine, un Bounded
+  /// Context ou une recherche donnée.
+  final void Function({
+    String? domainId,
+    String? boundedContextId,
+    String? searchQuery,
+  })?
+  onOpenInPlan;
+
   /// Sélecteurs optionnels de pièces jointes / presse-papiers pour le chat IA.
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
   final Future<List<VibeChatAttachment>> Function()? pasteAttachments;
@@ -113,13 +135,290 @@ class _ArchitectureContextMapViewState
   double _chatFraction = _defaultChatFraction;
   double _dragOffset = SpecSplitHandle.width / 2;
   ContextMapFilterState _filters = ContextMapFilterState.empty;
+  String? _activeProfileId;
   String? _selectedBoundedContextId;
+  final List<ContextMapFocusItem> _focusedItems = <ContextMapFocusItem>[];
+  bool _auditPanelVisible = false;
   late int _lastHandledContextMapFocusRevision;
+
+  void _toggleFocusItem(ContextMapFocusItem item) {
+    setState(() {
+      final idx = _focusedItems.indexWhere(
+        (existing) => existing.focusKey == item.focusKey,
+      );
+      if (idx >= 0) {
+        _focusedItems.removeAt(idx);
+      } else {
+        _focusedItems.add(item);
+      }
+    });
+  }
+
+  void _removeFocusKey(String focusKey) {
+    setState(() {
+      _focusedItems.removeWhere((item) => item.focusKey == focusKey);
+    });
+  }
+
+  void _clearFocus() {
+    if (_focusedItems.isEmpty) return;
+    setState(() => _focusedItems.clear());
+  }
+
+  void _applyProfileFields(
+    ContextMapViewProfile profile,
+    DomainCatalog catalog,
+  ) {
+    final sanitized = profile.filters.sanitizedFor(catalog);
+    _filters = sanitized;
+    _searchCtrl.text = sanitized.searchQuery;
+    _activeProfileId = profile.id;
+  }
+
+  void _applyProfile(ContextMapViewProfile profile) {
+    setState(() {
+      _applyProfileFields(profile, widget.controller.domainCatalog);
+    });
+  }
+
+  void _resetViewToStandard() {
+    setState(() {
+      _filters = ContextMapFilterState.empty;
+      _searchCtrl.clear();
+      _activeProfileId = null;
+    });
+  }
+
+  ContextMapViewProfile _buildProfileSnapshot({
+    required String id,
+    required String name,
+    required String description,
+    required bool isDefault,
+    required ContextMapFilterState activeFilters,
+  }) => ContextMapViewProfile(
+    id: id,
+    name: name,
+    description: description,
+    filters: activeFilters,
+    isDefault: isDefault,
+    updatedAt: DateTime.now().toUtc(),
+  );
+
+  String _suggestProfileName(
+    DomainCatalog catalog,
+    ContextMapFilterState activeFilters,
+  ) {
+    final parts = <String>[];
+    if (activeFilters.domainIds.length == 1) {
+      final dom = catalog.domains
+          .where((d) => d.id == activeFilters.domainIds.first)
+          .firstOrNull;
+      if (dom != null && dom.name.trim().isNotEmpty) {
+        parts.add(dom.name.trim());
+      }
+    } else if (activeFilters.boundedContextIds.length == 1) {
+      final bc = catalog.boundedContextById(
+        activeFilters.boundedContextIds.first,
+      );
+      if (bc != null && bc.name.trim().isNotEmpty) {
+        parts.add(bc.name.trim());
+      }
+    } else if (activeFilters.ownerTeams.length == 1) {
+      parts.add(activeFilters.ownerTeams.first.trim());
+    }
+    if (activeFilters.strategicTypes.length == 1) {
+      parts.add(activeFilters.strategicTypes.first.label);
+    } else if (parts.isEmpty && activeFilters.systemKinds.isNotEmpty) {
+      parts.add(
+        [
+          for (final k in DomainSystemKind.values)
+            if (activeFilters.systemKinds.contains(k)) k.shortLabel,
+        ].take(2).join(' + '),
+      );
+    }
+    if (activeFilters.unlinkedOnly) {
+      parts.add('Non rattachés');
+    } else if (activeFilters.onlyPendingModeration) {
+      parts.add('À modérer');
+    }
+    final base = parts.isEmpty ? 'Urbanisation' : parts.join(' · ');
+    final existingLower = {
+      for (final p in catalog.contextMapViewProfiles)
+        p.name.trim().toLowerCase(),
+    };
+    if (!existingLower.contains(base.toLowerCase())) return base;
+    for (var i = 2; i < 100; i++) {
+      final candidate = '$base ($i)';
+      if (!existingLower.contains(candidate.toLowerCase())) return candidate;
+    }
+    return base;
+  }
+
+  void _showProfileFeedback(String message) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<void> _persistProfiles(
+    List<ContextMapViewProfile> nextProfiles, {
+    String? nextActiveProfileId,
+    bool updateActiveProfileId = false,
+    String? feedbackMessage,
+  }) async {
+    final catalog = widget.controller.domainCatalog;
+    await _saveCatalog(
+      catalog.copyWith(contextMapViewProfiles: nextProfiles),
+    );
+    if (!mounted) return;
+    if (updateActiveProfileId) {
+      setState(() => _activeProfileId = nextActiveProfileId);
+    }
+    if (feedbackMessage != null) {
+      _showProfileFeedback(feedbackMessage);
+    }
+  }
+
+  Future<void> _saveNewProfile(
+    ContextMapViewProfileFormResult form, {
+    required ContextMapFilterState activeFilters,
+  }) async {
+    final catalog = widget.controller.domainCatalog;
+    final newProfile = _buildProfileSnapshot(
+      id: 'ctx_profile_${shortid.generate()}',
+      name: form.name,
+      description: form.description,
+      isDefault: form.isDefault,
+      activeFilters: activeFilters,
+    );
+    final nextProfiles = <ContextMapViewProfile>[
+      for (final existing in catalog.contextMapViewProfiles)
+        form.isDefault && existing.isDefault
+            ? existing.copyWith(isDefault: false)
+            : existing,
+      newProfile,
+    ];
+    await _persistProfiles(
+      nextProfiles,
+      nextActiveProfileId: newProfile.id,
+      updateActiveProfileId: true,
+      feedbackMessage: 'Profil « ${newProfile.name} » enregistré.',
+    );
+  }
+
+  Future<void> _overwriteProfile(
+    ContextMapViewProfile target, {
+    required ContextMapFilterState activeFilters,
+  }) async {
+    final catalog = widget.controller.domainCatalog;
+    final updated = _buildProfileSnapshot(
+      id: target.id,
+      name: target.name,
+      description: target.description,
+      isDefault: target.isDefault,
+      activeFilters: activeFilters,
+    );
+    final nextProfiles = <ContextMapViewProfile>[
+      for (final existing in catalog.contextMapViewProfiles)
+        existing.id == target.id ? updated : existing,
+    ];
+    await _persistProfiles(
+      nextProfiles,
+      nextActiveProfileId: updated.id,
+      updateActiveProfileId: true,
+      feedbackMessage: 'Profil « ${updated.name} » mis à jour.',
+    );
+  }
+
+  Future<void> _updateProfileMetadata(
+    ContextMapViewProfile target,
+    ContextMapViewProfileFormResult form,
+  ) async {
+    final catalog = widget.controller.domainCatalog;
+    final now = DateTime.now().toUtc();
+    final nextProfiles = <ContextMapViewProfile>[
+      for (final existing in catalog.contextMapViewProfiles)
+        if (existing.id == target.id)
+          existing.copyWith(
+            name: form.name,
+            description: form.description,
+            isDefault: form.isDefault,
+            updatedAt: now,
+          )
+        else if (form.isDefault && existing.isDefault)
+          existing.copyWith(isDefault: false)
+        else
+          existing,
+    ];
+    await _persistProfiles(
+      nextProfiles,
+      feedbackMessage: 'Profil « ${form.name} » renommé.',
+    );
+  }
+
+  Future<void> _toggleDefaultProfile(ContextMapViewProfile target) async {
+    final catalog = widget.controller.domainCatalog;
+    final nextDefault = !target.isDefault;
+    final nextProfiles = <ContextMapViewProfile>[
+      for (final existing in catalog.contextMapViewProfiles)
+        if (existing.id == target.id)
+          existing.copyWith(isDefault: nextDefault)
+        else if (nextDefault && existing.isDefault)
+          existing.copyWith(isDefault: false)
+        else
+          existing,
+    ];
+    await _persistProfiles(
+      nextProfiles,
+      feedbackMessage: nextDefault
+          ? '« ${target.name} » défini comme profil par défaut.'
+          : 'Profil par défaut retiré.',
+    );
+  }
+
+  Future<void> _deleteProfile(ContextMapViewProfile target) async {
+    final catalog = widget.controller.domainCatalog;
+    final nextProfiles = <ContextMapViewProfile>[
+      for (final existing in catalog.contextMapViewProfiles)
+        if (existing.id != target.id) existing,
+    ];
+    await _persistProfiles(
+      nextProfiles,
+      nextActiveProfileId: _activeProfileId == target.id
+          ? null
+          : _activeProfileId,
+      updateActiveProfileId: _activeProfileId == target.id,
+      feedbackMessage: 'Profil « ${target.name} » supprimé.',
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _filters = ContextMapFilterState(domainId: widget.initialDomainId);
+    final catalog = widget.controller.domainCatalog;
+    final hasExplicitDomain =
+        widget.initialDomainId != null && widget.initialDomainId!.isNotEmpty;
+    if (hasExplicitDomain) {
+      _filters = ContextMapFilterState(
+        domainIds: <String>{widget.initialDomainId!},
+      );
+    } else {
+      final defaultProfile = catalog.contextMapViewProfiles
+          .where((p) => p.isDefault)
+          .firstOrNull;
+      if (defaultProfile != null) {
+        _applyProfileFields(defaultProfile, catalog);
+      }
+    }
     _selectedBoundedContextId =
         widget.controller.contextMapFocusSnapshot.selectedBoundedContextId;
     _currentStage =
@@ -188,7 +487,7 @@ class _ArchitectureContextMapViewState
     await showSpecMarkdownViewerDialog(
       context,
       markdown: markdown,
-      title: 'Urbanisme & Cartographie SI · Capability Map, Context Map & C4',
+      title: 'Urbanisation & Context Map · Capability Map, Context Map & C4',
       filenameStem: 'context_map_architecture',
       surfaceBuilder: widget.markdownViewerSurfaceBuilder,
       openInBrowser: widget.markdownBrowserLauncher,
@@ -203,6 +502,84 @@ class _ArchitectureContextMapViewState
         _chatFraction = 0.0;
       }
     });
+  }
+
+  void _inspectAuditIssue(
+    DomainCatalog catalog,
+    ContextMapCoherenceIssue issue,
+  ) {
+    final targetStage = switch (issue.scope) {
+      ContextMapIssueScope.capabilityMap =>
+        issue.code == 'system_capability_unlinked_to_business'
+            ? ContextMapWizardStage.applications
+            : ContextMapWizardStage.capabilityMap,
+      ContextMapIssueScope.boundedContexts =>
+        ContextMapWizardStage.boundedContexts,
+      ContextMapIssueScope.contextMap => ContextMapWizardStage.contextMap,
+      ContextMapIssueScope.c4Model => ContextMapWizardStage.c4Model,
+    };
+    setState(() {
+      _currentStage = targetStage;
+      if (issue.scope == ContextMapIssueScope.boundedContexts &&
+          issue.targetId.isNotEmpty &&
+          catalog.boundedContextById(issue.targetId) != null) {
+        _selectedBoundedContextId = issue.targetId;
+      }
+    });
+  }
+
+  void _resolveIssueWithAi(ContextMapCoherenceIssue issue) {
+    if (widget.controller.isSending) return;
+    if (_chatFraction <= 0) {
+      setState(() => _chatFraction = _defaultChatFraction);
+    }
+    final prompt = StringBuffer()
+      ..writeln('Corrige cet écart d’audit d’urbanisme dans la cartographie :')
+      ..writeln('- Gravité : ${issue.severity.label} (${issue.scope.label})')
+      ..writeln('- Constat : ${issue.message}')
+      ..write(
+        issue.suggestion.isNotEmpty
+            ? '- Piste attendue : ${issue.suggestion}\n'
+            : '',
+      )
+      ..write(
+        'Propose et applique directement les corrections cohérentes dans `specPatch`.',
+      );
+    unawaited(
+      widget.controller.sendArchitectureChatMessage(
+        prompt.toString(),
+        activeTabLabel: _currentStage.shortLabel,
+        focusedDomainId: _filters.singleDomainId,
+        focusedBoundedContextId: _selectedBoundedContextId,
+      ),
+    );
+  }
+
+  void _resolveAllAlertsWithAi(List<ContextMapCoherenceIssue> issues) {
+    if (widget.controller.isSending) return;
+    final alerts = issues
+        .where((i) => i.severity != ContextMapIssueSeverity.info)
+        .take(10)
+        .toList();
+    if (alerts.isEmpty) return;
+    if (_chatFraction <= 0) {
+      setState(() => _chatFraction = _defaultChatFraction);
+    }
+    final prompt = StringBuffer()
+      ..writeln(
+        'Résous ces ${alerts.length} alertes d’audit d’urbanisme (erreurs & avertissements) en mettant à jour la cartographie via `specPatch` :',
+      );
+    for (final issue in alerts) {
+      prompt.writeln('- [${issue.severity.label} · ${issue.scope.label}] ${issue.message}');
+    }
+    unawaited(
+      widget.controller.sendArchitectureChatMessage(
+        prompt.toString(),
+        activeTabLabel: _currentStage.shortLabel,
+        focusedDomainId: _filters.singleDomainId,
+        focusedBoundedContextId: _selectedBoundedContextId,
+      ),
+    );
   }
 
   @override
@@ -223,10 +600,16 @@ class _ArchitectureContextMapViewState
           }
           _selectedBoundedContextId = snap.selectedBoundedContextId;
           _filters = _filters.copyWith(
-            domainId: snap.focusedDomainId,
-            clearDomainId: snap.focusedDomainId == null,
-            strategicType: snap.strategicTypeFilter,
-            clearStrategicType: snap.strategicTypeFilter == null,
+            domainIds:
+                snap.focusedDomainId != null && snap.focusedDomainId!.isNotEmpty
+                ? <String>{snap.focusedDomainId!}
+                : const <String>{},
+            clearDomainIds:
+                snap.focusedDomainId == null || snap.focusedDomainId!.isEmpty,
+            strategicTypes: snap.strategicTypeFilter != null
+                ? <CapabilityStrategicType>{snap.strategicTypeFilter!}
+                : const <CapabilityStrategicType>{},
+            clearStrategicTypes: snap.strategicTypeFilter == null,
             searchQuery: snap.searchQuery,
           );
           if (_searchCtrl.text != _filters.searchQuery) {
@@ -254,13 +637,26 @@ class _ArchitectureContextMapViewState
         }).toList();
         final isCurrentStageHidden = !visibleStages.contains(_currentStage);
         final effectiveFilters = _filters.sanitizedFor(catalog);
-        final focusedDomain = effectiveFilters.domainId == null
+        final savedProfiles = catalog.contextMapViewProfiles;
+        final activeProfile = _activeProfileId == null
+            ? null
+            : savedProfiles
+                  .where((p) => p.id == _activeProfileId)
+                  .firstOrNull;
+        final isActiveProfileDirty =
+            activeProfile != null &&
+            !activeProfile.matchesState(
+              filters: effectiveFilters,
+              catalog: catalog,
+            );
+        final singleDomainId = effectiveFilters.singleDomainId;
+        final focusedDomain = singleDomainId == null
             ? null
             : catalog.domains
-                  .where((d) => d.id == effectiveFilters.domainId)
+                  .where((d) => d.id == singleDomainId)
                   .firstOrNull;
         final selectedBc = catalog.boundedContextById(
-          effectiveFilters.boundedContextId ?? _selectedBoundedContextId,
+          effectiveFilters.singleBoundedContextId ?? _selectedBoundedContextId,
         );
         ContextMapWizardStage? nextStage;
         for (final candidate in visibleStages) {
@@ -282,7 +678,7 @@ class _ArchitectureContextMapViewState
           updateDomainId: true,
           boundedContextId: selectedBc?.id,
           updateBoundedContextId: true,
-          strategicType: effectiveFilters.strategicType,
+          strategicType: effectiveFilters.singleStrategicType,
           updateStrategicType: true,
           searchQuery: effectiveFilters.searchQuery,
           updateSearchQuery: true,
@@ -297,6 +693,33 @@ class _ArchitectureContextMapViewState
               filters: effectiveFilters,
               searchController: _searchCtrl,
               onFiltersChanged: (next) => setState(() => _filters = next),
+              profilesControl: ContextMapViewProfilesControl(
+                catalog: catalog,
+                profiles: savedProfiles,
+                activeProfile: activeProfile,
+                isDirty: isActiveProfileDirty,
+                canResetView: effectiveFilters.hasAnyFilter,
+                currentSummary: effectiveFilters.describeSummary(
+                  catalog: catalog,
+                ),
+                suggestedProfileName: _suggestProfileName(
+                  catalog,
+                  effectiveFilters,
+                ),
+                onApplyProfile: _applyProfile,
+                onSaveNewProfile: (form) => _saveNewProfile(
+                  form,
+                  activeFilters: effectiveFilters,
+                ),
+                onOverwriteProfile: (profile) => _overwriteProfile(
+                  profile,
+                  activeFilters: effectiveFilters,
+                ),
+                onUpdateProfileMetadata: _updateProfileMetadata,
+                onToggleDefaultProfile: _toggleDefaultProfile,
+                onDeleteProfile: _deleteProfile,
+                onResetView: _resetViewToStandard,
+              ),
             ),
             ContextMapWizardStepper(
               catalog: catalog,
@@ -414,6 +837,12 @@ class _ArchitectureContextMapViewState
                                 : () => _selectStage(nextStage!),
                             focusedDomain: focusedDomain,
                             selectedBoundedContext: selectedBc,
+                            focusedItems: ContextMapFocusItem.pruneToCatalog(
+                              _focusedItems,
+                              catalog,
+                            ),
+                            onRemoveFocusKey: _removeFocusKey,
+                            onClearFocus: _clearFocus,
                             onCollapse: _cycleChatSize,
                             pickAttachments: widget.pickAttachments,
                             pasteAttachments: widget.pasteAttachments,
@@ -523,6 +952,10 @@ class _ArchitectureContextMapViewState
         .where((bc) => bc.ownerTeam.trim().isEmpty)
         .length;
     final totalGaps = orphanCaps + orphanServices + bcsWithoutOwner;
+    final auditIssues = ContextMapCoherenceAnalyzer.analyze(catalog);
+    final auditAlertsCount = auditIssues
+        .where((i) => i.severity != ContextMapIssueSeverity.info)
+        .length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -531,52 +964,62 @@ class _ArchitectureContextMapViewState
         Container(
           color: colors.surfaceContainerLow,
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: Row(
+          child: Wrap(
             spacing: 12,
-            crossAxisAlignment: CrossAxisAlignment.center,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Icon(
-                _currentStage.icon,
-                size: 22,
-                color: colors.primary,
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _currentStage.shortLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 10,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Icon(
+                    _currentStage.icon,
+                    size: 22,
+                    color: colors.primary,
+                  ),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _currentStage.shortLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (isLight)
+                          Text(
+                            '${ContextMapWizardStepper.itemCountForStage(catalog, _currentStage)} élément(s)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          )
+                        else
+                          Text(
+                            '${catalog.enterpriseCapabilities.length} Business Capability(s) · '
+                            '${catalog.boundedContexts.length} Bounded Context(s) · '
+                            '${catalog.contextMapRelations.length} relation(s) DDD · '
+                            '${catalog.contextDependencies.length} dépendance(s) · '
+                            '${catalog.microservices.length} applicatif(s) · '
+                            '${catalog.c4Architecture.containers.length} conteneur(s) C4',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
                     ),
-                    if (isLight)
-                      Text(
-                        '${ContextMapWizardStepper.itemCountForStage(catalog, _currentStage)} élément(s)',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      )
-                    else
-                      Text(
-                        '${catalog.enterpriseCapabilities.length} Business Capability(s) · '
-                        '${catalog.boundedContexts.length} Bounded Context(s) · '
-                        '${catalog.contextMapRelations.length} relation(s) DDD · '
-                        '${catalog.contextDependencies.length} dépendance(s) · '
-                        '${catalog.microservices.length} applicatif(s) · '
-                        '${catalog.c4Architecture.containers.length} conteneur(s) C4',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
-                ),
+                  ),
+                ],
               ),
               Wrap(
                 spacing: 8,
@@ -629,6 +1072,37 @@ class _ArchitectureContextMapViewState
                             ),
                           ],
                         ),
+                      ),
+                    ),
+                  if (!isLight)
+                    ActionChip(
+                      key: const ValueKey('context-map-audit-toggle-btn'),
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: _auditPanelVisible
+                          ? colors.primaryContainer
+                          : (auditAlertsCount > 0
+                                ? colors.errorContainer.withValues(alpha: 0.55)
+                                : null),
+                      avatar: Icon(
+                        auditAlertsCount > 0
+                            ? Icons.fact_check_outlined
+                            : Icons.verified_outlined,
+                        size: 15,
+                        color: auditAlertsCount > 0
+                            ? colors.error
+                            : Colors.green.shade700,
+                      ),
+                      label: Text(
+                        auditIssues.isEmpty
+                            ? 'Audit OK'
+                            : (auditAlertsCount > 0
+                                  ? 'Audit ($auditAlertsCount alerte(s))'
+                                  : 'Audit (${auditIssues.length} info)'),
+                      ),
+                      tooltip:
+                          'Ouvrir / fermer le panneau d’audit d’urbanisme (${auditIssues.length} constat(s))',
+                      onPressed: () => setState(
+                        () => _auditPanelVisible = !_auditPanelVisible,
                       ),
                     ),
                   ContextMapNotionsHelpButton(
@@ -689,6 +1163,18 @@ class _ArchitectureContextMapViewState
 
         // Bandeau de modération (IA, Reverse Spec, Reverse Design) pour l'étape courante
         _buildModerationBanner(context, catalog, filters, canEdit: canEdit),
+
+        // Panneau d'audit d'urbanisme dépliable
+        if (_auditPanelVisible)
+          ContextMapAuditPanel(
+            issues: auditIssues,
+            canEdit: canEdit,
+            isAiBusy: widget.controller.isSending,
+            onClose: () => setState(() => _auditPanelVisible = false),
+            onInspectIssue: (issue) => _inspectAuditIssue(catalog, issue),
+            onResolveWithAi: _resolveIssueWithAi,
+            onResolveAllWithAi: () => _resolveAllAlertsWithAi(auditIssues),
+          ),
 
         // Contenu de l'étape active
         Expanded(
@@ -838,60 +1324,100 @@ class _ArchitectureContextMapViewState
   Widget _buildStageBody(
     DomainCatalog catalog,
     ContextMapFilterState filters,
-  ) => switch (_currentStage) {
-    ContextMapWizardStage.capabilityMap => CapabilityMapTab(
-      catalog: catalog,
-      onCatalogChanged: _saveCatalog,
-      filters: filters,
-      onSelectBoundedContext: (bcId) {
-        setState(() {
-          _selectedBoundedContextId = bcId;
-          _currentStage = ContextMapWizardStage.boundedContexts;
-        });
-      },
-    ),
-    ContextMapWizardStage.boundedContexts => BoundedContextsTab(
-      catalog: catalog,
-      selectedBoundedContextId:
-          filters.boundedContextId ?? _selectedBoundedContextId,
-      onSelectBoundedContext: (id) =>
-          setState(() => _selectedBoundedContextId = id),
-      onCatalogChanged: _saveCatalog,
-      filters: filters,
-      onOpenSystemsServices: widget.onOpenSystemsServices,
-      onOpenInboundEntryPoints: widget.onOpenInboundEntryPoints,
-      onOpenOutboundMapping: widget.onOpenOutboundMapping,
-      onOpenContextMapTab: () =>
-          _selectStage(ContextMapWizardStage.contextMap),
-      onManageDomains: widget.onManageDomains,
-    ),
-    ContextMapWizardStage.contextMap => ContextMapCanvasTab(
-      catalog: catalog,
-      onCatalogChanged: _saveCatalog,
-      selectedBoundedContextId:
-          filters.boundedContextId ?? _selectedBoundedContextId,
-      onSelectBoundedContext: (id) =>
-          setState(() => _selectedBoundedContextId = id),
-      filters: filters,
-    ),
-    ContextMapWizardStage.applications => ApplicationsMappingTab(
-      catalog: catalog,
-      onCatalogChanged: _saveCatalog,
-      filters: filters,
-      onOpenSystemsServices: widget.onOpenSystemsServices,
-      onOpenServiceCapabilities: widget.onOpenServiceCapabilities,
-      onSelectBoundedContext: (bcId) {
-        setState(() {
-          _selectedBoundedContextId = bcId;
-          _currentStage = ContextMapWizardStage.boundedContexts;
-        });
-      },
-    ),
-    ContextMapWizardStage.c4Model => C4ModelTab(
-      catalog: catalog,
-      onCatalogChanged: _saveCatalog,
-      filters: filters,
-      onPreviewMermaid: () => _openMarkdownExport(catalog),
-    ),
-  };
+  ) {
+    final activeFocused = ContextMapFocusItem.pruneToCatalog(
+      _focusedItems,
+      catalog,
+    );
+    final focusedKeys = <String>{
+      for (final item in activeFocused) item.focusKey,
+    };
+    return switch (_currentStage) {
+      ContextMapWizardStage.capabilityMap => CapabilityMapTab(
+        catalog: catalog,
+        adrCatalog: widget.controller.adrCatalog,
+        onCatalogChanged: _saveCatalog,
+        filters: filters,
+        focusedKeys: focusedKeys,
+        onToggleFocusItem: _toggleFocusItem,
+        onSelectBoundedContext: (bcId) {
+          setState(() {
+            _selectedBoundedContextId = bcId;
+            _currentStage = ContextMapWizardStage.boundedContexts;
+          });
+        },
+        onOpenServiceCapabilities: widget.onOpenServiceCapabilities,
+        onOpenAdr: widget.onOpenAdr,
+        onOpenInPlan: widget.onOpenInPlan,
+      ),
+      ContextMapWizardStage.boundedContexts => BoundedContextsTab(
+        catalog: catalog,
+        adrCatalog: widget.controller.adrCatalog,
+        controller: widget.controller,
+        selectedBoundedContextId:
+            filters.singleBoundedContextId ?? _selectedBoundedContextId,
+        onSelectBoundedContext: (id) =>
+            setState(() => _selectedBoundedContextId = id),
+        onCatalogChanged: _saveCatalog,
+        filters: filters,
+        focusedKeys: focusedKeys,
+        onToggleFocusItem: _toggleFocusItem,
+        onOpenSystemsServices: widget.onOpenSystemsServices,
+        onOpenInboundEntryPoints: widget.onOpenInboundEntryPoints,
+        onOpenOutboundMapping: widget.onOpenOutboundMapping,
+        onOpenContextMapTab: () =>
+            _selectStage(ContextMapWizardStage.contextMap),
+        onOpenAdr: widget.onOpenAdr,
+        onOpenInPlan: widget.onOpenInPlan,
+        onManageDomains: widget.onManageDomains,
+      ),
+      ContextMapWizardStage.contextMap => ContextMapCanvasTab(
+        catalog: catalog,
+        onCatalogChanged: _saveCatalog,
+        selectedBoundedContextId:
+            filters.singleBoundedContextId ?? _selectedBoundedContextId,
+        onSelectBoundedContext: (id) =>
+            setState(() => _selectedBoundedContextId = id),
+        onOpenInPlan: widget.onOpenInPlan,
+        filters: filters,
+        focusedKeys: focusedKeys,
+        onToggleFocusItem: _toggleFocusItem,
+      ),
+      ContextMapWizardStage.applications => ApplicationsMappingTab(
+        catalog: catalog,
+        onCatalogChanged: _saveCatalog,
+        filters: filters,
+        focusedKeys: focusedKeys,
+        onToggleFocusItem: _toggleFocusItem,
+        onOpenSystemsServices: widget.onOpenSystemsServices,
+        onOpenServiceCapabilities: widget.onOpenServiceCapabilities,
+        onSelectBoundedContext: (bcId) {
+          setState(() {
+            _selectedBoundedContextId = bcId;
+            _currentStage = ContextMapWizardStage.boundedContexts;
+          });
+        },
+        onSelectCapability: (capId) {
+          final cap = catalog.enterpriseCapabilities
+              .where((c) => c.id == capId)
+              .firstOrNull;
+          setState(() {
+            _currentStage = ContextMapWizardStage.capabilityMap;
+            if (cap != null) {
+              _filters = _filters.copyWith(searchQuery: cap.name);
+              _searchCtrl.text = cap.name;
+            }
+          });
+        },
+      ),
+      ContextMapWizardStage.c4Model => C4ModelTab(
+        catalog: catalog,
+        onCatalogChanged: _saveCatalog,
+        filters: filters,
+        focusedKeys: focusedKeys,
+        onToggleFocusItem: _toggleFocusItem,
+        onPreviewMermaid: () => _openMarkdownExport(catalog),
+      ),
+    };
+  }
 }

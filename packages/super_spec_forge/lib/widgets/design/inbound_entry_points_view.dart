@@ -17,6 +17,7 @@ import '../../models/reverse_spec_moderation.dart';
 import '../../services/spec_forge_controller.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
+import 'capability_links_dialog.dart';
 import 'design_domain_breadcrumb.dart';
 import 'domain_inbound_endpoints_editor.dart';
 import 'inbound_endpoint_detail_view.dart';
@@ -77,6 +78,8 @@ class InboundEntryPointsView extends StatefulWidget {
     this.initialSearchQuery,
     this.initialProtocolFilter,
     this.onOpenEndpointChanged,
+    this.onJumpToUseCase,
+    this.onJumpToBusinessRule,
     this.navigationController,
     this.pickAttachments,
     this.pasteAttachments,
@@ -106,6 +109,12 @@ class InboundEntryPointsView extends StatefulWidget {
   /// Signale au shell l'endpoint ouvert, ou le retour à la liste.
   final void Function(String? domainId, String? endpointId)?
   onOpenEndpointChanged;
+
+  /// Callback de navigation directe vers un Use Case Design.
+  final ValueChanged<CapabilityUseCaseJumpTarget>? onJumpToUseCase;
+
+  /// Callback de navigation directe vers une règle de gestion.
+  final ValueChanged<CapabilityBusinessRuleJumpTarget>? onJumpToBusinessRule;
 
   /// Contrôleur optionnel exposant le niveau courant à l'`AppBar` du shell.
   final InboundEntryPointsNavigationController? navigationController;
@@ -418,6 +427,8 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
             domainId: selected.id,
             document: document,
             endpoint: opened,
+            onJumpToUseCase: widget.onJumpToUseCase,
+            onJumpToBusinessRule: widget.onJumpToBusinessRule,
           ),
       ],
     );

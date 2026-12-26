@@ -140,10 +140,10 @@ enum SpecForgeSolutionDestination {
   /// Espace Design › Points d'entrée entrants (OpenAPI / AsyncAPI).
   designInboundEntryPoints,
 
-  /// Espace Design › Urbanisme & Cartographie SI (Capability, Context Map, C4).
+  /// Espace Design › Urbanisation & Context Map (Capability, Context Map, C4).
   designContextMap,
 
-  /// Espace Design › Plan d'architecture en poupées russes.
+  /// Espace Design › Plan interactif du SI en poupées russes.
   designArchitecturePlan,
 
   /// Espace Design › Design System & Composants UI.
@@ -391,7 +391,7 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['adr_openspec', 'business_objects_validation'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir Urbanisme & Context Map',
+          label: 'Ouvrir Urbanisation & Context Map',
           destination: SpecForgeSolutionDestination.designContextMap,
           icon: Icons.account_tree_rounded,
           primary: true,
@@ -874,20 +874,20 @@ abstract final class SpecForgeSolutionCatalog {
       capabilities: <String>[
         'Capability Map L1/L2 (Core / Supporting / Generic) et Bounded Contexts avec Owner Teams.',
         'Context Map interactive (relations DDD Upstream/Downstream, ACL, OHS, Shared Kernel, risques).',
-        'Modèle C4 synchronisé et vue « Plan » en poupées russes par zoom progressif.',
+        'Modèle C4 synchronisé et vue « Plan interactif du SI » en poupées russes par zoom progressif.',
         'Audit de cohérence déterministe et export Markdown / Mermaid à jour.',
       ],
       upstreamIds: <String>['usecases_flows_validation'],
       downstreamIds: <String>['adr_openspec'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Urbanisme & Context Map',
+          label: 'Urbanisation & Context Map',
           destination: SpecForgeSolutionDestination.designContextMap,
           icon: Icons.account_tree_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Plan en poupées russes',
+          label: 'Plan interactif du SI',
           destination: SpecForgeSolutionDestination.designArchitecturePlan,
           icon: Icons.layers_rounded,
         ),

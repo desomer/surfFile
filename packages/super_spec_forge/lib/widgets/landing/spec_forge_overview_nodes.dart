@@ -219,7 +219,7 @@ abstract final class SpecForgeOverviewCatalog {
           'Flux MCP actuel : SpecForge expose un serveur MCP lecture seule par défaut ; l’agent lit SpecForge puis publie vers Miro / IcePanel (un import inverse nécessite des outils d’écriture ou une écriture dans les fichiers Git du workspace).',
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir le Plan façon IcePanel',
+          label: 'Ouvrir le Plan interactif du SI',
           destination: SpecForgeSolutionDestination.designArchitecturePlan,
           icon: Icons.account_tree_outlined,
           primary: true,
@@ -530,13 +530,13 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Urbanisme & Context Map',
+          label: 'Urbanisation & Context Map',
           destination: SpecForgeSolutionDestination.designContextMap,
           icon: Icons.map_outlined,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Plan façon IcePanel',
+          label: 'Plan interactif du SI',
           destination: SpecForgeSolutionDestination.designArchitecturePlan,
           icon: Icons.layers_outlined,
         ),

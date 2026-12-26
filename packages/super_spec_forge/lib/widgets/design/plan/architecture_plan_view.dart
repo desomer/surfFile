@@ -6,16 +6,24 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../../models/architecture_plan_graph.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/impact_analysis_spec.dart';
+import '../../../models/spec_forge_project.dart';
 import '../../../services/architecture_plan_builder.dart';
+import '../../../services/project_si_impact_aggregator.dart';
 import '../../../services/spec_forge_controller.dart';
+import 'plan_export_service.dart';
 import 'plan_filter_bar.dart';
 import 'plan_inspector_panel.dart';
+import 'plan_lenses.dart';
 import 'plan_nested_canvas.dart';
+import 'plan_nl_lens_dialog.dart';
+import 'plan_outliner_panel.dart';
 import 'plan_view_profiles_control.dart';
 
 /// Atelier visuel « Plan » permettant d'explorer progressivement l'architecture
@@ -25,6 +33,8 @@ class ArchitecturePlanView extends StatefulWidget {
   const ArchitecturePlanView({
     required this.controller,
     this.initialDomainId,
+    this.initialBoundedContextId,
+    this.initialSearchQuery,
     this.onBack,
     this.onOpenDesignTarget,
     super.key,
@@ -35,6 +45,12 @@ class ArchitecturePlanView extends StatefulWidget {
 
   /// Identifiant optionnel du domaine pré-filtré à l'ouverture.
   final String? initialDomainId;
+
+  /// Identifiant optionnel d'un Bounded Context pré-filtré à l'ouverture.
+  final String? initialBoundedContextId;
+
+  /// Requête de recherche optionnelle pré-remplie à l'ouverture (ex. nom de capability).
+  final String? initialSearchQuery;
 
   /// Callback de retour au menu Design.
   final VoidCallback? onBack;
@@ -52,6 +68,12 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
       GlobalKey<PlanNestedCanvasState>();
   final TransformationController _transformCtrl = TransformationController();
   final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  final FocusNode _viewFocusNode = FocusNode();
+
+  final List<_PlanHistoryEntry> _historyBack = <_PlanHistoryEntry>[];
+  final List<_PlanHistoryEntry> _historyForward = <_PlanHistoryEntry>[];
+  static const int _maxHistory = 30;
 
   PlanGroupingMode _groupingMode = PlanGroupingMode.byCapability;
   PlanZoomDepth _zoomDepth = PlanZoomDepth.l1DomainsCapabilities;
@@ -60,21 +82,271 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
   String? _selectedEdgeId;
   String? _activeFlowId;
   ArchitecturePlanFilter _filters = ArchitecturePlanFilter.empty;
+  PlanLayoutPlan _layoutPlan = PlanLayoutPlan.empty;
   bool _showEdges = true;
+  bool _autoLayout = true;
+  bool _moveBoxesMode = false;
   bool _hideEmptyContainers = false;
   bool _inspectorVisible = true;
+  bool _outlinerVisible = false;
   double _zoomScale = 1.0;
   String? _activeProfileId;
   Size? _canvasViewportSize;
+
+  // Mémoïsation du graphe projeté pour préserver le cache de layout de PlanNestedCanvas
+  ArchitecturePlanGraph? _cachedGraph;
+  DomainCatalog? _cachedCatalog;
+  PlanGroupingMode? _cachedGroupingMode;
+  ArchitecturePlanFilter? _cachedFilters;
+  bool? _cachedHideEmpty;
+  String? _cachedIsolatedFlowId;
+  Set<String>? _cachedProjectImpactedKeys;
+
+  Set<String> _resolveProjectImpactedKeys(
+    SpecForgeProject? project,
+    DomainCatalog catalog,
+  ) {
+    if (project == null) return const <String>{};
+    final keys = <String>{};
+    final report = ProjectSiImpactAggregator.build(project);
+    for (final asset in report.groupedAssets) {
+      final tid = asset.targetId.trim();
+      final tdom = asset.targetDomainId.trim();
+      final tname = asset.targetName.trim().toLowerCase();
+      if (tdom.isNotEmpty) {
+        keys.add(ArchitecturePlanBuilder.domainKey(tdom));
+      }
+      switch (asset.targetKind) {
+        case ImpactTargetKind.domain:
+          if (tid.isNotEmpty) {
+            keys.add(ArchitecturePlanBuilder.domainKey(tid));
+          } else if (tname.isNotEmpty) {
+            for (final d in catalog.domains) {
+              if (d.name.trim().toLowerCase() == tname) {
+                keys.add(ArchitecturePlanBuilder.domainKey(d.id));
+              }
+            }
+          }
+        case ImpactTargetKind.service:
+          if (tid.isNotEmpty) {
+            keys.add(ArchitecturePlanBuilder.serviceKey(tid));
+          } else if (tname.isNotEmpty) {
+            for (final s in catalog.microservices) {
+              if (s.name.trim().toLowerCase() == tname) {
+                keys.add(ArchitecturePlanBuilder.serviceKey(s.id));
+              }
+            }
+          }
+        case ImpactTargetKind.capability:
+          if (tid.isNotEmpty) {
+            keys.add(ArchitecturePlanBuilder.capabilityKey(tid));
+          } else if (tname.isNotEmpty) {
+            for (final c in catalog.enterpriseCapabilities) {
+              if (c.name.trim().toLowerCase() == tname) {
+                keys.add(ArchitecturePlanBuilder.capabilityKey(c.id));
+              }
+            }
+          }
+        case ImpactTargetKind.businessObject:
+          break;
+      }
+    }
+    return Set<String>.unmodifiable(keys);
+  }
+
+  ArchitecturePlanGraph _getOrBuildGraph(
+    DomainCatalog catalog,
+    ArchitecturePlanFilter activeFilters,
+    Set<String> projectImpactedKeys,
+  ) {
+    final effectiveIsolatedFlowId = activeFilters.isolateActiveFlow
+        ? _activeFlowId
+        : null;
+    final existing = _cachedGraph;
+    if (existing != null &&
+        identical(_cachedCatalog, catalog) &&
+        _cachedGroupingMode == _groupingMode &&
+        _cachedFilters == activeFilters &&
+        _cachedHideEmpty == _hideEmptyContainers &&
+        _cachedIsolatedFlowId == effectiveIsolatedFlowId &&
+        _cachedProjectImpactedKeys != null &&
+        _cachedProjectImpactedKeys!.length == projectImpactedKeys.length &&
+        _cachedProjectImpactedKeys!.containsAll(projectImpactedKeys)) {
+      return existing;
+    }
+    final built = ArchitecturePlanBuilder.build(
+      catalog,
+      groupingMode: _groupingMode,
+      filter: activeFilters,
+      hideEmptyContainers: _hideEmptyContainers,
+      activeFlowId: effectiveIsolatedFlowId,
+      projectImpactedKeys: projectImpactedKeys,
+    );
+    _cachedGraph = built;
+    _cachedCatalog = catalog;
+    _cachedGroupingMode = _groupingMode;
+    _cachedFilters = activeFilters;
+    _cachedHideEmpty = _hideEmptyContainers;
+    _cachedIsolatedFlowId = effectiveIsolatedFlowId;
+    _cachedProjectImpactedKeys = projectImpactedKeys;
+    return built;
+  }
+
+  _PlanHistoryEntry _captureHistoryEntry() => _PlanHistoryEntry(
+    groupingMode: _groupingMode,
+    zoomDepth: _zoomDepth,
+    filters: _filters,
+    layoutPlan: _layoutPlan,
+    focusNodeId: _focusNodeId,
+    activeFlowId: _activeFlowId,
+    showEdges: _showEdges,
+    hideEmptyContainers: _hideEmptyContainers,
+  );
+
+  void _pushHistory() {
+    final current = _captureHistoryEntry();
+    if (_historyBack.isNotEmpty && _historyBack.last == current) return;
+    _historyBack.add(current);
+    if (_historyBack.length > _maxHistory) {
+      _historyBack.removeAt(0);
+    }
+    _historyForward.clear();
+  }
+
+  void _applyHistoryEntry(_PlanHistoryEntry entry) {
+    setState(() {
+      _groupingMode = entry.groupingMode;
+      _zoomDepth = entry.zoomDepth;
+      _filters = entry.filters;
+      _layoutPlan = entry.layoutPlan;
+      _searchCtrl.text = entry.filters.searchQuery;
+      _focusNodeId = entry.focusNodeId;
+      _activeFlowId = entry.activeFlowId;
+      _showEdges = entry.showEdges;
+      _hideEmptyContainers = entry.hideEmptyContainers;
+      _selectedNodeId = null;
+      _selectedEdgeId = null;
+    });
+    _resetZoom();
+  }
+
+  void _goHistoryBack() {
+    if (_historyBack.isEmpty) return;
+    _historyForward.add(_captureHistoryEntry());
+    final prev = _historyBack.removeLast();
+    _applyHistoryEntry(prev);
+  }
+
+  void _goHistoryForward() {
+    if (_historyForward.isEmpty) return;
+    _historyBack.add(_captureHistoryEntry());
+    final next = _historyForward.removeLast();
+    _applyHistoryEntry(next);
+  }
+
+  void _fitToScreen() {
+    Tooltip.dismissAllToolTips();
+    _canvasKey.currentState?.fitContentToViewport(
+      viewportSize: _canvasViewportSize,
+    );
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final primaryFocus = FocusManager.instance.primaryFocus;
+    final isTyping =
+        primaryFocus?.context?.widget is EditableText ||
+        (primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() !=
+            null);
+
+    final ctrl = HardwareKeyboard.instance.isControlPressed;
+    final alt = HardwareKeyboard.instance.isAltPressed;
+
+    if (ctrl && key == LogicalKeyboardKey.keyF) {
+      _searchFocusNode.requestFocus();
+      return KeyEventResult.handled;
+    }
+    if (alt && key == LogicalKeyboardKey.arrowLeft) {
+      _goHistoryBack();
+      return KeyEventResult.handled;
+    }
+    if (alt && key == LogicalKeyboardKey.arrowRight) {
+      _goHistoryForward();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      if (_selectedNodeId != null || _selectedEdgeId != null) {
+        setState(() {
+          _selectedNodeId = null;
+          _selectedEdgeId = null;
+        });
+        return KeyEventResult.handled;
+      }
+      if (_filters.hasPivotScope || _filters.hasPathScope) {
+        _pushHistory();
+        setState(() {
+          _filters = _filters.copyWith(
+            pivotEntityKeys: const <String>{},
+            clearPathSourceEntityKey: true,
+            clearPathTargetEntityKey: true,
+          );
+        });
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (!isTyping && !ctrl && !alt) {
+      if (key == LogicalKeyboardKey.digit0 ||
+          key == LogicalKeyboardKey.numpad0) {
+        _fitToScreen();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.digit1 ||
+          key == LogicalKeyboardKey.numpad1) {
+        _resetZoom(deferToNextFrame: false);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyI) {
+        setState(() => _outlinerVisible = !_outlinerVisible);
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
 
   @override
   void initState() {
     super.initState();
     final catalog = widget.controller.domainCatalog;
-    if (widget.initialDomainId != null && widget.initialDomainId!.isNotEmpty) {
+    final hasExplicitFocus =
+        (widget.initialDomainId != null &&
+            widget.initialDomainId!.trim().isNotEmpty) ||
+        (widget.initialBoundedContextId != null &&
+            widget.initialBoundedContextId!.trim().isNotEmpty) ||
+        (widget.initialSearchQuery != null &&
+            widget.initialSearchQuery!.trim().isNotEmpty);
+    if (hasExplicitFocus) {
+      final initDom = widget.initialDomainId?.trim();
+      final initBc = widget.initialBoundedContextId?.trim();
+      final initSearch = widget.initialSearchQuery?.trim() ?? '';
       _filters = ArchitecturePlanFilter(
-        domainIds: <String>{widget.initialDomainId!},
+        domainIds: initDom != null && initDom.isNotEmpty
+            ? <String>{initDom}
+            : const <String>{},
+        boundedContextIds: initBc != null && initBc.isNotEmpty
+            ? <String>{initBc}
+            : const <String>{},
+        searchQuery: initSearch,
       );
+      if (initSearch.isNotEmpty) {
+        _searchCtrl.text = initSearch;
+      }
+      if (initBc != null && initBc.isNotEmpty) {
+        _zoomDepth = PlanZoomDepth.l3Applications;
+      } else if (initSearch.isNotEmpty) {
+        _zoomDepth = PlanZoomDepth.l2BoundedContexts;
+      }
     } else {
       final defaultProfile = catalog.planViewProfiles
           .where((p) => p.isDefault)
@@ -91,6 +363,8 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
     _transformCtrl.removeListener(_onTransformChanged);
     _transformCtrl.dispose();
     _searchCtrl.dispose();
+    _searchFocusNode.dispose();
+    _viewFocusNode.dispose();
     super.dispose();
   }
 
@@ -119,6 +393,7 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
     final nextScale = (currentScale + delta).clamp(0.25, 2.80);
     if ((nextScale - currentScale).abs() < 0.0001) return;
 
+    Tooltip.dismissAllToolTips();
     final focalViewport = _canvasViewportSize != null
         ? Offset(
             _canvasViewportSize!.width / 2,
@@ -133,8 +408,26 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
           ..setTranslationRaw(newTx, newTy, 0.0);
   }
 
-  void _resetZoom() {
-    _transformCtrl.value = Matrix4.identity();
+  void _resetZoom({bool deferToNextFrame = true}) {
+    Tooltip.dismissAllToolTips();
+    void applyCenter() {
+      if (!mounted) return;
+      final canvasState = _canvasKey.currentState;
+      if (canvasState != null) {
+        canvasState.centerContentInViewport(
+          targetScale: 1.0,
+          viewportSize: _canvasViewportSize,
+        );
+      } else {
+        _transformCtrl.value = Matrix4.identity();
+      }
+    }
+
+    if (deferToNextFrame) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => applyCenter());
+    } else {
+      applyCenter();
+    }
   }
 
   void _applyProfileFields(PlanViewProfile profile, DomainCatalog catalog) {
@@ -142,6 +435,7 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
     _groupingMode = profile.groupingMode;
     _zoomDepth = profile.zoomDepth;
     _filters = sanitized;
+    _layoutPlan = profile.layoutPlan;
     _searchCtrl.text = sanitized.searchQuery;
     _activeFlowId = profile.activeFlowId;
     _focusNodeId = profile.focusNodeId;
@@ -172,6 +466,8 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
       _groupingMode = PlanGroupingMode.byCapability;
       _zoomDepth = PlanZoomDepth.l1DomainsCapabilities;
       _filters = ArchitecturePlanFilter.empty;
+      _layoutPlan = PlanLayoutPlan.empty;
+      _moveBoxesMode = false;
       _searchCtrl.clear();
       _activeFlowId = null;
       _focusNodeId = null;
@@ -202,6 +498,7 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
     groupingMode: _groupingMode,
     zoomDepth: effectiveZoomDepth,
     filters: activeFilters,
+    layoutPlan: _layoutPlan,
     activeFlowId: effectiveFlowId,
     focusNodeId: effectiveFocusNodeId,
     showEdges: _showEdges,
@@ -235,6 +532,7 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
         PlanGroupingMode.byCapability => 'Capability Map',
         PlanGroupingMode.byProduct => 'Produits',
         PlanGroupingMode.byDomain => 'Domaines',
+        PlanGroupingMode.byApplication => 'Applications',
       });
     }
     parts.add(effectiveZoomDepth.shortLabel);
@@ -434,6 +732,230 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
     _resetZoom();
   }
 
+  void _centerOnEntity(String canonicalKey) {
+    if (canonicalKey.trim().isEmpty) return;
+    _pushHistory();
+    final alreadyPivot =
+        _filters.pivotEntityKeys.length == 1 &&
+        _filters.pivotEntityKeys.contains(canonicalKey);
+    setState(() {
+      if (alreadyPivot) {
+        _filters = _filters.copyWith(pivotEntityKeys: const <String>{});
+      } else {
+        final isApp =
+            canonicalKey.startsWith('app:') || canonicalKey.startsWith('c4:');
+        if (isApp) {
+          _groupingMode = PlanGroupingMode.byApplication;
+          if (_zoomDepth.depth < PlanZoomDepth.l3Applications.depth) {
+            _zoomDepth = PlanZoomDepth.l3Applications;
+          }
+        } else if (_zoomDepth.depth < PlanZoomDepth.l3Applications.depth) {
+          _zoomDepth = PlanZoomDepth.l3Applications;
+        }
+        _filters = _filters.copyWith(
+          pivotEntityKeys: <String>{canonicalKey},
+          neighborhoodHops: _filters.neighborhoodHops == 0
+              ? 1
+              : _filters.neighborhoodHops,
+          deduplicationMode: PlanDeduplicationMode.uniqueCanonical,
+          clearPathSourceEntityKey: true,
+          clearPathTargetEntityKey: true,
+        );
+        _focusNodeId = null;
+      }
+    });
+    _resetZoom();
+  }
+
+  void _togglePinEntity(String canonicalKey) {
+    if (canonicalKey.trim().isEmpty) return;
+    final nextPinned = Set<String>.of(_filters.pinnedEntityKeys);
+    final nextHidden = Set<String>.of(_filters.hiddenEntityKeys);
+    if (!nextPinned.add(canonicalKey)) {
+      nextPinned.remove(canonicalKey);
+    } else {
+      nextHidden.remove(canonicalKey);
+    }
+    setState(() {
+      _filters = _filters.copyWith(
+        pinnedEntityKeys: nextPinned,
+        hiddenEntityKeys: nextHidden,
+      );
+    });
+  }
+
+  void _hideEntity(String canonicalKey) {
+    if (canonicalKey.trim().isEmpty) return;
+    final nextHidden = Set<String>.of(_filters.hiddenEntityKeys)
+      ..add(canonicalKey);
+    final nextPinned = Set<String>.of(_filters.pinnedEntityKeys)
+      ..remove(canonicalKey);
+    setState(() {
+      _filters = _filters.copyWith(
+        hiddenEntityKeys: nextHidden,
+        pinnedEntityKeys: nextPinned,
+      );
+      if (_selectedNodeId != null) {
+        _selectedNodeId = null;
+      }
+    });
+  }
+
+  void _expandEntityNeighbors(String canonicalKey) {
+    if (canonicalKey.trim().isEmpty) return;
+    final nextExpanded = Set<String>.of(_filters.expandedNeighborKeys)
+      ..add(canonicalKey);
+    setState(() {
+      _filters = _filters.copyWith(expandedNeighborKeys: nextExpanded);
+    });
+  }
+
+  void _setPathSource(String canonicalKey) {
+    if (canonicalKey.trim().isEmpty) return;
+    setState(() {
+      _filters = _filters.copyWith(
+        pathSourceEntityKey: canonicalKey,
+        deduplicationMode: PlanDeduplicationMode.uniqueCanonical,
+        pivotEntityKeys: const <String>{},
+      );
+      _focusNodeId = null;
+    });
+    if (_filters.pathTargetEntityKey == null) {
+      _showFeedback(
+        'Départ (A) défini. Sélectionnez maintenant une arrivée (→ Chemin B).',
+      );
+    }
+  }
+
+  void _setPathTarget(String canonicalKey) {
+    if (canonicalKey.trim().isEmpty) return;
+    setState(() {
+      _filters = _filters.copyWith(
+        pathTargetEntityKey: canonicalKey,
+        deduplicationMode: PlanDeduplicationMode.uniqueCanonical,
+        pivotEntityKeys: const <String>{},
+      );
+      _focusNodeId = null;
+    });
+    if (_filters.pathSourceEntityKey == null) {
+      _showFeedback(
+        'Arrivée (B) définie. Sélectionnez maintenant un départ (Chemin A →).',
+      );
+    }
+  }
+
+  void _applyLens(PlanLensPreset preset) {
+    _pushHistory();
+    setState(() {
+      _groupingMode = preset.groupingMode;
+      _zoomDepth = preset.zoomDepth;
+      _filters = preset.filter;
+      _searchCtrl.text = preset.filter.searchQuery;
+      _showEdges = preset.showEdges;
+      _hideEmptyContainers = preset.hideEmptyContainers;
+      _focusNodeId = null;
+      _selectedNodeId = null;
+      _selectedEdgeId = null;
+      _activeFlowId = null;
+    });
+    _resetZoom();
+    _showFeedback('Vue rapide appliquée : ${preset.label}');
+  }
+
+  void _handleNodeDragged(PlanNode node, Offset sceneDelta) {
+    final key = node.canonicalEntityKey ?? node.id;
+    final prev = _layoutPlan.manualOffsets[key] ?? const PlanLayoutOffset(0, 0);
+    final nextMap = Map<String, PlanLayoutOffset>.of(_layoutPlan.manualOffsets);
+    nextMap[key] = PlanLayoutOffset(
+      prev.dx + sceneDelta.dx,
+      prev.dy + sceneDelta.dy,
+    );
+    setState(() {
+      _layoutPlan = _layoutPlan.copyWith(manualOffsets: nextMap);
+    });
+  }
+
+  void _handleEdgeHandleDragged(String handleKey, Offset sceneDelta) {
+    final prev =
+        _layoutPlan.manualEdgeHandles[handleKey] ??
+        const PlanLayoutOffset(0, 0);
+    final nextMap = Map<String, PlanLayoutOffset>.of(
+      _layoutPlan.manualEdgeHandles,
+    );
+    nextMap[handleKey] = PlanLayoutOffset(
+      prev.dx + sceneDelta.dx,
+      prev.dy + sceneDelta.dy,
+    );
+    setState(() {
+      _layoutPlan = _layoutPlan.copyWith(manualEdgeHandles: nextMap);
+    });
+  }
+
+  void _handleEdgeHandleReset(String handleKey) {
+    if (!_layoutPlan.manualEdgeHandles.containsKey(handleKey)) return;
+    _pushHistory();
+    final nextMap = Map<String, PlanLayoutOffset>.of(
+      _layoutPlan.manualEdgeHandles,
+    )..remove(handleKey);
+    setState(() {
+      _layoutPlan = _layoutPlan.copyWith(manualEdgeHandles: nextMap);
+    });
+  }
+
+  Future<void> _openNlLensDialog(
+    PlanZoomDepth effectiveZoomDepth, {
+    String? initialPrompt,
+    bool autoSubmitAi = false,
+  }) async {
+    final result = await showPlanNlLensDialog(
+      context: context,
+      catalog: widget.controller.domainCatalog,
+      currentGroupingMode: _groupingMode,
+      currentZoomDepth: effectiveZoomDepth,
+      initialPrompt: initialPrompt,
+      autoSubmitAi: autoSubmitAi,
+      onAskAi: ({required prompt, required history, required onProgress}) =>
+          widget.controller.askArchitecturePlanAi(
+            prompt: prompt,
+            currentGroupingMode: _groupingMode,
+            currentZoomDepth: effectiveZoomDepth,
+            currentFilters: _filters,
+            showEdges: _showEdges,
+            hideEmptyContainers: _hideEmptyContainers,
+            activeFlowId: _activeFlowId,
+            history: history,
+            onProgress: onProgress,
+          ),
+    );
+    if (result == null || !mounted) return;
+    _pushHistory();
+    setState(() {
+      _groupingMode = result.groupingMode;
+      _zoomDepth = result.zoomDepth;
+      _filters = result.filter;
+      if (result.layoutPlan != null) {
+        _layoutPlan = result.layoutPlan!;
+      }
+      _searchCtrl.text = result.filter.searchQuery;
+      if (result.showEdges != null) _showEdges = result.showEdges!;
+      if (result.hideEmptyContainers != null) {
+        _hideEmptyContainers = result.hideEmptyContainers!;
+      }
+      if (result.clearActiveFlowId) {
+        _activeFlowId = null;
+      } else if (result.activeFlowId != null) {
+        _activeFlowId = result.activeFlowId;
+      }
+      _focusNodeId = null;
+      _selectedNodeId = null;
+      _selectedEdgeId = null;
+    });
+    _resetZoom();
+    if (result.aiMessage != null && result.aiMessage!.trim().isNotEmpty) {
+      _showFeedback('Vue IA appliquée.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -443,13 +965,17 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
         final catalog = widget.controller.domainCatalog;
+        final activeProject = widget.controller.project;
+        final projectImpactedKeys = _resolveProjectImpactedKeys(
+          activeProject,
+          catalog,
+        );
         final activeFilters = _filters.sanitizedFor(catalog);
 
-        final graph = ArchitecturePlanBuilder.build(
+        final graph = _getOrBuildGraph(
           catalog,
-          groupingMode: _groupingMode,
-          filter: activeFilters,
-          hideEmptyContainers: _hideEmptyContainers,
+          activeFilters,
+          projectImpactedKeys,
         );
 
         final focusNode = graph.nodeById(_focusNodeId) ?? graph.root;
@@ -485,6 +1011,7 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
               groupingMode: _groupingMode,
               zoomDepth: effectiveZoomDepth,
               filters: activeFilters,
+              layoutPlan: _layoutPlan,
               activeFlowId: activeFlow?.id,
               focusNodeId: effectiveFocusNodeId,
               showEdges: _showEdges,
@@ -503,60 +1030,113 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
           effectiveFlowId: activeFlow?.id,
           effectiveFocusNodeId: effectiveFocusNodeId,
         );
+        widget.controller.updateArchitecturePlanSnapshot(
+          ArchitecturePlanViewSnapshot(
+            isLive: true,
+            groupingMode: _groupingMode,
+            zoomDepth: effectiveZoomDepth,
+            filters: activeFilters,
+            activeFlowId: activeFlow?.id,
+            focusNodeId: effectiveFocusNodeId,
+            selectedNodeId: selectedNode?.id,
+            selectedEdgeId: selectedEdge?.id,
+            showEdges: _showEdges,
+            hideEmptyContainers: _hideEmptyContainers,
+            inspectorVisible: _inspectorVisible,
+            zoomScale: double.parse(_zoomScale.toStringAsFixed(2)),
+            activeProfileId: activeProfile?.id,
+            activeProfileName: activeProfile?.name,
+            isProfileDirty: isActiveProfileDirty,
+          ),
+          notify: false,
+        );
         final canResetView =
             _groupingMode != PlanGroupingMode.byCapability ||
             effectiveZoomDepth != PlanZoomDepth.l1DomainsCapabilities ||
             activeFilters.hasAnyFilter ||
+            _layoutPlan.isNotEmpty ||
             activeFlow != null ||
             effectiveFocusNodeId != null ||
             !_showEdges ||
             _hideEmptyContainers ||
             (_zoomScale - 1.0).abs() >= 0.015;
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Barre d'outils principale (Mode, Profondeur, Parcours, Zoom)
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                border: Border(
-                  bottom: BorderSide(color: colors.outlineVariant),
+        return Focus(
+          focusNode: _viewFocusNode,
+          onKeyEvent: _handleKeyEvent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Barre d'outils principale (Historique, Mode, Profondeur, Parcours, Zoom)
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  border: Border(
+                    bottom: BorderSide(color: colors.outlineVariant),
+                  ),
                 ),
-              ),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SegmentedButton<PlanGroupingMode>(
-                        key: const ValueKey('plan-grouping-toggle'),
-                        style: SegmentedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        segments: [
-                          for (final mode in PlanGroupingMode.values)
-                            ButtonSegment<PlanGroupingMode>(
-                              value: mode,
-                              label: Text(mode.label),
-                              tooltip: mode.description,
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        // Historique navigation (← / →)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: const ValueKey('plan-history-back-btn'),
+                              tooltip: 'Vue précédente (Alt+←)',
+                              visualDensity: VisualDensity.compact,
+                              iconSize: 18,
+                              onPressed:
+                                  _historyBack.isEmpty ? null : _goHistoryBack,
+                              icon: const Icon(Icons.arrow_back_rounded),
                             ),
-                        ],
-                        selected: {_groupingMode},
-                        onSelectionChanged: (s) => setState(() {
-                          _groupingMode = s.first;
-                          _focusNodeId = null;
-                          _selectedNodeId = null;
-                          _selectedEdgeId = null;
-                        }),
-                      ),
+                            IconButton(
+                              key: const ValueKey('plan-history-forward-btn'),
+                              tooltip: 'Vue suivante (Alt+→)',
+                              visualDensity: VisualDensity.compact,
+                              iconSize: 18,
+                              onPressed: _historyForward.isEmpty
+                                  ? null
+                                  : _goHistoryForward,
+                              icon: const Icon(Icons.arrow_forward_rounded),
+                            ),
+                          ],
+                        ),
+                        SegmentedButton<PlanGroupingMode>(
+                          key: const ValueKey('plan-grouping-toggle'),
+                          style: SegmentedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          segments: [
+                            for (final mode in PlanGroupingMode.values)
+                              ButtonSegment<PlanGroupingMode>(
+                                value: mode,
+                                label: Text(mode.label),
+                                tooltip: mode.description,
+                              ),
+                          ],
+                          selected: {_groupingMode},
+                          onSelectionChanged: (s) {
+                            _pushHistory();
+                            setState(() {
+                              _groupingMode = s.first;
+                              _focusNodeId = null;
+                              _selectedNodeId = null;
+                              _selectedEdgeId = null;
+                            });
+                            _resetZoom();
+                          },
+                        ),
                       Tooltip(
                         message:
                             'Niveau de détail sémantique (raccourci : Ctrl + molette)',
@@ -640,10 +1220,32 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                                   _selectedNodeId = null;
                                   _selectedEdgeId = null;
                                   _inspectorVisible = true;
+                                } else if (_filters.isolateActiveFlow) {
+                                  _filters = _filters.copyWith(
+                                    isolateActiveFlow: false,
+                                  );
                                 }
                               }),
                             ),
                           ),
+                        ),
+                      if (activeFlow != null)
+                        FilterChip(
+                          key: const ValueKey('plan-isolate-flow-toggle'),
+                          visualDensity: VisualDensity.compact,
+                          avatar: const Icon(
+                            Icons.filter_center_focus_rounded,
+                            size: 14,
+                          ),
+                          label: const Text('Isoler parcours'),
+                          tooltip:
+                              'Masquer toutes les boîtes qui ne participent pas au parcours actif',
+                          selected: activeFilters.isolateActiveFlow,
+                          onSelected: (v) => setState(() {
+                            _filters = activeFilters.copyWith(
+                              isolateActiveFlow: v,
+                            );
+                          }),
                         ),
                     ],
                   ),
@@ -652,12 +1254,447 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      PlanLensesButton(
+                        onApplyLens: _applyLens,
+                        onResetStandard: _resetViewToStandard,
+                      ),
+                      Tooltip(
+                        message: 'Composer une vue en langage naturel',
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('plan-nl-lens-btn'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                          ),
+                          onPressed: () =>
+                              _openNlLensDialog(effectiveZoomDepth),
+                          icon: const Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 15,
+                          ),
+                          label: const Text('Vue IA'),
+                        ),
+                      ),
+                      Tooltip(
+                        message: _outlinerVisible
+                            ? 'Masquer l’inventaire de curation'
+                            : 'Afficher l’inventaire (cocher / masquer / centrer boîte par boîte)',
+                        child: FilterChip(
+                          key: const ValueKey('plan-outliner-toggle-btn'),
+                          avatar: const Icon(Icons.checklist_rounded, size: 15),
+                          label: const Text('Inventaire'),
+                          selected: _outlinerVisible,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (v) =>
+                              setState(() => _outlinerVisible = v),
+                        ),
+                      ),
+                      FilterChip(
+                        key: const ValueKey('plan-auto-layout-toggle'),
+                        avatar: const Icon(
+                          Icons.auto_fix_high_outlined,
+                          size: 15,
+                        ),
+                        label: const Text('Auto-disposition'),
+                        tooltip:
+                            'Organise automatiquement les boîtes par flux pour limiter les croisements',
+                        selected: _autoLayout,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (v) {
+                          setState(() => _autoLayout = v);
+                          _resetZoom();
+                        },
+                      ),
+                      Tooltip(
+                        message:
+                            'Basculer l’orientation Haut → Bas / Gauche → Droite (${_layoutPlan.orientation.label})',
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('plan-orientation-toggle-btn'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 6,
+                            ),
+                          ),
+                          onPressed: () {
+                            _pushHistory();
+                            final next =
+                                _layoutPlan.orientation ==
+                                    PlanLayoutOrientation.topToBottom
+                                ? PlanLayoutOrientation.leftToRight
+                                : PlanLayoutOrientation.topToBottom;
+                            setState(() {
+                              _layoutPlan = _layoutPlan.copyWith(
+                                orientation: next,
+                              );
+                            });
+                            _resetZoom();
+                          },
+                          icon: Icon(
+                            _layoutPlan.orientation ==
+                                    PlanLayoutOrientation.leftToRight
+                                ? Icons.view_column_outlined
+                                : Icons.view_agenda_outlined,
+                            size: 15,
+                          ),
+                          label: Text(_layoutPlan.orientation.label),
+                        ),
+                      ),
+                      Tooltip(
+                        message:
+                            'IA-first : audite la lisibilité (hubs, croisements, survols), crée des couloirs métier ELK, promeut les hubs en Rails Transverses et active le routage en canaux / peigne 90°',
+                        child: FilledButton.tonalIcon(
+                          key: const ValueKey('plan-ai-layout-btn'),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                          ),
+                          onPressed: () => _openNlLensDialog(
+                            effectiveZoomDepth,
+                            initialPrompt:
+                                'Audite la lisibilité de cette vue avec audit_plan_readability puis conçois la meilleure mise en page ELK avec propose_plan_layout : couloirs métier Gauche→Droite (3–5 boîtes max par couloir), Rails Transverses pour les hubs bruyants, routage orthogonal en canaux avec tronc commun en peigne et pastilles épurées au survol si dense.',
+                            autoSubmitAi: true,
+                          ),
+                          icon: const Icon(
+                            Icons.auto_fix_high_rounded,
+                            size: 15,
+                          ),
+                          label: const Text('Layout IA'),
+                        ),
+                      ),
+                      Tooltip(
+                        message:
+                            'Promeut automatiquement les hubs très connectés (≥ 4 liens) en Rails Transverses répartis sur les bords (Haut, Bas, Gauche, Droite)',
+                        child: FilterChip(
+                          key: const ValueKey('plan-hub-rail-toggle'),
+                          avatar: const Icon(Icons.hub_outlined, size: 14),
+                          label: const Text('Rail Hubs'),
+                          selected:
+                              _layoutPlan.autoDetectHubRail ||
+                              _layoutPlan.allHubRailEntityKeys.isNotEmpty,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (v) {
+                            _pushHistory();
+                            setState(() {
+                              _layoutPlan = _layoutPlan.copyWith(
+                                autoDetectHubRail: v,
+                                hubRailEntityKeys: v
+                                    ? _layoutPlan.hubRailEntityKeys
+                                    : const <String>{},
+                                hubRailSides: v
+                                    ? _layoutPlan.hubRailSides
+                                    : const <String, PlanHubRailSide>{},
+                                edgeCurveStyle: v
+                                    ? PlanEdgeCurveStyle.orthogonal
+                                    : _layoutPlan.edgeCurveStyle,
+                              );
+                            });
+                            _resetZoom();
+                          },
+                        ),
+                      ),
+                      if (_showEdges)
+                        Tooltip(
+                          message:
+                              'Mode épuré : garde les flèches propres et n’affiche les pastilles d’étiquettes qu’au survol ou à la sélection',
+                          child: FilterChip(
+                            key: const ValueKey('plan-clean-labels-toggle'),
+                            avatar: const Icon(
+                              Icons.label_off_outlined,
+                              size: 14,
+                            ),
+                            label: const Text('Épuré'),
+                            selected: _layoutPlan.edgeLabelsOnHoverOnly,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (v) {
+                              _pushHistory();
+                              setState(() {
+                                _layoutPlan = _layoutPlan.copyWith(
+                                  edgeLabelsOnHoverOnly: v,
+                                );
+                              });
+                            },
+                          ),
+                        ),
+                      Tooltip(
+                        message: _moveBoxesMode
+                            ? 'Désactiver le déplacement manuel des boîtes'
+                            : 'Activer le déplacement manuel des boîtes par drag-and-drop',
+                        child: FilterChip(
+                          key: const ValueKey('plan-move-boxes-toggle'),
+                          avatar: const Icon(Icons.open_with_rounded, size: 14),
+                          label: const Text('Déplacer'),
+                          selected: _moveBoxesMode,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (v) =>
+                              setState(() => _moveBoxesMode = v),
+                        ),
+                      ),
+                      if (_layoutPlan.isNotEmpty)
+                        Tooltip(
+                          message:
+                              'Réinitialiser les couloirs IA, tailles par boîte et positions manuelles',
+                          child: TextButton.icon(
+                            key: const ValueKey('plan-reset-layout-btn'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () {
+                              _pushHistory();
+                              setState(() {
+                                _layoutPlan = PlanLayoutPlan.empty;
+                                _moveBoxesMode = false;
+                              });
+                              _resetZoom();
+                            },
+                            icon: const Icon(Icons.restart_alt_rounded, size: 15),
+                            label: const Text('Réinit. layout'),
+                          ),
+                        ),
                       FilterChip(
                         key: const ValueKey('plan-edges-toggle'),
                         label: const Text('Flux & Relations'),
                         selected: _showEdges,
                         visualDensity: VisualDensity.compact,
                         onSelected: (v) => setState(() => _showEdges = v),
+                      ),
+                      if (_showEdges)
+                        Tooltip(
+                          message: activeFilters.edgeHoverVisibility.description,
+                          child: DropdownButtonHideUnderline(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    activeFilters.edgeHoverVisibility !=
+                                        PlanEdgeHoverVisibility.always
+                                    ? colors.primaryContainer.withValues(
+                                        alpha: 0.45,
+                                      )
+                                    : colors.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color:
+                                      activeFilters.edgeHoverVisibility !=
+                                          PlanEdgeHoverVisibility.always
+                                      ? colors.primary
+                                      : colors.outlineVariant,
+                                ),
+                              ),
+                              child: DropdownButton<PlanEdgeHoverVisibility>(
+                                key: const ValueKey(
+                                  'plan-edge-hover-mode-dropdown',
+                                ),
+                                value: activeFilters.edgeHoverVisibility,
+                                isDense: true,
+                                items: [
+                                  for (final m
+                                      in PlanEdgeHoverVisibility.values)
+                                    DropdownMenuItem<PlanEdgeHoverVisibility>(
+                                      value: m,
+                                      child: Text(
+                                        'Liens : ${m.shortLabel}',
+                                        style: theme.textTheme.labelMedium,
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (next) {
+                                  if (next == null) return;
+                                  _pushHistory();
+                                  setState(() {
+                                    _filters = activeFilters.copyWith(
+                                      edgeHoverVisibility: next,
+                                    );
+                                  });
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_showEdges)
+                        Tooltip(
+                          message: _layoutPlan.edgeCurveStyle.description,
+                          child: DropdownButtonHideUnderline(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    _layoutPlan.edgeCurveStyle !=
+                                        PlanEdgeCurveStyle.cubic
+                                    ? colors.primaryContainer.withValues(
+                                        alpha: 0.45,
+                                      )
+                                    : colors.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color:
+                                      _layoutPlan.edgeCurveStyle !=
+                                          PlanEdgeCurveStyle.cubic
+                                      ? colors.primary
+                                      : colors.outlineVariant,
+                                ),
+                              ),
+                              child: DropdownButton<PlanEdgeCurveStyle>(
+                                key: const ValueKey('plan-edge-curve-dropdown'),
+                                value: _layoutPlan.edgeCurveStyle,
+                                isDense: true,
+                                items: [
+                                  for (final st in PlanEdgeCurveStyle.values)
+                                    DropdownMenuItem<PlanEdgeCurveStyle>(
+                                      value: st,
+                                      child: Text(
+                                        'Courbe : ${st.shortLabel}',
+                                        style: theme.textTheme.labelMedium,
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (next) {
+                                  if (next == null) return;
+                                  _pushHistory();
+                                  setState(() {
+                                    _layoutPlan = _layoutPlan.copyWith(
+                                      edgeCurveStyle: next,
+                                    );
+                                  });
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_showEdges &&
+                          (_layoutPlan.edgeCurveStyle ==
+                                  PlanEdgeCurveStyle.cubic ||
+                              _layoutPlan.edgeCurveStyle ==
+                                  PlanEdgeCurveStyle.quadratic))
+                        Tooltip(
+                          message: 'Amplitude / tension des courbes de Bézier',
+                          child: DropdownButtonHideUnderline(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    (_layoutPlan.edgeCurvature - 1.0).abs() >=
+                                        0.01
+                                    ? colors.primaryContainer.withValues(
+                                        alpha: 0.45,
+                                      )
+                                    : colors.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color:
+                                      (_layoutPlan.edgeCurvature - 1.0).abs() >=
+                                          0.01
+                                      ? colors.primary
+                                      : colors.outlineVariant,
+                                ),
+                              ),
+                              child: DropdownButton<double>(
+                                key: const ValueKey(
+                                  'plan-edge-curvature-dropdown',
+                                ),
+                                value: _layoutPlan.edgeCurvature <= 0.7
+                                    ? 0.5
+                                    : (_layoutPlan.edgeCurvature >= 1.3
+                                          ? 1.5
+                                          : 1.0),
+                                isDense: true,
+                                items: [
+                                  DropdownMenuItem<double>(
+                                    value: 0.5,
+                                    child: Text(
+                                      'Tension : Tendue',
+                                      style: theme.textTheme.labelMedium,
+                                    ),
+                                  ),
+                                  DropdownMenuItem<double>(
+                                    value: 1.0,
+                                    child: Text(
+                                      'Tension : Normale',
+                                      style: theme.textTheme.labelMedium,
+                                    ),
+                                  ),
+                                  DropdownMenuItem<double>(
+                                    value: 1.5,
+                                    child: Text(
+                                      'Tension : Ample',
+                                      style: theme.textTheme.labelMedium,
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (next) {
+                                  if (next == null) return;
+                                  _pushHistory();
+                                  setState(() {
+                                    _layoutPlan = _layoutPlan.copyWith(
+                                      edgeCurvature: next,
+                                    );
+                                  });
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      Tooltip(
+                        message: activeFilters.cardSizeMode.description,
+                        child: DropdownButtonHideUnderline(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            decoration: BoxDecoration(
+                              color:
+                                  activeFilters.cardSizeMode !=
+                                      PlanCardSizeMode.comfortable
+                                  ? colors.primaryContainer.withValues(
+                                      alpha: 0.45,
+                                    )
+                                  : colors.surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color:
+                                    activeFilters.cardSizeMode !=
+                                        PlanCardSizeMode.comfortable
+                                    ? colors.primary
+                                    : colors.outlineVariant,
+                              ),
+                            ),
+                            child: DropdownButton<PlanCardSizeMode>(
+                              key: const ValueKey('plan-card-size-dropdown'),
+                              value: activeFilters.cardSizeMode,
+                              isDense: true,
+                              items: [
+                                for (final sz in PlanCardSizeMode.values)
+                                  DropdownMenuItem<PlanCardSizeMode>(
+                                    value: sz,
+                                    child: Text(
+                                      'Cartes : ${sz.shortLabel}',
+                                      style: theme.textTheme.labelMedium,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (next) {
+                                if (next == null) return;
+                                _pushHistory();
+                                setState(() {
+                                  _filters = activeFilters.copyWith(
+                                    cardSizeMode: next,
+                                  );
+                                });
+                              },
+                            ),
+                          ),
+                        ),
                       ),
                       FilterChip(
                         key: const ValueKey('plan-hide-empty-toggle'),
@@ -723,12 +1760,35 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                         icon: const Icon(Icons.add_rounded),
                       ),
                       IconButton(
-                        key: const ValueKey('plan-zoom-reset-btn'),
-                        tooltip: 'Réinitialiser le zoom',
+                        key: const ValueKey('plan-zoom-fit-btn'),
+                        tooltip: 'Ajuster à l’écran (touche 0)',
                         visualDensity: VisualDensity.compact,
                         iconSize: 18,
-                        onPressed: _resetZoom,
+                        onPressed: _fitToScreen,
+                        icon: const Icon(Icons.fit_screen_rounded),
+                      ),
+                      IconButton(
+                        key: const ValueKey('plan-zoom-reset-btn'),
+                        tooltip: 'Recentrer le graphe à 100 % (touche 1)',
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 18,
+                        onPressed: () => _resetZoom(deferToNextFrame: false),
                         icon: const Icon(Icons.center_focus_strong_outlined),
+                      ),
+                      IconButton(
+                        key: const ValueKey('plan-export-btn'),
+                        tooltip: 'Exporter la vue courante (Mermaid / PNG HD)',
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 18,
+                        onPressed: () => showPlanExportDialog(
+                          context: context,
+                          graph: graph,
+                          focusNode: focusNode,
+                          zoomDepth: effectiveZoomDepth,
+                          canvasBoundaryKey:
+                              _canvasKey.currentState?.exportBoundaryKey,
+                        ),
+                        icon: const Icon(Icons.ios_share_rounded),
                       ),
                       IconButton(
                         key: const ValueKey('plan-toggle-inspector-btn'),
@@ -757,15 +1817,32 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
               catalog: catalog,
               filters: activeFilters,
               searchController: _searchCtrl,
-              onFiltersChanged: (next) => setState(() {
+              searchFocusNode: _searchFocusNode,
+              stats: graph.stats,
+              activeProjectName: activeProject?.name,
+              onSwitchToApplicationView: () {
+                _pushHistory();
+                setState(() {
+                  _groupingMode = PlanGroupingMode.byApplication;
+                  if (_zoomDepth.depth < PlanZoomDepth.l3Applications.depth) {
+                    _zoomDepth = PlanZoomDepth.l3Applications;
+                  }
+                  _focusNodeId = null;
+                });
+                _resetZoom();
+              },
+              onFiltersChanged: (next) {
                 final scopeChanged =
                     next.copyWith(searchQuery: _filters.searchQuery) !=
                     _filters;
-                _filters = next;
-                if (scopeChanged) {
-                  _focusNodeId = null;
-                }
-              }),
+                if (scopeChanged) _pushHistory();
+                setState(() {
+                  _filters = next;
+                  if (scopeChanged) {
+                    _focusNodeId = null;
+                  }
+                });
+              },
             ),
 
             // Fil d'Ariane (drill-down hiérarchique)
@@ -837,11 +1914,31 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
               ),
             ),
 
-            // Corps principal : Canevas poupées russes + Inspecteur latéral
+            // Corps principal : Outliner (optionnel) + Canevas poupées russes + Inspecteur latéral
             Expanded(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_outlinerVisible)
+                    PlanOutlinerPanel(
+                      catalog: catalog,
+                      filters: activeFilters,
+                      selectedNode: selectedNode,
+                      onFiltersChanged: (next) => setState(() {
+                        _filters = next;
+                      }),
+                      onCenterOnEntity: _centerOnEntity,
+                      onFocusEntityOnCanvas: (cKey) {
+                        final target = graph.firstNodeByCanonicalKey(cKey);
+                        if (target == null) return;
+                        setState(() {
+                          _selectedNodeId = target.id;
+                          _selectedEdgeId = null;
+                          _inspectorVisible = true;
+                        });
+                      },
+                      onClose: () => setState(() => _outlinerVisible = false),
+                    ),
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, constraints) {
@@ -857,7 +1954,19 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                           selectedEdgeId: selectedEdge?.id,
                           activeFlow: activeFlow,
                           showEdges: _showEdges,
+                          autoLayout: _autoLayout,
                           zoomScale: _zoomScale,
+                          edgeRollupLevel: activeFilters.edgeRollupLevel,
+                          edgeHoverVisibility:
+                              activeFilters.edgeHoverVisibility,
+                          cardSizeMode: activeFilters.cardSizeMode,
+                          colorMode: activeFilters.colorMode,
+                          layoutPlan: _layoutPlan,
+                          enableBoxDrag: _moveBoxesMode,
+                          onNodeDragged: _handleNodeDragged,
+                          onEdgeHandleDragged: _handleEdgeHandleDragged,
+                          onEdgeHandleReset: _handleEdgeHandleReset,
+                          pinnedEntityKeys: activeFilters.pinnedEntityKeys,
                           onZoomDepthChanged: (nextDepth) =>
                               setState(() => _zoomDepth = nextDepth),
                           onSelectNode: (node) => setState(() {
@@ -871,6 +1980,30 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                             _inspectorVisible = true;
                           }),
                           onDrillDownNode: _drillDownTo,
+                          onCenterOnNode: (node) {
+                            final cKey = node.canonicalEntityKey;
+                            if (cKey != null) _centerOnEntity(cKey);
+                          },
+                          onTogglePinNode: (node) {
+                            final cKey = node.canonicalEntityKey;
+                            if (cKey != null) _togglePinEntity(cKey);
+                          },
+                          onHideNode: (node) {
+                            final cKey = node.canonicalEntityKey;
+                            if (cKey != null) _hideEntity(cKey);
+                          },
+                          onExpandNodeNeighbors: (node) {
+                            final cKey = node.canonicalEntityKey;
+                            if (cKey != null) _expandEntityNeighbors(cKey);
+                          },
+                          onSetPathSource: (node) {
+                            final cKey = node.canonicalEntityKey;
+                            if (cKey != null) _setPathSource(cKey);
+                          },
+                          onSetPathTarget: (node) {
+                            final cKey = node.canonicalEntityKey;
+                            if (cKey != null) _setPathTarget(cKey);
+                          },
                         );
                       },
                     ),
@@ -882,6 +2015,8 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                       selectedNode: selectedNode,
                       selectedEdge: selectedEdge,
                       activeFlow: activeFlow,
+                      filters: activeFilters,
+                      layoutPlan: _layoutPlan,
                       onSelectNode: (node) => setState(() {
                         _selectedNodeId = node.id;
                         _selectedEdgeId = null;
@@ -892,14 +2027,105 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                         if (target == null) return;
                         widget.onOpenDesignTarget?.call(target, node.domainId);
                       },
+                      onCenterOnNode: (node) {
+                        final cKey = node.canonicalEntityKey;
+                        if (cKey != null) _centerOnEntity(cKey);
+                      },
+                      onTogglePinNode: (node) {
+                        final cKey = node.canonicalEntityKey;
+                        if (cKey != null) _togglePinEntity(cKey);
+                      },
+                      onHideNode: (node) {
+                        final cKey = node.canonicalEntityKey;
+                        if (cKey != null) _hideEntity(cKey);
+                      },
+                      onExpandNodeNeighbors: (node) {
+                        final cKey = node.canonicalEntityKey;
+                        if (cKey != null) _expandEntityNeighbors(cKey);
+                      },
+                      onSetPathSource: (node) {
+                        final cKey = node.canonicalEntityKey;
+                        if (cKey != null) _setPathSource(cKey);
+                      },
+                      onSetHubRailSide: (node, side) {
+                        final cKey = node.canonicalEntityKey;
+                        if (cKey == null) return;
+                        _pushHistory();
+                        setState(() {
+                          final updated = _layoutPlan.withHubRailSide(
+                            cKey,
+                            side,
+                          );
+                          _layoutPlan = side != null
+                              ? updated.copyWith(
+                                  edgeCurveStyle:
+                                      PlanEdgeCurveStyle.orthogonal,
+                                )
+                              : updated;
+                        });
+                        _resetZoom();
+                      },
+                      onSetPathTarget: (node) {
+                        final cKey = node.canonicalEntityKey;
+                        if (cKey != null) _setPathTarget(cKey);
+                      },
                       onClose: () => setState(() => _inspectorVisible = false),
                     ),
                 ],
               ),
             ),
           ],
+          ),
         );
       },
     );
   }
+}
+
+@immutable
+class _PlanHistoryEntry {
+  const _PlanHistoryEntry({
+    required this.groupingMode,
+    required this.zoomDepth,
+    required this.filters,
+    required this.layoutPlan,
+    required this.focusNodeId,
+    required this.activeFlowId,
+    required this.showEdges,
+    required this.hideEmptyContainers,
+  });
+
+  final PlanGroupingMode groupingMode;
+  final PlanZoomDepth zoomDepth;
+  final ArchitecturePlanFilter filters;
+  final PlanLayoutPlan layoutPlan;
+  final String? focusNodeId;
+  final String? activeFlowId;
+  final bool showEdges;
+  final bool hideEmptyContainers;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _PlanHistoryEntry &&
+          other.groupingMode == groupingMode &&
+          other.zoomDepth == zoomDepth &&
+          other.filters == filters &&
+          other.layoutPlan == layoutPlan &&
+          other.focusNodeId == focusNodeId &&
+          other.activeFlowId == activeFlowId &&
+          other.showEdges == showEdges &&
+          other.hideEmptyContainers == hideEmptyContainers;
+
+  @override
+  int get hashCode => Object.hash(
+    groupingMode,
+    zoomDepth,
+    filters,
+    layoutPlan,
+    focusNodeId,
+    activeFlowId,
+    showEdges,
+    hideEmptyContainers,
+  );
 }

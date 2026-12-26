@@ -10,11 +10,14 @@ import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
 
 import '../../ai/systems_services_ai.dart';
+import '../../models/context_map_spec.dart';
 import '../../models/domain_catalog.dart';
+import '../../models/spec_forge_prism.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/system_capability.dart';
 import '../../services/capability_links_resolver.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'capability_ai_proposal_dialog.dart';
 import 'capability_links_dialog.dart';
@@ -119,6 +122,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     List<SystemCapability> nextCapabilities, {
     required DomainAuditAction action,
     required String auditDetails,
+    List<EnterpriseCapability>? nextEnterpriseCapabilities,
   }) async {
     final currentCatalog = widget.controller.domainCatalog;
     final audit = _buildAudit(action: action, details: auditDetails);
@@ -132,6 +136,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
               else
                 item,
           ],
+          enterpriseCapabilities:
+              nextEnterpriseCapabilities ?? currentCatalog.enterpriseCapabilities,
           auditLog: [...currentCatalog.auditLog, audit],
           updatedAt: audit.recordedAt,
         ),
@@ -205,6 +211,13 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
         .map((c) => c.code.toLowerCase())
         .toSet();
 
+    final initialEnterpriseCapIds = existing == null
+        ? const <String>[]
+        : catalog
+              .enterpriseCapabilitiesForSystemCapability(existing.id)
+              .map((c) => c.id)
+              .toList();
+
     final formResult = await showDialog<_CapabilityFormValue>(
       context: context,
       builder: (ctx) => _CapabilityFormDialog(
@@ -220,6 +233,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
         initialMaturity: existing?.maturity ?? CapabilityMaturity.target,
         initialOwner: existing?.owner ?? '',
         initialLinkedSystemIds: existing?.linkedSystemIds ?? const <String>[],
+        initialLinkedEnterpriseCapabilityIds: initialEnterpriseCapIds,
+        availableEnterpriseCapabilities: catalog.enterpriseCapabilities,
         initialIsActive: existing?.isActive ?? true,
         isEditing: existing != null,
         takenCodesLower: takenCodes,
@@ -243,6 +258,29 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       isActive: formResult.isActive,
     );
 
+    final selectedEnterpriseIds = formResult.linkedEnterpriseCapabilityIds
+        .toSet();
+    final nextEnterpriseCaps = <EnterpriseCapability>[
+      for (final ecap in catalog.enterpriseCapabilities)
+        if (selectedEnterpriseIds.contains(ecap.id) &&
+            !ecap.linkedSystemCapabilityIds.contains(nextCap.id))
+          ecap.copyWith(
+            linkedSystemCapabilityIds: [
+              ...ecap.linkedSystemCapabilityIds,
+              nextCap.id,
+            ],
+          )
+        else if (!selectedEnterpriseIds.contains(ecap.id) &&
+            ecap.linkedSystemCapabilityIds.contains(nextCap.id))
+          ecap.copyWith(
+            linkedSystemCapabilityIds: ecap.linkedSystemCapabilityIds
+                .where((id) => id != nextCap.id)
+                .toList(),
+          )
+        else
+          ecap,
+    ];
+
     final nextList = [
       for (final cap in service.capabilities)
         if (cap.id == nextCap.id) nextCap else cap,
@@ -251,6 +289,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     await _saveServiceCapabilities(
       service,
       nextList,
+      nextEnterpriseCapabilities: nextEnterpriseCaps,
       action: existing == null
           ? DomainAuditAction.create
           : DomainAuditAction.update,
@@ -290,9 +329,22 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     );
     if (confirmed != true || !mounted) return;
 
+    final currentEnterpriseCaps =
+        widget.controller.domainCatalog.enterpriseCapabilities;
+    final cleanedEnterpriseCaps = [
+      for (final ecap in currentEnterpriseCaps)
+        ecap.linkedSystemCapabilityIds.contains(capability.id)
+            ? ecap.copyWith(
+                linkedSystemCapabilityIds: ecap.linkedSystemCapabilityIds
+                    .where((id) => id != capability.id)
+                    .toList(),
+              )
+            : ecap,
+    ];
     await _saveServiceCapabilities(
       service,
       service.capabilities.where((c) => c.id != capability.id).toList(),
+      nextEnterpriseCapabilities: cleanedEnterpriseCaps,
       action: DomainAuditAction.delete,
       auditDetails:
           'Fonction applicative « ${capability.name} » (${capability.code}) supprimée de ${service.serviceCode}.',
@@ -467,7 +519,12 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     SystemCapability capability, {
     SystemSubCapability? subCapability,
     CapabilityLinksTab initialTab = CapabilityLinksTab.businessRules,
+    bool? canEdit,
+    SpecForgeInfoLevel? infoLevel,
   }) async {
+    final inheritedPrism = SpecForgePrismScope.of(context);
+    final effectiveCanEdit = canEdit ?? inheritedPrism.canEdit;
+    final effectiveInfoLevel = infoLevel ?? inheritedPrism.infoLevel;
     final liveDomain =
         widget.controller.domainCatalog.domains
             .where((d) => d.id == widget.domain.id)
@@ -484,6 +541,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       initialWorkspaceProjects: _workspaceProjects,
       onJumpToBusinessRule: widget.onJumpToBusinessRule,
       onJumpToUseCase: widget.onJumpToUseCase,
+      canEdit: effectiveCanEdit,
+      infoLevel: effectiveInfoLevel,
       onOpenSubCapabilityLinks: (targetSub, tab) {
         if (!mounted) return;
         final freshService =
@@ -510,11 +569,13 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
             freshCap,
             subCapability: freshSub,
             initialTab: tab,
+            canEdit: effectiveCanEdit,
+            infoLevel: effectiveInfoLevel,
           ),
         );
       },
     );
-    if (result == null || !mounted) return;
+    if (result == null || !mounted || !effectiveCanEdit) return;
 
     if (subCapability != null) {
       final updatedParent = capability.copyWith(
@@ -664,8 +725,19 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
         widget.service;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final canEdit = prism.canEdit;
     final capabilities = liveService.capabilities;
     final subCount = liveService.totalSubCapabilitiesCount;
+    final inactiveCapsCount = capabilities.where((c) => !c.isActive).length;
+    final totalDistinctRg = <String>{
+      for (final cap in capabilities) ...cap.aggregatedBusinessRuleIds,
+    }.length;
+    final totalDistinctUc = <String>{
+      for (final cap in capabilities) ...cap.aggregatedUseCaseIds,
+    }.length;
 
     return Column(
       key: ValueKey('system-capabilities-view-${liveService.id}'),
@@ -708,26 +780,55 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                             visualDensity: VisualDensity.compact,
                             label: Text(liveService.kind.shortLabel),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              liveService.serviceCode,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontFamily: 'monospace',
+                          if (!isLight)
+                            Container(
+                              key: const ValueKey(
+                                'system-capabilities-header-service-code',
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                liveService.serviceCode,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontFamily: 'monospace',
+                                ),
                               ),
                             ),
-                          ),
+                          if (isExpert)
+                            Container(
+                              key: const ValueKey(
+                                'system-capabilities-header-service-id',
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'id: ${liveService.id}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontFamily: 'monospace',
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                       Text(
-                        '${capabilities.length} fonction(s) applicative(s) · $subCount sous-fonction(s)',
+                        isExpert
+                            ? '${capabilities.length} fonction(s) applicative(s) · $subCount sous-fonction(s)'
+                                  '${inactiveCapsCount > 0 ? ' · $inactiveCapsCount inactive(s)' : ''}'
+                                  ' · $totalDistinctRg RG · $totalDistinctUc UC'
+                            : '${capabilities.length} fonction(s) applicative(s) · $subCount sous-fonction(s)',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -736,28 +837,29 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                   ),
                 ],
               ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('system-capabilities-ai-propose-btn'),
-                    onPressed: widget.controller.isSending
-                        ? null
-                        : () => _openAiProposals(liveService),
-                    icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                    label: const Text('Proposer / Découvrir avec l’IA'),
-                  ),
-                  FilledButton.icon(
-                    key: const ValueKey('system-capabilities-add-btn'),
-                    onPressed: () =>
-                        _editCapability(context, catalog, liveService),
-                    icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('Ajouter une fonction applicative'),
-                  ),
-                ],
-              ),
+              if (canEdit)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('system-capabilities-ai-propose-btn'),
+                      onPressed: widget.controller.isSending
+                          ? null
+                          : () => _openAiProposals(liveService),
+                      icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                      label: const Text('Proposer / Découvrir avec l’IA'),
+                    ),
+                    FilledButton.icon(
+                      key: const ValueKey('system-capabilities-add-btn'),
+                      onPressed: () =>
+                          _editCapability(context, catalog, liveService),
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text('Ajouter une fonction applicative'),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -913,6 +1015,10 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final showStrategicFilters = !isLight || _strategicFilter != null;
+    final showMaturityFilters = !isLight || _maturityFilter != null;
     final systemById = <String, Microservice>{
       for (final s in catalog.microservices)
         if (s.domainId == widget.domain.id) s.id: s,
@@ -957,8 +1063,9 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                 decoration: InputDecoration(
                   isDense: true,
                   prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                  hintText:
-                      'Filtrer fonctions, sous-fonctions, code, owner, RG, Use Case ou système lié…',
+                  hintText: isLight
+                      ? 'Filtrer fonctions et sous-fonctions…'
+                      : 'Filtrer fonctions, sous-fonctions, code, owner, RG, Use Case ou système lié…',
                   suffixIcon: _searchQuery.isEmpty
                       ? null
                       : IconButton(
@@ -972,68 +1079,79 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                 ),
                 onChanged: (v) => setState(() => _searchQuery = v),
               ),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'Type :',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  FilterChip(
-                    key: const ValueKey('system-capabilities-filter-type-all'),
-                    visualDensity: VisualDensity.compact,
-                    label: const Text('Tous'),
-                    selected: _strategicFilter == null,
-                    onSelected: (_) => setState(() => _strategicFilter = null),
-                  ),
-                  for (final type in CapabilityStrategicType.values)
-                    FilterChip(
-                      key: ValueKey(
-                        'system-capabilities-filter-type-${type.name}',
+              if (showStrategicFilters || showMaturityFilters)
+                Wrap(
+                  key: const ValueKey('system-capabilities-filter-chips'),
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (showStrategicFilters) ...[
+                      Text(
+                        'Type :',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(type.label),
-                      selected: _strategicFilter == type,
-                      onSelected: (selected) => setState(
-                        () => _strategicFilter = selected ? type : null,
+                      FilterChip(
+                        key: const ValueKey(
+                          'system-capabilities-filter-type-all',
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('Tous'),
+                        selected: _strategicFilter == null,
+                        onSelected: (_) =>
+                            setState(() => _strategicFilter = null),
                       ),
-                    ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Maturité :',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  FilterChip(
-                    key: const ValueKey(
-                      'system-capabilities-filter-maturity-all',
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    label: const Text('Toutes'),
-                    selected: _maturityFilter == null,
-                    onSelected: (_) => setState(() => _maturityFilter = null),
-                  ),
-                  for (final mat in CapabilityMaturity.values)
-                    FilterChip(
-                      key: ValueKey(
-                        'system-capabilities-filter-maturity-${mat.name}',
+                      for (final type in CapabilityStrategicType.values)
+                        FilterChip(
+                          key: ValueKey(
+                            'system-capabilities-filter-type-${type.name}',
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(type.label),
+                          selected: _strategicFilter == type,
+                          onSelected: (selected) => setState(
+                            () => _strategicFilter = selected ? type : null,
+                          ),
+                        ),
+                    ],
+                    if (showStrategicFilters && showMaturityFilters)
+                      const SizedBox(width: 8),
+                    if (showMaturityFilters) ...[
+                      Text(
+                        'Maturité :',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(mat.shortLabel),
-                      selected: _maturityFilter == mat,
-                      onSelected: (selected) => setState(
-                        () => _maturityFilter = selected ? mat : null,
+                      FilterChip(
+                        key: const ValueKey(
+                          'system-capabilities-filter-maturity-all',
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('Toutes'),
+                        selected: _maturityFilter == null,
+                        onSelected: (_) =>
+                            setState(() => _maturityFilter = null),
                       ),
-                    ),
-                ],
-              ),
+                      for (final mat in CapabilityMaturity.values)
+                        FilterChip(
+                          key: ValueKey(
+                            'system-capabilities-filter-maturity-${mat.name}',
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(mat.shortLabel),
+                          selected: _maturityFilter == mat,
+                          onSelected: (selected) => setState(
+                            () => _maturityFilter = selected ? mat : null,
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
             ],
           ),
         ),
@@ -1079,6 +1197,9 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -1097,38 +1218,43 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                 ),
               ),
               Text(
-                'Structurez les Fonctions applicatives (Application Functions L1) et Sous-fonctions (L2) '
-                'portées par cet applicatif (classification Core / Supporting / Generic, '
-                'maturité, équipe responsable et applicatifs collaborateurs).',
+                !canEdit
+                    ? 'Passez en mode Éditeur dans le Prisme d’affichage pour ajouter ou proposer des fonctions applicatives.'
+                    : isLight
+                    ? 'Ajoutez les grandes fonctions et sous-fonctions portées par cet applicatif.'
+                    : 'Structurez les Fonctions applicatives (Application Functions L1) et Sous-fonctions (L2) '
+                          'portées par cet applicatif (classification Core / Supporting / Generic, '
+                          'maturité, équipe responsable et applicatifs collaborateurs).',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
               ),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: [
-                  FilledButton.tonalIcon(
-                    key: const ValueKey(
-                      'system-capabilities-empty-ai-propose-btn',
+              if (canEdit)
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.tonalIcon(
+                      key: const ValueKey(
+                        'system-capabilities-empty-ai-propose-btn',
+                      ),
+                      onPressed: widget.controller.isSending
+                          ? null
+                          : () => _openAiProposals(service),
+                      icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+                      label: const Text('Découvrir & proposer avec l’IA'),
                     ),
-                    onPressed: widget.controller.isSending
-                        ? null
-                        : () => _openAiProposals(service),
-                    icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-                    label: const Text('Découvrir & proposer avec l’IA'),
-                  ),
-                  FilledButton.icon(
-                    key: const ValueKey('system-capabilities-empty-add-btn'),
-                    onPressed: () =>
-                        _editCapability(context, catalog, service),
-                    icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('Ajouter une fonction applicative'),
-                  ),
-                ],
-              ),
+                    FilledButton.icon(
+                      key: const ValueKey('system-capabilities-empty-add-btn'),
+                      onPressed: () =>
+                          _editCapability(context, catalog, service),
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text('Ajouter une fonction applicative'),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -1150,256 +1276,350 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     final stratColor = capabilityStrategicColor(cap.strategicType, colors);
     final matColor = capabilityMaturityColor(cap.maturity, colors);
 
-    return Card(
-      key: ValueKey('system-capability-card-${cap.id}'),
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.75)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return PrismCardExpertScope(
+      toggleKey: ValueKey('prism-card-expert-syscap-${cap.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsLight = cardPrism.infoLevel.isLight;
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+        final cardCanEdit = cardPrism.canEdit;
+        final showSubBar = cap.subCapabilities.isNotEmpty || cardCanEdit;
+
+        return Card(
+          key: ValueKey('system-capability-card-${cap.id}'),
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          color: colors.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: isLocalExpert
+                  ? colors.primary.withValues(alpha: 0.65)
+                  : colors.outlineVariant.withValues(alpha: 0.75),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
               children: [
-                IconButton(
-                  key: ValueKey('system-capability-toggle-${cap.id}'),
-                  visualDensity: VisualDensity.compact,
-                  tooltip: isExpanded ? 'Replier' : 'Déplier',
-                  onPressed: () => setState(() {
-                    if (isExpanded) {
-                      _collapsedCapabilityIds.add(cap.id);
-                    } else {
-                      _collapsedCapabilityIds.remove(cap.id);
-                    }
-                  }),
-                  icon: Icon(
-                    isExpanded
-                        ? Icons.expand_more_rounded
-                        : Icons.chevron_right_rounded,
-                    size: 20,
-                  ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 5,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    IconButton(
+                      key: ValueKey('system-capability-toggle-${cap.id}'),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: isExpanded ? 'Replier' : 'Déplier',
+                      onPressed: () => setState(() {
+                        if (isExpanded) {
+                          _collapsedCapabilityIds.add(cap.id);
+                        } else {
+                          _collapsedCapabilityIds.remove(cap.id);
+                        }
+                      }),
+                      icon: Icon(
+                        isExpanded
+                            ? Icons.expand_more_rounded
+                            : Icons.chevron_right_rounded,
+                        size: 20,
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 5,
                         children: [
-                          Text(
-                            cap.name,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: cap.isActive
-                                  ? colors.onSurface
-                                  : colors.onSurfaceVariant,
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                cap.name,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: cap.isActive
+                                      ? colors.onSurface
+                                      : colors.onSurfaceVariant,
+                                ),
+                              ),
+                              if (!cardIsLight) ...[
+                                _pill(
+                                  cardCtx,
+                                  cap.code,
+                                  bg: colors.surfaceContainerHighest,
+                                  fg: colors.onSurface,
+                                  mono: true,
+                                ),
+                                _pill(
+                                  cardCtx,
+                                  cap.strategicType.label,
+                                  bg: stratColor.withValues(alpha: 0.14),
+                                  fg: stratColor,
+                                  bold: true,
+                                ),
+                                _pill(
+                                  cardCtx,
+                                  cap.maturity.label,
+                                  bg: matColor.withValues(alpha: 0.14),
+                                  fg: matColor,
+                                ),
+                                if (cap.owner.isNotEmpty)
+                                  _pill(
+                                    cardCtx,
+                                    cap.owner,
+                                    bg: colors.surfaceContainerHighest,
+                                    fg: colors.onSurfaceVariant,
+                                    icon: Icons.groups_outlined,
+                                  ),
+                              ],
+                              if (!cap.isActive)
+                                _pill(
+                                  cardCtx,
+                                  'Inactif',
+                                  bg: colors.errorContainer.withValues(
+                                    alpha: 0.5,
+                                  ),
+                                  fg: colors.error,
+                                ),
+                            ],
+                          ),
+                          if (cardIsExpert)
+                            Text(
+                              'id: ${cap.id} · code: ${cap.code}'
+                              ' · ${cap.subCapabilities.length} L2'
+                              ' · ${cap.linkedSystemIds.length} sys.'
+                              ' · ${cap.linkedBusinessRuleIds.length} RG directs (${cap.aggregatedBusinessRuleIds.length} ∑)'
+                              ' · ${cap.linkedUseCaseIds.length} UC directs (${cap.aggregatedUseCaseIds.length} ∑)'
+                              ' · ${cap.isActive ? 'actif' : 'inactif'}',
+                              key: ValueKey(
+                                'system-capability-expert-meta-${cap.id}',
+                              ),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontFamily: 'monospace',
+                                fontSize: 10,
+                                color: colors.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                          _pill(
-                            context,
-                            cap.code,
-                            bg: colors.surfaceContainerHighest,
-                            fg: colors.onSurface,
-                            mono: true,
-                          ),
-                          _pill(
-                            context,
-                            cap.strategicType.label,
-                            bg: stratColor.withValues(alpha: 0.14),
-                            fg: stratColor,
-                            bold: true,
-                          ),
-                          _pill(
-                            context,
-                            cap.maturity.label,
-                            bg: matColor.withValues(alpha: 0.14),
-                            fg: matColor,
-                          ),
-                          if (cap.owner.isNotEmpty)
-                            _pill(
-                              context,
-                              cap.owner,
-                              bg: colors.surfaceContainerHighest,
-                              fg: colors.onSurfaceVariant,
-                              icon: Icons.groups_outlined,
+                          if (cap.description.isNotEmpty)
+                            Text(
+                              cap.description,
+                              maxLines: cardIsLight ? 2 : null,
+                              overflow: cardIsLight
+                                  ? TextOverflow.ellipsis
+                                  : TextOverflow.visible,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
                             ),
-                          if (!cap.isActive)
-                            _pill(
-                              context,
-                              'Inactif',
-                              bg: colors.errorContainer.withValues(alpha: 0.5),
-                              fg: colors.error,
+                          if (!cardIsLight && cap.linkedSystemIds.isNotEmpty)
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                for (final linkedId in cap.linkedSystemIds)
+                                  if (systemById[linkedId] != null)
+                                    _pill(
+                                      cardCtx,
+                                      cardIsExpert
+                                          ? '${systemById[linkedId]!.name} (${systemById[linkedId]!.serviceCode})'
+                                          : '${systemById[linkedId]!.name} (${systemById[linkedId]!.kind.shortLabel})',
+                                      bg: colors.secondaryContainer.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                      fg: colors.onSecondaryContainer,
+                                      icon: Icons.link_rounded,
+                                    ),
+                              ],
                             ),
+                          Builder(
+                            builder: (context) {
+                              final realizedBizCaps = catalog
+                                  .enterpriseCapabilitiesForSystemCapability(
+                                    cap.id,
+                                  );
+                              if (realizedBizCaps.isEmpty) {
+                                return const SizedBox.shrink();
+                              }
+                              return Wrap(
+                                key: ValueKey(
+                                  'system-capability-biz-caps-${cap.id}',
+                                ),
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  for (final bcap in realizedBizCaps)
+                                    _pill(
+                                      cardCtx,
+                                      'Réalise : ${bcap.name}',
+                                      bg: colors.primaryContainer.withValues(
+                                        alpha: 0.65,
+                                      ),
+                                      fg: colors.onPrimaryContainer,
+                                      icon: Icons.grid_view_rounded,
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
                         ],
                       ),
-                      if (cap.description.isNotEmpty)
+                    ),
+                    const SizedBox(width: 8),
+                    _buildLinkCounters(
+                      cardCtx,
+                      keyPrefix: 'system-capability-links-${cap.id}',
+                      ruleIds: cap.hasSubCapabilities
+                          ? cap.aggregatedBusinessRuleIds
+                          : cap.linkedBusinessRuleIds,
+                      useCaseIds: cap.hasSubCapabilities
+                          ? cap.aggregatedUseCaseIds
+                          : cap.linkedUseCaseIds,
+                      linksCatalog: linksCatalog,
+                      isAggregatedFromSubCapabilities: cap.hasSubCapabilities,
+                      isLight: cardIsLight,
+                      canEdit: cardCanEdit,
+                      onTapRg: () => unawaited(
+                        _openLinksDialog(
+                          cardCtx,
+                          service,
+                          cap,
+                          initialTab: CapabilityLinksTab.businessRules,
+                          canEdit: cardCanEdit,
+                          infoLevel: cardPrism.infoLevel,
+                        ),
+                      ),
+                      onTapUc: () => unawaited(
+                        _openLinksDialog(
+                          cardCtx,
+                          service,
+                          cap,
+                          initialTab: CapabilityLinksTab.useCases,
+                          canEdit: cardCanEdit,
+                          infoLevel: cardPrism.infoLevel,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        expertToggle,
+                        if (cardCanEdit) ...[
+                          Tooltip(
+                            message: cap.isActive ? 'Désactiver' : 'Activer',
+                            child: Switch(
+                              key: ValueKey(
+                                'system-capability-active-${cap.id}',
+                              ),
+                              value: cap.isActive,
+                              onChanged: (val) =>
+                                  _toggleCapabilityActive(service, cap, val),
+                            ),
+                          ),
+                          IconButton(
+                            key: ValueKey('system-capability-edit-${cap.id}'),
+                            tooltip: 'Modifier ${cap.name}',
+                            iconSize: 18,
+                            onPressed: () => _editCapability(
+                              context,
+                              catalog,
+                              service,
+                              existing: cap,
+                            ),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                          IconButton(
+                            key: ValueKey('system-capability-delete-${cap.id}'),
+                            tooltip: 'Supprimer ${cap.name}',
+                            iconSize: 18,
+                            onPressed: () =>
+                                _deleteCapability(context, service, cap),
+                            icon: const Icon(Icons.delete_outline_rounded),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+                // Barre d'actions Sous-capabilities
+                if (showSubBar)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 36),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
                         Text(
-                          cap.description,
-                          style: theme.textTheme.bodySmall?.copyWith(
+                          'Sous-fonctions applicatives (${cap.subCapabilities.length})',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
                             color: colors.onSurfaceVariant,
                           ),
                         ),
-                      if (cap.linkedSystemIds.isNotEmpty)
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            for (final linkedId in cap.linkedSystemIds)
-                              if (systemById[linkedId] != null)
-                                _pill(
-                                  context,
-                                  '${systemById[linkedId]!.name} (${systemById[linkedId]!.kind.shortLabel})',
-                                  bg: colors.secondaryContainer.withValues(
-                                    alpha: 0.55,
+                        if (cardCanEdit) ...[
+                          TextButton.icon(
+                            key: ValueKey('system-capability-add-sub-${cap.id}'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => _editSubCapability(
+                              context,
+                              catalog,
+                              service,
+                              cap,
+                            ),
+                            icon: const Icon(Icons.add_rounded, size: 15),
+                            label: const Text('Sous-fonction'),
+                          ),
+                          TextButton.icon(
+                            key: ValueKey('system-capability-ai-sub-${cap.id}'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: widget.controller.isSending
+                                ? null
+                                : () => _openAiProposals(
+                                    service,
+                                    parentCapability: cap,
                                   ),
-                                  fg: colors.onSecondaryContainer,
-                                  icon: Icons.link_rounded,
-                                ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                _buildLinkCounters(
-                  context,
-                  keyPrefix: 'system-capability-links-${cap.id}',
-                  ruleIds: cap.hasSubCapabilities
-                      ? cap.aggregatedBusinessRuleIds
-                      : cap.linkedBusinessRuleIds,
-                  useCaseIds: cap.hasSubCapabilities
-                      ? cap.aggregatedUseCaseIds
-                      : cap.linkedUseCaseIds,
-                  linksCatalog: linksCatalog,
-                  isAggregatedFromSubCapabilities: cap.hasSubCapabilities,
-                  onTapRg: () => unawaited(
-                    _openLinksDialog(
-                      context,
-                      service,
-                      cap,
-                      initialTab: CapabilityLinksTab.businessRules,
+                            icon: const Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 15,
+                            ),
+                            label: const Text('Proposer sous-fct. (IA)'),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  onTapUc: () => unawaited(
-                    _openLinksDialog(
-                      context,
-                      service,
-                      cap,
-                      initialTab: CapabilityLinksTab.useCases,
+                if (isExpanded && cap.subCapabilities.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 36),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 6,
+                      children: [
+                        for (final sub in cap.subCapabilities)
+                          _buildSubCapabilityTile(
+                            cardCtx,
+                            catalog,
+                            service,
+                            cap,
+                            sub,
+                            systemById,
+                            linksCatalog,
+                          ),
+                      ],
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Tooltip(
-                      message: cap.isActive ? 'Désactiver' : 'Activer',
-                      child: Switch(
-                        key: ValueKey('system-capability-active-${cap.id}'),
-                        value: cap.isActive,
-                        onChanged: (val) =>
-                            _toggleCapabilityActive(service, cap, val),
-                      ),
-                    ),
-                    IconButton(
-                      key: ValueKey('system-capability-edit-${cap.id}'),
-                      tooltip: 'Modifier ${cap.name}',
-                      iconSize: 18,
-                      onPressed: () => _editCapability(
-                        context,
-                        catalog,
-                        service,
-                        existing: cap,
-                      ),
-                      icon: const Icon(Icons.edit_outlined),
-                    ),
-                    IconButton(
-                      key: ValueKey('system-capability-delete-${cap.id}'),
-                      tooltip: 'Supprimer ${cap.name}',
-                      iconSize: 18,
-                      onPressed: () => _deleteCapability(context, service, cap),
-                      icon: const Icon(Icons.delete_outline_rounded),
-                    ),
-                  ],
-                ),
               ],
             ),
-            // Barre d'actions Sous-capabilities
-            Padding(
-              padding: const EdgeInsets.only(left: 36),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'Sous-fonctions applicatives (${cap.subCapabilities.length})',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                  TextButton.icon(
-                    key: ValueKey('system-capability-add-sub-${cap.id}'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: () =>
-                        _editSubCapability(context, catalog, service, cap),
-                    icon: const Icon(Icons.add_rounded, size: 15),
-                    label: const Text('Sous-fonction'),
-                  ),
-                  TextButton.icon(
-                    key: ValueKey('system-capability-ai-sub-${cap.id}'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: widget.controller.isSending
-                        ? null
-                        : () => _openAiProposals(
-                            service,
-                            parentCapability: cap,
-                          ),
-                    icon: const Icon(Icons.auto_awesome_rounded, size: 15),
-                    label: const Text('Proposer sous-fct. (IA)'),
-                  ),
-                ],
-              ),
-            ),
-            if (isExpanded && cap.subCapabilities.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 36),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 6,
-                  children: [
-                    for (final sub in cap.subCapabilities)
-                      _buildSubCapabilityTile(
-                        context,
-                        catalog,
-                        service,
-                        cap,
-                        sub,
-                        systemById,
-                        linksCatalog,
-                      ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -1414,6 +1634,10 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final canEdit = prism.canEdit;
     final stratColor = capabilityStrategicColor(sub.strategicType, colors);
     final matColor = capabilityMaturityColor(sub.maturity, colors);
 
@@ -1458,33 +1682,35 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                             : colors.onSurfaceVariant,
                       ),
                     ),
-                    _pill(
-                      context,
-                      sub.code,
-                      bg: colors.surfaceContainerHighest,
-                      fg: colors.onSurface,
-                      mono: true,
-                    ),
-                    _pill(
-                      context,
-                      sub.strategicType.label,
-                      bg: stratColor.withValues(alpha: 0.14),
-                      fg: stratColor,
-                    ),
-                    _pill(
-                      context,
-                      sub.maturity.shortLabel,
-                      bg: matColor.withValues(alpha: 0.14),
-                      fg: matColor,
-                    ),
-                    if (sub.owner.isNotEmpty)
+                    if (!isLight) ...[
                       _pill(
                         context,
-                        sub.owner,
+                        sub.code,
                         bg: colors.surfaceContainerHighest,
-                        fg: colors.onSurfaceVariant,
-                        icon: Icons.groups_outlined,
+                        fg: colors.onSurface,
+                        mono: true,
                       ),
+                      _pill(
+                        context,
+                        sub.strategicType.label,
+                        bg: stratColor.withValues(alpha: 0.14),
+                        fg: stratColor,
+                      ),
+                      _pill(
+                        context,
+                        sub.maturity.shortLabel,
+                        bg: matColor.withValues(alpha: 0.14),
+                        fg: matColor,
+                      ),
+                      if (sub.owner.isNotEmpty)
+                        _pill(
+                          context,
+                          sub.owner,
+                          bg: colors.surfaceContainerHighest,
+                          fg: colors.onSurfaceVariant,
+                          icon: Icons.groups_outlined,
+                        ),
+                    ],
                     if (!sub.isActive)
                       _pill(
                         context,
@@ -1494,14 +1720,32 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                       ),
                   ],
                 ),
+                if (isExpert)
+                  Text(
+                    'id: ${sub.id} · code: ${sub.code}'
+                    ' · ${sub.linkedSystemIds.length} sys.'
+                    ' · ${sub.linkedBusinessRuleIds.length} RG'
+                    ' · ${sub.linkedUseCaseIds.length} UC'
+                    ' · ${sub.isActive ? 'actif' : 'inactif'}',
+                    key: ValueKey('system-subcapability-expert-meta-${sub.id}'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontFamily: 'monospace',
+                      fontSize: 10,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
                 if (sub.description.isNotEmpty)
                   Text(
                     sub.description,
+                    maxLines: isLight ? 2 : null,
+                    overflow: isLight
+                        ? TextOverflow.ellipsis
+                        : TextOverflow.visible,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
                   ),
-                if (sub.linkedSystemIds.isNotEmpty)
+                if (!isLight && sub.linkedSystemIds.isNotEmpty)
                   Wrap(
                     spacing: 5,
                     runSpacing: 4,
@@ -1510,7 +1754,9 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                         if (systemById[linkedId] != null)
                           _pill(
                             context,
-                            systemById[linkedId]!.name,
+                            isExpert
+                                ? '${systemById[linkedId]!.name} (${systemById[linkedId]!.serviceCode})'
+                                : systemById[linkedId]!.name,
                             bg: colors.secondaryContainer.withValues(
                               alpha: 0.55,
                             ),
@@ -1530,6 +1776,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
             useCaseIds: sub.linkedUseCaseIds,
             linksCatalog: linksCatalog,
             isAggregatedFromSubCapabilities: false,
+            isLight: isLight,
+            canEdit: canEdit,
             onTapRg: () => unawaited(
               _openLinksDialog(
                 context,
@@ -1537,6 +1785,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                 parent,
                 subCapability: sub,
                 initialTab: CapabilityLinksTab.businessRules,
+                canEdit: canEdit,
+                infoLevel: prism.infoLevel,
               ),
             ),
             onTapUc: () => unawaited(
@@ -1546,42 +1796,46 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                 parent,
                 subCapability: sub,
                 initialTab: CapabilityLinksTab.useCases,
+                canEdit: canEdit,
+                infoLevel: prism.infoLevel,
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Switch(
-                key: ValueKey('system-subcapability-active-${sub.id}'),
-                value: sub.isActive,
-                onChanged: (val) =>
-                    _toggleSubCapabilityActive(service, parent, sub, val),
-              ),
-              IconButton(
-                key: ValueKey('system-subcapability-edit-${sub.id}'),
-                tooltip: 'Modifier ${sub.name}',
-                iconSize: 17,
-                onPressed: () => _editSubCapability(
-                  context,
-                  catalog,
-                  service,
-                  parent,
-                  existing: sub,
+          if (canEdit) ...[
+            const SizedBox(width: 8),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Switch(
+                  key: ValueKey('system-subcapability-active-${sub.id}'),
+                  value: sub.isActive,
+                  onChanged: (val) =>
+                      _toggleSubCapabilityActive(service, parent, sub, val),
                 ),
-                icon: const Icon(Icons.edit_outlined),
-              ),
-              IconButton(
-                key: ValueKey('system-subcapability-delete-${sub.id}'),
-                tooltip: 'Supprimer ${sub.name}',
-                iconSize: 17,
-                onPressed: () =>
-                    _deleteSubCapability(context, service, parent, sub),
-                icon: const Icon(Icons.delete_outline_rounded),
-              ),
-            ],
-          ),
+                IconButton(
+                  key: ValueKey('system-subcapability-edit-${sub.id}'),
+                  tooltip: 'Modifier ${sub.name}',
+                  iconSize: 17,
+                  onPressed: () => _editSubCapability(
+                    context,
+                    catalog,
+                    service,
+                    parent,
+                    existing: sub,
+                  ),
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+                IconButton(
+                  key: ValueKey('system-subcapability-delete-${sub.id}'),
+                  tooltip: 'Supprimer ${sub.name}',
+                  iconSize: 17,
+                  onPressed: () =>
+                      _deleteSubCapability(context, service, parent, sub),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -1594,16 +1848,29 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     required List<String> useCaseIds,
     required CapabilityLinksCatalog linksCatalog,
     required bool isAggregatedFromSubCapabilities,
+    required bool isLight,
+    required bool canEdit,
     required VoidCallback onTapRg,
     required VoidCallback onTapUc,
   }) {
+    final showRg = !isLight || ruleIds.isNotEmpty;
+    final showUc = !isLight || useCaseIds.isNotEmpty;
+    if (!showRg && !showUc) return const SizedBox.shrink();
+
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final rgCanTap = canEdit || ruleIds.isNotEmpty;
+    final ucCanTap = canEdit || useCaseIds.isNotEmpty;
 
     String buildRgTooltip() {
+      if (!canEdit && ruleIds.isEmpty) {
+        return 'Aucune règle de gestion liée';
+      }
       final prefix = isAggregatedFromSubCapabilities
           ? 'RG agrégées depuis les sous-fonctions (L2) — cliquer pour consulter / ouvrir'
-          : 'Règles de gestion liées — cliquer pour associer / ouvrir';
+          : canEdit
+          ? 'Règles de gestion liées — cliquer pour associer / ouvrir'
+          : 'Règles de gestion liées — cliquer pour consulter / ouvrir';
       if (ruleIds.isEmpty) return prefix;
       final preview = ruleIds
           .take(6)
@@ -1617,9 +1884,14 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     }
 
     String buildUcTooltip() {
+      if (!canEdit && useCaseIds.isEmpty) {
+        return 'Aucun Use Case Design lié';
+      }
       final prefix = isAggregatedFromSubCapabilities
           ? 'Use Cases agrégés depuis les sous-fonctions (L2) — cliquer pour consulter / ouvrir'
-          : 'Use Cases Design liés — cliquer pour associer / ouvrir';
+          : canEdit
+          ? 'Use Cases Design liés — cliquer pour associer / ouvrir'
+          : 'Use Cases Design liés — cliquer pour consulter / ouvrir';
       if (useCaseIds.isEmpty) return prefix;
       final preview = useCaseIds
           .take(6)
@@ -1644,7 +1916,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       required String tooltip,
       required bool hasLinks,
       required Color accent,
-      required VoidCallback onTap,
+      required VoidCallback? onTap,
     }) {
       final bg = hasLinks
           ? accent.withValues(
@@ -1705,24 +1977,26 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
         mainAxisSize: MainAxisSize.min,
         spacing: 6,
         children: [
-          counterPill(
-            key: ValueKey('$keyPrefix-rg'),
-            icon: Icons.gavel_rounded,
-            label: rgLabel,
-            tooltip: buildRgTooltip(),
-            hasLinks: ruleIds.isNotEmpty,
-            accent: colors.tertiary,
-            onTap: onTapRg,
-          ),
-          counterPill(
-            key: ValueKey('$keyPrefix-uc'),
-            icon: Icons.rule_folder_outlined,
-            label: ucLabel,
-            tooltip: buildUcTooltip(),
-            hasLinks: useCaseIds.isNotEmpty,
-            accent: colors.primary,
-            onTap: onTapUc,
-          ),
+          if (showRg)
+            counterPill(
+              key: ValueKey('$keyPrefix-rg'),
+              icon: Icons.gavel_rounded,
+              label: rgLabel,
+              tooltip: buildRgTooltip(),
+              hasLinks: ruleIds.isNotEmpty,
+              accent: colors.tertiary,
+              onTap: rgCanTap ? onTapRg : null,
+            ),
+          if (showUc)
+            counterPill(
+              key: ValueKey('$keyPrefix-uc'),
+              icon: Icons.rule_folder_outlined,
+              label: ucLabel,
+              tooltip: buildUcTooltip(),
+              hasLinks: useCaseIds.isNotEmpty,
+              accent: colors.primary,
+              onTap: ucCanTap ? onTapUc : null,
+            ),
         ],
       ),
     );
@@ -1769,6 +2043,7 @@ class _CapabilityFormValue {
     required this.maturity,
     required this.owner,
     required this.linkedSystemIds,
+    this.linkedEnterpriseCapabilityIds = const <String>[],
     required this.isActive,
   });
 
@@ -1779,6 +2054,7 @@ class _CapabilityFormValue {
   final CapabilityMaturity maturity;
   final String owner;
   final List<String> linkedSystemIds;
+  final List<String> linkedEnterpriseCapabilityIds;
   final bool isActive;
 }
 
@@ -1793,6 +2069,8 @@ class _CapabilityFormDialog extends StatefulWidget {
     required this.initialMaturity,
     required this.initialOwner,
     required this.initialLinkedSystemIds,
+    this.initialLinkedEnterpriseCapabilityIds = const <String>[],
+    this.availableEnterpriseCapabilities = const <EnterpriseCapability>[],
     required this.initialIsActive,
     required this.isEditing,
     required this.takenCodesLower,
@@ -1808,6 +2086,8 @@ class _CapabilityFormDialog extends StatefulWidget {
   final CapabilityMaturity initialMaturity;
   final String initialOwner;
   final List<String> initialLinkedSystemIds;
+  final List<String> initialLinkedEnterpriseCapabilityIds;
+  final List<EnterpriseCapability> availableEnterpriseCapabilities;
   final bool initialIsActive;
   final bool isEditing;
   final Set<String> takenCodesLower;
@@ -1826,6 +2106,7 @@ class _CapabilityFormDialogState extends State<_CapabilityFormDialog> {
   late CapabilityStrategicType _strategicType;
   late CapabilityMaturity _maturity;
   late final Set<String> _linkedSystemIds;
+  late final Set<String> _linkedEnterpriseCapIds;
   late bool _isActive;
   bool _codeManuallyEdited = false;
   String? _duplicateError;
@@ -1840,6 +2121,9 @@ class _CapabilityFormDialogState extends State<_CapabilityFormDialog> {
     _strategicType = widget.initialStrategicType;
     _maturity = widget.initialMaturity;
     _linkedSystemIds = Set<String>.from(widget.initialLinkedSystemIds);
+    _linkedEnterpriseCapIds = Set<String>.from(
+      widget.initialLinkedEnterpriseCapabilityIds,
+    );
     _isActive = widget.initialIsActive;
     _codeManuallyEdited = widget.isEditing;
   }
@@ -1882,6 +2166,7 @@ class _CapabilityFormDialogState extends State<_CapabilityFormDialog> {
         maturity: _maturity,
         owner: _ownerCtrl.text.trim(),
         linkedSystemIds: _linkedSystemIds.toList(),
+        linkedEnterpriseCapabilityIds: _linkedEnterpriseCapIds.toList(),
         isActive: _isActive,
       ),
     );
@@ -2035,6 +2320,45 @@ class _CapabilityFormDialogState extends State<_CapabilityFormDialog> {
                                   _linkedSystemIds.add(sys.id);
                                 } else {
                                   _linkedSystemIds.remove(sys.id);
+                                }
+                              }),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                if (!widget.isSubCapability &&
+                    widget.availableEnterpriseCapabilities.isNotEmpty)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 6,
+                    children: [
+                      Text(
+                        'Business Capabilities réalisées (ArchiMate Realization)',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Wrap(
+                        key: const ValueKey('capability-dialog-biz-cap-chips'),
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final bcap
+                              in widget.availableEnterpriseCapabilities)
+                            FilterChip(
+                              key: ValueKey('$keyPrefix-biz-cap-${bcap.id}'),
+                              visualDensity: VisualDensity.compact,
+                              label: Text(bcap.name),
+                              selected: _linkedEnterpriseCapIds.contains(
+                                bcap.id,
+                              ),
+                              onSelected: (selected) => setState(() {
+                                if (selected) {
+                                  _linkedEnterpriseCapIds.add(bcap.id);
+                                } else {
+                                  _linkedEnterpriseCapIds.remove(bcap.id);
                                 }
                               }),
                             ),

@@ -48,8 +48,9 @@ mixin _SpecForgeDesignFrontendMixin
   /// Valide et persiste la spécification Frontend [nextSpec] sur le domaine [domainId].
   Future<void> updateFrontendDesign(
     String domainId,
-    FrontendDesignSpec nextSpec,
-  ) async {
+    FrontendDesignSpec nextSpec, {
+    bool recordUndo = true,
+  }) async {
     nextSpec.validate();
     final existingDomain = _domainCatalog.domains
         .where((d) => d.id == domainId)
@@ -72,6 +73,7 @@ mixin _SpecForgeDesignFrontendMixin
         ],
         updatedAt: now,
       ),
+      recordUndo: recordUndo,
     );
     if (previousMockups.isNotEmpty) {
       final store = frontendMockupStore;
@@ -483,7 +485,7 @@ mixin _SpecForgeDesignFrontendMixin
         navigationChat: transform(current.navigationChat),
       ),
     };
-    await updateFrontendDesign(domainId, nextSpec);
+    await updateFrontendDesign(domainId, nextSpec, recordUndo: false);
     return true;
   }
 
@@ -748,6 +750,7 @@ mixin _SpecForgeDesignFrontendMixin
     notifyListeners();
 
     try {
+      await _runDomainCatalogUndoBatch(() async {
       final started = await _updateFrontendDesignChat(
         domainId,
         mode,
@@ -899,6 +902,7 @@ mixin _SpecForgeDesignFrontendMixin
           _activeStreamCompleter = null;
         }
       }
+      });
     } finally {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;

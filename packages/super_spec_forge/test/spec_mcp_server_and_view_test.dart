@@ -454,6 +454,243 @@ void main() {
         sseClient.close(force: true);
       }
     });
+
+    test(
+      'expose get_interactive_plan_graph en MCP (lecture seule) et retourne l’état live, les filtres résolus, le graphe et les profils',
+      () async {
+        // Enrichit le catalogue avec 2 domaines, capabilities, BC, relation DDD et un profil par défaut
+        final defaultProfile = PlanViewProfile(
+          id: 'plan_prof_default',
+          name: 'Vue Core RCU',
+          description: 'Profil par défaut du Plan',
+          groupingMode: PlanGroupingMode.byCapability,
+          zoomDepth: PlanZoomDepth.l2BoundedContexts,
+          filters: const ArchitecturePlanFilter(
+            domainIds: <String>{'dom_rcu'},
+            strategicTypes: <CapabilityStrategicType>{
+              CapabilityStrategicType.core,
+            },
+          ),
+          isDefault: true,
+        );
+        await specController.updateDomainCatalog(
+          DomainCatalog(
+            domains: const <FunctionalDomain>[
+              FunctionalDomain(
+                id: 'dom_rcu',
+                domainCode: 'rcu',
+                name: 'Référentiel client',
+              ),
+              FunctionalDomain(
+                id: 'dom_fin',
+                domainCode: 'finance',
+                name: 'Finance',
+              ),
+            ],
+            enterpriseCapabilities: <EnterpriseCapability>[
+              EnterpriseCapability(
+                id: 'cap_rcu',
+                code: 'client-profile',
+                name: 'Gestion profils clients',
+                strategicType: CapabilityStrategicType.core,
+                ownerTeam: 'Squad RCU',
+                linkedDomainIds: <String>['dom_rcu'],
+                linkedBoundedContextIds: <String>['bc_rcu'],
+              ),
+              EnterpriseCapability(
+                id: 'cap_fin',
+                code: 'invoicing',
+                name: 'Facturation',
+                strategicType: CapabilityStrategicType.supporting,
+                ownerTeam: 'Squad Finance',
+                linkedDomainIds: <String>['dom_fin'],
+                linkedBoundedContextIds: <String>['bc_fin'],
+              ),
+            ],
+            boundedContexts: <BoundedContext>[
+              BoundedContext(
+                id: 'bc_rcu',
+                domainId: 'dom_rcu',
+                code: 'rcu-profiles',
+                name: 'Profils Clients',
+                strategicType: CapabilityStrategicType.core,
+                ownerTeam: 'Squad RCU',
+                systemIds: const <String>['svc_rcu'],
+                capabilityIds: const <String>['cap_rcu'],
+              ),
+              BoundedContext(
+                id: 'bc_fin',
+                domainId: 'dom_fin',
+                code: 'billing',
+                name: 'Facturation',
+                strategicType: CapabilityStrategicType.supporting,
+                ownerTeam: 'Squad Finance',
+                systemIds: const <String>['svc_fin'],
+                capabilityIds: const <String>['cap_fin'],
+              ),
+            ],
+            microservices: const <Microservice>[
+              Microservice(
+                id: 'svc_rcu',
+                domainId: 'dom_rcu',
+                serviceCode: 'rcu-api',
+                name: 'RCU API',
+                kind: DomainSystemKind.microservice,
+              ),
+              Microservice(
+                id: 'svc_fin',
+                domainId: 'dom_fin',
+                serviceCode: 'fin-api',
+                name: 'Billing API',
+                kind: DomainSystemKind.microservice,
+              ),
+            ],
+            contextMapRelations: <ContextMapRelation>[
+              ContextMapRelation(
+                id: 'rel_rcu_fin',
+                upstreamContextId: 'bc_rcu',
+                downstreamContextId: 'bc_fin',
+                relationType: DddRelationType.ohsPublishedLanguage,
+                dependencyMode: ContextDependencyMode.asyncEvent,
+                criticality: ContextDependencyCriticality.high,
+              ),
+            ],
+            planViewProfiles: <PlanViewProfile>[defaultProfile],
+          ),
+        );
+
+        expect(await mcpController.start(), isTrue);
+
+        // 1. Vérifie que get_interactive_plan_graph est exposé en mode lecture seule dans tools/list
+        final listResp = await _httpPostJson(mcpController.mcpEndpointUrl, {
+          'jsonrpc': '2.0',
+          'id': 10,
+          'method': 'tools/list',
+        });
+        expect(listResp.statusCode, HttpStatus.ok);
+        final tools =
+            ((jsonDecode(listResp.body) as Map<String, Object?>)['result']
+                    as Map<String, Object?>)['tools']
+                as List<Object?>;
+        final planTool = tools
+            .cast<Map<String, Object?>>()
+            .where((t) => t['name'] == 'get_interactive_plan_graph')
+            .firstOrNull;
+        expect(planTool, isNotNull);
+        expect(
+          (planTool!['annotations'] as Map<String, Object?>)['readOnlyHint'],
+          isTrue,
+        );
+
+        // 2. Avant ouverture du Plan : repli automatique sur le profil par défaut
+        final defaultCallResp = await _httpPostJson(
+          mcpController.mcpEndpointUrl,
+          {
+            'jsonrpc': '2.0',
+            'id': 11,
+            'method': 'tools/call',
+            'params': <String, Object?>{
+              'name': 'get_interactive_plan_graph',
+              'arguments': const <String, Object?>{},
+            },
+          },
+        );
+        expect(defaultCallResp.statusCode, HttpStatus.ok);
+        final defaultResult =
+            ((jsonDecode(defaultCallResp.body)
+                        as Map<String, Object?>)['result']
+                    as Map<String, Object?>)['structuredContent']
+                as Map<String, Object?>;
+        expect(defaultResult['source'], 'default_profile');
+        final defaultView =
+            defaultResult['viewState'] as Map<String, Object?>;
+        expect(defaultView['zoomDepth'], 'L2');
+        expect(
+          (defaultView['activeProfile'] as Map<String, Object?>)['name'],
+          'Vue Core RCU',
+        );
+        final defaultFilters =
+            (defaultResult['filters'] as Map<String, Object?>)['resolved']
+                as Map<String, Object?>;
+        expect(
+          (defaultFilters['domains'] as List<Object?>).single,
+          containsPair('name', 'Référentiel client'),
+        );
+        expect(defaultFilters['strategicTypes'], ['core']);
+
+        // 3. Simule une vue Plan interactif ouverte en direct avec filtres multi-sélection & L3
+        specController.updateArchitecturePlanSnapshot(
+          const ArchitecturePlanViewSnapshot(
+            isLive: true,
+            groupingMode: PlanGroupingMode.byDomain,
+            zoomDepth: PlanZoomDepth.l3Applications,
+            filters: ArchitecturePlanFilter(
+              domainIds: <String>{'dom_rcu', 'dom_fin'},
+              systemKinds: <DomainSystemKind>{DomainSystemKind.microservice},
+            ),
+            showEdges: true,
+            activeProfileId: 'plan_prof_default',
+            activeProfileName: 'Vue Core RCU',
+            isProfileDirty: true,
+          ),
+        );
+
+        final liveCallResp = await _httpPostJson(mcpController.mcpEndpointUrl, {
+          'jsonrpc': '2.0',
+          'id': 12,
+          'method': 'tools/call',
+          'params': <String, Object?>{
+            'name': 'get_interactive_plan_graph',
+            'arguments': const <String, Object?>{},
+          },
+        });
+        expect(liveCallResp.statusCode, HttpStatus.ok);
+        final liveResult =
+            ((jsonDecode(liveCallResp.body) as Map<String, Object?>)['result']
+                    as Map<String, Object?>)['structuredContent']
+                as Map<String, Object?>;
+        expect(liveResult['source'], 'live_view');
+        final liveView = liveResult['viewState'] as Map<String, Object?>;
+        expect(liveView['groupingMode'], 'byDomain');
+        expect(liveView['zoomDepth'], 'L3');
+        expect(
+          (liveView['activeProfile'] as Map<String, Object?>)['isDirty'],
+          isTrue,
+        );
+        final liveEdges = liveResult['edges'] as List<Object?>;
+        expect(liveEdges, isNotEmpty);
+        expect(
+          liveEdges.cast<Map<String, Object?>>().any(
+            (e) => e['kind'] == 'dddRelation',
+          ),
+          isTrue,
+        );
+        expect(
+          (liveResult['savedProfiles'] as List<Object?>),
+          hasLength(1),
+        );
+
+        // 4. Surcharge par nom de profil inexistant -> erreur explicite avec profils disponibles
+        final badProfileResp = await _httpPostJson(
+          mcpController.mcpEndpointUrl,
+          {
+            'jsonrpc': '2.0',
+            'id': 13,
+            'method': 'tools/call',
+            'params': <String, Object?>{
+              'name': 'get_interactive_plan_graph',
+              'arguments': const <String, Object?>{
+                'profileIdOrName': 'Inconnu',
+              },
+            },
+          },
+        );
+        final badRpcResult =
+            (jsonDecode(badProfileResp.body) as Map<String, Object?>)['result']
+                as Map<String, Object?>;
+        expect(badRpcResult['isError'], isTrue);
+      },
+    );
   });
 
   group('SpecForgeShell & McpServerView — Intégration UI', () {

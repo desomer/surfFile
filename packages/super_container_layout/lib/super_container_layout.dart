@@ -29,6 +29,7 @@ export 'services/inspection/vibe_page_audit.dart';
 export 'widgets/editing/ai/ai_usage_badges.dart';
 export 'widgets/editing/ai/design_system_catalog_dialog.dart';
 export 'widgets/editing/ai/design_system_preview_card.dart';
+export 'widgets/editing/ai/vibe_auto_improve.dart';
 export 'widgets/editing/ai/vibe_chat_dialog.dart';
 export 'widgets/editing/ai/vibe_chat_widgets.dart' show VibeToolTracesSection;
 export 'widgets/editing/ai/vibe_delta_recovery.dart';

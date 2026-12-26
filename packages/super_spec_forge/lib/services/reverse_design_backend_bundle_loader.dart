@@ -357,6 +357,8 @@ abstract final class ReverseDesignBackendBundleLoader {
       outboundCalls: outboundCalls,
       orchestration: parsedOrchestration.spec,
       useCaseProvenanceById: parsedOrchestration.useCaseProvenanceById,
+      useCaseApplicationFunctionCodesById:
+          parsedOrchestration.useCaseApplicationFunctionCodesById,
       sagaProvenanceById: parsedOrchestration.sagaProvenanceById,
       inboundEndpoints: inboundEndpoints,
       openQuestions: openQuestions,
@@ -703,8 +705,7 @@ abstract final class ReverseDesignBackendBundleLoader {
             : _str(item['extends']);
         final baseDescription = _str(item['description']);
         final polyHints = <String>[
-          if (_str(item['extends']).isNotEmpty)
-            'Hérite de : ${_str(item['extends'])}',
+          if (rawExtends.isNotEmpty) 'Hérite de : $rawExtends',
           if (_str(item['discriminatorValue']).isNotEmpty)
             'Valeur discriminateur : ${_str(item['discriminatorValue'])}',
           if (item['discriminator'] is Map)
@@ -1402,6 +1403,7 @@ abstract final class ReverseDesignBackendBundleLoader {
   static ({
     UseCaseOrchestrationSpec spec,
     Map<String, ReverseDesignArtifactProvenance> useCaseProvenanceById,
+    Map<String, List<String>> useCaseApplicationFunctionCodesById,
     Map<String, ReverseDesignArtifactProvenance> sagaProvenanceById,
   })
   _parseOrchestration(
@@ -1413,6 +1415,7 @@ abstract final class ReverseDesignBackendBundleLoader {
       return (
         spec: UseCaseOrchestrationSpec.empty,
         useCaseProvenanceById: const <String, ReverseDesignArtifactProvenance>{},
+        useCaseApplicationFunctionCodesById: const <String, List<String>>{},
         sagaProvenanceById: const <String, ReverseDesignArtifactProvenance>{},
       );
     }
@@ -1442,6 +1445,7 @@ abstract final class ReverseDesignBackendBundleLoader {
 
     final useCases = <ApplicationUseCaseSpec>[];
     final useCaseProvenanceById = <String, ReverseDesignArtifactProvenance>{};
+    final useCaseApplicationFunctionCodesById = <String, List<String>>{};
     final rawUseCases = source['useCases'];
     if (rawUseCases is List) {
       for (var i = 0; i < rawUseCases.length; i++) {
@@ -1462,6 +1466,13 @@ abstract final class ReverseDesignBackendBundleLoader {
               ),
               evidenceRefs: _extractEvidenceRefs(sanitized, evidenceById),
             );
+            final fnCodes = <String>[
+              ..._stringList(sanitized['applicationFunctionCodes']),
+              ..._stringList(sanitized['linkedCapabilityCodes']),
+            ];
+            if (fnCodes.isNotEmpty) {
+              useCaseApplicationFunctionCodesById[uc.id] = fnCodes;
+            }
           } else {
             warnings.add(
               'Use Case #${i + 1} ignoré '
@@ -1517,6 +1528,7 @@ abstract final class ReverseDesignBackendBundleLoader {
         sagas: sagas,
       ),
       useCaseProvenanceById: useCaseProvenanceById,
+      useCaseApplicationFunctionCodesById: useCaseApplicationFunctionCodesById,
       sagaProvenanceById: sagaProvenanceById,
     );
   }
@@ -1926,6 +1938,10 @@ abstract final class ReverseDesignBackendBundleLoader {
     'outboundPortMethod',
     'requestDomainModel',
     'responseDomainModel',
+    'linkedUseCaseCodes',
+    'linkedUseCaseIds',
+    'linkedBusinessRuleCodes',
+    'linkedBusinessRuleIds',
     'asyncProtocol',
     'messageName',
     'contentType',
@@ -1980,6 +1996,8 @@ abstract final class ReverseDesignBackendBundleLoader {
     'acceptanceCriteria',
     'nonGoals',
     'concurrencyAndIdempotency',
+    'applicationFunctionCodes',
+    'linkedCapabilityCodes',
     'linkedSpecRefs',
     'assessment',
     'evidenceRefs',
@@ -2023,6 +2041,10 @@ abstract final class ReverseDesignBackendBundleLoader {
     'deprecated',
     'security',
     'tags',
+    'linkedUseCaseCodes',
+    'linkedUseCaseIds',
+    'linkedBusinessRuleCodes',
+    'linkedBusinessRuleIds',
     'asyncProtocol',
     'messageName',
     'contentType',
@@ -2201,6 +2223,13 @@ abstract final class ReverseDesignBackendBundleLoader {
     final ucCodesLower = <String>{
       for (final uc in orchestration.useCases)
         if (uc.code.trim().isNotEmpty) uc.code.trim().toLowerCase(),
+    };
+    final ucRefsLower = <String>{
+      ...ucCodesLower,
+      for (final uc in orchestration.useCases) ...<String>[
+        uc.id.trim().toLowerCase(),
+        uc.name.trim().toLowerCase(),
+      ],
     };
     final sagaCodesLower = <String>{
       for (final s in orchestration.sagas)
@@ -2513,6 +2542,60 @@ abstract final class ReverseDesignBackendBundleLoader {
             cur = next.parent.toLowerCase();
           }
         }
+
+        // Détection des collisions entre une relation et un attribut hérité,
+        // ainsi que des relations techniques d'héritage redondantes avec `extends`.
+        final contractByTechLower = <String, ReverseDesignBackendContractEntry>{
+          for (final c in contracts) c.technicalName.toLowerCase(): c,
+        };
+        for (final entry in extendsByTechLower.entries) {
+          final child = contractByTechLower[entry.key];
+          if (child == null || child.object.relations.isEmpty) continue;
+          final inheritedAttrNames = <String>{};
+          final ancestorTechs = <String>{};
+          final visited = <String>{entry.key};
+          var cur = entry.value.parent.toLowerCase();
+          while (contractByTechLower.containsKey(cur) && visited.add(cur)) {
+            ancestorTechs.add(cur);
+            final parent = contractByTechLower[cur]!;
+            for (final attr in parent.object.attributes) {
+              inheritedAttrNames.add(attr.name.toLowerCase());
+            }
+            final nextExt = parent.object.extendsObjectId?.trim().toLowerCase();
+            if (nextExt == null || nextExt.isEmpty) break;
+            cur = nextExt;
+          }
+          for (var rIdx = 0; rIdx < child.object.relations.length; rIdx++) {
+            final rel = child.object.relations[rIdx];
+            final relNameLower = rel.name.toLowerCase();
+            final targetLower = rel.targetObjectId.trim().toLowerCase();
+            if (inheritedAttrNames.contains(relNameLower)) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.warning,
+                  category: ReverseDesignValidationCategory.contractNormalization,
+                  path:
+                      '$contractsPath#/contracts[${entry.value.index}]/relations[$rIdx]',
+                  message:
+                      '${child.technicalName}.${rel.name} : relation redondante avec un attribut hérité via extends.',
+                ),
+              );
+            } else if ((relNameLower == 'extends' ||
+                    relNameLower.startsWith('inherits')) &&
+                ancestorTechs.contains(targetLower)) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.warning,
+                  category: ReverseDesignValidationCategory.contractNormalization,
+                  path:
+                      '$contractsPath#/contracts[${entry.value.index}]/relations[$rIdx]',
+                  message:
+                      '${child.technicalName}.${rel.name} : relation d’héritage redondante avec extends « ${rel.targetObjectId} ».',
+                ),
+              );
+            }
+          }
+        }
       }
     }
 
@@ -2569,6 +2652,7 @@ abstract final class ReverseDesignBackendBundleLoader {
       }
       final rawCalls = outboundMap['calls'] ?? outboundMap['outboundCalls'];
       if (rawCalls is List) {
+        final seenCallSigs = <String>{};
         for (var i = 0; i < rawCalls.length; i++) {
           final rawCall = rawCalls[i];
           if (rawCall is! Map) continue;
@@ -2579,6 +2663,25 @@ abstract final class ReverseDesignBackendBundleLoader {
             path: cPath,
             issues: issues,
           );
+          final method = _str(rawCall['method']).toUpperCase();
+          final rawCallPath = _str(rawCall['path']);
+          if (method.isNotEmpty && rawCallPath.isNotEmpty) {
+            final openApiPath = Yaml2JsonSchemasParser.parseEndpointUrl(
+              rawCallPath,
+            ).openApiPath;
+            final sig = '$method $openApiPath';
+            if (!seenCallSigs.add(sig)) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.warning,
+                  category: ReverseDesignValidationCategory.duplicate,
+                  path: cPath,
+                  message:
+                      'Appel sortant dupliqué « $sig » : le DSL n’autorise qu’une entrée par couple méthode + chemin.',
+                ),
+              );
+            }
+          }
           final reqModel = _str(rawCall['requestDomainModel']);
           if (reqModel.isNotEmpty &&
               !contractTechLower.contains(reqModel.toLowerCase()) &&
@@ -2617,6 +2720,24 @@ abstract final class ReverseDesignBackendBundleLoader {
             source: _str(rawCall['responsesSource']),
             path: '$cPath/responsesSource',
           );
+          for (final ucRef in <String>[
+            ..._stringList(rawCall['linkedUseCaseCodes']),
+            ..._stringList(rawCall['linkedUseCaseIds']),
+          ]) {
+            if (ucRefsLower.isNotEmpty &&
+                !ucRefsLower.contains(ucRef.toLowerCase())) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.warning,
+                  category: ReverseDesignValidationCategory.reference,
+                  path: '$cPath/linkedUseCaseCodes',
+                  message: 'Use Case référencé introuvable « $ucRef ».',
+                  unresolvedTargetName: ucRef,
+                  referenceKind: 'useCase',
+                ),
+              );
+            }
+          }
         }
       }
     }
@@ -2817,6 +2938,24 @@ abstract final class ReverseDesignBackendBundleLoader {
             source: _str(item['responsesSource']),
             path: '$ePath/responsesSource',
           );
+          for (final ucRef in <String>[
+            ..._stringList(item['linkedUseCaseCodes']),
+            ..._stringList(item['linkedUseCaseIds']),
+          ]) {
+            if (ucRefsLower.isNotEmpty &&
+                !ucRefsLower.contains(ucRef.toLowerCase())) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.warning,
+                  category: ReverseDesignValidationCategory.reference,
+                  path: '$ePath/linkedUseCaseCodes',
+                  message: 'Use Case référencé introuvable « $ucRef ».',
+                  unresolvedTargetName: ucRef,
+                  referenceKind: 'useCase',
+                ),
+              );
+            }
+          }
         }
       }
     }

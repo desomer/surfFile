@@ -70,6 +70,7 @@ import '../slots/editor_context_menu.dart';
 import 'ai_usage_badges.dart';
 import 'design_system_catalog_dialog.dart';
 import 'design_system_preview_card.dart';
+import 'vibe_auto_improve.dart';
 import 'vibe_chat_message.dart';
 import 'vibe_chat_widgets.dart';
 import 'vibe_delta_recovery.dart';
@@ -123,6 +124,12 @@ export '../../../services/appearance/custom_design_system_store.dart'
 export 'design_system_catalog_dialog.dart';
 export 'design_system_preview_card.dart';
 export 'vibe_ask_user_card.dart' show VibeAskUserCard;
+export 'vibe_auto_improve.dart'
+    show
+        VibeAutoImproveProgress,
+        VibeAutoImproveRunner,
+        VibeAutoImproveStep,
+        VibeChatAutomationController;
 export 'vibe_chat_message.dart' show VibeChatMessage, VibeRetryTurnPayload;
 export 'vibe_chat_widgets.dart'
     show VibeQuickAction, VibeQuickActionChip, VibeQuickActionsBar;
@@ -192,6 +199,7 @@ class VibeChatDialog extends StatefulWidget {
     this.soundPlayer,
     this.initialSoundAlertEnabled,
     this.onSoundAlertEnabledChanged,
+    this.automationController,
     super.key,
   });
 
@@ -469,6 +477,9 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
 
   /// Callback notifié lorsque l'utilisateur active ou coupe l'alerte sonore dans le chat.
   final ValueChanged<bool>? onSoundAlertEnabledChanged;
+
+  /// Contrôleur optionnel permettant de lancer et suivre la séquence « Amélioration auto ».
+  final VibeChatAutomationController? automationController;
 
   /// Assemble le guide statique complet envoyé au modèle à partir du guide JSON
   /// technique [screenGuide], du guide optionnel de modélisation des repositories
@@ -1071,6 +1082,10 @@ class _VibeChatDialogState extends State<VibeChatDialog>
       AnimationController(vsync: this, duration: _completionGlowDuration);
   VibeTaskCompletionEvent? _localCompletionEvent;
   Timer? _completionHideTimer;
+  bool _autoImproveRunning = false;
+  bool _autoImproveStopRequested = false;
+  VibeAutoImproveProgress _autoImproveProgress =
+      const VibeAutoImproveProgress.idle();
   late bool _soundEnabled =
       widget.initialSoundAlertEnabled ??
       _resolvedCompletionController.soundEnabled;
@@ -1087,6 +1102,10 @@ class _VibeChatDialogState extends State<VibeChatDialog>
       );
     }
     _resolvedCompletionController.addListener(_onCompletionControllerChanged);
+    widget.automationController?.attachDialog(
+      runSequence: _runAutoImproveSequence,
+      stopSequence: _stopAutoImprove,
+    );
   }
 
   void _onCompletionControllerChanged() {
@@ -1447,6 +1466,14 @@ class _VibeChatDialogState extends State<VibeChatDialog>
       );
       _soundEnabled = widget.initialSoundAlertEnabled!;
     }
+    if (oldWidget.automationController != widget.automationController) {
+      oldWidget.automationController?.detachDialog(_runAutoImproveSequence);
+      widget.automationController?.attachDialog(
+        runSequence: _runAutoImproveSequence,
+        stopSequence: _stopAutoImprove,
+      );
+      widget.automationController?.updateProgress(_autoImproveProgress);
+    }
   }
 
   void _setExpanded(bool expanded) {
@@ -1582,6 +1609,13 @@ class _VibeChatDialogState extends State<VibeChatDialog>
   }
 
   void _cancelActiveAiCall() {
+    if (_autoImproveRunning && !_autoImproveStopRequested) {
+      if (mounted) {
+        setState(() => _autoImproveStopRequested = true);
+      } else {
+        _autoImproveStopRequested = true;
+      }
+    }
     if (!_isBusy) return;
     if (_executingPlan && !_planStopRequested) {
       if (mounted) {
@@ -2415,6 +2449,11 @@ class _VibeChatDialogState extends State<VibeChatDialog>
   }
 
   Future<void> _runPageAudit() async {
+    if (_isBusy || _autoImproveRunning) return;
+    await _runPageAuditInternal();
+  }
+
+  Future<void> _runPageAuditInternal() async {
     if (_isBusy) return;
     _cancelSpeechDictation();
     setState(() {
@@ -2442,9 +2481,266 @@ class _VibeChatDialogState extends State<VibeChatDialog>
     );
   }
 
+  void _setAutoImproveProgress(VibeAutoImproveProgress progress) {
+    if (mounted) {
+      setState(() => _autoImproveProgress = progress);
+    } else {
+      _autoImproveProgress = progress;
+    }
+    widget.automationController?.updateProgress(progress);
+  }
+
+  void _stopAutoImprove() {
+    if (!_autoImproveRunning) return;
+    if (mounted) {
+      setState(() => _autoImproveStopRequested = true);
+    } else {
+      _autoImproveStopRequested = true;
+    }
+    _cancelActiveAiCall();
+  }
+
+  Future<bool> _runAutoImproveSequence({
+    List<VibeAutoImproveStep>? steps,
+  }) async {
+    if (_isBusy || _autoImproveRunning || _disposed || !mounted) return false;
+    _cancelSpeechDictation();
+    _stopStaleActivePlan();
+
+    final activeSpecBridge =
+        widget.specBridgeController ?? SpecBridgeScope.maybeOf(context);
+    final activePageSpec = activeSpecBridge?.resolveActivePage(
+      pageRouting: widget.pageRouting ?? SuperApp.maybeOf(context)?.pageRouting,
+      pageCatalog: _currentAppearance.pageCatalog,
+    );
+
+    final requestedSteps = steps ?? VibeAutoImproveStep.defaultSequence;
+    final effectiveSteps = <VibeAutoImproveStep>[
+      for (final step in requestedSteps)
+        if (step != VibeAutoImproveStep.prepareFromSpec ||
+            (activePageSpec != null && activeSpecBridge != null))
+          step,
+    ];
+    if (effectiveSteps.isEmpty) return false;
+
+    final previousQuestioningLevel = _questioningLevel;
+    final previousPlanMode = _planMode;
+    final previousVerifyRenderEnabled = _verifyRenderEnabled;
+    final previousReactiveValuesEnabled = _reactiveValuesEnabled;
+    final startsWithFinalStep = effectiveSteps.length == 1;
+    setState(() {
+      _autoImproveRunning = true;
+      _autoImproveStopRequested = false;
+      _attachmentError = null;
+      _questioningLevel = VibeQuestioningLevel.none;
+      _planMode = false;
+      _verifyRenderEnabled = startsWithFinalStep
+          ? previousVerifyRenderEnabled
+          : false;
+      _reactiveValuesEnabled = startsWithFinalStep
+          ? previousReactiveValuesEnabled
+          : false;
+    });
+
+    var completedCount = 0;
+    var cancelled = false;
+    VibeAutoImproveStep? failedStep;
+    var failedIndex = -1;
+
+    try {
+      for (var i = 0; i < effectiveSteps.length; i++) {
+        if (!mounted || _disposed || _autoImproveStopRequested) {
+          cancelled = true;
+          break;
+        }
+        final step = effectiveSteps[i];
+        final isLastStep = i == effectiveSteps.length - 1;
+        final stepVerifyRender = isLastStep
+            ? previousVerifyRenderEnabled
+            : false;
+        final stepReactiveValues = isLastStep
+            ? previousReactiveValuesEnabled
+            : false;
+        if (_verifyRenderEnabled != stepVerifyRender ||
+            _reactiveValuesEnabled != stepReactiveValues) {
+          setState(() {
+            _verifyRenderEnabled = stepVerifyRender;
+            _reactiveValuesEnabled = stepReactiveValues;
+          });
+        }
+        _setAutoImproveProgress(
+          VibeAutoImproveProgress(
+            isRunning: true,
+            currentStepIndex: i,
+            totalSteps: effectiveSteps.length,
+            currentStep: step,
+            statusMessage:
+                'Étape ${i + 1}/${effectiveSteps.length} : ${step.label}',
+          ),
+        );
+
+        final target = _quickActionTargetDescription();
+        switch (step) {
+          case VibeAutoImproveStep.prepareFromSpec:
+            final specBridge = activeSpecBridge!;
+            final pageSpec = activePageSpec!;
+            final mockups = await _loadPageSpecMockupAttachments(
+              specBridge,
+              pageSpec,
+            );
+            if (!mounted || _disposed || _autoImproveStopRequested) {
+              cancelled = true;
+              break;
+            }
+            if (mounted && !_includePageSpecContext) {
+              setState(() => _includePageSpecContext = true);
+            } else {
+              _includePageSpecContext = true;
+            }
+            await _runGenerationTurn(
+              displayUserText: _specPromptFor(pageSpec),
+              attachments: mockups,
+            );
+          case VibeAutoImproveStep.complete:
+            await _runGenerationTurn(
+              displayUserText: _completePromptFor(target),
+            );
+          case VibeAutoImproveStep.improve:
+            await _runGenerationTurn(
+              displayUserText: _improvePromptFor(target),
+            );
+          case VibeAutoImproveStep.auditAndFix:
+            await _runPageAuditInternal();
+          case VibeAutoImproveStep.makeInteractive:
+            await _runGenerationTurn(
+              displayUserText: _interactivePromptFor(target),
+            );
+          case VibeAutoImproveStep.realisticData:
+            await _runGenerationTurn(
+              displayUserText: _realisticDataPromptFor(target),
+            );
+        }
+
+        if (!mounted || _disposed || _autoImproveStopRequested) {
+          cancelled = true;
+          break;
+        }
+
+        // Vérifie l'issue du tour courant et gère automatiquement un éventuel
+        // questionnaire (`askUser`) ou plan d'exécution (ex. `Audit & correction`).
+        if (_messages.isNotEmpty) {
+          var lastIdx = _messages.length - 1;
+          var lastMsg = _messages[lastIdx];
+          if (!lastMsg.isUser &&
+              lastMsg.askUser != null &&
+              lastMsg.askUserAnswers == null &&
+              !lastMsg.askUserDismissed) {
+            await _submitAskUser(
+              lastIdx,
+              lastMsg.askUser!.defaultAnswers(),
+              usedDefaults: true,
+            );
+            if (!mounted || _disposed || _autoImproveStopRequested) {
+              cancelled = true;
+              break;
+            }
+            lastIdx = _messages.length - 1;
+            lastMsg = _messages[lastIdx];
+          }
+
+          if (!lastMsg.isUser &&
+              (lastMsg.retryTurn != null || lastMsg.failedResponse != null)) {
+            if (lastMsg.text == 'Appel IA annulé.') {
+              cancelled = true;
+            } else {
+              failedStep = step;
+              failedIndex = i;
+            }
+            break;
+          }
+
+          if (!lastMsg.isUser &&
+              lastMsg.plan != null &&
+              lastMsg.plan!.status == VibePlanStatus.awaitingConfirmation) {
+            await _startPlanExecution(lastIdx);
+            if (!mounted || _disposed || _autoImproveStopRequested) {
+              cancelled = true;
+              break;
+            }
+            final finishedPlan =
+                lastIdx < _messages.length ? _messages[lastIdx].plan : null;
+            if (finishedPlan?.status == VibePlanStatus.stopped) {
+              cancelled = true;
+              break;
+            }
+            if (finishedPlan?.status == VibePlanStatus.pausedOnError) {
+              failedStep = step;
+              failedIndex = i;
+              break;
+            }
+          }
+        }
+
+        completedCount++;
+      }
+    } finally {
+      if (mounted && !_disposed) {
+        setState(() {
+          _autoImproveRunning = false;
+          _autoImproveStopRequested = false;
+          _questioningLevel = previousQuestioningLevel;
+          _planMode = previousPlanMode;
+          _verifyRenderEnabled = previousVerifyRenderEnabled;
+          _reactiveValuesEnabled = previousReactiveValuesEnabled;
+        });
+      } else {
+        _autoImproveRunning = false;
+        _autoImproveStopRequested = false;
+      }
+      _setAutoImproveProgress(const VibeAutoImproveProgress.idle());
+
+      if (mounted && !_disposed) {
+        if (failedStep != null) {
+          final summary =
+              'Amélioration auto interrompue à l’étape '
+              '${failedIndex + 1}/${effectiveSteps.length} '
+              '(${failedStep.label}) — $completedCount/${effectiveSteps.length} étape(s) réussie(s).';
+          _appendMessage(summary);
+          _notifyTaskCompletion(
+            outcome: VibeTaskOutcome.error,
+            title: 'Amélioration auto interrompue',
+            detail: summary,
+          );
+        } else if (cancelled) {
+          final summary =
+              'Amélioration auto arrêtée ($completedCount/${effectiveSteps.length} étape(s) appliquée(s)).';
+          _appendMessage(summary);
+          _notifyTaskCompletion(
+            outcome: VibeTaskOutcome.info,
+            title: 'Amélioration auto arrêtée',
+            detail: summary,
+          );
+        } else {
+          final summary =
+              'Amélioration auto terminée ($completedCount/${effectiveSteps.length} étapes appliquées).';
+          _appendMessage(summary);
+          _notifyTaskCompletion(
+            outcome: VibeTaskOutcome.success,
+            title: 'Amélioration auto terminée',
+            detail: summary,
+          );
+        }
+      }
+    }
+
+    return !cancelled && failedStep == null;
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    _autoImproveStopRequested = true;
+    widget.automationController?.detachDialog(_runAutoImproveSequence);
     _completionHideTimer?.cancel();
     _completionHideTimer = null;
     _resolvedCompletionController.removeListener(
@@ -2772,7 +3068,11 @@ class _VibeChatDialogState extends State<VibeChatDialog>
     final attachments = List<VibeChatAttachment>.unmodifiable(
       _pendingAttachments,
     );
-    if ((request.isEmpty && attachments.isEmpty) || _isBusy) return;
+    if ((request.isEmpty && attachments.isEmpty) ||
+        _isBusy ||
+        _autoImproveRunning) {
+      return;
+    }
     _input.clear();
     if (_questioningLevel == VibeQuestioningLevel.none &&
         !_reproduceExactMode &&
@@ -3646,6 +3946,13 @@ class _VibeChatDialogState extends State<VibeChatDialog>
     if (messageIndex != _activePlanMessageIndex) return;
     final plan = _messages[messageIndex].plan;
     if (plan == null) return;
+    if (_autoImproveRunning && !_autoImproveStopRequested) {
+      if (mounted) {
+        setState(() => _autoImproveStopRequested = true);
+      } else {
+        _autoImproveStopRequested = true;
+      }
+    }
     if (_executingPlan) {
       setState(() => _planStopRequested = true);
       _activeTurnSession?.cancellationToken.cancel();
@@ -9552,25 +9859,37 @@ $response
     );
   }
 
-  Future<void> _preparePromptFromPageSpec(
+  static String _specPromptFor(SpecBridgePageSpec page) =>
+      'Construis et finalise la page « ${page.name} » (${page.routePath}) en respectant intégralement sa spécification SuperSpecForge, ses slots, ses champs de formulaire, ses règles de gestion et les repositories JSON liés.';
+
+  static String _completePromptFor(String target) =>
+      'Complète $target avec les éléments fonctionnels manquants : indicateurs clés (KPI), barre de recherche/filtrage, actions métier principales/secondaires hiérarchisées et états de retour visuel.';
+
+  static String _improvePromptFor(String target) =>
+      'Améliore l’ergonomie, la hiérarchie visuelle, les espacements (grille 4/8px), la typographie et les états interactifs (hover/selected) sur $target, en préservant les identifiants, liaisons de données et comportements existants. Vérifie également la marge du titre (en-tête / barre d’application) afin qu’il ne soit pas collé au bord.';
+
+  static String _interactivePromptFor(String target) =>
+      'Rends $target pleinement interactif : câble les comportements (behaviors) d’actions et de formulaires, la synchronisation Maître/Détail ([?]), les filtres/tris (CollectionViewTransform) et les attributs calculés (@calculs) pertinents.';
+
+  static String _realisticDataPromptFor(String target) =>
+      'Enrichis les repositories JSON utilisés par $target avec un jeu de données métier cohérent, varié et réaliste en français, en complétant ou alignant leur jsonSchema (formats, masques, bornes et libellés de validation).';
+
+  Future<List<VibeChatAttachment>> _loadPageSpecMockupAttachments(
     SpecBridgeSessionController controller,
     SpecBridgePageSpec page,
   ) async {
+    final result = <VibeChatAttachment>[];
     final bundle = controller.bundle;
     if (bundle != null && page.mockupRelativePaths.isNotEmpty) {
       for (final rel in page.mockupRelativePaths) {
         final file = bundle.resolveMockupFile(page, rel);
         if (file == null || !await file.exists()) continue;
-        final alreadyAttached = _pendingAttachments.any(
-          (att) => att.path == file.path,
-        );
-        if (alreadyAttached) continue;
         try {
           final bytes = await file.readAsBytes();
           final name = file.uri.pathSegments.isNotEmpty
               ? file.uri.pathSegments.last
               : 'mockup.png';
-          _pendingAttachments.add(
+          result.add(
             VibeChatAttachment.image(name: name, bytes: bytes, path: file.path),
           );
         } catch (_) {
@@ -9578,9 +9897,27 @@ $response
         }
       }
     }
+    return result;
+  }
+
+  Future<void> _preparePromptFromPageSpec(
+    SpecBridgeSessionController controller,
+    SpecBridgePageSpec page,
+  ) async {
+    final loadedMockups = await _loadPageSpecMockupAttachments(
+      controller,
+      page,
+    );
+    for (final att in loadedMockups) {
+      final alreadyAttached = _pendingAttachments.any(
+        (existing) => existing.path != null && existing.path == att.path,
+      );
+      if (!alreadyAttached) {
+        _pendingAttachments.add(att);
+      }
+    }
     if (!mounted) return;
-    final prompt =
-        'Construis et finalise la page « ${page.name} » (${page.routePath}) en respectant intégralement sa spécification SuperSpecForge, ses slots, ses champs de formulaire, ses règles de gestion et les repositories JSON liés.';
+    final prompt = _specPromptFor(page);
     setState(() {
       _includePageSpecContext = true;
       _attachmentError = null;
@@ -9593,7 +9930,7 @@ $response
   }
 
   void _prefillQuickPrompt(String prompt) {
-    if (_isBusy) return;
+    if (_isBusy || _autoImproveRunning) return;
     setState(() {
       _attachmentError = null;
       _input.value = TextEditingValue(
@@ -9622,15 +9959,24 @@ $response
     final target = _quickActionTargetDescription();
     final isScoped = _scope != null;
     return <VibeQuickAction>[
+      if (activePageSpec != null && activeSpecBridge != null)
+        VibeQuickAction(
+          id: 'vibe-chat-build-from-spec-chip',
+          label: 'Préparer depuis la spec',
+          tooltip:
+              'Pré-remplir le prompt et joindre les maquettes depuis la spécification SuperSpecForge de « ${activePageSpec.name} »',
+          icon: Icons.auto_fix_high_rounded,
+          isPrimary: true,
+          onPressed: () =>
+              _preparePromptFromPageSpec(activeSpecBridge, activePageSpec),
+        ),
       VibeQuickAction(
         id: 'vibe-chat-quick-complete',
         label: 'Compléter',
         tooltip:
             'Pré-remplir une demande d’ajout des KPI, barre de recherche/tri, actions métier et retours visuels manquants',
         icon: Icons.dashboard_customize_outlined,
-        onPressed: () => _prefillQuickPrompt(
-          'Complète $target avec les éléments fonctionnels manquants : indicateurs clés (KPI), barre de recherche/filtrage, actions métier principales/secondaires hiérarchisées et états de retour visuel.',
-        ),
+        onPressed: () => _prefillQuickPrompt(_completePromptFor(target)),
       ),
       VibeQuickAction(
         id: 'vibe-chat-quick-improve',
@@ -9642,9 +9988,7 @@ $response
             : 'Pré-remplir une demande d’amélioration UX, hiérarchie visuelle, espacements et états de surface de la page active',
         icon: Icons.auto_fix_high_outlined,
         isPrimary: true,
-        onPressed: () => _prefillQuickPrompt(
-          'Améliore l’ergonomie, la hiérarchie visuelle, les espacements (grille 4/8px), la typographie et les états interactifs (hover/selected) sur $target, en préservant les identifiants, liaisons de données et comportements existants.',
-        ),
+        onPressed: () => _prefillQuickPrompt(_improvePromptFor(target)),
       ),
       VibeQuickAction(
         id: 'vibe-chat-audit-page',
@@ -9664,9 +10008,7 @@ $response
         tooltip:
             'Pré-remplir une demande d’ajout de comportements (behaviors), filtres/recherches, sélection Maître/Détail et valeurs calculées @calculs',
         icon: Icons.touch_app_outlined,
-        onPressed: () => _prefillQuickPrompt(
-          'Rends $target pleinement interactif : câble les comportements (behaviors) d’actions et de formulaires, la synchronisation Maître/Détail ([?]), les filtres/tris (CollectionViewTransform) et les attributs calculés (@calculs) pertinents.',
-        ),
+        onPressed: () => _prefillQuickPrompt(_interactivePromptFor(target)),
       ),
       VibeQuickAction(
         id: 'vibe-chat-quick-seed-data',
@@ -9674,21 +10016,8 @@ $response
         tooltip:
             'Pré-remplir une demande d’enrichissement des repositories JSON liés avec des données métier réalistes et des schémas complets',
         icon: Icons.dataset_outlined,
-        onPressed: () => _prefillQuickPrompt(
-          'Enrichis les repositories JSON utilisés par $target avec un jeu de données métier cohérent, varié et réaliste en français, en complétant ou alignant leur jsonSchema (formats, masques, bornes et libellés de validation).',
-        ),
+        onPressed: () => _prefillQuickPrompt(_realisticDataPromptFor(target)),
       ),
-      if (activePageSpec != null && activeSpecBridge != null)
-        VibeQuickAction(
-          id: 'vibe-chat-build-from-spec-chip',
-          label: 'Préparer depuis la spec',
-          tooltip:
-              'Pré-remplir le prompt et joindre les maquettes depuis la spécification SuperSpecForge de « ${activePageSpec.name} »',
-          icon: Icons.auto_fix_high_rounded,
-          isPrimary: true,
-          onPressed: () =>
-              _preparePromptFromPageSpec(activeSpecBridge, activePageSpec),
-        ),
     ];
   }
 
@@ -10019,6 +10348,62 @@ $response
                 ),
               ),
             ),
+            if (_autoImproveRunning)
+              Container(
+                key: const ValueKey('vibe-chat-auto-improve-banner'),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                color: scheme.secondaryContainer,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: scheme.onSecondaryContainer,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _autoImproveProgress.currentStep != null
+                            ? 'Amélioration auto · Étape '
+                                  '${_autoImproveProgress.displayStepNumber}/'
+                                  '${_autoImproveProgress.totalSteps} : '
+                                  '${_autoImproveProgress.currentStep!.label}'
+                            : 'Amélioration auto en cours…',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      key: const ValueKey('vibe-chat-auto-improve-stop-btn'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: scheme.error,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: _autoImproveStopRequested
+                          ? null
+                          : _stopAutoImprove,
+                      icon: const Icon(Icons.stop_circle_outlined, size: 15),
+                      label: Text(
+                        _autoImproveStopRequested ? 'Arrêt…' : 'Arrêter',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (completionEvent != null)
               VibeTaskCompletionBanner(
                 event: completionEvent,
@@ -10109,14 +10494,14 @@ $response
                                     ),
                                     VibeVerifyRenderChip(
                                       selected: _verifyRenderEnabled,
-                                      enabled: !_isBusy,
+                                      enabled: !_isBusy && !_autoImproveRunning,
                                       onToggle: () => _setVerifyRenderEnabled(
                                         !_verifyRenderEnabled,
                                       ),
                                     ),
                                     VibeReactiveValuesChip(
                                       selected: _reactiveValuesEnabled,
-                                      enabled: !_isBusy,
+                                      enabled: !_isBusy && !_autoImproveRunning,
                                       onToggle: () => _setReactiveValuesEnabled(
                                         !_reactiveValuesEnabled,
                                       ),
@@ -10454,7 +10839,7 @@ $response
             const Divider(height: 1),
             VibeQuickActionsBar(
               key: const ValueKey('vibe-chat-quick-actions'),
-              enabled: !_isBusy,
+              enabled: !_isBusy && !_autoImproveRunning,
               actions: _buildQuickActions(
                 activeSpecBridge: activeSpecBridge,
                 activePageSpec: activePageSpec,

@@ -261,14 +261,16 @@ class CapabilityLinksCatalog {
 /// Construit un [CapabilityLinksCatalog] à partir du catalogue Design et des projets Spec.
 abstract final class CapabilityLinksResolver {
   /// Résout l'ensemble des RG (promues & non promues) et des Use Cases Design
-  /// disponibles pour [service] au sein de [domain].
+  /// disponibles pour [service] (ou pour tout le [domain] si [service] est `null`).
   static CapabilityLinksCatalog build({
     required DomainCatalog catalog,
     required FunctionalDomain domain,
-    required Microservice service,
+    Microservice? service,
+    String? serviceId,
     SpecForgeProject? activeProject,
     Iterable<SpecForgeProject> workspaceProjects = const <SpecForgeProject>[],
   }) {
+    final targetServiceId = service?.id ?? serviceId;
     // 1. Indexation de toutes les RG promues dans les contrats Design du catalogue
     final promotedLocationsById =
         <String, List<CapabilityBusinessRulePromotionLocation>>{};
@@ -409,7 +411,7 @@ abstract final class CapabilityLinksResolver {
           useCase: uc,
           domainId: domain.id,
           domainName: domain.name,
-          matchesCurrentService: uc.matchesService(service.id),
+          matchesCurrentService: uc.matchesService(targetServiceId),
           serviceName: uc.serviceId == null
               ? ''
               : (serviceNameById[uc.serviceId!] ?? uc.serviceId!),
@@ -418,7 +420,10 @@ abstract final class CapabilityLinksResolver {
 
     useCaseOptions.sort((a, b) {
       int rank(CapabilityUseCaseOption opt) {
-        if (opt.useCase.serviceId == service.id) return 0;
+        if (targetServiceId != null &&
+            opt.useCase.serviceId == targetServiceId) {
+          return 0;
+        }
         if (opt.useCase.serviceId == null) return 1;
         return 2;
       }

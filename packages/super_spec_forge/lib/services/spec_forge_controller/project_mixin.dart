@@ -183,12 +183,8 @@ mixin _SpecForgeProjectMixin
   Future<DomainCatalog> importReverseSpecDesignCatalog(
     DomainCatalog nextCatalog,
   ) async {
-    nextCatalog.validate();
-    _domainCatalog = nextCatalog;
-    await _domainCatalogStore.save(nextCatalog);
-    _scheduleSearchIndexDomainCatalogSync(nextCatalog);
-    notifyListeners();
-    return nextCatalog;
+    await updateDomainCatalog(nextCatalog);
+    return _domainCatalog;
   }
 
   /// Met à jour le statut de modération d'un actif d'urbanisme importé par

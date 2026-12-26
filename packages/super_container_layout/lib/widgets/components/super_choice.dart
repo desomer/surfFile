@@ -21,6 +21,7 @@ import '../../services/repositories/json_repository_binding.dart';
 import '../../services/repositories/json_repository_scope.dart';
 import '../../services/repositories/json_repository_store.dart';
 import '../../theme/theme_color.dart';
+import 'super_text_field.dart';
 
 /// Alias orthographique demandé (`SuperChoise`).
 typedef SuperChoise = SuperChoice;
@@ -291,6 +292,33 @@ class _SuperChoiceState extends State<SuperChoice> {
     widget.onChanged?.call(encoded);
   }
 
+  bool _hasCustomBorder(SuperChoiceConfig choice, {bool showBorder = false}) =>
+      showBorder ||
+      choice.borderColor != null ||
+      choice.borderWidth != null ||
+      choice.radius != null;
+
+  Widget _wrapOutlinedLabelClearance(
+    BuildContext context, {
+    required SuperChoiceConfig choice,
+    required Widget child,
+    bool showBorder = false,
+  }) {
+    if (widget.config.label.isEmpty ||
+        !_hasCustomBorder(choice, showBorder: showBorder)) {
+      return child;
+    }
+    return Padding(
+      padding: EdgeInsets.only(
+        top: outlinedFloatingLabelTopClearance(
+          context,
+          borderWidth: choice.borderWidth ?? 1.0,
+        ),
+      ),
+      child: child,
+    );
+  }
+
   InputBorder _buildBorder(
     Color color,
     double? width,
@@ -315,11 +343,7 @@ class _SuperChoiceState extends State<SuperChoice> {
   }) {
     final scheme = Theme.of(context).colorScheme;
     final hasLabel = widget.config.label.isNotEmpty;
-    final hasCustomBorder =
-        showBorder ||
-        choice.borderColor != null ||
-        choice.borderWidth != null ||
-        choice.radius != null;
+    final hasCustomBorder = _hasCustomBorder(choice, showBorder: showBorder);
     final effectiveBorderColor =
         borderColor ??
         (errorText != null ? scheme.error : scheme.outlineVariant);
@@ -433,16 +457,20 @@ class _SuperChoiceState extends State<SuperChoice> {
               errorText == null) {
             return displayWidget;
           }
-          return InputDecorator(
-            decoration: _buildDecoration(
-              context: context,
-              choice: source,
-              enabled: enabled,
-              errorText: errorText,
-              fillColor: fillColor,
-              borderColor: borderColor,
+          return _wrapOutlinedLabelClearance(
+            context,
+            choice: source,
+            child: InputDecorator(
+              decoration: _buildDecoration(
+                context: context,
+                choice: source,
+                enabled: enabled,
+                errorText: errorText,
+                fillColor: fillColor,
+                borderColor: borderColor,
+              ),
+              child: displayWidget,
             ),
-            child: displayWidget,
           );
         }
 
@@ -550,17 +578,22 @@ class _SuperChoiceState extends State<SuperChoice> {
         borderColor == null) {
       return child;
     }
-    return InputDecorator(
-      decoration: _buildDecoration(
-        context: context,
-        choice: choice,
-        enabled: enabled,
-        errorText: errorText,
-        fillColor: fillColor,
-        borderColor: borderColor,
-        showBorder: showBorder,
+    return _wrapOutlinedLabelClearance(
+      context,
+      choice: choice,
+      showBorder: showBorder,
+      child: InputDecorator(
+        decoration: _buildDecoration(
+          context: context,
+          choice: choice,
+          enabled: enabled,
+          errorText: errorText,
+          fillColor: fillColor,
+          borderColor: borderColor,
+          showBorder: showBorder,
+        ),
+        child: child,
       ),
-      child: child,
     );
   }
 
@@ -688,10 +721,14 @@ class _SuperChoiceState extends State<SuperChoice> {
       showBorder: true,
     );
 
-    return InputDecorator(
-      decoration: decoration,
-      isEmpty: effectiveValue == null || effectiveValue.isEmpty,
-      child: DropdownButtonHideUnderline(
+    return _wrapOutlinedLabelClearance(
+      context,
+      choice: choice,
+      showBorder: true,
+      child: InputDecorator(
+        decoration: decoration,
+        isEmpty: effectiveValue == null || effectiveValue.isEmpty,
+        child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: effectiveValue,
           isExpanded: true,
@@ -741,6 +778,7 @@ class _SuperChoiceState extends State<SuperChoice> {
               ? (next) => _setSingleValue(next ?? '')
               : null,
         ),
+      ),
       ),
     );
   }
@@ -1010,16 +1048,20 @@ class _SuperChoiceState extends State<SuperChoice> {
           borderColor: borderColor,
           showBorder: true,
         );
-        return InkWell(
-          key: const ValueKey('super-choice-search-trigger'),
-          borderRadius: BorderRadius.circular(choice.radius ?? 8.0),
-          onTap: interactive && options.isNotEmpty
-              ? () {
-                  controller.text = '';
-                  controller.openView();
-                }
-              : null,
-          child: InputDecorator(
+        return _wrapOutlinedLabelClearance(
+          context,
+          choice: choice,
+          showBorder: true,
+          child: InkWell(
+            key: const ValueKey('super-choice-search-trigger'),
+            borderRadius: BorderRadius.circular(choice.radius ?? 8.0),
+            onTap: interactive && options.isNotEmpty
+                ? () {
+                    controller.text = '';
+                    controller.openView();
+                  }
+                : null,
+            child: InputDecorator(
             decoration: decoration.copyWith(
               suffixIcon: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1063,6 +1105,7 @@ class _SuperChoiceState extends State<SuperChoice> {
                 ),
               ],
             ),
+          ),
           ),
         );
       },

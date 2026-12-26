@@ -1,4 +1,4 @@
-/// Volet de chat IA dédié à l'atelier « Urbanisme & Cartographie SI »
+/// Volet de chat IA dédié à l'atelier « Urbanisation & Context Map »
 /// (Capability Map, Bounded Contexts, Context Map & Modèle C4)
 /// ([ArchitectureContextMapChatPane]).
 library;
@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../../ai/context_map_ai.dart';
 import '../../../models/collab/workshop_collab_target.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
@@ -34,6 +35,9 @@ class ArchitectureContextMapChatPane extends StatefulWidget {
     this.onAdvanceStage,
     this.focusedDomain,
     this.selectedBoundedContext,
+    this.focusedItems = const <ContextMapFocusItem>[],
+    this.onRemoveFocusKey,
+    this.onClearFocus,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -61,6 +65,15 @@ class ArchitectureContextMapChatPane extends StatefulWidget {
 
   /// Bounded Context actuellement sélectionné, le cas échéant.
   final BoundedContext? selectedBoundedContext;
+
+  /// Éléments explicitement ciblés pour le focus prioritaire IA.
+  final List<ContextMapFocusItem> focusedItems;
+
+  /// Retire un élément du focus prioritaire IA par sa `focusKey`.
+  final ValueChanged<String>? onRemoveFocusKey;
+
+  /// Vide complètement le focus prioritaire IA.
+  final VoidCallback? onClearFocus;
 
   /// Callback repliant le volet sur son rail latéral.
   final VoidCallback onCollapse;
@@ -114,6 +127,7 @@ class _ArchitectureContextMapChatPaneState
         activeTabLabel: widget.stage.shortLabel,
         focusedDomainId: widget.focusedDomain?.id,
         focusedBoundedContextId: widget.selectedBoundedContext?.id,
+        focusedItems: widget.focusedItems,
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
       ),
@@ -241,6 +255,7 @@ class _ArchitectureContextMapChatPaneState
                                 focusedDomainId: widget.focusedDomain?.id,
                                 focusedBoundedContextId:
                                     widget.selectedBoundedContext?.id,
+                                focusedItems: widget.focusedItems,
                               );
                           showSpecAiContextDialog(
                             context,
@@ -327,6 +342,7 @@ class _ArchitectureContextMapChatPaneState
                             focusedDomainId: widget.focusedDomain?.id,
                             focusedBoundedContextId:
                                 widget.selectedBoundedContext?.id,
+                            focusedItems: widget.focusedItems,
                           ),
                       onAskMore: (answers) =>
                           _controller.submitArchitectureAskUserAnswers(
@@ -336,6 +352,7 @@ class _ArchitectureContextMapChatPaneState
                             focusedDomainId: widget.focusedDomain?.id,
                             focusedBoundedContextId:
                                 widget.selectedBoundedContext?.id,
+                            focusedItems: widget.focusedItems,
                             askMore: true,
                           ),
                       onSkipAskUser: () =>
@@ -345,17 +362,104 @@ class _ArchitectureContextMapChatPaneState
                             focusedDomainId: widget.focusedDomain?.id,
                             focusedBoundedContextId:
                                 widget.selectedBoundedContext?.id,
+                            focusedItems: widget.focusedItems,
                           ),
                       onRetry: () => _controller.retryLastArchitectureTurn(
                         activeTabLabel: stage.shortLabel,
                         focusedDomainId: widget.focusedDomain?.id,
                         focusedBoundedContextId:
                             widget.selectedBoundedContext?.id,
+                        focusedItems: widget.focusedItems,
                       ),
                     );
                   },
                 ),
         ),
+        if (widget.focusedItems.isNotEmpty)
+          Container(
+            key: const ValueKey('$_keyPrefix-focus-bar'),
+            padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
+            decoration: BoxDecoration(
+              color: colors.primaryContainer.withValues(alpha: 0.32),
+              border: Border(
+                top: BorderSide(color: colors.primary.withValues(alpha: 0.35)),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 4,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.center_focus_strong_rounded,
+                      size: 15,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Focus IA (${widget.focusedItems.length})',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (widget.onClearFocus != null)
+                      TextButton(
+                        key: const ValueKey('$_keyPrefix-focus-clear'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 24),
+                        ),
+                        onPressed: widget.onClearFocus,
+                        child: const Text('Tout retirer'),
+                      ),
+                  ],
+                ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 84),
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final item in widget.focusedItems)
+                          InputChip(
+                            key: ValueKey(
+                              '$_keyPrefix-focus-chip-${item.focusKey}',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            avatar: Icon(
+                              iconForContextMapFocusKind(item.kind),
+                              size: 14,
+                              color: colors.primary,
+                            ),
+                            tooltip:
+                                '${item.kind.label} : ${item.label}'
+                                '${item.subtitle.isEmpty ? '' : ' (${item.subtitle})'}',
+                            label: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 230),
+                              child: Text(
+                                '${item.kind.shortLabel} · ${item.label}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            onDeleted: widget.onRemoveFocusKey == null
+                                ? null
+                                : () =>
+                                      widget.onRemoveFocusKey!(item.focusKey),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (canEdit)
           SpecChatQuickActionsBar(
             barKey: ValueKey('$_keyPrefix-${stage.name}-quick-actions'),
@@ -377,13 +481,15 @@ class _ArchitectureContextMapChatPaneState
                     activeTabLabel: stage.shortLabel,
                     focusedDomainId: widget.focusedDomain?.id,
                     focusedBoundedContextId: widget.selectedBoundedContext?.id,
+                    focusedItems: widget.focusedItems,
                   ),
               onApplyToNativeAgent: (prompt) async => _send(prompt),
             ),
             keyPrefix: _keyPrefix,
             sending: busy,
-            hintText:
-                'Échanger avec ${stage.agentTitle} (${stage.shortLabel})…',
+            hintText: widget.focusedItems.isNotEmpty
+                ? 'Agir sur ${widget.focusedItems.take(2).map((i) => i.label).join(', ')}${widget.focusedItems.length > 2 ? '…' : ''}…'
+                : 'Échanger avec ${stage.agentTitle} (${stage.shortLabel})…',
             onSend: (text, attachments) =>
                 _send(text, attachments: attachments),
             onStop: _controller.stopAiGeneration,

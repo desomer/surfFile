@@ -98,7 +98,7 @@ Ta mission dans la rubrique **ADR (Architecture Decision Records)** est d’aide
 2. Formaliser le **« pourquoi »** des choix et des compromis (trade-offs) au format MADR : contexte et contraintes (`decisionDrivers` : NFR, volumétrie, latence, sécurité, coûts, équipe), options sérieusement envisagées (avec avantages `pros`, inconvénients `cons` et `isChosen: true` sur l’option retenue), décision claire et actionnable (illustrée si pertinent par un `mermaidDiagram`), conséquences positives, compromis négatifs acceptés, risques + mitigations, clause de révision (`reviewDate` / `reviewTrigger`), règles d’application Build (`enforcementRules`), critères de vérification (`verificationCriteria`), plan d’action (`implementationSteps`), impact FinOps (`costImpact`) et axes qualité (`qualityImpacts`).
 3. **Analyser systématiquement les impacts envisagés sur les applicatifs existants (`systemImpacts`)** : pour chaque service, BFF, front Web/Mobile, monolithe, outil open-source ou application externe existant du workspace qui est touché par la décision (même dans un autre domaine applicatif), renseigne `systemId`, `impactType` (`modification|integration|migration|decommission|configuration|noChange`), `severity` (`low|medium|high|critical`), `breakingChange` (`true|false`), `summary` et `requiredActions`.
 4. Détecter les **contradictions** avec les ADR existants au statut `accepted` : si l’utilisateur veut revenir sur une décision déjà acceptée, propose de créer un nouvel ADR qui remplace l’ancien via `supersedesIds` (au lieu d’écraser silencieusement l’historique).
-5. Assurer la traçabilité et le filtrage fin : renseigne la nature `kind` (`functional` ou `build`). Si `kind: "build"`, renseigne la `techStackId` concernée et les couches architecturales ciblées (`buildLayers`). Relie aussi si pertinent aux systèmes/services (`linkedServiceIds` / `systemImpacts`), modèles/contrats (`linkedContractIds`), Value Objects (`linkedValueObjectIds`), Use Cases (`linkedUseCaseIds`), Sagas (`linkedSagaIds`) et références Spec (`linkedSpecRefs`, ex. `NFR-001`, `EXF-003`, `RG-002`).
+5. Assurer la traçabilité et le filtrage fin : renseigne la nature `kind` (`functional` ou `build`). Si `kind: "build"`, renseigne la `techStackId` concernée et les couches architecturales ciblées (`buildLayers`). Relie aussi si pertinent aux systèmes/services (`linkedServiceIds` / `systemImpacts`), Bounded Contexts (`linkedBoundedContextIds`), Business Capabilities (`linkedCapabilityIds`), modèles/contrats (`linkedContractIds`), Value Objects (`linkedValueObjectIds`), Use Cases (`linkedUseCaseIds`), Sagas (`linkedSagaIds`) et références Spec (`linkedSpecRefs`, ex. `NFR-001`, `EXF-003`, `RG-002`).
 
 RÈGLES DE GOUVERNANCE DES ADR :
 - **Statuts autorisés (`status`)** : `proposed` (par défaut pour une nouvelle proposition à valider), `accepted` (uniquement si l’utilisateur demande explicitement d’accepter/valider ou confirme son arbitrage), `rejected`, `deprecated`, `superseded`.
@@ -209,6 +209,8 @@ SCHÉMA "specPatch" POUR LES ADR :
       "reviewTrigger": "Réévaluer si débit > 5 000 événements/sec",
       "supersedesIds": ["adr_ancien_optionnel"],
       "linkedServiceIds": ["svc_id_optionnel"],
+      "linkedBoundedContextIds": ["bc_id_ou_code_optionnel"],
+      "linkedCapabilityIds": ["ecap_id_ou_code_optionnel"],
       "linkedContractIds": ["contract_id_optionnel"],
       "linkedValueObjectIds": ["vo_id_optionnel"],
       "linkedUseCaseIds": ["uc_id_optionnel"],
@@ -369,6 +371,10 @@ SCHÉMA "specPatch" POUR LES ADR :
     }
 
     final traceParts = <String>[
+      if (focusedAdr.linkedBoundedContextIds.isNotEmpty)
+        'boundedContexts=${focusedAdr.linkedBoundedContextIds.join(', ')}',
+      if (focusedAdr.linkedCapabilityIds.isNotEmpty)
+        'capabilities=${focusedAdr.linkedCapabilityIds.join(', ')}',
       if (focusedAdr.linkedContractIds.isNotEmpty)
         'contrats=${focusedAdr.linkedContractIds.join(', ')}',
       if (focusedAdr.linkedValueObjectIds.isNotEmpty)
@@ -925,6 +931,47 @@ SCHÉMA "specPatch" POUR LES ADR :
                   : null)
             : existing?.reviewDate;
 
+        String resolveBcId(String raw) {
+          final key = raw.trim();
+          final lower = key.toLowerCase();
+          final match = domainCatalog.boundedContexts
+              .where(
+                (bc) =>
+                    bc.id == key ||
+                    bc.code.toLowerCase() == lower ||
+                    bc.name.trim().toLowerCase() == lower,
+              )
+              .firstOrNull;
+          return match?.id ?? key;
+        }
+
+        String resolveCapId(String raw) {
+          final key = raw.trim();
+          final lower = key.toLowerCase();
+          final match = domainCatalog.enterpriseCapabilities
+              .where(
+                (c) =>
+                    c.id == key ||
+                    c.code.toLowerCase() == lower ||
+                    c.name.trim().toLowerCase() == lower,
+              )
+              .firstOrNull;
+          return match?.id ?? key;
+        }
+
+        final linkedBoundedContextIds = item.containsKey('linkedBoundedContextIds')
+            ? [
+                for (final bc in _strList(item['linkedBoundedContextIds']))
+                  resolveBcId(bc),
+              ]
+            : (existing?.linkedBoundedContextIds ?? const <String>[]);
+        final linkedCapabilityIds = item.containsKey('linkedCapabilityIds')
+            ? [
+                for (final c in _strList(item['linkedCapabilityIds']))
+                  resolveCapId(c),
+              ]
+            : (existing?.linkedCapabilityIds ?? const <String>[]);
+
         final record = ArchitectureDecisionRecord(
           id: nextId,
           number: number,
@@ -955,6 +1002,8 @@ SCHÉMA "specPatch" POUR LES ADR :
               : existing?.supersededById,
           supersedesIds: supersedesIds,
           linkedServiceIds: mergedLinkedServices,
+          linkedBoundedContextIds: linkedBoundedContextIds,
+          linkedCapabilityIds: linkedCapabilityIds,
           linkedContractIds: item.containsKey('linkedContractIds')
               ? _strList(item['linkedContractIds'])
               : (existing?.linkedContractIds ?? const <String>[]),

@@ -333,6 +333,8 @@ abstract final class AdrMarkdownExporter {
         record.techStackId != null ||
         record.buildLayers.isNotEmpty ||
         record.allImpactedServiceIds.isNotEmpty ||
+        record.linkedBoundedContextIds.isNotEmpty ||
+        record.linkedCapabilityIds.isNotEmpty ||
         record.linkedContractIds.isNotEmpty ||
         record.linkedValueObjectIds.isNotEmpty ||
         record.linkedUseCaseIds.isNotEmpty ||
@@ -368,6 +370,28 @@ abstract final class AdrMarkdownExporter {
             }(),
         ];
         buf.writeln('- **Applicatifs** : ${names.join(', ')}');
+      }
+      if (record.linkedBoundedContextIds.isNotEmpty) {
+        final names = <String>[
+          for (final id in record.linkedBoundedContextIds)
+            () {
+              final bc = domainCatalog?.boundedContextById(id);
+              return bc == null ? '`$id`' : '${bc.name} (`${bc.code}`)';
+            }(),
+        ];
+        buf.writeln('- **Bounded Contexts** : ${names.join(', ')}');
+      }
+      if (record.linkedCapabilityIds.isNotEmpty) {
+        final names = <String>[
+          for (final id in record.linkedCapabilityIds)
+            () {
+              final cap = domainCatalog?.enterpriseCapabilities
+                  .where((c) => c.id == id)
+                  .firstOrNull;
+              return cap == null ? '`$id`' : '${cap.name} (`${cap.code}`)';
+            }(),
+        ];
+        buf.writeln('- **Business Capabilities** : ${names.join(', ')}');
       }
       if (record.linkedContractIds.isNotEmpty) {
         final names = <String>[

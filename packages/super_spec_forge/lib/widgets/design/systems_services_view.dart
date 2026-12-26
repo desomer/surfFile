@@ -21,9 +21,8 @@ import 'capability_links_dialog.dart';
 import 'design_domain_breadcrumb.dart';
 import 'reverse_engineering_dialog.dart';
 import 'system_capabilities_view.dart';
+import 'system_service_edit_dialog.dart';
 import 'systems_services_chat_pane.dart';
-
-final RegExp _kebabCodePattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
 
 /// Contrôleur permettant au shell parent de piloter et observer le niveau
 /// courant de [SystemsServicesView] pour le bouton retour de l'`AppBar`.
@@ -184,6 +183,8 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
   double _chatFraction = _defaultChatFraction;
   double _dragOffset = SpecSplitHandle.width / 2;
   String? _selectedDomainId;
+  bool _allDomainsMode = false;
+  final Set<String> _focusedServiceIds = <String>{};
   String? _openServiceId;
   int _level = 0;
   bool _enteredDirectlyAtCapabilities = false;
@@ -334,15 +335,21 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
   }
 
   void _selectDomain(FunctionalDomain domain) {
-    final changed = domain.id != _selectedDomainId;
+    final changed = domain.id != _selectedDomainId || _allDomainsMode;
     if (!changed && widget.controller.activeDesignDomainId == domain.id) {
       return;
     }
     if (changed && _pages.hasClients) {
       _pages.jumpToPage(0);
     }
+    final domainSvcIds = widget.controller.domainCatalog.microservices
+        .where((s) => s.domainId == domain.id)
+        .map((s) => s.id)
+        .toSet();
     setState(() {
+      _allDomainsMode = false;
       _selectedDomainId = domain.id;
+      _focusedServiceIds.removeWhere((id) => !domainSvcIds.contains(id));
       if (changed) {
         _level = 0;
         _openServiceId = null;
@@ -358,6 +365,42 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
     }
     widget.controller.setActiveDesignDomainId(domain.id);
     widget.onDomainChanged?.call(domain.id);
+  }
+
+  void _selectAllDomains() {
+    if (_allDomainsMode && _level == 0) return;
+    if (_pages.hasClients) {
+      _pages.jumpToPage(0);
+    }
+    setState(() {
+      _allDomainsMode = true;
+      _level = 0;
+      _openServiceId = null;
+      _enteredDirectlyAtCapabilities = false;
+    });
+    widget.navigationController?._updateLevel(
+      0,
+      enteredDirectlyAtCapabilities: false,
+      openServiceId: null,
+    );
+  }
+
+  void _toggleFocusedService(String serviceId) {
+    setState(() {
+      if (!_focusedServiceIds.add(serviceId)) {
+        _focusedServiceIds.remove(serviceId);
+      }
+    });
+  }
+
+  void _removeFocusedService(String serviceId) {
+    if (!_focusedServiceIds.contains(serviceId)) return;
+    setState(() => _focusedServiceIds.remove(serviceId));
+  }
+
+  void _clearFocusedServices() {
+    if (_focusedServiceIds.isEmpty) return;
+    setState(() => _focusedServiceIds.clear());
   }
 
   Future<void> _saveCatalog(DomainCatalog next) async {
@@ -390,22 +433,31 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
   );
 
   void _triggerDiscoverWithAi(
-    FunctionalDomain domain,
+    FunctionalDomain? domain,
     SpecForgeProject? project,
+    List<String> focusedServiceIds,
   ) {
     if (widget.controller.isSending) return;
     if (_chatFraction <= 0) {
       setState(() => _chatFraction = _defaultChatFraction);
     }
+    final scopeId = domain?.id ?? SystemsServicesAiAgent.allDomainsScopeId;
+    final scopeText = domain == null
+        ? 'l’ensemble des domaines applicatifs du workspace'
+        : 'le domaine applicatif « ${domain.name} » (${domain.domainCode})';
     final prompt = project == null
-        ? 'Analyse le domaine applicatif « ${domain.name} » (${domain.domainCode}) et ses contrats, '
-            'puis propose la liste structurée des applications externes et Tools openSource (pour l’Event Storming EXT-*), '
-            'des fronts (Web, App Mobile), BFF éventuels et (micro)services ou application monolithique.'
+        ? 'Analyse $scopeText et ses contrats, '
+              'puis propose la liste structurée des applications externes et Tools openSource (pour l’Event Storming EXT-*), '
+              'des fronts (Web, App Mobile), BFF éventuels et (micro)services ou application monolithique.'
         : 'À partir du projet actif « ${project.name} » (vision, cahier d’exigence, Event Storming, écrans UX) '
-            'et du domaine applicatif « ${domain.name} », cartographie les applications externes et Tools openSource (pour alimenter les post-its EXT-*), '
-            'les fronts Web & Mobile, les BFF et les (micro)services ou monolithes du domaine applicatif.';
+              'et de $scopeText, cartographie les applications externes et Tools openSource (pour alimenter les post-its EXT-*), '
+              'les fronts Web & Mobile, les BFF et les (micro)services ou monolithes.';
     unawaited(
-      widget.controller.sendSystemsServicesMessage(domain.id, prompt),
+      widget.controller.sendSystemsServicesMessage(
+        scopeId,
+        prompt,
+        focusedServiceIds: focusedServiceIds,
+      ),
     );
   }
 
@@ -487,6 +539,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
     if (_openServiceId == service.id && _level > 0) {
       _goTo(0);
     }
+    _focusedServiceIds.remove(service.id);
     await _saveCatalog(
       catalog
           .withoutService(service.id)
@@ -503,35 +556,43 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
     FunctionalDomain domain, {
     Microservice? existing,
     DomainSystemKind? defaultKind,
+    List<FunctionalDomain>? selectableDomains,
   }) async {
-    final result = await showDialog<Microservice>(
+    final result = await showSystemServiceEditDialog(
       context: context,
-      builder: (ctx) => _SystemServiceEditDialog(
-        catalog: catalog,
-        domain: domain,
-        existing: existing,
-        defaultKind:
-            existing?.kind ?? defaultKind ?? DomainSystemKind.microservice,
-      ),
+      catalog: catalog,
+      domain: domain,
+      existing: existing,
+      defaultKind: defaultKind,
+      selectableDomains: selectableDomains,
     );
     if (result == null || !mounted) return;
 
+    final service = result.service;
+    final targetDomainId = service.domainId;
     final current = widget.controller.domainCatalog;
-    final exists = current.microservices.any((s) => s.id == result.id);
+    final exists = current.microservices.any((s) => s.id == service.id);
     final audit = _buildAudit(
-      domain.id,
+      targetDomainId,
       action: exists ? DomainAuditAction.update : DomainAuditAction.create,
       details: exists
-          ? '${result.kind.label} « ${result.name} » modifié.'
-          : '${result.kind.label} « ${result.name} » créé.',
+          ? '${service.kind.label} « ${service.name} » modifié.'
+          : '${service.kind.label} « ${service.name} » créé.',
     );
     await _saveCatalog(
       current.copyWith(
         microservices: [
           for (final item in current.microservices)
-            if (item.id == result.id) result else item,
-          if (!exists) result,
+            if (item.id == service.id) service else item,
+          if (!exists) service,
         ],
+        boundedContexts: result.applyBoundedContexts(
+          current.boundedContexts,
+          domainId: targetDomainId,
+        ),
+        enterpriseCapabilities: result.applyEnterpriseCapabilities(
+          current.enterpriseCapabilities,
+        ),
         auditLog: [...current.auditLog, audit],
         updatedAt: audit.recordedAt,
       ),
@@ -546,17 +607,27 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
         final catalog = widget.controller.domainCatalog;
         final domains = catalog.domains;
         final selected = _resolveSelectedDomain();
-        final domainSystems = selected == null
-            ? const <Microservice>[]
-            : catalog.microservices
-                  .where((s) => s.domainId == selected.id)
-                  .toList();
+        final isAllDomains = _allDomainsMode && domains.isNotEmpty;
+        final activeDomain = isAllDomains ? null : selected;
+        final visibleSystems = isAllDomains
+            ? catalog.microservices
+            : (selected == null
+                  ? const <Microservice>[]
+                  : catalog.microservices
+                        .where((s) => s.domainId == selected.id)
+                        .toList());
         final openedService = _level >= 1 && _openServiceId != null
-            ? domainSystems
+            ? visibleSystems
                   .where((s) => s.id == _openServiceId)
                   .firstOrNull
             : null;
-        final effectiveLevel = openedService != null ? 1 : 0;
+        final openedServiceDomain = openedService == null
+            ? null
+            : domains
+                  .where((d) => d.id == openedService.domainId)
+                  .firstOrNull;
+        final effectiveLevel =
+            openedService != null && openedServiceDomain != null ? 1 : 0;
 
         return Column(
           key: const ValueKey('systems-services-view'),
@@ -565,6 +636,10 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
             DesignDomainBreadcrumbBar(
               domains: domains,
               selectedDomain: selected,
+              allDomainsSelected: isAllDomains,
+              onAllDomainsSelected: domains.isNotEmpty
+                  ? _selectAllDomains
+                  : null,
               onDomainSelected: _selectDomain,
               segments: [
                 DesignBreadcrumbSegment(
@@ -582,7 +657,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                     isParent: true,
                     tooltip: 'Changer d’applicatif',
                     menuOptions: [
-                      for (final item in domainSystems)
+                      for (final item in visibleSystems)
                         DesignBreadcrumbMenuOption(
                           key: ValueKey(
                             'systems-services-crumb-option-${item.id}',
@@ -613,21 +688,26 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
               ],
             ),
             Expanded(
-              child: selected == null
+              child: domains.isEmpty || (selected == null && !isAllDomains)
                   ? _buildEmptyDomainsState(context)
                   : PageView(
                       controller: _pages,
                       physics: const NeverScrollableScrollPhysics(),
                       children: [
-                        _buildDomainWorkspace(context, catalog, selected),
-                        openedService == null
+                        _buildDomainWorkspace(
+                          context,
+                          catalog,
+                          activeDomain,
+                          fallbackDomain: selected ?? domains.first,
+                        ),
+                        openedService == null || openedServiceDomain == null
                             ? const SizedBox.shrink()
                             : SystemCapabilitiesView(
                                 key: ValueKey(
-                                  '${selected.id}:${openedService.id}',
+                                  '${openedServiceDomain.id}:${openedService.id}',
                                 ),
                                 controller: widget.controller,
-                                domain: selected,
+                                domain: openedServiceDomain,
                                 service: openedService,
                                 onJumpToBusinessRule:
                                     widget.onJumpToBusinessRule,
@@ -679,31 +759,39 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
   Widget _buildDomainWorkspace(
     BuildContext context,
     DomainCatalog catalog,
-    FunctionalDomain domain,
-  ) {
+    FunctionalDomain? domain, {
+    required FunctionalDomain fallbackDomain,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final project = widget.controller.project;
-    final activeFilter = widget.controller.systemsServicesActiveFilter(
-      domain.id,
+    final scopeId = domain?.id ?? SystemsServicesAiAgent.allDomainsScopeId;
+    final activeFilters = widget.controller.systemsServicesActiveFilters(
+      scopeId,
     );
-    final domainSystems = catalog.microservices
-        .where((s) => s.domainId == domain.id)
-        .toList();
+    final singleActiveFilter =
+        activeFilters.length == 1 ? activeFilters.first : null;
+    final scopedSystems = domain == null
+        ? catalog.microservices
+        : catalog.microservices.where((s) => s.domainId == domain.id).toList();
+    final focusedServices = _focusedServiceIds.isEmpty
+        ? const <Microservice>[]
+        : scopedSystems
+              .where((s) => _focusedServiceIds.contains(s.id))
+              .toList();
+    final focusedServiceIds = [for (final s in focusedServices) s.id];
 
-    final externalCount = domainSystems
-        .where((s) => s.kind.isExternal)
+    final externalCount = scopedSystems.where((s) => s.kind.isExternal).length;
+    final infraCount = scopedSystems
+        .where((s) => s.kind.isInfrastructure)
         .length;
-    final openSourceCount = domainSystems
-        .where((s) => s.kind.isOpenSourceTool)
-        .length;
-    final frontCount = domainSystems.where((s) => s.kind.isFrontend).length;
-    final backendCount = domainSystems.where((s) => s.kind.isBackend).length;
+    final frontCount = scopedSystems.where((s) => s.kind.isFrontend).length;
+    final backendCount = scopedSystems.where((s) => s.kind.isBackend).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // En-tête du domaine
+        // En-tête du domaine (ou de tous les domaines)
         Container(
           color: colors.surfaceContainerLow,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -737,10 +825,39 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                               'systems-services-active-domain-chip',
                             ),
                             visualDensity: VisualDensity.compact,
-                            avatar: const Icon(Icons.domain_rounded, size: 15),
-                            label: Text('${domain.name} (${domain.domainCode})'),
+                            avatar: Icon(
+                              domain == null
+                                  ? Icons.public_rounded
+                                  : Icons.domain_rounded,
+                              size: 15,
+                            ),
+                            label: Text(
+                              domain == null
+                                  ? 'Tous les domaines (${catalog.domains.length})'
+                                  : '${domain.name} (${domain.domainCode})',
+                            ),
                           ),
-                          if (!domain.isActive)
+                          if (catalog.domains.length > 1)
+                            FilterChip(
+                              key: const ValueKey(
+                                'systems-services-all-domains-toggle',
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              avatar: const Icon(
+                                Icons.public_rounded,
+                                size: 15,
+                              ),
+                              label: const Text('Tous les domaines'),
+                              selected: domain == null,
+                              onSelected: (all) {
+                                if (all) {
+                                  _selectAllDomains();
+                                } else {
+                                  _selectDomain(fallbackDomain);
+                                }
+                              },
+                            ),
+                          if (domain != null && !domain.isActive)
                             Chip(
                               visualDensity: VisualDensity.compact,
                               label: const Text('Inactif'),
@@ -750,9 +867,9 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                       ),
                       Text(
                         '$frontCount front(s) Web/Mobile · '
-                        '$backendCount BFF / service(s) / monolithe(s) · '
-                        '$externalCount app(s) externe(s) (EXT-*) · '
-                        '$openSourceCount tool(s) openSource',
+                        '$backendCount backend(s) / worker(s) · '
+                        '$infraCount donnée(s) / infra · '
+                        '$externalCount app(s) externe(s) (EXT-*)',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -779,12 +896,18 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                     key: const ValueKey('systems-services-ai-generate-btn'),
                     onPressed: widget.controller.isSending
                         ? null
-                        : () => _triggerDiscoverWithAi(domain, project),
+                        : () => _triggerDiscoverWithAi(
+                            domain,
+                            project,
+                            focusedServiceIds,
+                          ),
                     icon: const Icon(Icons.auto_awesome_rounded, size: 16),
                     label: const Text('Découvrir via l’IA'),
                   ),
                   OutlinedButton.icon(
-                    key: const ValueKey('systems-services-reverse-engineering-btn'),
+                    key: const ValueKey(
+                      'systems-services-reverse-engineering-btn',
+                    ),
                     onPressed: () => showReverseEngineeringDialog(
                       context,
                       controller: widget.controller,
@@ -797,14 +920,17 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                     onPressed: () => _editSystemService(
                       context,
                       catalog,
-                      domain,
-                      defaultKind: activeFilter,
+                      domain ?? fallbackDomain,
+                      defaultKind: singleActiveFilter,
+                      selectableDomains: domain == null
+                          ? catalog.domains
+                          : null,
                     ),
                     icon: const Icon(Icons.add_rounded, size: 17),
                     label: Text(
-                      activeFilter == null
+                      singleActiveFilter == null
                           ? 'Ajouter'
-                          : 'Ajouter (${activeFilter.shortLabel})',
+                          : 'Ajouter (${singleActiveFilter.shortLabel})',
                     ),
                   ),
                 ],
@@ -874,7 +1000,10 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                       child: SystemsServicesChatPane(
                         controller: widget.controller,
                         domain: domain,
-                        activeFilterKind: activeFilter,
+                        activeFilterKinds: activeFilters,
+                        focusedServices: focusedServices,
+                        onRemoveFocusedService: _removeFocusedService,
+                        onClearFocusedServices: _clearFocusedServices,
                         onCollapse: () => setState(() => _chatFraction = 0.0),
                         pickAttachments: widget.pickAttachments,
                         pasteAttachments: widget.pasteAttachments,
@@ -946,8 +1075,10 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                       context,
                       catalog,
                       domain,
-                      domainSystems,
-                      activeFilter,
+                      fallbackDomain: fallbackDomain,
+                      scopeId: scopeId,
+                      scopedSystems: scopedSystems,
+                      activeFilters: activeFilters,
                     ),
                   ),
                 ],
@@ -962,39 +1093,55 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
   Widget _buildSystemsPane(
     BuildContext context,
     DomainCatalog catalog,
-    FunctionalDomain domain,
-    List<Microservice> domainSystems,
-    DomainSystemKind? activeFilter,
-  ) {
+    FunctionalDomain? domain, {
+    required FunctionalDomain fallbackDomain,
+    required String scopeId,
+    required List<Microservice> scopedSystems,
+    required Set<DomainSystemKind> activeFilters,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final query = _searchQuery.trim().toLowerCase();
+    final domainsById = <String, FunctionalDomain>{
+      for (final d in catalog.domains) d.id: d,
+    };
 
     final countByKind = <DomainSystemKind, int>{
       for (final kind in DomainSystemKind.values)
-        kind: domainSystems.where((s) => s.kind == kind).length,
+        kind: scopedSystems.where((s) => s.kind == kind).length,
+    };
+    final countByFamily = <DomainSystemFamily, int>{
+      for (final family in DomainSystemFamily.values)
+        family: scopedSystems.where((s) => s.kind.family == family).length,
     };
 
-    final filtered = domainSystems.where((s) {
-      if (activeFilter != null && s.kind != activeFilter) return false;
+    final filtered = scopedSystems.where((s) {
+      if (activeFilters.isNotEmpty && !activeFilters.contains(s.kind)) {
+        return false;
+      }
       if (query.isEmpty) return true;
+      final svcDom = domainsById[s.domainId];
       return s.name.toLowerCase().contains(query) ||
           s.serviceCode.toLowerCase().contains(query) ||
           s.vendor.toLowerCase().contains(query) ||
           s.description.toLowerCase().contains(query) ||
-          s.kind.label.toLowerCase().contains(query);
+          s.kind.label.toLowerCase().contains(query) ||
+          (domain == null &&
+              svcDom != null &&
+              (svcDom.name.toLowerCase().contains(query) ||
+                  svcDom.domainCode.toLowerCase().contains(query)));
     }).toList()..sort((a, b) => a.name.compareTo(b.name));
 
-    final visibleKinds = activeFilter != null
-        ? <DomainSystemKind>[activeFilter]
+    final visibleKinds = activeFilters.isNotEmpty
+        ? DomainSystemKind.values.where(activeFilters.contains).toList()
         : DomainSystemKind.values;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Barre de recherche et puces de filtrage par catégorie
+        // Barre de recherche et puces de filtrage multi-sélection par famille et catégorie
         Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           decoration: BoxDecoration(
             color: colors.surface,
             border: Border(
@@ -1005,41 +1152,86 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 10,
+            spacing: 6,
             children: [
-              TextField(
-                key: const ValueKey('systems-services-search-field'),
-                controller: _searchCtrl,
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                  hintText:
-                      'Filtrer par nom, code, fournisseur ou description…',
-                  suffixIcon: _searchQuery.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Effacer le filtre',
-                          icon: const Icon(Icons.clear_rounded, size: 16),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() => _searchQuery = '');
-                          },
+              // Recherche + raccourcis rapides par famille sur la même ligne
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 280,
+                    child: TextField(
+                      key: const ValueKey('systems-services-search-field'),
+                      controller: _searchCtrl,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        hintText: domain == null
+                            ? 'Filtrer par nom, code, domaine, fournisseur…'
+                            : 'Filtrer par nom, code, fournisseur ou description…',
+                        suffixIcon: _searchQuery.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Effacer le filtre',
+                                icon: const Icon(Icons.clear_rounded, size: 16),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              ),
+                      ),
+                      onChanged: (v) => setState(() => _searchQuery = v),
+                    ),
+                  ),
+                  FilterChip(
+                    key: const ValueKey('systems-services-filter-all'),
+                    visualDensity: VisualDensity.compact,
+                    label: Text('Tous (${scopedSystems.length})'),
+                    selected: activeFilters.isEmpty,
+                    onSelected: (_) => widget.controller
+                        .setSystemsServicesActiveFilters(
+                          scopeId,
+                          const <DomainSystemKind>{},
                         ),
-                ),
-                onChanged: (v) => setState(() => _searchQuery = v),
+                  ),
+                  for (final family in DomainSystemFamily.values)
+                    FilterChip(
+                      key: ValueKey('systems-services-family-${family.name}'),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        '${family.shortLabel} (${countByFamily[family] ?? 0})',
+                      ),
+                      tooltip:
+                          'Basculer toute la famille ${family.label} (multi-sélection)',
+                      selected:
+                          activeFilters.isNotEmpty &&
+                          family.kinds.every(activeFilters.contains),
+                      onSelected: (_) => widget.controller
+                          .toggleSystemsServicesFamilyFilter(scopeId, family),
+                    ),
+                  if (activeFilters.isNotEmpty)
+                    TextButton.icon(
+                      key: const ValueKey('systems-services-filter-clear'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => widget.controller
+                          .setSystemsServicesActiveFilters(
+                            scopeId,
+                            const <DomainSystemKind>{},
+                          ),
+                      icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
+                      label: Text('Effacer (${activeFilters.length})'),
+                    ),
+                ],
               ),
+              // Puces multi-sélection par catégorie fine
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  FilterChip(
-                    key: const ValueKey('systems-services-filter-all'),
-                    visualDensity: VisualDensity.compact,
-                    label: Text('Tous (${domainSystems.length})'),
-                    selected: activeFilter == null,
-                    onSelected: (_) => widget.controller
-                        .setSystemsServicesActiveFilter(domain.id, null),
-                  ),
                   for (final kind in DomainSystemKind.values)
                     FilterChip(
                       key: ValueKey('systems-services-filter-${kind.name}'),
@@ -1048,12 +1240,9 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                       label: Text(
                         '${kind.shortLabel} (${countByKind[kind] ?? 0})',
                       ),
-                      selected: activeFilter == kind,
-                      onSelected: (selected) => widget.controller
-                          .setSystemsServicesActiveFilter(
-                            domain.id,
-                            selected ? kind : null,
-                          ),
+                      selected: activeFilters.contains(kind),
+                      onSelected: (_) => widget.controller
+                          .toggleSystemsServicesFilter(scopeId, kind),
                     ),
                 ],
               ),
@@ -1063,8 +1252,13 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
 
         // Liste structurée par catégorie
         Expanded(
-          child: domainSystems.isEmpty
-              ? _buildEmptyDomainSystems(context, catalog, domain)
+          child: scopedSystems.isEmpty
+              ? _buildEmptyDomainSystems(
+                  context,
+                  catalog,
+                  domain,
+                  fallbackDomain: fallbackDomain,
+                )
               : filtered.isEmpty
               ? Center(
                   child: Padding(
@@ -1087,39 +1281,56 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                           context,
                           catalog,
                           domain,
-                          kind,
-                          filtered.where((s) => s.kind == kind).length,
+                          fallbackDomain: fallbackDomain,
+                          kind: kind,
+                          count: filtered.where((s) => s.kind == kind).length,
                         ),
                         const SizedBox(height: 8),
                         for (final service in filtered.where(
                           (s) => s.kind == kind,
                         ))
-                          ApplicatifCard(
-                            key: ValueKey('systems-services-card-${service.id}'),
-                            catalog: catalog,
-                            domain: domain,
-                            service: service,
-                            adrCatalog: widget.controller.adrCatalog,
-                            keyPrefix: 'systems-services',
-                            variant: ApplicatifCardVariant.compact,
-                            onToggleActive: (val) =>
-                                _toggleActive(catalog, domain, service, val),
-                            onEdit: () => _editSystemService(
-                              context,
-                              catalog,
-                              domain,
-                              existing: service,
-                            ),
-                            onDelete: () => _deleteSystemService(
-                              context,
-                              catalog,
-                              domain,
-                              service,
-                            ),
-                            onOpenCapabilities: () =>
-                                _openServiceCapabilities(service),
-                            onOpenAdr: widget.onOpenAdr,
-                          ),
+                          () {
+                            final svcDomain =
+                                domainsById[service.domainId] ?? fallbackDomain;
+                            return ApplicatifCard(
+                              key: ValueKey(
+                                'systems-services-card-${service.id}',
+                              ),
+                              catalog: catalog,
+                              domain: svcDomain,
+                              service: service,
+                              adrCatalog: widget.controller.adrCatalog,
+                              keyPrefix: 'systems-services',
+                              variant: ApplicatifCardVariant.compact,
+                              isSelected: _focusedServiceIds.contains(
+                                service.id,
+                              ),
+                              onToggleSelect: () =>
+                                  _toggleFocusedService(service.id),
+                              showDomainBadge: domain == null,
+                              onToggleActive: (val) => _toggleActive(
+                                catalog,
+                                svcDomain,
+                                service,
+                                val,
+                              ),
+                              onEdit: () => _editSystemService(
+                                context,
+                                catalog,
+                                svcDomain,
+                                existing: service,
+                              ),
+                              onDelete: () => _deleteSystemService(
+                                context,
+                                catalog,
+                                svcDomain,
+                                service,
+                              ),
+                              onOpenCapabilities: () =>
+                                  _openServiceCapabilities(service),
+                              onOpenAdr: widget.onOpenAdr,
+                            );
+                          }(),
                         const SizedBox(height: 16),
                       ],
                   ],
@@ -1132,8 +1343,9 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
   Widget _buildEmptyDomainSystems(
     BuildContext context,
     DomainCatalog catalog,
-    FunctionalDomain domain,
-  ) {
+    FunctionalDomain? domain, {
+    required FunctionalDomain fallbackDomain,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return SingleChildScrollView(
@@ -1147,7 +1359,9 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
             children: [
               Icon(Icons.hub_outlined, size: 44, color: colors.primary),
               Text(
-                'Aucun applicatif déclaré pour « ${domain.name} »',
+                domain == null
+                    ? 'Aucun applicatif déclaré dans le workspace'
+                    : 'Aucun applicatif déclaré pour « ${domain.name} »',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
@@ -1176,8 +1390,11 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                       onPressed: () => _editSystemService(
                         context,
                         catalog,
-                        domain,
+                        domain ?? fallbackDomain,
                         defaultKind: kind,
+                        selectableDomains: domain == null
+                            ? catalog.domains
+                            : null,
                       ),
                     ),
                 ],
@@ -1192,10 +1409,11 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
   Widget _buildKindSectionHeader(
     BuildContext context,
     DomainCatalog catalog,
-    FunctionalDomain domain,
-    DomainSystemKind kind,
-    int count,
-  ) {
+    FunctionalDomain? domain, {
+    required FunctionalDomain fallbackDomain,
+    required DomainSystemKind kind,
+    required int count,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Row(
@@ -1220,6 +1438,27 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                     color: colors.onSurfaceVariant,
                   ),
                 )
+              else if (kind.isWorker)
+                Text(
+                  '· Traitements batch, consumers asynchrones et outils CLI (projetés en C4 Worker)',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                )
+              else if (kind.isDataStore)
+                Text(
+                  '· Bases de données, caches et stockages (projetés en C4 DB/Cache)',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                )
+              else if (kind.isMessaging)
+                Text(
+                  '· Brokers, bus d’événements et gateways (projetés en C4 Broker)',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                )
               else if (kind.isOpenSourceTool)
                 Text(
                   '· Outils open-source auto-hébergés (importables en EXT-* en Event Storming)',
@@ -1233,309 +1472,15 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
         TextButton.icon(
           key: ValueKey('systems-services-section-add-${kind.name}'),
           style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-          onPressed: () =>
-              _editSystemService(context, catalog, domain, defaultKind: kind),
+          onPressed: () => _editSystemService(
+            context,
+            catalog,
+            domain ?? fallbackDomain,
+            defaultKind: kind,
+            selectableDomains: domain == null ? catalog.domains : null,
+          ),
           icon: const Icon(Icons.add_rounded, size: 16),
           label: Text('Ajouter ${kind.shortLabel}'),
-        ),
-      ],
-    );
-  }
-}
-
-class _SystemServiceEditDialog extends StatefulWidget {
-  const _SystemServiceEditDialog({
-    required this.catalog,
-    required this.domain,
-    required this.defaultKind,
-    this.existing,
-  });
-
-  final DomainCatalog catalog;
-  final FunctionalDomain domain;
-  final Microservice? existing;
-  final DomainSystemKind defaultKind;
-
-  @override
-  State<_SystemServiceEditDialog> createState() =>
-      _SystemServiceEditDialogState();
-}
-
-class _SystemServiceEditDialogState extends State<_SystemServiceEditDialog> {
-  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameCtrl;
-  late final TextEditingController _codeCtrl;
-  late final TextEditingController _vendorCtrl;
-  late final TextEditingController _descCtrl;
-  late DomainSystemKind _kind;
-  late String? _techStackId;
-  late bool _isActive;
-  bool _codeManuallyEdited = false;
-  String? _duplicateError;
-
-  @override
-  void initState() {
-    super.initState();
-    final existing = widget.existing;
-    _kind = existing?.kind ?? widget.defaultKind;
-    _nameCtrl = TextEditingController(text: existing?.name ?? '');
-    _codeCtrl = TextEditingController(text: existing?.serviceCode ?? '');
-    _vendorCtrl = TextEditingController(text: existing?.vendor ?? '');
-    _descCtrl = TextEditingController(text: existing?.description ?? '');
-    _techStackId = existing?.techStackId ??
-        (_kind.isOffTheShelf ? null : widget.domain.techStackId);
-    if (_techStackId != null &&
-        !widget.catalog.techStacks.any((s) => s.id == _techStackId)) {
-      _techStackId = null;
-    }
-    _isActive = existing?.isActive ?? true;
-    _codeManuallyEdited = existing != null;
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _codeCtrl.dispose();
-    _vendorCtrl.dispose();
-    _descCtrl.dispose();
-    super.dispose();
-  }
-
-  String? _validateCode(String? value) {
-    final trimmed = value?.trim() ?? '';
-    if (trimmed.length < 2 ||
-        trimmed.length > 64 ||
-        !_kebabCodePattern.hasMatch(trimmed)) {
-      return 'Code requis en kebab-case (2 à 64 car., ex. stripe-psp).';
-    }
-    return null;
-  }
-
-  void _submit() {
-    setState(() => _duplicateError = null);
-    if (!_formKey.currentState!.validate()) return;
-    final trimmedCode = _codeCtrl.text.trim();
-    final duplicate = widget.catalog.microservices.any(
-      (item) =>
-          item.domainId == widget.domain.id &&
-          item.serviceCode == trimmedCode &&
-          item.id != widget.existing?.id,
-    );
-    if (duplicate) {
-      setState(
-        () => _duplicateError =
-            'Le code « $trimmedCode » est déjà utilisé dans ce domaine applicatif.',
-      );
-      return;
-    }
-
-    Navigator.of(context).pop(
-      Microservice(
-        id: widget.existing?.id ?? 'service_${shortid.generate()}',
-        domainId: widget.domain.id,
-        serviceCode: trimmedCode,
-        name: _nameCtrl.text.trim(),
-        kind: _kind,
-        description: _descCtrl.text.trim(),
-        isActive: _isActive,
-        techStackId: _kind.isOffTheShelf ? null : _techStackId,
-        promptsExportDirectory: widget.existing?.promptsExportDirectory,
-        vendor: _vendorCtrl.text.trim(),
-        capabilities: widget.existing?.capabilities ?? const [],
-        capabilitiesChat: widget.existing?.capabilitiesChat ?? const [],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return AlertDialog(
-      title: Text(
-        widget.existing == null
-            ? 'Nouvel applicatif'
-            : 'Modifier « ${widget.existing!.name} »',
-      ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                DropdownButtonFormField<DomainSystemKind>(
-                  key: const ValueKey('systems-services-dialog-kind'),
-                  initialValue: _kind,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Catégorie *',
-                  ),
-                  items: [
-                    for (final kind in DomainSystemKind.values)
-                      DropdownMenuItem(
-                        value: kind,
-                        child: Row(
-                          children: [
-                            Icon(iconForApplicatifKind(kind), size: 17),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                kind.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                  onChanged: (val) {
-                    if (val == null) return;
-                    setState(() {
-                      _kind = val;
-                      if (_kind.isOffTheShelf) {
-                        _techStackId = null;
-                      }
-                    });
-                  },
-                ),
-                if (_kind.isOffTheShelf)
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest.withValues(
-                        alpha: 0.55,
-                      ),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      _kind.isExternal
-                          ? 'Cette application externe sera proposée comme système externe Rose pâle (`EXT-*`) dans l’Event Storming.'
-                          : 'Cet outil open-source (Keycloak, Kafka, MinIO, Meilisearch…) pourra être importé comme système externe (`EXT-*`) dans l’Event Storming.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                TextFormField(
-                  key: const ValueKey('systems-services-dialog-name'),
-                  controller: _nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Nom affiché *',
-                    hintText: switch (_kind) {
-                      DomainSystemKind.externalApp => 'Stripe Paiement',
-                      DomainSystemKind.openSourceTool => 'Keycloak IAM',
-                      DomainSystemKind.webFront => 'Portail Client Web',
-                      DomainSystemKind.mobileApp => 'App Mobile Boutique',
-                      DomainSystemKind.bff => 'BFF Mobile Checkout',
-                      DomainSystemKind.microservice => 'Service Commandes',
-                      DomainSystemKind.monolith => 'Cœur ERP Commandes',
-                    },
-                  ),
-                  validator: (val) => (val?.trim().length ?? 0) < 2
-                      ? 'Le nom doit contenir au moins 2 caractères.'
-                      : null,
-                  onChanged: (val) {
-                    if (!_codeManuallyEdited && val.trim().isNotEmpty) {
-                      _codeCtrl.text = SystemsServicesAiAgent.normalizeKebabCode(
-                        val,
-                      );
-                    }
-                  },
-                ),
-                TextFormField(
-                  key: const ValueKey('systems-services-dialog-code'),
-                  controller: _codeCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Code technique (kebab-case) *',
-                    hintText: _kind.isOpenSourceTool
-                        ? 'keycloak-iam'
-                        : 'stripe-psp',
-                    errorText: _duplicateError,
-                  ),
-                  validator: _validateCode,
-                  onChanged: (_) {
-                    _codeManuallyEdited = true;
-                    if (_duplicateError != null) {
-                      setState(() => _duplicateError = null);
-                    }
-                  },
-                ),
-                TextFormField(
-                  key: const ValueKey('systems-services-dialog-vendor'),
-                  controller: _vendorCtrl,
-                  decoration: InputDecoration(
-                    labelText: _kind.isExternal
-                        ? 'Fournisseur / Éditeur tiers (ex. Stripe, SendGrid, SAP)'
-                        : (_kind.isOpenSourceTool
-                              ? 'Projet / Communauté / Licence (ex. Apache 2.0, MIT)'
-                              : 'Éditeur / Équipe responsable (optionnel)'),
-                    hintText: _kind.isExternal
-                        ? 'Stripe'
-                        : (_kind.isOpenSourceTool ? 'Apache 2.0' : ''),
-                  ),
-                ),
-                if (!_kind.isOffTheShelf &&
-                    widget.catalog.techStacks.isNotEmpty)
-                  DropdownButtonFormField<String?>(
-                    key: const ValueKey('systems-services-dialog-stack'),
-                    initialValue: _techStackId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Stack technique (optionnel)',
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Aucune stack spécifique'),
-                      ),
-                      for (final stack in widget.catalog.techStacks)
-                        DropdownMenuItem<String?>(
-                          value: stack.id,
-                          child: Text(
-                            '${stack.name} (${stack.code})',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (val) => setState(() => _techStackId = val),
-                  ),
-                TextFormField(
-                  key: const ValueKey('systems-services-dialog-description'),
-                  controller: _descCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Description / Responsabilité',
-                  ),
-                ),
-                SwitchListTile(
-                  key: const ValueKey('systems-services-dialog-active'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('Actif'),
-                  value: _isActive,
-                  onChanged: (val) => setState(() => _isActive = val),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Annuler'),
-        ),
-        FilledButton(
-          key: const ValueKey('systems-services-dialog-save-btn'),
-          onPressed: _submit,
-          child: const Text('Enregistrer'),
         ),
       ],
     );

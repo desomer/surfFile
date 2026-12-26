@@ -660,6 +660,21 @@ abstract final class ContextMapSyncService {
       case DomainSystemKind.microservice:
       case DomainSystemKind.monolith:
         return C4ContainerKind.apiService;
+      case DomainSystemKind.worker:
+        return C4ContainerKind.worker;
+      case DomainSystemKind.dataStore:
+        final haystack =
+            '${service.name} ${service.serviceCode} ${service.description} ${service.vendor}'
+                .toLowerCase();
+        if (haystack.contains('redis') ||
+            haystack.contains('memcached') ||
+            haystack.contains('valkey') ||
+            haystack.contains('cache')) {
+          return C4ContainerKind.cache;
+        }
+        return C4ContainerKind.database;
+      case DomainSystemKind.messaging:
+        return C4ContainerKind.messageBroker;
       case DomainSystemKind.externalApp:
         return C4ContainerKind.externalSystem;
       case DomainSystemKind.openSourceTool:

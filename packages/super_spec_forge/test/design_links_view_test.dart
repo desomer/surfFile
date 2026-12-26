@@ -71,7 +71,7 @@ void main() {
       expect(sections[0].showSeparatorAfter, isFalse);
       expect(
         sections[0].items.firstWhere((i) => i.id == 'context_map').label,
-        'Urbanisme & Cartographie SI',
+        'Urbanisation & Context Map',
       );
       expect(sections[1].title, 'Conventions & Gouvernance Glossaire');
       expect(sections[1].showSeparatorAfter, isTrue);
@@ -232,7 +232,7 @@ void main() {
 
       expect(
         byId['context_map']!.label,
-        'Urbanisme & Cartographie SI',
+        'Urbanisation & Context Map',
       );
       expect(byId['bff_contracts']!.subtitle, '1 BFF · 3 écran(s) cibles');
       expect(
@@ -1381,6 +1381,16 @@ void main() {
           find.textContaining('Application Interface'),
           findsAtLeastNWidgets(1),
         );
+        expect(
+          find.byKey(const ValueKey('design-archimate-execution-chain-card')),
+          findsOneWidget,
+        );
+        expect(find.text('Capability (L1/L2)'), findsOneWidget);
+        expect(find.text('réalisée par'), findsOneWidget);
+        expect(find.text('implémenté par'), findsOneWidget);
+        expect(find.text('porte'), findsOneWidget);
+        expect(find.text('orchestrée par'), findsOneWidget);
+        expect(find.text('Use Cases / Sagas'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('design-archimate-dual-approach-card')),
           findsOneWidget,

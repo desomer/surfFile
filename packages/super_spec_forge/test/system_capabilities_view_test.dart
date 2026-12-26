@@ -571,7 +571,7 @@ void main() {
       );
       expect(
         backBtnFromContextMap.tooltip,
-        'Retour à Urbanisme & Cartographie SI (Applicatifs)',
+        'Retour à Urbanisation & Context Map (Applicatifs)',
       );
 
       // Changer d'applicatif via le fil d'Ariane conserve le parent Context Map.
@@ -1059,6 +1059,333 @@ void main() {
       await tester.pumpAndSettle();
       expect(jumpedUseCase?.domainId, 'dom_orders');
       expect(jumpedUseCase?.useCaseId, 'uc_1');
+    },
+  );
+
+  testWidgets(
+    'Compatibilité Prisme d’affichage : Light/Normal/Expert, bascule Expert locale, mode Lecteur et Chat AI',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final rule = BusinessRuleSpec(
+        id: 'rg_1',
+        code: 'RG-001',
+        title: 'Contrôle solde carte',
+      );
+      final specProject = SpecForgeProject.fromIdea(
+        id: 'proj_cards',
+        name: 'Projet Cartes',
+        idea: 'Cartes',
+      ).copyWith(businessRules: [rule]);
+
+      final domainStore = _MemoryDomainStore(
+        DomainCatalog(
+          domains: const [
+            FunctionalDomain(
+              id: 'dom_oms',
+              domainCode: 'oms',
+              name: 'OMS',
+            ),
+          ],
+          microservices: [
+            Microservice(
+              id: 'svc_cards',
+              domainId: 'dom_oms',
+              serviceCode: 'gift-card-operations-api',
+              name: 'Gift Card Operations API',
+              kind: DomainSystemKind.microservice,
+              capabilities: [
+                SystemCapability(
+                  id: 'cap_ecarte',
+                  code: 'emission-ecartes',
+                  name: 'Émission e-cartes',
+                  description: 'Création idempotente des e-cartes.',
+                  strategicType: CapabilityStrategicType.supporting,
+                  maturity: CapabilityMaturity.existing,
+                  owner: 'Squad OMS',
+                  linkedSystemIds: const ['svc_app_oms'],
+                  subCapabilities: [
+                    SystemSubCapability(
+                      id: 'sub_create',
+                      code: 'creation-ecarte',
+                      name: 'Création e-carte',
+                      description: 'Crée une e-carte idempotente.',
+                      strategicType: CapabilityStrategicType.supporting,
+                      maturity: CapabilityMaturity.existing,
+                      owner: 'Squad OMS',
+                      linkedSystemIds: const ['svc_app_oms'],
+                      linkedBusinessRuleIds: const ['rg_1'],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const Microservice(
+              id: 'svc_app_oms',
+              domainId: 'dom_oms',
+              serviceCode: 'app-oms',
+              name: 'App OMS',
+              kind: DomainSystemKind.microservice,
+            ),
+          ],
+        ),
+      );
+
+      final controller = SpecForgeController(
+        store: _MemoryProjectStoreWithProjects([specProject]),
+        domainCatalogStore: domainStore,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictionaryStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        adrCatalogStore: _MemoryAdrStore(),
+        aiService: _FakeCapabilitiesAiService(),
+      );
+      await controller.initialize();
+      await controller.openProject('proj_cards');
+      addTearDown(controller.dispose);
+
+      final prismController = SpecForgePrismController(persist: false);
+      addTearDown(prismController.dispose);
+
+      CapabilityBusinessRuleJumpTarget? jumpedRule;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SpecForgePrismScope(
+            controller: prismController,
+            child: Scaffold(
+              body: SystemCapabilitiesView(
+                controller: controller,
+                domain: controller.domainCatalog.domains.single,
+                service: controller.domainCatalog.microservices.first,
+                onJumpToBusinessRule: (t) => jumpedRule = t,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Par défaut (Normal + Éditeur + Chat AI actif)
+      expect(
+        find.byKey(const ValueKey('system-capabilities-header-service-code')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capabilities-header-service-id')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capabilities-filter-chips')),
+        findsOneWidget,
+      );
+      expect(find.text('emission-ecartes'), findsOneWidget);
+      expect(find.text('creation-ecarte'), findsOneWidget);
+      expect(find.text('Squad OMS'), findsNWidgets(2));
+      expect(find.text('App OMS (Service)'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('system-subcapability-links-sub_create-rg')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('system-subcapability-links-sub_create-uc')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capabilities-chat-context-btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capabilities-chat-scope-subtitle')),
+        findsOneWidget,
+      );
+
+      // 2. Passage en niveau Light : masque codes techniques, filtres secondaires,
+      // badges DDD/maturité/owner/systèmes liés, compteurs 0 et bouton Context du chat.
+      prismController.setInfoLevel(SpecForgeInfoLevel.light);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('system-capabilities-header-service-code')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capabilities-filter-chips')),
+        findsNothing,
+      );
+      expect(find.text('emission-ecartes'), findsNothing);
+      expect(find.text('creation-ecarte'), findsNothing);
+      expect(find.text('Squad OMS'), findsNothing);
+      expect(find.text('App OMS (Service)'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('system-capabilities-chat-context-btn')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capabilities-chat-scope-subtitle')),
+        findsNothing,
+      );
+      // Les compteurs non vides (1 RG) restent visibles, mais 0 UC est masqué.
+      expect(
+        find.byKey(const ValueKey('system-subcapability-links-sub_create-rg')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('system-subcapability-links-sub_create-uc')),
+        findsNothing,
+      );
+
+      // 3. Bascule locale Expert sur la carte depuis Light : révèle les métadonnées
+      // expertes et codes uniquement sur cette carte (L1 + L2).
+      await tester.tap(
+        find.byKey(const ValueKey('prism-card-expert-syscap-cap_ecarte')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('system-capability-expert-meta-cap_ecarte')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('system-subcapability-expert-meta-sub_create'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('emission-ecartes'), findsOneWidget);
+      expect(find.text('App OMS (app-oms)'), findsNWidgets(2));
+      // L'en-tête global reste Light.
+      expect(
+        find.byKey(const ValueKey('system-capabilities-header-service-code')),
+        findsNothing,
+      );
+
+      // Désactive la bascule locale puis passe en niveau Expert global.
+      await tester.tap(
+        find.byKey(const ValueKey('prism-card-expert-syscap-cap_ecarte')),
+      );
+      await tester.pumpAndSettle();
+      prismController.setInfoLevel(SpecForgeInfoLevel.expert);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('system-capabilities-header-service-id')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capability-expert-meta-cap_ecarte')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('system-subcapability-expert-meta-sub_create'),
+        ),
+        findsOneWidget,
+      );
+
+      // 4. Passage en mode Lecteur : masque toutes les actions d'édition / IA
+      // dans la page et dans le chat, et ouvre le dialogue des liens en lecture seule.
+      prismController.setInfoLevel(SpecForgeInfoLevel.normal);
+      prismController.setInteractionMode(SpecForgeInteractionMode.reader);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('system-capabilities-add-btn')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capabilities-ai-propose-btn')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capability-active-cap_ecarte')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capability-edit-cap_ecarte')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capability-delete-cap_ecarte')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capability-add-sub-cap_ecarte')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capability-ai-sub-cap_ecarte')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-subcapability-active-sub_create')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-subcapability-edit-sub_create')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-subcapability-delete-sub_create')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capabilities-chat-quick-0')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capabilities-chat-readonly-banner')),
+        findsOneWidget,
+      );
+
+      // Clic sur le compteur 1 RG en mode Lecteur : dialogue consultatif sans édition,
+      // mais le saut vers la RG reste actif.
+      await tester.tap(
+        find.byKey(const ValueKey('system-subcapability-links-sub_create-rg')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('capability-links-dialog')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('capability-links-rg-check-rg_1')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('capability-links-save-btn')),
+        findsNothing,
+      );
+      expect(find.text('Fermer'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('capability-links-rg-jump-rg_1')),
+      );
+      await tester.pumpAndSettle();
+      expect(jumpedRule?.ruleId, 'rg_1');
+
+      // 5. Désactivation du Chat AI : masque le volet chat et la poignée sans perdre l'état.
+      final chatFinder = find.byType(SystemCapabilitiesChatPane);
+      expect(chatFinder, findsOneWidget);
+      final chatState = tester.state(chatFinder);
+
+      prismController.setShowAiChat(false);
+      await tester.pumpAndSettle();
+
+      expect(chatFinder, findsNothing);
+      expect(
+        find.byKey(const ValueKey('system-capabilities-split-handle')),
+        findsNothing,
+      );
+
+      prismController.setShowAiChat(true);
+      await tester.pumpAndSettle();
+
+      expect(chatFinder, findsOneWidget);
+      expect(tester.state(chatFinder), same(chatState));
     },
   );
 }

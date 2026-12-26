@@ -128,6 +128,21 @@ abstract final class ContextMapCoherenceAnalyzer {
     final bcLinkedCapIds = <String>{
       for (final bc in catalog.boundedContexts) ...bc.capabilityIds,
     };
+    final sysCapById = <String, ({Microservice service, SystemCapability cap})>{
+      for (final svc in catalog.microservices)
+        for (final sc in svc.capabilities) sc.id: (service: svc, cap: sc),
+    };
+    final activeParentCapIds = <String>{
+      for (final cap in catalog.enterpriseCapabilities)
+        if (cap.isActive &&
+            cap.parentCapabilityId != null &&
+            cap.parentCapabilityId!.trim().isNotEmpty)
+          cap.parentCapabilityId!.trim(),
+    };
+    final linkedSysCapIdsAcrossEnterprise = <String>{
+      for (final cap in catalog.enterpriseCapabilities)
+        if (cap.isActive) ...cap.linkedSystemCapabilityIds,
+    };
 
     // 1. Business Capabilities (Capability Map)
     for (final cap in catalog.enterpriseCapabilities) {
@@ -176,6 +191,22 @@ abstract final class ContextMapCoherenceAnalyzer {
           );
         }
       }
+      for (final sysCapId in cap.linkedSystemCapabilityIds) {
+        if (!sysCapById.containsKey(sysCapId)) {
+          issues.add(
+            ContextMapCoherenceIssue(
+              code: 'capability_missing_system_capability',
+              severity: ContextMapIssueSeverity.error,
+              scope: ContextMapIssueScope.capabilityMap,
+              targetId: cap.id,
+              message:
+                  'Business Capability « ${cap.name} » (${cap.code}) : fonction applicative liée « $sysCapId » introuvable.',
+              suggestion:
+                  'Retirer cette référence cassée ou associer une fonction applicative existante (ArchiMate Realization).',
+            ),
+          );
+        }
+      }
       final hasBcLink =
           cap.linkedBoundedContextIds.any(bcById.containsKey) ||
           bcLinkedCapIds.contains(cap.id);
@@ -204,6 +235,123 @@ abstract final class ContextMapCoherenceAnalyzer {
                 'Business Capability « ${cap.name} » (${cap.code}) n’a pas d’équipe propriétaire (`ownerTeam`).',
           ),
         );
+      }
+
+      // Applicatifs actifs réalisant cette Business Capability (via BC ou Realization directe)
+      final realizingServices = <String, Microservice>{};
+      final linkedBcIds = <String>{
+        ...cap.linkedBoundedContextIds,
+        for (final bc in catalog.boundedContexts)
+          if (bc.isActive && bc.capabilityIds.contains(cap.id)) bc.id,
+      };
+      for (final bcId in linkedBcIds) {
+        final bc = bcById[bcId];
+        if (bc == null || !bc.isActive) continue;
+        for (final svcId in bc.systemIds) {
+          final svc = serviceById[svcId];
+          if (svc != null && svc.isActive) {
+            realizingServices[svc.id] = svc;
+          }
+        }
+      }
+      for (final sysCapId in cap.linkedSystemCapabilityIds) {
+        final match = sysCapById[sysCapId];
+        if (match != null && match.service.isActive) {
+          realizingServices[match.service.id] = match.service;
+        }
+      }
+
+      if (realizingServices.isNotEmpty) {
+        final servicesList = realizingServices.values.toList();
+        if (cap.strategicType == CapabilityStrategicType.core &&
+            servicesList.every((s) => s.kind.isOffTheShelf)) {
+          issues.add(
+            ContextMapCoherenceIssue(
+              code: 'core_capability_only_external',
+              severity: ContextMapIssueSeverity.warning,
+              scope: ContextMapIssueScope.capabilityMap,
+              targetId: cap.id,
+              message:
+                  'Business Capability Core « ${cap.name} » (${cap.code}) réalisée uniquement par des solutions externes / sur étagère (${servicesList.map((s) => s.name).join(', ')}).',
+              suggestion:
+                  'Vérifier la classification stratégique (Core vs Generic/Supporting) ou sécuriser la différenciation interne.',
+            ),
+          );
+        }
+        if (cap.strategicType == CapabilityStrategicType.generic) {
+          final customBackends = servicesList
+              .where(
+                (s) =>
+                    s.kind == DomainSystemKind.microservice ||
+                    s.kind == DomainSystemKind.monolith ||
+                    s.kind == DomainSystemKind.worker,
+              )
+              .toList();
+          if (customBackends.isNotEmpty) {
+            issues.add(
+              ContextMapCoherenceIssue(
+                code: 'generic_capability_custom_build',
+                severity: ContextMapIssueSeverity.info,
+                scope: ContextMapIssueScope.capabilityMap,
+                targetId: cap.id,
+                message:
+                    'Business Capability Generic « ${cap.name} » (${cap.code}) portée par du spécifique interne (${customBackends.map((s) => s.name).join(', ')}).',
+                suggestion:
+                    'Évaluer une stratégie Buy over Build (progiciel / outil open-source / SaaS) pour libérer la capacité sur le Core.',
+              ),
+            );
+          }
+        }
+
+        // Redondance applicative sur une capability feuille (sans sous-capability active)
+        final isLeafCap = !activeParentCapIds.contains(cap.id);
+        if (isLeafCap) {
+          final internalByKind = <DomainSystemKind, List<Microservice>>{};
+          for (final svc in servicesList) {
+            if (svc.kind.isOffTheShelf) continue;
+            (internalByKind[svc.kind] ??= <Microservice>[]).add(svc);
+          }
+          for (final entry in internalByKind.entries) {
+            if (entry.value.length >= 2) {
+              issues.add(
+                ContextMapCoherenceIssue(
+                  code: 'capability_application_overlap',
+                  severity: ContextMapIssueSeverity.warning,
+                  scope: ContextMapIssueScope.capabilityMap,
+                  targetId: cap.id,
+                  message:
+                      'Doublon potentiel sur « ${cap.name} » (${cap.code}) : ${entry.value.length} applicatifs de type ${entry.key.shortLabel} (${entry.value.map((s) => s.name).join(', ')}).',
+                  suggestion:
+                      'Découper la capability en sous-capabilities L2, clarifier la frontière de responsabilité ou rationaliser les applicatifs.',
+                ),
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // Fonctions applicatives actives non reliées à une Business Capability (si Capability Map peuplée)
+    if (catalog.enterpriseCapabilities.any((c) => c.isActive)) {
+      for (final svc in catalog.microservices) {
+        if (!svc.isActive || svc.kind.isExternal) continue;
+        for (final sc in svc.capabilities) {
+          if (!sc.isActive) continue;
+          if (!linkedSysCapIdsAcrossEnterprise.contains(sc.id)) {
+            issues.add(
+              ContextMapCoherenceIssue(
+                code: 'system_capability_unlinked_to_business',
+                severity: ContextMapIssueSeverity.info,
+                scope: ContextMapIssueScope.capabilityMap,
+                targetId: svc.id,
+                message:
+                    'Fonction applicative « ${sc.name} » (${svc.name}) non reliée à une Business Capability.',
+                suggestion:
+                    'Associer cette fonction applicative à la Business Capability qu’elle réalise (ArchiMate Realization).',
+              ),
+            );
+          }
+        }
       }
     }
 

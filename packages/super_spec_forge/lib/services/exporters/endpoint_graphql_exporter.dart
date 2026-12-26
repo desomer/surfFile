@@ -467,8 +467,8 @@ abstract final class EndpointGraphQlExporter {
       for (final entry in group.children) {
         if (DomainContracts.technicalNameOf(entry) == typeName ||
             entry.name == typeName) {
-          final obj = contracts.objectFor(entry);
-          return [for (final attr in obj.attributes) attr.name];
+          final effectiveAttrs = contracts.effectiveAttributesOf(entry);
+          return [for (final attr in effectiveAttrs) attr.name];
         }
       }
     }
@@ -782,14 +782,15 @@ class _SdlCollector {
       final keyword = isInput ? 'input' : 'type';
       if (matchedEntry != null && contracts != null) {
         final obj = contracts.objectFor(matchedEntry);
+        final effectiveAttrs = contracts.effectiveAttributesOf(matchedEntry);
         if (obj.description.trim().isNotEmpty) {
           EndpointGraphQlExporter._writeDocString(buf, obj.description);
         }
         buf.writeln('$keyword $targetName {');
-        if (obj.attributes.isEmpty) {
+        if (effectiveAttrs.isEmpty) {
           buf.writeln('  _empty: Boolean');
         } else {
-          for (final attr in obj.attributes) {
+          for (final attr in effectiveAttrs) {
             if (attr.description.trim().isNotEmpty) {
               EndpointGraphQlExporter._writeDocString(
                 buf,

@@ -480,6 +480,8 @@ class ReverseDesignBackendBundle {
     UseCaseOrchestrationSpec? orchestration,
     Map<String, ReverseDesignArtifactProvenance> useCaseProvenanceById =
         const <String, ReverseDesignArtifactProvenance>{},
+    Map<String, List<String>> useCaseApplicationFunctionCodesById =
+        const <String, List<String>>{},
     Map<String, ReverseDesignArtifactProvenance> sagaProvenanceById =
         const <String, ReverseDesignArtifactProvenance>{},
     List<ReverseDesignBackendInboundEndpointEntry> inboundEndpoints =
@@ -503,6 +505,11 @@ class ReverseDesignBackendBundle {
            Map<String, ReverseDesignArtifactProvenance>.unmodifiable(
              useCaseProvenanceById,
            ),
+       useCaseApplicationFunctionCodesById =
+           Map<String, List<String>>.unmodifiable({
+             for (final entry in useCaseApplicationFunctionCodesById.entries)
+               entry.key: List<String>.unmodifiable(entry.value),
+           }),
        sagaProvenanceById =
            Map<String, ReverseDesignArtifactProvenance>.unmodifiable(
              sagaProvenanceById,
@@ -540,6 +547,10 @@ class ReverseDesignBackendBundle {
 
   /// Provenance (`assessment` + `evidenceRefs`) indexée par `ApplicationUseCaseSpec.id`.
   final Map<String, ReverseDesignArtifactProvenance> useCaseProvenanceById;
+
+  /// Codes de fonctions/sous-fonctions applicatives (`applicationFunctionCodes`)
+  /// déclarés par chaque Use Case, indexés par `ApplicationUseCaseSpec.id`.
+  final Map<String, List<String>> useCaseApplicationFunctionCodesById;
 
   /// Provenance (`assessment` + `evidenceRefs`) indexée par `OrchestrationSagaSpec.id`.
   final Map<String, ReverseDesignArtifactProvenance> sagaProvenanceById;

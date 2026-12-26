@@ -662,17 +662,24 @@ mixin _SpecForgeAiInspectionMixin
     );
   }
 
-  /// Inspecte le contexte IA complet du chat « Systèmes & Services » d'un domaine.
-  SpecAiContextInspection? inspectSystemsServicesAiContext(String domainId) {
-    final domain = _domainCatalog.domains
-        .where((d) => d.id == domainId)
-        .firstOrNull;
-    if (domain == null) return null;
+  /// Inspecte le contexte IA complet du chat « Systèmes & Services » d'un
+  /// domaine (ou du mode « Tous les domaines » pour
+  /// [SystemsServicesAiAgent.allDomainsScopeId]).
+  SpecAiContextInspection? inspectSystemsServicesAiContext(
+    String domainId, {
+    List<String> focusedServiceIds = const <String>[],
+  }) {
+    final isAllDomains = domainId == SystemsServicesAiAgent.allDomainsScopeId;
+    final FunctionalDomain? domain = isAllDomains
+        ? null
+        : _domainCatalog.domains.where((d) => d.id == domainId).firstOrNull;
+    if (!isAllDomains && domain == null) return null;
     final prompt = SystemsServicesAiAgent.buildTurnPrompt(
       domain: domain,
       catalog: _domainCatalog,
-      activeFilterKind: systemsServicesActiveFilter(domainId),
-      history: domain.systemsServicesChat,
+      activeFilterKinds: systemsServicesActiveFilters(domainId),
+      focusedServiceIds: focusedServiceIds,
+      history: systemsServicesChat(domainId),
       userInput: _previewPlaceholderUserInput,
       questioningLevel: _questioningLevel,
       afterAskUserReply: false,
@@ -691,7 +698,8 @@ mixin _SpecForgeAiInspectionMixin
     );
     return _buildInspection(
       scopeKey: _systemsServicesContextKey(domainId),
-      title: 'Architecte Urbaniste · ${domain.name}',
+      title:
+          'Architecte Urbaniste · ${domain?.name ?? 'Tous les domaines'}',
       systemInstruction: SystemsServicesAiAgent.systemInstruction,
       staticGuide: SystemsServicesAiAgent.staticGuide,
       prompt: prompt,

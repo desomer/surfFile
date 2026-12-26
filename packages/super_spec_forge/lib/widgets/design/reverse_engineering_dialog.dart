@@ -19,6 +19,8 @@ import 'package:super_container_layout/super_container_layout.dart'
         VibeChatAttachment;
 
 import '../../ai/reverse_engineering_prompt.dart';
+import '../../models/company_glossary.dart';
+import '../../models/domain_catalog.dart';
 import '../../models/reverse_spec_bundle.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/reverse_spec_bundle_loader.dart';
@@ -26,6 +28,138 @@ import '../../services/reverse_spec_design_importer.dart';
 import '../../services/reverse_spec_project_importer.dart';
 import '../../services/spec_forge_controller.dart';
 import 'reverse_engineering_import_steps.dart';
+
+/// Contexte existant (référentiel SI, projet Spec actif et glossaire fusionné)
+/// injecté dans le prompt Reverse Spec afin d'éviter doublons et renommages
+/// lors d'un audit incrémental ou multi-dépôts.
+typedef ReverseEngineeringPromptContext = ({
+  List<String> existingDomains,
+  List<String> existingCapabilities,
+  List<String> existingBoundedContexts,
+  List<String> existingSystems,
+  List<String> existingInitiatives,
+  List<String> existingFeatures,
+  List<String> existingBusinessRules,
+  List<String> companyGlossaryTerms,
+});
+
+/// Collecte les listes complètes (sans troncature) du référentiel SI, du projet
+/// Spec actif (initiatives, features, règles RG avec code) et du glossaire
+/// fusionné (glossaire d'entreprise + lexique du projet actif) à transmettre à
+/// [buildReverseEngineeringPrompt].
+ReverseEngineeringPromptContext collectReverseEngineeringPromptContext({
+  required DomainCatalog catalog,
+  required CompanyGlossary companyGlossary,
+  SpecForgeProject? specProject,
+}) {
+  final existingDomains = <String>[
+    for (final d in catalog.domains) '${d.domainCode} (${d.name})',
+  ];
+  final existingCapabilities = <String>[
+    for (final cap in catalog.enterpriseCapabilities)
+      '${cap.code} (${cap.name}, ${cap.strategicType.name})',
+  ];
+  final existingBoundedContexts = <String>[
+    for (final bc in catalog.boundedContexts) '${bc.code} (${bc.name})',
+  ];
+  final existingSystems = <String>[
+    for (final svc in catalog.microservices)
+      '${svc.serviceCode} | ${svc.name} | ${svc.kind.name}'
+          '${svc.vendor.trim().isNotEmpty ? ' | vendor:${svc.vendor.trim()}' : ''}',
+  ];
+
+  final existingInitiatives = <String>[];
+  final existingFeatures = <String>[];
+  final existingBusinessRules = <String>[];
+
+  if (specProject != null) {
+    final titlesByRuleCode = <String, Set<String>>{};
+    for (final feat in specProject.allFeatures) {
+      for (final rule in feat.businessRules) {
+        final codeKey = rule.code.trim().toLowerCase();
+        if (codeKey.isEmpty) continue;
+        titlesByRuleCode
+            .putIfAbsent(codeKey, () => <String>{})
+            .add(rule.title.trim().toLowerCase());
+      }
+    }
+
+    final seenRules = <String>{};
+    for (final init in specProject.initiatives) {
+      final initCode = init.code.trim();
+      final initLabel = initCode.isNotEmpty
+          ? '$initCode : ${init.name.trim()}'
+          : init.name.trim();
+      if (initLabel.isNotEmpty) {
+        existingInitiatives.add(initLabel);
+      }
+      for (final feat in init.features) {
+        final featCode = feat.code.trim();
+        final featTag = featCode.isNotEmpty ? featCode : feat.name.trim();
+        final featLabel = featCode.isNotEmpty
+            ? '$featCode : ${feat.name.trim()}'
+            : feat.name.trim();
+        if (featLabel.isNotEmpty) {
+          existingFeatures.add(
+            initCode.isNotEmpty ? '$featLabel ($initCode)' : featLabel,
+          );
+        }
+        for (final rule in feat.businessRules) {
+          final codeKey = rule.code.trim().toLowerCase();
+          if (codeKey.isEmpty) continue;
+          final titleKey = rule.title.trim().toLowerCase();
+          final hasCodeCollision = (titlesByRuleCode[codeKey]?.length ?? 0) > 1;
+          final dedupKey = hasCodeCollision
+              ? '$codeKey|$titleKey|${featTag.toLowerCase()}'
+              : '$codeKey|$titleKey';
+          if (!seenRules.add(dedupKey)) continue;
+          if (hasCodeCollision && featTag.isNotEmpty) {
+            existingBusinessRules.add('[$featTag] ${rule.code} : ${rule.title}');
+          } else {
+            existingBusinessRules.add('${rule.code} : ${rule.title}');
+          }
+        }
+      }
+    }
+  }
+
+  final seenGlossaryTerms = <String>{};
+  final companyGlossaryTerms = <String>[];
+  for (final term in companyGlossary.terms) {
+    final key = term.term.trim().toLowerCase();
+    if (key.isEmpty || !seenGlossaryTerms.add(key)) continue;
+    companyGlossaryTerms.add(
+      term.definition.trim().isNotEmpty
+          ? '${term.term.trim()} — ${term.definition.trim()}'
+          : term.term.trim(),
+    );
+  }
+  if (specProject != null) {
+    for (final term in specProject.lexicon.terms) {
+      final key = term.term.trim().toLowerCase();
+      if (key.isEmpty || !seenGlossaryTerms.add(key)) continue;
+      final codeSuffix = term.codeTerm.trim().isNotEmpty
+          ? ' (${term.codeTerm.trim()})'
+          : '';
+      companyGlossaryTerms.add(
+        term.definition.trim().isNotEmpty
+            ? '${term.term.trim()}$codeSuffix — ${term.definition.trim()}'
+            : '${term.term.trim()}$codeSuffix',
+      );
+    }
+  }
+
+  return (
+    existingDomains: List<String>.unmodifiable(existingDomains),
+    existingCapabilities: List<String>.unmodifiable(existingCapabilities),
+    existingBoundedContexts: List<String>.unmodifiable(existingBoundedContexts),
+    existingSystems: List<String>.unmodifiable(existingSystems),
+    existingInitiatives: List<String>.unmodifiable(existingInitiatives),
+    existingFeatures: List<String>.unmodifiable(existingFeatures),
+    existingBusinessRules: List<String>.unmodifiable(existingBusinessRules),
+    companyGlossaryTerms: List<String>.unmodifiable(companyGlossaryTerms),
+  );
+}
 
 const String _reverseEngineeringTitle =
     'Reverse engineering · Préparer un audit';
@@ -300,7 +434,8 @@ class _ReverseEngineeringWizardHostState
   );
   final _includedPaths = TextEditingController();
   final _excludedPaths = TextEditingController(
-    text: '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool',
+    text:
+        '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool\nreverse-design-backend',
   );
   final _instructions = TextEditingController();
   bool _includeExistingCatalogContext = true;
@@ -377,60 +512,42 @@ class _ReverseEngineeringWizardHostState
     final c = widget.controller;
     if (c == null) return false;
     final catalog = c.domainCatalog;
+    final project = c.project;
     return catalog.domains.isNotEmpty ||
         catalog.enterpriseCapabilities.isNotEmpty ||
         catalog.boundedContexts.isNotEmpty ||
         catalog.microservices.isNotEmpty ||
-        c.companyGlossary.terms.isNotEmpty;
+        c.companyGlossary.terms.isNotEmpty ||
+        (project != null &&
+            (project.initiatives.isNotEmpty ||
+                project.lexicon.terms.isNotEmpty ||
+                project.allFeatures.any((f) => f.businessRules.isNotEmpty)));
   }
 
   String get _prompt {
     final c = widget.controller;
     final inject = _includeExistingCatalogContext && c != null;
-    final catalog = c?.domainCatalog;
-    final existingDomains = inject && catalog != null
-        ? [
-            for (final d in catalog.domains.take(40))
-              '${d.domainCode} (${d.name})',
-          ]
-        : const <String>[];
-    final existingCapabilities = inject && catalog != null
-        ? [
-            for (final cap in catalog.enterpriseCapabilities.take(50))
-              '${cap.code} (${cap.name}, ${cap.strategicType.name})',
-          ]
-        : const <String>[];
-    final existingBoundedContexts = inject && catalog != null
-        ? [
-            for (final bc in catalog.boundedContexts.take(50))
-              '${bc.code} (${bc.name})',
-          ]
-        : const <String>[];
-    final existingSystems = inject && catalog != null
-        ? [
-            for (final svc in catalog.microservices.take(60))
-              '${svc.serviceCode} | ${svc.name} | ${svc.kind.name}'
-                  '${svc.vendor.trim().isNotEmpty ? ' | vendor:${svc.vendor.trim()}' : ''}',
-          ]
-        : const <String>[];
-    final glossaryTerms = inject
-        ? [
-            for (final term in c.companyGlossary.terms.take(60))
-              term.definition.trim().isNotEmpty
-                  ? '${term.term} — ${term.definition.trim()}'
-                  : term.term,
-          ]
-        : const <String>[];
+    final ctx = inject
+        ? collectReverseEngineeringPromptContext(
+            catalog: c.domainCatalog,
+            companyGlossary: c.companyGlossary,
+            specProject: c.project,
+          )
+        : null;
     return buildReverseEngineeringPrompt(
       outputDirectory: _outputDirectory.text,
       includedPaths: _includedPaths.text,
       excludedPaths: _excludedPaths.text,
       instructions: _instructions.text,
-      existingDomains: existingDomains,
-      existingCapabilities: existingCapabilities,
-      existingBoundedContexts: existingBoundedContexts,
-      existingSystems: existingSystems,
-      companyGlossaryTerms: glossaryTerms,
+      existingDomains: ctx?.existingDomains ?? const <String>[],
+      existingCapabilities: ctx?.existingCapabilities ?? const <String>[],
+      existingBoundedContexts:
+          ctx?.existingBoundedContexts ?? const <String>[],
+      existingSystems: ctx?.existingSystems ?? const <String>[],
+      existingInitiatives: ctx?.existingInitiatives ?? const <String>[],
+      existingFeatures: ctx?.existingFeatures ?? const <String>[],
+      existingBusinessRules: ctx?.existingBusinessRules ?? const <String>[],
+      companyGlossaryTerms: ctx?.companyGlossaryTerms ?? const <String>[],
     );
   }
 
@@ -1008,10 +1125,10 @@ class _ReverseEngineeringWizardHostState
               key: const ValueKey('reverse-engineering-include-si-context'),
               contentPadding: EdgeInsets.zero,
               title: const Text(
-                'Injecter le référentiel SI & le glossaire existants',
+                'Injecter le référentiel SI, le projet actif & le glossaire existants',
               ),
               subtitle: const Text(
-                'Réutilise les domaines, Business Capabilities, Bounded Contexts, applicatifs et termes canoniques déjà présents (recommandé en multi-dépôts).',
+                'Réutilise les domaines, Capabilities, Bounded Contexts, applicatifs, initiatives, features, codes RG et termes canoniques déjà présents (recommandé en multi-dépôts ou ré-audit).',
               ),
               value: _includeExistingCatalogContext,
               onChanged: (v) =>

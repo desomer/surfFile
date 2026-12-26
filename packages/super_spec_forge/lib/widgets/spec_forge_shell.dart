@@ -412,6 +412,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   String? _initialRunTaskId;
   String? _initialModelsDomainId;
   String? _initialAdrId;
+  String? _initialPlanBoundedContextId;
   String? _initialServiceId;
   String? _initialReverseDesignIncludedPaths;
   String? _initialReverseDesignReverseSpecDir;
@@ -651,7 +652,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     ContextMapWizardStage? contextMapStage,
   }) {
     if (designLinkId == 'context_map' && contextMapStage != null) {
-      return 'Retour à Urbanisme & Cartographie SI (${contextMapStage.shortLabel})';
+      return 'Retour à Urbanisation & Context Map (${contextMapStage.shortLabel})';
     }
     final label = DesignLinksView.defaultSections
         .expand((section) => section.items)
@@ -710,6 +711,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _activeDesignLinkId = entry.designLinkId;
       _initialModelsDomainId = entry.domainId;
       _initialAdrId = entry.adrId;
+      _initialPlanBoundedContextId = null;
       _initialServiceId = entry.serviceId;
       _initialDesignSearchQuery = null;
       _initialDesignProtocolFilter = null;
@@ -727,6 +729,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     String? initialDomainId,
     String? initialAdrId,
     String? initialServiceId,
+    String? initialBoundedContextId,
     String? initialSearchQuery,
     String? initialProtocolFilter,
     ContextMapWizardStage? initialContextMapStage,
@@ -740,6 +743,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _activeDesignLinkId = id;
     _initialModelsDomainId = initialDomainId;
     _initialAdrId = initialAdrId;
+    _initialPlanBoundedContextId = initialBoundedContextId;
     _initialServiceId = initialServiceId;
     _initialDesignSearchQuery = initialSearchQuery;
     _initialDesignProtocolFilter = initialProtocolFilter;
@@ -1486,6 +1490,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           );
         }
 
+        final undoRedoBinding = _resolveAppBarUndoRedo(project, prism);
+
         return SpecAiServiceScope(
           aiService: widget.controller.aiService,
           child: SpecForgePrismScope(
@@ -1679,24 +1685,28 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               _AiSettingsAppBarButton(
                 controller: widget.controller,
               ),
-              if (project != null && prism.canEdit) ...[
+              if (undoRedoBinding != null) ...[
                 const VerticalDivider(width: 12, indent: 10, endIndent: 10),
                 IconButton(
-                  tooltip: 'Annuler (Undo)',
+                  key: const ValueKey('spec-appbar-undo-btn'),
+                  tooltip: undoRedoBinding.undoTooltip,
                   visualDensity: VisualDensity.compact,
                   iconSize: 20,
                   icon: const Icon(Icons.undo_rounded),
-                  onPressed: widget.controller.canUndo
-                      ? widget.controller.undo
+                  onPressed:
+                      undoRedoBinding.canUndo && !widget.controller.isSending
+                      ? undoRedoBinding.onUndo
                       : null,
                 ),
                 IconButton(
-                  tooltip: 'Rétablir (Redo)',
+                  key: const ValueKey('spec-appbar-redo-btn'),
+                  tooltip: undoRedoBinding.redoTooltip,
                   visualDensity: VisualDensity.compact,
                   iconSize: 20,
                   icon: const Icon(Icons.redo_rounded),
-                  onPressed: widget.controller.canRedo
-                      ? widget.controller.redo
+                  onPressed:
+                      undoRedoBinding.canRedo && !widget.controller.isSending
+                      ? undoRedoBinding.onRedo
                       : null,
                 ),
               ],
@@ -1917,6 +1927,100 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         );
       },
     );
+  }
+
+  ({
+    bool canUndo,
+    bool canRedo,
+    VoidCallback onUndo,
+    VoidCallback onRedo,
+    String undoTooltip,
+    String redoTooltip,
+  })?
+  _resolveAppBarUndoRedo(SpecForgeProject? project, SpecForgePrism prism) {
+    if (_showLandingPage || !prism.canEdit) return null;
+    final ctrl = widget.controller;
+    switch (_selectedRailIndex) {
+      case _railDesign:
+        if (_activeDesignLinkId == 'modeling_dictionary' ||
+            _activeDesignLinkId == 'architecture_decisions') {
+          return null;
+        }
+        if (_activeDesignLinkId == 'glossary_governance') {
+          return (
+            canUndo: ctrl.canUndoGlossaryGovernance,
+            canRedo: ctrl.canRedoGlossaryGovernance,
+            onUndo: ctrl.undoGlossaryGovernance,
+            onRedo: ctrl.redoGlossaryGovernance,
+            undoTooltip: 'Annuler — Gouvernance glossaire (Undo)',
+            redoTooltip: 'Rétablir — Gouvernance glossaire (Redo)',
+          );
+        }
+        return (
+          canUndo: ctrl.canUndoDomainCatalog,
+          canRedo: ctrl.canRedoDomainCatalog,
+          onUndo: ctrl.undoDomainCatalog,
+          onRedo: ctrl.redoDomainCatalog,
+          undoTooltip: 'Annuler — Urbanisme & Design (Undo)',
+          redoTooltip: 'Rétablir — Urbanisme & Design (Redo)',
+        );
+      case _railBuild:
+        if (_activeBuildLinkId == 'tech_stacks' ||
+            _activeBuildLinkId == 'agentic_prompts' ||
+            _activeBuildLinkId == 'front_nocode') {
+          return (
+            canUndo: ctrl.canUndoDomainCatalog,
+            canRedo: ctrl.canRedoDomainCatalog,
+            onUndo: ctrl.undoDomainCatalog,
+            onRedo: ctrl.redoDomainCatalog,
+            undoTooltip: 'Annuler — Urbanisme & Design (Undo)',
+            redoTooltip: 'Rétablir — Urbanisme & Design (Redo)',
+          );
+        }
+        return null;
+      case _railSpec:
+        if (_activeSpecLinkId == 'company_glossary') {
+          return (
+            canUndo: ctrl.canUndoGlossary,
+            canRedo: ctrl.canRedoGlossary,
+            onUndo: ctrl.undoCompanyGlossary,
+            onRedo: ctrl.redoCompanyGlossary,
+            undoTooltip: 'Annuler — Glossaire (Undo)',
+            redoTooltip: 'Rétablir — Glossaire (Redo)',
+          );
+        }
+        if (_activeSpecLinkId == 'enterprise_rates') {
+          return (
+            canUndo: ctrl.canUndoEnterpriseRateCard,
+            canRedo: ctrl.canRedoEnterpriseRateCard,
+            onUndo: ctrl.undoEnterpriseRateCard,
+            onRedo: ctrl.redoEnterpriseRateCard,
+            undoTooltip: 'Annuler — Grille tarifaire (Undo)',
+            redoTooltip: 'Rétablir — Grille tarifaire (Redo)',
+          );
+        }
+        if (project == null) return null;
+        return (
+          canUndo: ctrl.canUndo,
+          canRedo: ctrl.canRedo,
+          onUndo: ctrl.undo,
+          onRedo: ctrl.redo,
+          undoTooltip: 'Annuler (Undo)',
+          redoTooltip: 'Rétablir (Redo)',
+        );
+      case _railTest:
+        if (project == null) return null;
+        return (
+          canUndo: ctrl.canUndo,
+          canRedo: ctrl.canRedo,
+          onUndo: ctrl.undo,
+          onRedo: ctrl.redo,
+          undoTooltip: 'Annuler (Undo)',
+          redoTooltip: 'Rétablir (Redo)',
+        );
+      default:
+        return null;
+    }
   }
 
   Widget _buildTestContent(BuildContext context) {
@@ -2442,6 +2546,22 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           pushCurrentToBackStack: true,
         ),
         onOpenEndpointChanged: _selectDesignDetail,
+        onJumpToBusinessRule: (target) =>
+            unawaited(_jumpToCapabilityBusinessRule(target)),
+        onJumpToUseCase: (target) {
+          widget.controller.setUseCaseOrchestrationActiveTab(
+            target.domainId,
+            UseCaseOrchestrationTab.useCases,
+          );
+          widget.controller.triggerFocusHighlight(
+            'usecase:${target.useCaseId}',
+          );
+          _selectDesignPage(
+            'usecase_orchestration',
+            initialDomainId: target.domainId,
+            pushCurrentToBackStack: true,
+          );
+        },
         navigationController: _inboundNavController,
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
@@ -2462,6 +2582,22 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           pushCurrentToBackStack: true,
         ),
         onOpenCallChanged: _selectDesignDetail,
+        onJumpToBusinessRule: (target) =>
+            unawaited(_jumpToCapabilityBusinessRule(target)),
+        onJumpToUseCase: (target) {
+          widget.controller.setUseCaseOrchestrationActiveTab(
+            target.domainId,
+            UseCaseOrchestrationTab.useCases,
+          );
+          widget.controller.triggerFocusHighlight(
+            'usecase:${target.useCaseId}',
+          );
+          _selectDesignPage(
+            'usecase_orchestration',
+            initialDomainId: target.domainId,
+            pushCurrentToBackStack: true,
+          );
+        },
         navigationController: _outboundNavController,
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
@@ -2608,6 +2744,19 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                 pushCurrentToBackStack: true,
               );
             },
+        onOpenAdr: (adrId) => _selectDesignPage(
+          'architecture_decisions',
+          initialAdrId: adrId,
+          pushCurrentToBackStack: true,
+        ),
+        onOpenInPlan: ({domainId, boundedContextId, searchQuery}) =>
+            _selectDesignPage(
+              'architecture_plan',
+              initialDomainId: domainId,
+              initialBoundedContextId: boundedContextId,
+              initialSearchQuery: searchQuery,
+              pushCurrentToBackStack: true,
+            ),
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
@@ -2619,6 +2768,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
+        initialBoundedContextId: _initialPlanBoundedContextId,
+        initialSearchQuery: _initialDesignSearchQuery,
         onBack: _popDesignBackTarget,
         onOpenDesignTarget: (target, domainId) {
           final pageId = switch (target) {
