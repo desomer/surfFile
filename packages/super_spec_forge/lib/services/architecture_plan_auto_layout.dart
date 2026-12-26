@@ -41,6 +41,66 @@ class PlanLayoutChildSpec {
   final Size size;
 }
 
+/// Mesure comparative d'un [PlanLayoutAlgorithm] sur le graphe courant
+/// (utilisée par `audit_plan_readability` et le Chat Layout IA).
+class PlanAlgorithmBenchmark {
+  /// Crée une entrée de benchmark d'algorithme.
+  const PlanAlgorithmBenchmark({
+    required this.algorithm,
+    required this.crossingCount,
+    required this.boxOverlapCount,
+    required this.totalEdgeLength,
+    required this.contentSize,
+    this.topologyBonus = 0.0,
+  });
+
+  /// Algorithme évalué.
+  final PlanLayoutAlgorithm algorithm;
+
+  /// Nombre exact de croisements 2D entre liens.
+  final int crossingCount;
+
+  /// Nombre exact de survols de liens au-dessus de boîtes intermédiaires.
+  final int boxOverlapCount;
+
+  /// Longueur cumulée des liens entre boîtes.
+  final double totalEdgeLength;
+
+  /// Dimensions englobantes résultantes.
+  final Size contentSize;
+
+  /// Bonus topologique négatif lorsqu'un algorithme correspond naturellement
+  /// à la structure du graphe (ex. `radial` en mode centré pivot).
+  final double topologyBonus;
+
+  /// Ratio largeur / hauteur (`1.78` ≈ écran 16:9).
+  double get aspectRatio =>
+      contentSize.height > 1.0 ? contentSize.width / contentSize.height : 1.0;
+
+  /// Score composite à minimiser (croisements > survols > longueur + ratio 16:9).
+  double get compositeScore {
+    final arPenalty = ((aspectRatio - 1.75).abs() * 420.0).clamp(0.0, 2400.0);
+    return crossingCount * 10000.0 +
+        boxOverlapCount * 3500.0 +
+        totalEdgeLength * 0.35 +
+        arPenalty +
+        topologyBonus;
+  }
+
+  /// Sérialise l'entrée pour le retour JSON de `audit_plan_readability`.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'algorithm': algorithm.name,
+    'label': algorithm.label,
+    'crossingCount': crossingCount,
+    'boxOverlapCount': boxOverlapCount,
+    'totalEdgeLength': totalEdgeLength.round(),
+    'width': contentSize.width.round(),
+    'height': contentSize.height.round(),
+    'aspectRatio': double.parse(aspectRatio.toStringAsFixed(2)),
+    'idealUseCase': algorithm.description,
+  };
+}
+
 /// Résultat du placement optimisé des enfants directs d'un conteneur du Plan.
 class PlanContainerLayoutResult {
   /// Crée un résultat de placement pour un conteneur.
@@ -577,8 +637,9 @@ abstract final class ArchitecturePlanAutoLayout {
       );
     }
 
-    // Si aucun couloir personnalisé ni rail hub : déléguer à layoutChildren
-    if (plan.lanes.isEmpty &&
+    // Si algorithme ELK+TALA par défaut sans couloir personnalisé ni rail hub : déléguer à layoutChildren
+    if (plan.algorithm == PlanLayoutAlgorithm.elkTala &&
+        plan.lanes.isEmpty &&
         plan.allHubRailEntityKeys.isEmpty &&
         !plan.autoDetectHubRail) {
       final base = layoutChildren(
@@ -700,6 +761,113 @@ abstract final class ArchitecturePlanAutoLayout {
         if (hubSideByIdx[idx] == PlanHubRailSide.right) idx,
     ];
 
+    // Arêtes entre nœuds réguliers (hors Rails Hubs)
+    final regularEdges = <_SiblingEdge>[
+      for (final e in siblingEdges)
+        if (!hubRailSet.contains(e.u) && !hubRailSet.contains(e.v)) e,
+    ];
+
+    // Dispatch vers les algorithmes alternatifs (Radial, Force-Directed, Bento 16:9, Planaire 90°)
+    if (plan.algorithm != PlanLayoutAlgorithm.elkTala) {
+      final regulars = <int>[
+        for (var i = 0; i < n; i++)
+          if (!hubRailSet.contains(i)) i,
+      ];
+      final interior = switch (plan.algorithm) {
+        PlanLayoutAlgorithm.radial => _layoutRadialInterior(
+          children: children,
+          regulars: regulars,
+          regularEdges: regularEdges,
+          degree: degree,
+          plan: plan,
+          padLeft: padLeft,
+          headerHeight: headerHeight,
+        ),
+        PlanLayoutAlgorithm.forceOrganic => _layoutForceOrganicInterior(
+          children: children,
+          regulars: regulars,
+          regularEdges: regularEdges,
+          degree: degree,
+          plan: plan,
+          padLeft: padLeft,
+          headerHeight: headerHeight,
+        ),
+        PlanLayoutAlgorithm.bentoPos => _layoutBentoPosInterior(
+          children: children,
+          regulars: regulars,
+          regularEdges: regularEdges,
+          inDegAll: inDegAll,
+          outDegAll: outDegAll,
+          plan: plan,
+          padLeft: padLeft,
+          headerHeight: headerHeight,
+        ),
+        PlanLayoutAlgorithm.orthogonalPlanar => _layoutOrthogonalPlanarInterior(
+          children: children,
+          regulars: regulars,
+          regularEdges: regularEdges,
+          degree: degree,
+          plan: plan,
+          padLeft: padLeft,
+          headerHeight: headerHeight,
+        ),
+        PlanLayoutAlgorithm.elkTala => throw StateError('Unreachable'),
+      };
+
+      final framed = _frameInteriorWithHubRails(
+        n: n,
+        offsets: interior.offsets,
+        centers: interior.centers,
+        backdrops: interior.backdrops,
+        dummyWaypoints: <String, List<Offset>>{},
+        maxRight: interior.maxRight,
+        maxBottom: interior.maxBottom,
+        padLeft: padLeft,
+        headerHeight: headerHeight,
+        hubRailIndices: hubRailIndices,
+        hubRailSet: hubRailSet,
+        topRails: topRails,
+        bottomRails: bottomRails,
+        leftRails: leftRails,
+        rightRails: rightRails,
+      );
+      final metrics = _computeLayoutMetrics(
+        children: children,
+        centers: framed.centers,
+        edges: regularEdges,
+      );
+      final baseAlt = PlanContainerLayoutResult(
+        childOffsets: framed.offsets,
+        contentSize: Size(
+          math.max(0.0, framed.maxRight - padLeft),
+          math.max(0.0, framed.maxBottom - headerHeight),
+        ),
+        usedSmartLayout: true,
+        crossingCount: metrics.crossings,
+        boxOverlapCount: metrics.boxOverlaps,
+        laneBackdrops: framed.backdrops,
+        crossingPairs: metrics.crossingPairs,
+        boxOverlapDetails: metrics.boxOverlapDetails,
+        hubRailNodeIds: <String>{
+          for (final idx in hubRailIndices) children[idx].node.id,
+        },
+        hubRailSidesByNodeId: <String, PlanHubRailSide>{
+          for (final idx in hubRailIndices)
+            children[idx].node.id: hubSideByIdx[idx] ?? PlanHubRailSide.bottom,
+        },
+        childSizeOverrides: framed.sizeOverrides,
+        totalEdgeLength: metrics.totalLength,
+      );
+      return _applyManualOffsets(
+        base: baseAlt,
+        children: children,
+        edges: edges,
+        manualOffsets: plan.manualOffsets,
+        padLeft: padLeft,
+        headerHeight: headerHeight,
+      );
+    }
+
     // 2. Assigner les enfants réguliers à leurs couloirs (ou auto-couches si lanes vide)
     final idxByCanonical = <String, int>{};
     final idxById = <String, int>{};
@@ -783,12 +951,6 @@ abstract final class ArchitecturePlanAutoLayout {
         laneGroups.add(sinks);
       }
     }
-
-    // Arêtes entre nœuds réguliers (hors Rails Hubs)
-    final regularEdges = < _SiblingEdge>[
-      for (final e in siblingEdges)
-        if (!hubRailSet.contains(e.u) && !hubRailSet.contains(e.v)) e,
-    ];
 
     final itemGap = plan.colGap ?? 36.0;
     final laneGap = plan.rowGap ?? 78.0;
@@ -1299,6 +1461,1126 @@ abstract final class ArchitecturePlanAutoLayout {
       manualOffsets: plan.manualOffsets,
       padLeft: padLeft,
       headerHeight: headerHeight,
+    );
+  }
+
+  /// Évalue et compare les 5 [PlanLayoutAlgorithm] sur [children] et [edges],
+  /// triés du meilleur au moins bon score composite (croisements, survols,
+  /// ratio 16:9 et adéquation topologique).
+  static List<PlanAlgorithmBenchmark> benchmarkAlgorithms({
+    required List<PlanLayoutChildSpec> children,
+    required List<PlanEdge> edges,
+    PlanLayoutPlan? basePlan,
+    bool hasPivotScope = false,
+  }) {
+    final seed = basePlan ??
+        PlanLayoutPlan(
+          orientation: PlanLayoutOrientation.leftToRight,
+          autoDetectHubRail: children.length >= 7,
+        );
+    final density = children.length > 1
+        ? edges.length / children.length
+        : 0.0;
+    final results = <PlanAlgorithmBenchmark>[];
+    for (final algo in PlanLayoutAlgorithm.values) {
+      final candidatePlan = seed.copyWith(
+        algorithm: algo,
+        autoDetectHubRail: algo == PlanLayoutAlgorithm.elkTala
+            ? (seed.autoDetectHubRail || children.length >= 8)
+            : seed.autoDetectHubRail,
+      );
+      final laid = layoutWithPlan(
+        children: children,
+        edges: edges,
+        plan: candidatePlan,
+        polishAdjacentSwaps: true,
+      );
+      final double bonus = switch (algo) {
+        PlanLayoutAlgorithm.radial => hasPivotScope ? -4500.0 : 0.0,
+        PlanLayoutAlgorithm.bentoPos => density < 0.75 ? -2500.0 : 0.0,
+        PlanLayoutAlgorithm.forceOrganic => density >= 2.2 ? -1800.0 : 0.0,
+        PlanLayoutAlgorithm.orthogonalPlanar =>
+          (density >= 1.3 && density < 2.4) ? -1200.0 : 0.0,
+        PlanLayoutAlgorithm.elkTala =>
+          (!hasPivotScope && density >= 0.6 && density < 2.2) ? -1500.0 : 0.0,
+      };
+      results.add(
+        PlanAlgorithmBenchmark(
+          algorithm: algo,
+          crossingCount: laid.crossingCount,
+          boxOverlapCount: laid.boxOverlapCount,
+          totalEdgeLength: laid.totalEdgeLength,
+          contentSize: laid.contentSize,
+          topologyBonus: bonus,
+        ),
+      );
+    }
+    results.sort((a, b) => a.compositeScore.compareTo(b.compositeScore));
+    return results;
+  }
+
+  static ({
+    List<Offset> offsets,
+    Map<int, Offset> centers,
+    List<PlanLaneBackdrop> backdrops,
+    Map<int, Size> sizeOverrides,
+    Map<String, List<Offset>> dummyWaypoints,
+    double maxRight,
+    double maxBottom,
+  })
+  _frameInteriorWithHubRails({
+    required int n,
+    required List<Offset> offsets,
+    required Map<int, Offset> centers,
+    required List<PlanLaneBackdrop> backdrops,
+    required Map<String, List<Offset>> dummyWaypoints,
+    required double maxRight,
+    required double maxBottom,
+    required double padLeft,
+    required double headerHeight,
+    required List<int> hubRailIndices,
+    required Set<int> hubRailSet,
+    required List<int> topRails,
+    required List<int> bottomRails,
+    required List<int> leftRails,
+    required List<int> rightRails,
+  }) {
+    final sizeOverrides = <int, Size>{};
+    if (hubRailIndices.isEmpty) {
+      return (
+        offsets: offsets,
+        centers: centers,
+        backdrops: backdrops,
+        sizeOverrides: sizeOverrides,
+        dummyWaypoints: dummyWaypoints,
+        maxRight: maxRight,
+        maxBottom: maxBottom,
+      );
+    }
+
+    const hRailHeight = 58.0;
+    const vRailWidth = 68.0;
+    const railGap = 16.0;
+    const railMargin = 50.0;
+
+    final leftShift = leftRails.isEmpty
+        ? 0.0
+        : leftRails.length * vRailWidth +
+              (leftRails.length - 1) * railGap +
+              railMargin;
+    final topShift = topRails.isEmpty
+        ? 0.0
+        : topRails.length * hRailHeight +
+              (topRails.length - 1) * railGap +
+              railMargin;
+
+    final mainW = math.max(520.0, maxRight - padLeft);
+    final mainH = math.max(220.0, maxBottom - headerHeight);
+    final mainLeft = (padLeft + leftShift).roundToDouble();
+    final mainTop = (headerHeight + topShift).roundToDouble();
+
+    final outOffsets = List<Offset>.from(offsets);
+    final outCenters = Map<int, Offset>.from(centers);
+    final outBackdrops = List<PlanLaneBackdrop>.from(backdrops);
+    final outDummy = <String, List<Offset>>{
+      for (final e in dummyWaypoints.entries) e.key: List<Offset>.from(e.value),
+    };
+
+    if (leftShift > 0 || topShift > 0) {
+      final delta = Offset(
+        leftShift.roundToDouble(),
+        topShift.roundToDouble(),
+      );
+      for (var i = 0; i < n; i++) {
+        if (hubRailSet.contains(i)) continue;
+        outOffsets[i] = outOffsets[i] + delta;
+        if (outCenters.containsKey(i)) {
+          outCenters[i] = outCenters[i]! + delta;
+        }
+      }
+      for (var b = 0; b < outBackdrops.length; b++) {
+        outBackdrops[b] = PlanLaneBackdrop(
+          title: outBackdrops[b].title,
+          rect: outBackdrops[b].rect.shift(delta),
+        );
+      }
+      for (final entry in outDummy.entries.toList()) {
+        outDummy[entry.key] = [for (final p in entry.value) p + delta];
+      }
+    }
+
+    var nextMaxRight = math.max(padLeft, mainLeft + mainW);
+    var nextMaxBottom = math.max(headerHeight, mainTop + mainH);
+
+    var topY = headerHeight.roundToDouble();
+    for (final idx in topRails) {
+      final sz = Size(mainW, hRailHeight);
+      sizeOverrides[idx] = sz;
+      outOffsets[idx] = Offset(mainLeft, topY);
+      outCenters[idx] = Offset(mainLeft + mainW / 2, topY + hRailHeight / 2);
+      nextMaxRight = math.max(nextMaxRight, mainLeft + mainW);
+      nextMaxBottom = math.max(nextMaxBottom, topY + hRailHeight);
+      topY += hRailHeight + railGap;
+    }
+
+    var bottomY = (mainTop + mainH + railMargin).roundToDouble();
+    for (final idx in bottomRails) {
+      final sz = Size(mainW, hRailHeight);
+      sizeOverrides[idx] = sz;
+      outOffsets[idx] = Offset(mainLeft, bottomY);
+      outCenters[idx] = Offset(
+        mainLeft + mainW / 2,
+        bottomY + hRailHeight / 2,
+      );
+      nextMaxRight = math.max(nextMaxRight, mainLeft + mainW);
+      nextMaxBottom = math.max(nextMaxBottom, bottomY + hRailHeight);
+      bottomY += hRailHeight + railGap;
+    }
+
+    var leftX = padLeft.roundToDouble();
+    for (final idx in leftRails) {
+      final sz = Size(vRailWidth, mainH);
+      sizeOverrides[idx] = sz;
+      outOffsets[idx] = Offset(leftX, mainTop);
+      outCenters[idx] = Offset(leftX + vRailWidth / 2, mainTop + mainH / 2);
+      nextMaxRight = math.max(nextMaxRight, leftX + vRailWidth);
+      nextMaxBottom = math.max(nextMaxBottom, mainTop + mainH);
+      leftX += vRailWidth + railGap;
+    }
+
+    var rightX = (mainLeft + mainW + railMargin).roundToDouble();
+    for (final idx in rightRails) {
+      final sz = Size(vRailWidth, mainH);
+      sizeOverrides[idx] = sz;
+      outOffsets[idx] = Offset(rightX, mainTop);
+      outCenters[idx] = Offset(rightX + vRailWidth / 2, mainTop + mainH / 2);
+      nextMaxRight = math.max(nextMaxRight, rightX + vRailWidth);
+      nextMaxBottom = math.max(nextMaxBottom, mainTop + mainH);
+      rightX += vRailWidth + railGap;
+    }
+
+    return (
+      offsets: outOffsets,
+      centers: outCenters,
+      backdrops: outBackdrops,
+      sizeOverrides: sizeOverrides,
+      dummyWaypoints: outDummy,
+      maxRight: nextMaxRight,
+      maxBottom: nextMaxBottom,
+    );
+  }
+
+  /// Séparation déterministe sans collision entre boîtes rectangulaires, puis
+  /// recalage à `(padLeft, headerHeight)`.
+  static ({
+    List<Offset> offsets,
+    Map<int, Offset> centers,
+    double maxRight,
+    double maxBottom,
+  })
+  _finalizeSeparatedCenters({
+    required List<PlanLayoutChildSpec> children,
+    required List<int> regulars,
+    required Map<int, Offset> rawCenters,
+    required double gap,
+    required double padLeft,
+    required double headerHeight,
+  }) {
+    final n = children.length;
+    final offsets = List<Offset>.filled(n, Offset.zero);
+    final centers = <int, Offset>{};
+    if (regulars.isEmpty) {
+      return (
+        offsets: offsets,
+        centers: centers,
+        maxRight: padLeft,
+        maxBottom: headerHeight,
+      );
+    }
+
+    final work = <int, Offset>{
+      for (final idx in regulars) idx: rawCenters[idx] ?? Offset.zero,
+    };
+
+    for (var iter = 0; iter < 50; iter++) {
+      var moved = false;
+      for (var a = 0; a < regulars.length; a++) {
+        final ia = regulars[a];
+        final szA = children[ia].size;
+        for (var b = a + 1; b < regulars.length; b++) {
+          final ib = regulars[b];
+          final szB = children[ib].size;
+          final reqX = (szA.width + szB.width) * 0.5 + gap;
+          final reqY = (szA.height + szB.height) * 0.5 + gap;
+          final ca = work[ia]!;
+          final cb = work[ib]!;
+          final dx = cb.dx - ca.dx;
+          final dy = cb.dy - ca.dy;
+          if (dx.abs() >= reqX || dy.abs() >= reqY) continue;
+
+          final penX = reqX - dx.abs();
+          final penY = reqY - dy.abs();
+          if (penX / reqX <= penY / reqY) {
+            final dir = dx == 0 ? (ia < ib ? 1.0 : -1.0) : (dx > 0 ? 1.0 : -1.0);
+            final push = (penX * 0.5 + 0.5) * dir;
+            work[ia] = Offset(ca.dx - push, ca.dy);
+            work[ib] = Offset(cb.dx + push, cb.dy);
+          } else {
+            final dir = dy == 0 ? (ia < ib ? 1.0 : -1.0) : (dy > 0 ? 1.0 : -1.0);
+            final push = (penY * 0.5 + 0.5) * dir;
+            work[ia] = Offset(ca.dx, ca.dy - push);
+            work[ib] = Offset(cb.dx, cb.dy + push);
+          }
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+
+    var minLeft = double.infinity;
+    var minTop = double.infinity;
+    for (final idx in regulars) {
+      final c = work[idx]!;
+      final sz = children[idx].size;
+      minLeft = math.min(minLeft, c.dx - sz.width * 0.5);
+      minTop = math.min(minTop, c.dy - sz.height * 0.5);
+    }
+
+    final shiftX = padLeft - minLeft;
+    final shiftY = headerHeight - minTop;
+    var maxRight = padLeft;
+    var maxBottom = headerHeight;
+    for (final idx in regulars) {
+      final c = work[idx]!;
+      final sz = children[idx].size;
+      final left = (c.dx - sz.width * 0.5 + shiftX).roundToDouble();
+      final top = (c.dy - sz.height * 0.5 + shiftY).roundToDouble();
+      offsets[idx] = Offset(left, top);
+      centers[idx] = Offset(left + sz.width * 0.5, top + sz.height * 0.5);
+      maxRight = math.max(maxRight, left + sz.width);
+      maxBottom = math.max(maxBottom, top + sz.height);
+    }
+
+    return (
+      offsets: offsets,
+      centers: centers,
+      maxRight: maxRight,
+      maxBottom: maxBottom,
+    );
+  }
+
+  /// Algorithme 2 : **Radial / Anneaux concentriques** autour des pivots ou du
+  /// hub principal, avec tri angulaire barycentrique anti-croisement.
+  static ({
+    List<Offset> offsets,
+    Map<int, Offset> centers,
+    List<PlanLaneBackdrop> backdrops,
+    double maxRight,
+    double maxBottom,
+  })
+  _layoutRadialInterior({
+    required List<PlanLayoutChildSpec> children,
+    required List<int> regulars,
+    required List<_SiblingEdge> regularEdges,
+    required List<int> degree,
+    required PlanLayoutPlan plan,
+    required double padLeft,
+    required double headerHeight,
+  }) {
+    if (regulars.isEmpty) {
+      return (
+        offsets: List<Offset>.filled(children.length, Offset.zero),
+        centers: <int, Offset>{},
+        backdrops: const <PlanLaneBackdrop>[],
+        maxRight: padLeft,
+        maxBottom: headerHeight,
+      );
+    }
+
+    final adj = <int, Set<int>>{for (final i in regulars) i: <int>{}};
+    for (final e in regularEdges) {
+      if (adj.containsKey(e.u) && adj.containsKey(e.v)) {
+        adj[e.u]!.add(e.v);
+        adj[e.v]!.add(e.u);
+      }
+    }
+
+    // Sélection du cœur central (Ring 0)
+    final centerNodes = <int>[];
+    for (final idx in regulars) {
+      final ck = children[idx].node.canonicalEntityKey;
+      final id = children[idx].node.id;
+      if ((ck != null && plan.radialCenterEntityKeys.contains(ck)) ||
+          plan.radialCenterEntityKeys.contains(id)) {
+        centerNodes.add(idx);
+      }
+    }
+    if (centerNodes.isEmpty) {
+      for (final idx in regulars) {
+        if (children[idx].node.hopDistance == 0) {
+          centerNodes.add(idx);
+        }
+      }
+    }
+    if (centerNodes.isEmpty) {
+      final sortedByDeg = List<int>.from(regulars)
+        ..sort((a, b) => degree[b].compareTo(degree[a]));
+      centerNodes.add(sortedByDeg.first);
+    }
+
+    // BFS concentrique depuis Ring 0
+    final ringOf = <int, int>{};
+    final queue = <int>[];
+    for (final c in centerNodes) {
+      ringOf[c] = 0;
+      queue.add(c);
+    }
+    var head = 0;
+    var maxRing = 0;
+    while (head < queue.length) {
+      final u = queue[head++];
+      final ru = ringOf[u]!;
+      for (final v in adj[u]!) {
+        if (!ringOf.containsKey(v)) {
+          ringOf[v] = ru + 1;
+          maxRing = math.max(maxRing, ru + 1);
+          queue.add(v);
+        }
+      }
+    }
+    final disconnected = <int>[
+      for (final idx in regulars)
+        if (!ringOf.containsKey(idx)) idx,
+    ];
+    if (disconnected.isNotEmpty) {
+      maxRing = maxRing + 1;
+      for (final idx in disconnected) {
+        ringOf[idx] = maxRing;
+      }
+    }
+
+    final rings = List<List<int>>.generate(maxRing + 1, (_) => <int>[]);
+    for (final idx in regulars) {
+      rings[ringOf[idx]!].add(idx);
+    }
+
+    final itemGap = plan.colGap ?? 34.0;
+    final ringGap = plan.rowGap ?? 78.0;
+    final rawCenters = <int, Offset>{};
+    final angleOf = <int, double>{};
+
+    // Placement du cœur (Ring 0)
+    final r0 = rings[0];
+    if (r0.length == 1) {
+      rawCenters[r0.first] = Offset.zero;
+      angleOf[r0.first] = 0.0;
+    } else {
+      var totalW = 0.0;
+      for (var i = 0; i < r0.length; i++) {
+        totalW += children[r0[i]].size.width + (i > 0 ? itemGap : 0.0);
+      }
+      var curX = -totalW * 0.5;
+      for (var i = 0; i < r0.length; i++) {
+        final idx = r0[i];
+        final w = children[idx].size.width;
+        final cx = curX + w * 0.5;
+        rawCenters[idx] = Offset(cx, 0.0);
+        angleOf[idx] = (2 * math.pi * i) / r0.length;
+        curX += w + itemGap;
+      }
+    }
+
+    var prevRy = r0
+            .map((i) => children[i].size.height)
+            .fold<double>(0.0, math.max) *
+        0.5;
+
+    for (var r = 1; r < rings.length; r++) {
+      final group = rings[r];
+      if (group.isEmpty) continue;
+
+      List<int> ordered;
+      if (r == 1) {
+        // Chaînage glouton par voisinage pour regrouper les frères connectés sur l'anneau 1
+        final rem = Set<int>.from(group);
+        ordered = <int>[];
+        while (rem.isNotEmpty) {
+          int next;
+          if (ordered.isEmpty) {
+            next = rem.reduce((a, b) => degree[a] >= degree[b] ? a : b);
+          } else {
+            final last = ordered.last;
+            final connected = rem.where((cand) => adj[last]!.contains(cand));
+            next = connected.isNotEmpty
+                ? connected.reduce((a, b) => degree[a] >= degree[b] ? a : b)
+                : rem.reduce((a, b) => degree[a] >= degree[b] ? a : b);
+          }
+          rem.remove(next);
+          ordered.add(next);
+        }
+      } else {
+        // Moyenne circulaire des angles des voisins déjà placés
+        final targetAngles = <int, double>{};
+        for (var k = 0; k < group.length; k++) {
+          final u = group[k];
+          var sumSin = 0.0;
+          var sumCos = 0.0;
+          var count = 0;
+          for (final nb in adj[u]!) {
+            final a = angleOf[nb];
+            if (a != null) {
+              sumSin += math.sin(a);
+              sumCos += math.cos(a);
+              count++;
+            }
+          }
+          targetAngles[u] = count > 0
+              ? math.atan2(sumSin, sumCos)
+              : -math.pi + (2 * math.pi * k) / group.length;
+        }
+        ordered = List<int>.from(group)
+          ..sort((a, b) => targetAngles[a]!.compareTo(targetAngles[b]!));
+      }
+
+      final k = ordered.length;
+      final maxW = ordered
+          .map((i) => children[i].size.width)
+          .fold<double>(260.0, math.max);
+      final maxH = ordered
+          .map((i) => children[i].size.height)
+          .fold<double>(96.0, math.max);
+      final chordNeed = k * (math.max(maxW * 0.62, maxH) + itemGap);
+      final minRyCircum = chordNeed / (2 * math.pi * 1.22);
+      final ry = math.max(prevRy + maxH + ringGap, minRyCircum);
+      final rx = ry * 1.42;
+
+      for (var i = 0; i < k; i++) {
+        final theta = -math.pi * 0.5 + (2 * math.pi * i) / k;
+        final idx = ordered[i];
+        angleOf[idx] = theta;
+        rawCenters[idx] = Offset(rx * math.cos(theta), ry * math.sin(theta));
+      }
+      prevRy = ry + maxH * 0.5;
+    }
+
+    final separated = _finalizeSeparatedCenters(
+      children: children,
+      regulars: regulars,
+      rawCenters: rawCenters,
+      gap: math.max(24.0, itemGap * 0.8),
+      padLeft: padLeft,
+      headerHeight: headerHeight,
+    );
+    return (
+      offsets: separated.offsets,
+      centers: separated.centers,
+      backdrops: const <PlanLaneBackdrop>[],
+      maxRight: separated.maxRight,
+      maxBottom: separated.maxBottom,
+    );
+  }
+
+  /// Algorithme 3 : **Organique / Force-Directed** déterministe avec répulsion
+  /// anisotrope adaptée à la largeur des cartes et séparation stricte 0 collision.
+  static ({
+    List<Offset> offsets,
+    Map<int, Offset> centers,
+    List<PlanLaneBackdrop> backdrops,
+    double maxRight,
+    double maxBottom,
+  })
+  _layoutForceOrganicInterior({
+    required List<PlanLayoutChildSpec> children,
+    required List<int> regulars,
+    required List<_SiblingEdge> regularEdges,
+    required List<int> degree,
+    required PlanLayoutPlan plan,
+    required double padLeft,
+    required double headerHeight,
+  }) {
+    if (regulars.isEmpty) {
+      return (
+        offsets: List<Offset>.filled(children.length, Offset.zero),
+        centers: <int, Offset>{},
+        backdrops: const <PlanLaneBackdrop>[],
+        maxRight: padLeft,
+        maxBottom: headerHeight,
+      );
+    }
+
+    final itemGap = plan.colGap ?? 36.0;
+    final avgW =
+        regulars.fold<double>(0.0, (s, i) => s + children[i].size.width) /
+        regulars.length;
+    final avgH =
+        regulars.fold<double>(0.0, (s, i) => s + children[i].size.height) /
+        regulars.length;
+    final idealLen = math.max(260.0, avgW * 1.15 + itemGap);
+
+    // Initialisation déterministe en spirale d'or (hubs au centre, sans Random)
+    final sorted = List<int>.from(regulars)
+      ..sort((a, b) {
+        final cmp = degree[b].compareTo(degree[a]);
+        return cmp != 0 ? cmp : a.compareTo(b);
+      });
+    final pos = <int, Offset>{};
+    const goldenAngle = 2.399963229728653;
+    for (var k = 0; k < sorted.length; k++) {
+      final r = k == 0 ? 0.0 : idealLen * 0.68 * math.sqrt(k);
+      final theta = k * goldenAngle;
+      pos[sorted[k]] = Offset(
+        r * 1.35 * math.cos(theta),
+        r * math.sin(theta),
+      );
+    }
+
+    final regSet = regulars.toSet();
+    final activeEdges = <_SiblingEdge>[
+      for (final e in regularEdges)
+        if (regSet.contains(e.u) && regSet.contains(e.v)) e,
+    ];
+
+    const iterations = 72;
+    final initTemp = idealLen * 1.6;
+    for (var it = 0; it < iterations; it++) {
+      final disp = <int, Offset>{for (final i in regulars) i: Offset.zero};
+      final temp = initTemp * (1.0 - it / iterations) * (1.0 - it / (iterations * 1.25));
+
+      // Répulsion anisotrope tenant compte du ratio largeur/hauteur des boîtes
+      for (var a = 0; a < regulars.length; a++) {
+        final u = regulars[a];
+        final pu = pos[u]!;
+        for (var b = a + 1; b < regulars.length; b++) {
+          final v = regulars[b];
+          final pv = pos[v]!;
+          var dx = pu.dx - pv.dx;
+          var dy = pu.dy - pv.dy;
+          if (dx.abs() < 0.1 && dy.abs() < 0.1) {
+            dx = (u < v ? -1.0 : 1.0);
+            dy = 0.5;
+          }
+          final normDx = dx / (avgW / math.max(1.0, avgH));
+          final dist = math.max(12.0, math.sqrt(normDx * normDx + dy * dy));
+          final force = (idealLen * idealLen) / dist;
+          final fx = (dx / dist) * force * 1.18;
+          final fy = (dy / dist) * force;
+          disp[u] = disp[u]! + Offset(fx, fy);
+          disp[v] = disp[v]! - Offset(fx, fy);
+        }
+      }
+
+      // Attraction sur les arêtes
+      for (final e in activeEdges) {
+        final pu = pos[e.u]!;
+        final pv = pos[e.v]!;
+        final delta = pv - pu;
+        final dist = math.max(8.0, delta.distance);
+        final force = (dist * dist) / idealLen * (0.75 + 0.25 * e.weight);
+        final step = (delta / dist) * force;
+        disp[e.u] = disp[e.u]! + step;
+        disp[e.v] = disp[e.v]! - step;
+      }
+
+      // Gravité douce vers l'origine pour garder les îlots déconnectés cohésifs
+      for (final u in regulars) {
+        final pu = pos[u]!;
+        final d = disp[u]! - Offset(pu.dx * 0.045, pu.dy * 0.065);
+        final mag = d.distance;
+        if (mag > 0.1) {
+          final limited = d * (math.min(mag, temp) / mag);
+          pos[u] = pu + limited;
+        }
+      }
+    }
+
+    final separated = _finalizeSeparatedCenters(
+      children: children,
+      regulars: regulars,
+      rawCenters: pos,
+      gap: math.max(28.0, itemGap * 0.85),
+      padLeft: padLeft,
+      headerHeight: headerHeight,
+    );
+    return (
+      offsets: separated.offsets,
+      centers: separated.centers,
+      backdrops: const <PlanLaneBackdrop>[],
+      maxRight: separated.maxRight,
+      maxBottom: separated.maxBottom,
+    );
+  }
+
+  /// Algorithme 4 : **Bento / POS 16:9** (inspiré de `Graphviz osage`) :
+  /// regroupe les blocs par affinité en tuiles nommées compactes mises en page
+  /// au ratio d'écran 16:9.
+  static ({
+    List<Offset> offsets,
+    Map<int, Offset> centers,
+    List<PlanLaneBackdrop> backdrops,
+    double maxRight,
+    double maxBottom,
+  })
+  _layoutBentoPosInterior({
+    required List<PlanLayoutChildSpec> children,
+    required List<int> regulars,
+    required List<_SiblingEdge> regularEdges,
+    required List<int> inDegAll,
+    required List<int> outDegAll,
+    required PlanLayoutPlan plan,
+    required double padLeft,
+    required double headerHeight,
+  }) {
+    final n = children.length;
+    final offsets = List<Offset>.filled(n, Offset.zero);
+    final centers = <int, Offset>{};
+    final backdrops = <PlanLaneBackdrop>[];
+    if (regulars.isEmpty) {
+      return (
+        offsets: offsets,
+        centers: centers,
+        backdrops: backdrops,
+        maxRight: padLeft,
+        maxBottom: headerHeight,
+      );
+    }
+
+    final idxByCanonical = <String, int>{};
+    final idxById = <String, int>{};
+    for (final idx in regulars) {
+      idxById[children[idx].node.id] = idx;
+      final ck = children[idx].node.canonicalEntityKey;
+      if (ck != null && ck.isNotEmpty) idxByCanonical[ck] = idx;
+    }
+
+    final tileTitles = <String>[];
+    final tileGroups = <List<int>>[];
+    if (plan.lanes.isNotEmpty) {
+      final used = <int>{};
+      for (final lane in plan.lanes) {
+        final g = <int>[];
+        for (final key in lane.entityKeys) {
+          final idx = idxByCanonical[key] ?? idxById[key];
+          if (idx != null && used.add(idx)) g.add(idx);
+        }
+        if (g.isNotEmpty) {
+          tileTitles.add(lane.title.trim());
+          tileGroups.add(g);
+        }
+      }
+      final rem = <int>[
+        for (final idx in regulars)
+          if (!used.contains(idx)) idx,
+      ];
+      if (rem.isNotEmpty) {
+        tileTitles.add('Autres');
+        tileGroups.add(rem);
+      }
+    } else {
+      // Regroupement automatique par affinité métier/technique
+      final buckets = <String, List<int>>{};
+      final labels = <String, String>{};
+      final distinctDomains = {
+        for (final i in regulars)
+          if (children[i].node.domainId != null &&
+              children[i].node.domainId!.isNotEmpty)
+            children[i].node.domainId!,
+      };
+      final distinctTeams = {
+        for (final i in regulars)
+          if (children[i].node.ownerTeam.trim().isNotEmpty)
+            children[i].node.ownerTeam.trim(),
+      };
+
+      for (final idx in regulars) {
+        final node = children[idx].node;
+        String bucketKey;
+        String bucketLabel;
+        if (node.kind == PlanNodeKind.actor) {
+          bucketKey = '__actors__';
+          bucketLabel = 'Acteurs & Canaux';
+        } else if (distinctTeams.length >= 2 &&
+            distinctTeams.length <= 7 &&
+            node.ownerTeam.trim().isNotEmpty) {
+          bucketKey = 'team:${node.ownerTeam.trim()}';
+          bucketLabel = node.ownerTeam.trim();
+        } else if (distinctDomains.length >= 2 &&
+            node.domainId != null &&
+            node.domainId!.isNotEmpty) {
+          bucketKey = 'dom:${node.domainId}';
+          bucketLabel = node.strategicType != null
+              ? '${node.strategicType!.label} · ${node.kind.label}'
+              : 'Domaine · ${node.domainId}';
+        } else if (node.systemKind != null) {
+          bucketKey = 'sys:${node.systemKind!.name}';
+          bucketLabel = node.systemKind!.label;
+        } else {
+          bucketKey = 'kind:${node.kind.name}';
+          bucketLabel = node.kind.label;
+        }
+        buckets.putIfAbsent(bucketKey, () => <int>[]).add(idx);
+        labels.putIfAbsent(bucketKey, () => bucketLabel);
+      }
+
+      // Ordonner les tuiles d'amont vers aval
+      final keys = buckets.keys.toList()
+        ..sort((a, b) {
+          if (a == '__actors__') return -1;
+          if (b == '__actors__') return 1;
+          double flowScore(List<int> g) =>
+              g.fold<double>(0.0, (s, i) => s + (outDegAll[i] - inDegAll[i])) /
+              math.max(1, g.length);
+          return flowScore(buckets[b]!).compareTo(flowScore(buckets[a]!));
+        });
+      for (final k in keys) {
+        tileTitles.add(labels[k]!);
+        tileGroups.add(buckets[k]!);
+      }
+    }
+
+    final itemGap = math.min(plan.colGap ?? 24.0, 28.0);
+    final tileGap = math.min(plan.rowGap ?? 36.0, 44.0);
+    const tilePad = 14.0;
+    const tileTitleH = 26.0;
+
+    // Mesurer chaque tuile Bento en sous-grille équilibrée
+    final tileSizes = <Size>[];
+    final tileLocalOffsets = <List<Offset>>[];
+    var totalArea = 0.0;
+    var maxTileW = 0.0;
+
+    for (var t = 0; t < tileGroups.length; t++) {
+      final g = List<int>.from(tileGroups[t])
+        ..sort(
+          (a, b) => (outDegAll[b] - inDegAll[b]).compareTo(
+            outDegAll[a] - inDegAll[a],
+          ),
+        );
+      tileGroups[t] = g;
+      final m = g.length;
+      final cols = m <= 1 ? 1 : math.sqrt(m * 1.15).ceil().clamp(1, 4);
+      final rows = (m / cols).ceil();
+      final colW = List<double>.filled(cols, 0.0);
+      final rowH = List<double>.filled(rows, 0.0);
+      for (var k = 0; k < m; k++) {
+        final sz = children[g[k]].size;
+        colW[k % cols] = math.max(colW[k % cols], sz.width);
+        rowH[k ~/ cols] = math.max(rowH[k ~/ cols], sz.height);
+      }
+      final colX = List<double>.filled(cols, tilePad);
+      for (var c = 1; c < cols; c++) {
+        colX[c] = colX[c - 1] + colW[c - 1] + itemGap;
+      }
+      final rowY = List<double>.filled(rows, tileTitleH + tilePad);
+      for (var r = 1; r < rows; r++) {
+        rowY[r] = rowY[r - 1] + rowH[r - 1] + itemGap;
+      }
+      final locals = <Offset>[];
+      for (var k = 0; k < m; k++) {
+        final c = k % cols;
+        final r = k ~/ cols;
+        final sz = children[g[k]].size;
+        locals.add(
+          Offset(
+            colX[c] + (colW[c] - sz.width) * 0.5,
+            rowY[r] + (rowH[r] - sz.height) * 0.5,
+          ),
+        );
+      }
+      final innerW =
+          colW.fold<double>(0.0, (a, b) => a + b) +
+          math.max(0, cols - 1) * itemGap;
+      final innerH =
+          rowH.fold<double>(0.0, (a, b) => a + b) +
+          math.max(0, rows - 1) * itemGap;
+      final sz = Size(
+        innerW + tilePad * 2,
+        tileTitleH + innerH + tilePad * 2,
+      );
+      tileSizes.add(sz);
+      tileLocalOffsets.add(locals);
+      maxTileW = math.max(maxTileW, sz.width);
+      totalArea += (sz.width + tileGap) * (sz.height + tileGap);
+    }
+
+    // Shelf-packing ciblant un ratio global 16:9
+    final targetWidth = math.max(
+      maxTileW,
+      math.sqrt(totalArea * (16.0 / 9.0)),
+    );
+    var curX = padLeft;
+    var curY = headerHeight;
+    var shelfH = 0.0;
+    var maxRight = padLeft;
+    var maxBottom = headerHeight;
+
+    for (var t = 0; t < tileGroups.length; t++) {
+      final tSz = tileSizes[t];
+      if (curX > padLeft && curX - padLeft + tSz.width > targetWidth * 1.12) {
+        curX = padLeft;
+        curY += shelfH + tileGap;
+        shelfH = 0.0;
+      }
+      final tileOrigin = Offset(curX.roundToDouble(), curY.roundToDouble());
+      final tileRect = tileOrigin & tSz;
+      if (tileTitles[t].isNotEmpty) {
+        backdrops.add(PlanLaneBackdrop(title: tileTitles[t], rect: tileRect));
+      }
+      final g = tileGroups[t];
+      final locals = tileLocalOffsets[t];
+      for (var k = 0; k < g.length; k++) {
+        final idx = g[k];
+        final sz = children[idx].size;
+        final pos = Offset(
+          (tileOrigin.dx + locals[k].dx).roundToDouble(),
+          (tileOrigin.dy + locals[k].dy).roundToDouble(),
+        );
+        offsets[idx] = pos;
+        centers[idx] = Offset(pos.dx + sz.width * 0.5, pos.dy + sz.height * 0.5);
+      }
+      shelfH = math.max(shelfH, tSz.height);
+      curX += tSz.width + tileGap;
+      maxRight = math.max(maxRight, tileRect.right);
+      maxBottom = math.max(maxBottom, tileRect.bottom);
+    }
+
+    return (
+      offsets: offsets,
+      centers: centers,
+      backdrops: backdrops,
+      maxRight: maxRight,
+      maxBottom: maxBottom,
+    );
+  }
+
+  /// Algorithme 5 : **Grille Planaire Orthogonale (Manhattan)** :
+  /// place librement les blocs sur une grille 2D aérée en minimisant les
+  /// distances de Manhattan, les blocages colinéaires et les croisements.
+  static ({
+    List<Offset> offsets,
+    Map<int, Offset> centers,
+    List<PlanLaneBackdrop> backdrops,
+    double maxRight,
+    double maxBottom,
+  })
+  _layoutOrthogonalPlanarInterior({
+    required List<PlanLayoutChildSpec> children,
+    required List<int> regulars,
+    required List<_SiblingEdge> regularEdges,
+    required List<int> degree,
+    required PlanLayoutPlan plan,
+    required double padLeft,
+    required double headerHeight,
+  }) {
+    final n = children.length;
+    final offsets = List<Offset>.filled(n, Offset.zero);
+    final centers = <int, Offset>{};
+    if (regulars.isEmpty) {
+      return (
+        offsets: offsets,
+        centers: centers,
+        backdrops: const <PlanLaneBackdrop>[],
+        maxRight: padLeft,
+        maxBottom: headerHeight,
+      );
+    }
+
+    final m = regulars.length;
+    final cols = math.max(2, math.sqrt(m * 1.45).ceil());
+    final rows = math.max(2, ((m + math.max(1, m ~/ 4)) / cols).ceil());
+
+    final adjWeight = <int, Map<int, double>>{
+      for (final i in regulars) i: <int, double>{},
+    };
+    for (final e in regularEdges) {
+      if (adjWeight.containsKey(e.u) && adjWeight.containsKey(e.v)) {
+        adjWeight[e.u]![e.v] = (adjWeight[e.u]![e.v] ?? 0.0) + e.weight;
+        adjWeight[e.v]![e.u] = (adjWeight[e.v]![e.u] ?? 0.0) + e.weight;
+      }
+    }
+
+    // Ordre de placement glouton en partant du hub principal puis par connexité maximale
+    final unplaced = Set<int>.from(regulars);
+    final order = <int>[];
+    while (unplaced.isNotEmpty) {
+      int best;
+      if (order.isEmpty) {
+        best = unplaced.reduce((a, b) => degree[a] >= degree[b] ? a : b);
+      } else {
+        best = unplaced.first;
+        var bestScore = -1.0;
+        for (final cand in unplaced) {
+          var conn = 0.0;
+          for (final placed in order) {
+            conn += adjWeight[cand]![placed] ?? 0.0;
+          }
+          final sc = conn * 100.0 + degree[cand];
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = cand;
+          }
+        }
+      }
+      unplaced.remove(best);
+      order.add(best);
+    }
+
+    final cellOfNode = <int, (int, int)>{};
+    final occupied = <(int, int), int>{};
+
+    double cellPenaltyForNode(int u, (int, int) cell) {
+      var cost = 0.0;
+      var hasPlacedNeighbor = false;
+      for (final entry in adjWeight[u]!.entries) {
+        final nbCell = cellOfNode[entry.key];
+        if (nbCell == null) continue;
+        hasPlacedNeighbor = true;
+        final w = entry.value;
+        final dx = (cell.$1 - nbCell.$1).abs();
+        final dy = (cell.$2 - nbCell.$2).abs();
+        cost += w * (dx + dy);
+        // Bonus d'alignement orthogonal direct (0 coude) s'il n'y a pas d'obstacle entre les deux
+        if (dx == 0 && dy > 0) {
+          final lo = math.min(cell.$2, nbCell.$2);
+          final hi = math.max(cell.$2, nbCell.$2);
+          var blocked = false;
+          for (var y = lo + 1; y < hi; y++) {
+            if (occupied.containsKey((cell.$1, y))) {
+              blocked = true;
+              break;
+            }
+          }
+          cost += blocked ? 6.0 * w : -0.35 * w;
+        } else if (dy == 0 && dx > 0) {
+          final lo = math.min(cell.$1, nbCell.$1);
+          final hi = math.max(cell.$1, nbCell.$1);
+          var blocked = false;
+          for (var x = lo + 1; x < hi; x++) {
+            if (occupied.containsKey((x, cell.$2))) {
+              blocked = true;
+              break;
+            }
+          }
+          cost += blocked ? 6.0 * w : -0.35 * w;
+        }
+      }
+      if (!hasPlacedNeighbor) {
+        // Garde les composants déconnectés proches du centre de la grille
+        cost +=
+            (cell.$1 - (cols - 1) * 0.5).abs() +
+            (cell.$2 - (rows - 1) * 0.5).abs();
+      }
+      return cost;
+    }
+
+    for (var k = 0; k < order.length; k++) {
+      final u = order[k];
+      if (k == 0) {
+        final centerCell = (cols ~/ 2, rows ~/ 2);
+        cellOfNode[u] = centerCell;
+        occupied[centerCell] = u;
+        continue;
+      }
+      (int, int)? bestCell;
+      var bestCost = double.infinity;
+      for (var gy = 0; gy < rows; gy++) {
+        for (var gx = 0; gx < cols; gx++) {
+          final cell = (gx, gy);
+          if (occupied.containsKey(cell)) continue;
+          final c = cellPenaltyForNode(u, cell);
+          if (c < bestCost) {
+            bestCost = c;
+            bestCell = cell;
+          }
+        }
+      }
+      bestCell ??= (k % cols, k ~/ cols);
+      cellOfNode[u] = bestCell;
+      occupied[bestCell] = u;
+    }
+
+    // Passe d'échanges locaux 2-opt sur la grille pour réduire encore distances & blocages
+    for (var pass = 0; pass < 3; pass++) {
+      var improved = false;
+      for (var a = 0; a < regulars.length; a++) {
+        final u = regulars[a];
+        for (var b = a + 1; b < regulars.length; b++) {
+          final v = regulars[b];
+          final cu = cellOfNode[u]!;
+          final cv = cellOfNode[v]!;
+          final before = cellPenaltyForNode(u, cu) + cellPenaltyForNode(v, cv);
+          occupied[cu] = v;
+          occupied[cv] = u;
+          cellOfNode[u] = cv;
+          cellOfNode[v] = cu;
+          final after = cellPenaltyForNode(u, cv) + cellPenaltyForNode(v, cu);
+          if (after + 0.25 < before) {
+            improved = true;
+          } else {
+            occupied[cu] = u;
+            occupied[cv] = v;
+            cellOfNode[u] = cu;
+            cellOfNode[v] = cv;
+          }
+        }
+      }
+      if (!improved) break;
+    }
+
+    // Compactage des colonnes/lignes entièrement vides
+    final usedCols =
+        {for (final c in cellOfNode.values) c.$1}.toList()..sort();
+    final usedRows =
+        {for (final c in cellOfNode.values) c.$2}.toList()..sort();
+    final colRemap = <int, int>{
+      for (var i = 0; i < usedCols.length; i++) usedCols[i]: i,
+    };
+    final rowRemap = <int, int>{
+      for (var i = 0; i < usedRows.length; i++) usedRows[i]: i,
+    };
+
+    final colW = List<double>.filled(usedCols.length, 0.0);
+    final rowH = List<double>.filled(usedRows.length, 0.0);
+    for (final idx in regulars) {
+      final cell = cellOfNode[idx]!;
+      final ci = colRemap[cell.$1]!;
+      final ri = rowRemap[cell.$2]!;
+      final sz = children[idx].size;
+      colW[ci] = math.max(colW[ci], sz.width);
+      rowH[ri] = math.max(rowH[ri], sz.height);
+    }
+
+    final colGap = plan.colGap ?? 54.0;
+    final rowGap = plan.rowGap ?? 62.0;
+    final colX = List<double>.filled(usedCols.length, padLeft);
+    for (var c = 1; c < usedCols.length; c++) {
+      colX[c] = colX[c - 1] + colW[c - 1] + colGap;
+    }
+    final rowY = List<double>.filled(usedRows.length, headerHeight);
+    for (var r = 1; r < usedRows.length; r++) {
+      rowY[r] = rowY[r - 1] + rowH[r - 1] + rowGap;
+    }
+
+    var maxRight = padLeft;
+    var maxBottom = headerHeight;
+    for (final idx in regulars) {
+      final cell = cellOfNode[idx]!;
+      final ci = colRemap[cell.$1]!;
+      final ri = rowRemap[cell.$2]!;
+      final sz = children[idx].size;
+      final left = (colX[ci] + (colW[ci] - sz.width) * 0.5).roundToDouble();
+      final top = (rowY[ri] + (rowH[ri] - sz.height) * 0.5).roundToDouble();
+      offsets[idx] = Offset(left, top);
+      centers[idx] = Offset(left + sz.width * 0.5, top + sz.height * 0.5);
+      maxRight = math.max(maxRight, left + sz.width);
+      maxBottom = math.max(maxBottom, top + sz.height);
+    }
+
+    return (
+      offsets: offsets,
+      centers: centers,
+      backdrops: const <PlanLaneBackdrop>[],
+      maxRight: maxRight,
+      maxBottom: maxBottom,
     );
   }
 

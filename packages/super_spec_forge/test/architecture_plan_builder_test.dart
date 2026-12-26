@@ -2288,6 +2288,263 @@ void main() {
         expect(fakeAi.seenPrompts.last, contains('hubRailCount'));
       },
     );
+
+    test(
+      '5 algorithmes de disposition (ELK+TALA, Radial, Organique, Bento 16:9, Planaire 90°), benchmark et cycle VibeAskUserRequest',
+      () async {
+        final children = <PlanLayoutChildSpec>[
+          PlanLayoutChildSpec(
+            node: PlanNode(
+              id: 'actor_1',
+              kind: PlanNodeKind.actor,
+              title: 'Client B2B',
+              depth: 1,
+              canonicalEntityKey: 'actor:b2b',
+              ownerTeam: 'Canaux',
+            ),
+            size: const Size(240, 96),
+          ),
+          for (var i = 0; i < 8; i++)
+            PlanLayoutChildSpec(
+              node: PlanNode(
+                id: 'svc_$i',
+                kind: PlanNodeKind.application,
+                title: 'Service $i',
+                depth: 1,
+                domainId: 'dom_${i % 3}',
+                ownerTeam: 'Squad ${i % 3}',
+                canonicalEntityKey: 'app:svc_$i',
+              ),
+              size: const Size(260, 96),
+            ),
+        ];
+        final edges = <PlanEdge>[
+          const PlanEdge(
+            id: 'e_act_0',
+            sourceNodeId: 'actor_1',
+            targetNodeId: 'svc_0',
+            kind: PlanEdgeKind.c4Flow,
+            label: 'HTTPS',
+          ),
+          for (var i = 1; i < 6; i++)
+            PlanEdge(
+              id: 'e_0_$i',
+              sourceNodeId: 'svc_0',
+              targetNodeId: 'svc_$i',
+              kind: PlanEdgeKind.c4Flow,
+              label: 'REST',
+            ),
+          const PlanEdge(
+            id: 'e_6_7',
+            sourceNodeId: 'svc_6',
+            targetNodeId: 'svc_7',
+            kind: PlanEdgeKind.c4Flow,
+            label: 'ASYNC',
+          ),
+          const PlanEdge(
+            id: 'e_2_6',
+            sourceNodeId: 'svc_2',
+            targetNodeId: 'svc_6',
+            kind: PlanEdgeKind.c4Flow,
+            label: 'REST',
+          ),
+        ];
+
+        // 1. Vérifier 0 chevauchement de boîtes et aller-retour JSON sur les 5 algorithmes
+        for (final algo in PlanLayoutAlgorithm.values) {
+          final plan = PlanLayoutPlan(
+            algorithm: algo,
+            orientation: PlanLayoutOrientation.leftToRight,
+            radialCenterEntityKeys: algo == PlanLayoutAlgorithm.radial
+                ? const {'app:svc_0'}
+                : const <String>{},
+          );
+          expect(PlanLayoutPlan.fromJson(plan.toJson()), equals(plan));
+
+          final laid = ArchitecturePlanAutoLayout.layoutWithPlan(
+            children: children,
+            edges: edges,
+            plan: plan,
+          );
+          expect(laid.childOffsets, hasLength(children.length));
+          expect(laid.contentSize.width, greaterThan(200.0));
+          expect(laid.contentSize.height, greaterThan(90.0));
+
+          for (var a = 0; a < children.length; a++) {
+            final szA = laid.childSizeOverrides[a] ?? children[a].size;
+            final ra = laid.childOffsets[a] & szA;
+            for (var b = a + 1; b < children.length; b++) {
+              final szB = laid.childSizeOverrides[b] ?? children[b].size;
+              final rb = laid.childOffsets[b] & szB;
+              expect(
+                ra.overlaps(rb),
+                isFalse,
+                reason:
+                    'Algorithme ${algo.name} : ${children[a].node.id} chevauche ${children[b].node.id}',
+              );
+            }
+          }
+
+          if (algo == PlanLayoutAlgorithm.bentoPos) {
+            expect(laid.laneBackdrops, isNotEmpty);
+          }
+          if (algo == PlanLayoutAlgorithm.radial) {
+            // svc_0 (index 1, cœur radial) doit être plus proche du centroïde que svc_7 (anneau 2)
+            final centers = [
+              for (var i = 0; i < children.length; i++)
+                laid.childOffsets[i] +
+                    Offset(
+                      children[i].size.width * 0.5,
+                      children[i].size.height * 0.5,
+                    ),
+            ];
+            final centroid =
+                centers.reduce((a, b) => a + b) / centers.length.toDouble();
+            expect(
+              (centers[1] - centroid).distance,
+              lessThan((centers[8] - centroid).distance),
+            );
+          }
+        }
+
+        // 2. Benchmark comparatif des 5 algorithmes (favorise Radial quand hasPivotScope=true)
+        final benchPivot = ArchitecturePlanAutoLayout.benchmarkAlgorithms(
+          children: children,
+          edges: edges,
+          hasPivotScope: true,
+        );
+        expect(benchPivot, hasLength(PlanLayoutAlgorithm.values.length));
+        expect(benchPivot.first.algorithm, PlanLayoutAlgorithm.radial);
+
+        // 3. Cycle conversationnel IA avec questionnaire interactif (ask_layout_questions -> réponses -> propose_plan_layout)
+        final catalog = _buildSampleCatalog();
+        final fakeAskAi = _FakePlanToolAiService([
+          [
+            GeminiStreamEvent(
+              deltaText: '',
+              accumulatedText: '',
+              usedContextCache: false,
+              isDone: true,
+              functionCalls: [
+                VibeToolCall(
+                  id: 'c_audit',
+                  name: 'audit_plan_readability',
+                  arguments: const <String, Object?>{},
+                ),
+              ],
+            ),
+          ],
+          [
+            GeminiStreamEvent(
+              deltaText: '',
+              accumulatedText: '',
+              usedContextCache: false,
+              isDone: true,
+              functionCalls: [
+                VibeToolCall(
+                  id: 'c_ask',
+                  name: 'ask_layout_questions',
+                  arguments: const <String, Object?>{
+                    'message':
+                        'J’ai comparé les 5 algorithmes sur vos applications.',
+                    'questions': <Map<String, Object?>>[
+                      <String, Object?>{
+                        'id': 'algo',
+                        'title': 'Quel algorithme souhaitez-vous appliquer ?',
+                        'type': 'single',
+                        'options': <String>[
+                          'Radial / Concentrique',
+                          'Bento / POS 16:9',
+                          'ELK + TALA',
+                        ],
+                        'defaultOption': 'Radial / Concentrique',
+                      },
+                    ],
+                  },
+                ),
+              ],
+            ),
+          ],
+          [
+            GeminiStreamEvent(
+              deltaText: '',
+              accumulatedText: '',
+              usedContextCache: false,
+              isDone: true,
+              functionCalls: [
+                VibeToolCall(
+                  id: 'c_apply_radial',
+                  name: 'propose_plan_layout',
+                  arguments: const <String, Object?>{
+                    'algorithm': 'radial',
+                    'radialCenters': <String>['Orders API'],
+                    'explanation': 'Disposition radiale autour de Orders API.',
+                  },
+                ),
+              ],
+            ),
+          ],
+          const [
+            GeminiStreamEvent(
+              deltaText:
+                  '{"message": "Disposition radiale appliquée autour de Orders API."}',
+              accumulatedText:
+                  '{"message": "Disposition radiale appliquée autour de Orders API."}',
+              usedContextCache: false,
+              isDone: true,
+            ),
+          ],
+        ]);
+
+        final turn1 = await ArchitecturePlanAiAgent.runTurn(
+          aiService: fakeAskAi,
+          catalog: catalog,
+          currentGroupingMode: PlanGroupingMode.byApplication,
+          currentZoomDepth: PlanZoomDepth.l3Applications,
+          currentFilters: ArchitecturePlanFilter.empty,
+          showEdges: true,
+          hideEmptyContainers: false,
+          questioningLevel: VibeQuestioningLevel.balanced,
+          userPrompt: 'Aide-moi à choisir le meilleur layout',
+        );
+        expect(turn1.error, isNull);
+        expect(turn1.askUser, isNotNull);
+        expect(turn1.askUser!.questions, hasLength(1));
+        expect(
+          turn1.askUser!.questions.first.effectiveInitialAnswer(),
+          'Radial / Concentrique',
+        );
+        expect(
+          turn1.algorithmBenchmarks,
+          hasLength(PlanLayoutAlgorithm.values.length),
+        );
+        expect(turn1.proposal, isNull);
+
+        // Tour 2 : l'utilisateur valide ses réponses -> ask_layout_questions désactivé, layout radial généré
+        final replySummary = turn1.askUser!.formatDisplaySummary(
+          turn1.askUser!.defaultAnswers(),
+        );
+        final turn2 = await ArchitecturePlanAiAgent.runTurn(
+          aiService: fakeAskAi,
+          catalog: catalog,
+          currentGroupingMode: PlanGroupingMode.byApplication,
+          currentZoomDepth: PlanZoomDepth.l3Applications,
+          currentFilters: ArchitecturePlanFilter.empty,
+          showEdges: true,
+          hideEmptyContainers: false,
+          questioningLevel: VibeQuestioningLevel.balanced,
+          afterAskUserReply: true,
+          userPrompt: replySummary,
+        );
+        expect(turn2.error, isNull);
+        expect(turn2.askUser, isNull);
+        expect(turn2.proposal?.layoutPlan?.algorithm, PlanLayoutAlgorithm.radial);
+        expect(
+          turn2.proposal?.layoutPlan?.radialCenterEntityKeys,
+          contains(ArchitecturePlanBuilder.serviceKey('svc_orders_api')),
+        );
+      },
+    );
   });
 }
 

@@ -17,6 +17,7 @@ import '../../../models/spec_forge_project.dart';
 import '../../../services/architecture_plan_builder.dart';
 import '../../../services/project_si_impact_aggregator.dart';
 import '../../../services/spec_forge_controller.dart';
+import 'plan_ai_chat_panel.dart';
 import 'plan_export_service.dart';
 import 'plan_filter_bar.dart';
 import 'plan_inspector_panel.dart';
@@ -89,6 +90,9 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
   bool _hideEmptyContainers = false;
   bool _inspectorVisible = true;
   bool _outlinerVisible = false;
+  bool _aiChatVisible = false;
+  int _aiChatAutoToken = 0;
+  String? _aiChatAutoPrompt;
   double _zoomScale = 1.0;
   String? _activeProfileId;
   Size? _canvasViewportSize;
@@ -902,32 +906,7 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
     });
   }
 
-  Future<void> _openNlLensDialog(
-    PlanZoomDepth effectiveZoomDepth, {
-    String? initialPrompt,
-    bool autoSubmitAi = false,
-  }) async {
-    final result = await showPlanNlLensDialog(
-      context: context,
-      catalog: widget.controller.domainCatalog,
-      currentGroupingMode: _groupingMode,
-      currentZoomDepth: effectiveZoomDepth,
-      initialPrompt: initialPrompt,
-      autoSubmitAi: autoSubmitAi,
-      onAskAi: ({required prompt, required history, required onProgress}) =>
-          widget.controller.askArchitecturePlanAi(
-            prompt: prompt,
-            currentGroupingMode: _groupingMode,
-            currentZoomDepth: effectiveZoomDepth,
-            currentFilters: _filters,
-            showEdges: _showEdges,
-            hideEmptyContainers: _hideEmptyContainers,
-            activeFlowId: _activeFlowId,
-            history: history,
-            onProgress: onProgress,
-          ),
-    );
-    if (result == null || !mounted) return;
+  void _applyNlOrAiResult(PlanNlQueryResult result) {
     _pushHistory();
     setState(() {
       _groupingMode = result.groupingMode;
@@ -954,6 +933,39 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
     if (result.aiMessage != null && result.aiMessage!.trim().isNotEmpty) {
       _showFeedback('Vue IA appliquée.');
     }
+  }
+
+  Future<void> _openNlLensDialog(
+    PlanZoomDepth effectiveZoomDepth, {
+    String? initialPrompt,
+    bool autoSubmitAi = false,
+  }) async {
+    if (_aiChatVisible) {
+      setState(() => _aiChatVisible = false);
+    }
+    final result = await showPlanNlLensDialog(
+      context: context,
+      catalog: widget.controller.domainCatalog,
+      currentGroupingMode: _groupingMode,
+      currentZoomDepth: effectiveZoomDepth,
+      initialPrompt: initialPrompt,
+      autoSubmitAi: autoSubmitAi,
+      onAskAi: ({required prompt, required history, required onProgress}) =>
+          widget.controller.askArchitecturePlanAi(
+            prompt: prompt,
+            currentGroupingMode: _groupingMode,
+            currentZoomDepth: effectiveZoomDepth,
+            currentFilters: _filters,
+            showEdges: _showEdges,
+            hideEmptyContainers: _hideEmptyContainers,
+            activeFlowId: _activeFlowId,
+            currentLayoutPlan: _layoutPlan,
+            history: history,
+            onProgress: onProgress,
+          ),
+    );
+    if (result == null || !mounted) return;
+    _applyNlOrAiResult(result);
   }
 
   @override
@@ -1310,6 +1322,46 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                       ),
                       Tooltip(
                         message:
+                            'Algorithme géométrique de disposition (${_layoutPlan.algorithm.description})',
+                        child: Container(
+                          height: 30,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: colors.outlineVariant),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<PlanLayoutAlgorithm>(
+                              key: const ValueKey('plan-algorithm-dropdown'),
+                              value: _layoutPlan.algorithm,
+                              isDense: true,
+                              style: theme.textTheme.labelMedium,
+                              items: [
+                                for (final algo in PlanLayoutAlgorithm.values)
+                                  DropdownMenuItem<PlanLayoutAlgorithm>(
+                                    value: algo,
+                                    child: Text('Algo : ${algo.shortLabel}'),
+                                  ),
+                              ],
+                              onChanged: (nextAlgo) {
+                                if (nextAlgo == null ||
+                                    nextAlgo == _layoutPlan.algorithm) {
+                                  return;
+                                }
+                                _pushHistory();
+                                setState(() {
+                                  _layoutPlan = _layoutPlan.copyWith(
+                                    algorithm: nextAlgo,
+                                  );
+                                });
+                                _resetZoom();
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message:
                             'Basculer l’orientation Haut → Bas / Gauche → Droite (${_layoutPlan.orientation.label})',
                         child: OutlinedButton.icon(
                           key: const ValueKey('plan-orientation-toggle-btn'),
@@ -1345,23 +1397,33 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                         ),
                       ),
                       Tooltip(
-                        message:
-                            'IA-first : audite la lisibilité (hubs, croisements, survols), crée des couloirs métier ELK, promeut les hubs en Rails Transverses et active le routage en canaux / peigne 90°',
+                        message: _aiChatVisible
+                            ? 'Masquer le panneau Chat Layout & Vue IA'
+                            : 'Ouvre le Chat Layout & Vue IA : audite la vue, compare les 5 algorithmes, pose des questions interactives (VibeAskUserCard) et applique en direct',
                         child: FilledButton.tonalIcon(
                           key: const ValueKey('plan-ai-layout-btn'),
                           style: FilledButton.styleFrom(
                             visualDensity: VisualDensity.compact,
+                            backgroundColor: _aiChatVisible
+                                ? colors.primaryContainer
+                                : null,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
                               vertical: 6,
                             ),
                           ),
-                          onPressed: () => _openNlLensDialog(
-                            effectiveZoomDepth,
-                            initialPrompt:
-                                'Audite la lisibilité de cette vue avec audit_plan_readability puis conçois la meilleure mise en page ELK avec propose_plan_layout : couloirs métier Gauche→Droite (3–5 boîtes max par couloir), Rails Transverses pour les hubs bruyants, routage orthogonal en canaux avec tronc commun en peigne et pastilles épurées au survol si dense.',
-                            autoSubmitAi: true,
-                          ),
+                          onPressed: () {
+                            setState(() {
+                              if (_aiChatVisible) {
+                                _aiChatVisible = false;
+                              } else {
+                                _aiChatVisible = true;
+                                _aiChatAutoToken++;
+                                _aiChatAutoPrompt =
+                                    'Audite la lisibilité de cette vue avec audit_plan_readability, compare les 5 algorithmes de disposition, pose-moi les questions clés si le mode questionnement est actif ou optimise la mise en page avec propose_plan_layout.';
+                              }
+                            });
+                          },
                           icon: const Icon(
                             Icons.auto_fix_high_rounded,
                             size: 15,
@@ -1792,16 +1854,21 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                       ),
                       IconButton(
                         key: const ValueKey('plan-toggle-inspector-btn'),
-                        tooltip: _inspectorVisible
+                        tooltip: (!_aiChatVisible && _inspectorVisible)
                             ? 'Masquer l’inspecteur'
                             : 'Afficher l’inspecteur',
                         visualDensity: VisualDensity.compact,
                         iconSize: 18,
-                        onPressed: () => setState(
-                          () => _inspectorVisible = !_inspectorVisible,
-                        ),
+                        onPressed: () => setState(() {
+                          if (_aiChatVisible) {
+                            _aiChatVisible = false;
+                            _inspectorVisible = true;
+                          } else {
+                            _inspectorVisible = !_inspectorVisible;
+                          }
+                        }),
                         icon: Icon(
-                          _inspectorVisible
+                          (!_aiChatVisible && _inspectorVisible)
                               ? Icons.dock_rounded
                               : Icons.info_outline_rounded,
                         ),
@@ -2008,7 +2075,46 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                       },
                     ),
                   ),
-                  if (_inspectorVisible)
+                  if (_aiChatVisible)
+                    PlanAiChatPanel(
+                      currentAlgorithm: _layoutPlan.algorithm,
+                      aiService: widget.controller.aiService,
+                      autoStartAuditPrompt: _aiChatAutoPrompt,
+                      autoStartToken: _aiChatAutoToken,
+                      onRunTurn: ({
+                        required prompt,
+                        required questioningLevel,
+                        required afterAskUserReply,
+                        required forceFollowUpQuestions,
+                        required history,
+                        required onProgress,
+                      }) => widget.controller.askArchitecturePlanAi(
+                        prompt: prompt,
+                        currentGroupingMode: _groupingMode,
+                        currentZoomDepth: effectiveZoomDepth,
+                        currentFilters: _filters,
+                        showEdges: _showEdges,
+                        hideEmptyContainers: _hideEmptyContainers,
+                        activeFlowId: _activeFlowId,
+                        currentLayoutPlan: _layoutPlan,
+                        questioningLevel: questioningLevel,
+                        afterAskUserReply: afterAskUserReply,
+                        forceFollowUpQuestions: forceFollowUpQuestions,
+                        history: history,
+                        onProgress: onProgress,
+                      ),
+                      onApplyResult: _applyNlOrAiResult,
+                      onSelectAlgorithm: (algo) {
+                        if (algo == _layoutPlan.algorithm) return;
+                        _pushHistory();
+                        setState(() {
+                          _layoutPlan = _layoutPlan.copyWith(algorithm: algo);
+                        });
+                        _resetZoom();
+                      },
+                      onClose: () => setState(() => _aiChatVisible = false),
+                    )
+                  else if (_inspectorVisible)
                     PlanInspectorPanel(
                       graph: graph,
                       focusNodeId: focusNode.id,

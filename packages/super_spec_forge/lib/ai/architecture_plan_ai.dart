@@ -87,22 +87,34 @@ class PlanAiViewProposal {
   final List<String> summaryPoints;
 }
 
-/// Résultat d'un tour conversationnel de l'assistant Vue IA du Plan.
+/// Résultat d'un tour conversationnel de l'assistant Vue & Layout IA du Plan.
 @immutable
 class PlanAiLensTurnResult {
   /// Crée un résultat de tour IA.
   PlanAiLensTurnResult({
     required this.message,
     this.proposal,
+    this.askUser,
+    List<PlanAlgorithmBenchmark> algorithmBenchmarks =
+        const <PlanAlgorithmBenchmark>[],
     List<VibeToolTrace> toolTraces = const <VibeToolTrace>[],
     this.error,
-  }) : toolTraces = List<VibeToolTrace>.unmodifiable(toolTraces);
+  }) : algorithmBenchmarks = List<PlanAlgorithmBenchmark>.unmodifiable(
+         algorithmBenchmarks,
+       ),
+       toolTraces = List<VibeToolTrace>.unmodifiable(toolTraces);
 
   /// Synthèse explicative en français destinée à l'utilisateur.
   final String message;
 
-  /// Dernière vue structurée proposée par `apply_architecture_plan_view`, le cas échéant.
+  /// Dernière vue structurée proposée par `apply_architecture_plan_view` ou `propose_plan_layout`, le cas échéant.
   final PlanAiViewProposal? proposal;
+
+  /// Questionnaire interactif (`VibeAskUserCard`) posé par l'IA avant d'appliquer la mise en page, le cas échéant.
+  final VibeAskUserRequest? askUser;
+
+  /// Résultats du benchmark comparatif des 5 algorithmes s'il a été exécuté durant ce tour.
+  final List<PlanAlgorithmBenchmark> algorithmBenchmarks;
 
   /// Journal des appels d'outils exécutés durant le tour.
   final List<VibeToolTrace> toolTraces;
@@ -405,7 +417,7 @@ abstract final class ArchitecturePlanAiTools {
     VibeToolDeclaration(
       name: 'audit_plan_readability',
       description:
-          'Audite la lisibilité visuelle de la vue courante du Plan : mesure les croisements et survols de blocs actuels, identifie les hubs trop connectés à passer en Rail Transverse (`recommendedHubRails`), et liste les boîtes visibles avec leurs connexions entrantes/sortantes afin de concevoir des couloirs métier propres.',
+          'Audite la lisibilité visuelle de la vue courante du Plan : mesure les croisements et survols de blocs actuels, compare par benchmark les 5 algorithmes disponibles (`elkTala`, `radial`, `forceOrganic`, `bentoPos`, `orthogonalPlanar`) avec `recommendedAlgorithm`, identifie les hubs à passer en Rail Transverse 4 bords (`recommendedHubRails`), et liste les boîtes visibles avec leurs connexions.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
@@ -417,9 +429,64 @@ abstract final class ArchitecturePlanAiTools {
       },
     ),
     VibeToolDeclaration(
+      name: 'ask_layout_questions',
+      description:
+          'Pose un questionnaire interactif de clarification (`VibeAskUserCard`) à l’utilisateur APRÈS avoir appelé `audit_plan_readability` : permet à l’utilisateur de valider ou ajuster l’objectif de lecture, le choix d’algorithme parmi les 5 benchmarkés, le traitement des vrais hubs détectés et le style visuel, avec tes recommandations pré-remplies par défaut.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'required': <String>['message', 'questions'],
+        'properties': <String, Object?>{
+          'message': <String, Object?>{
+            'type': 'string',
+            'description':
+                'Court diagnostic factuel issu de l’audit (ex. blocs/flux, croisements actuels, meilleur algorithme mesuré et hubs détectés) introduisant le questionnaire.',
+          },
+          'questions': <String, Object?>{
+            'type': 'array',
+            'description':
+                'Liste de questions courtes et concrètes avec valeur par défaut recommandée.',
+            'items': <String, Object?>{
+              'type': 'object',
+              'required': <String>['id', 'title', 'type'],
+              'properties': <String, Object?>{
+                'id': <String, Object?>{'type': 'string'},
+                'title': <String, Object?>{'type': 'string'},
+                'description': <String, Object?>{'type': 'string'},
+                'type': <String, Object?>{
+                  'type': 'string',
+                  'enum': <String>['single', 'multi', 'boolean', 'text'],
+                },
+                'options': <String, Object?>{
+                  'type': 'array',
+                  'items': <String, Object?>{'type': 'string'},
+                  'description':
+                      'Options proposées pour `single` ou `multi` (libellés clairs en français).',
+                },
+                'defaultOption': <String, Object?>{
+                  'type': 'string',
+                  'description':
+                      'Option recommandée pré-sélectionnée pour `single` (ou texte par défaut pour `text`).',
+                },
+                'defaultOptions': <String, Object?>{
+                  'type': 'array',
+                  'items': <String, Object?>{'type': 'string'},
+                  'description':
+                      'Options recommandées pré-cochées pour `multi`.',
+                },
+                'defaultBool': <String, Object?>{
+                  'type': 'boolean',
+                  'description': 'Valeur par défaut recommandée pour `boolean`.',
+                },
+              },
+            },
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
       name: 'propose_plan_layout',
       description:
-          'Conçoit une mise en page de qualité professionnelle (moteur ELK à couloirs nommés + Dummy Nodes garantissant 0 survol de bloc + Rails Transverses horizontaux pour les hubs + routage orthogonal en canaux à pistes dédiées et tronc commun en peigne à 90° + pastilles épurées). Retourne immédiatement les métriques avant/après.',
+          'Conçoit et simule une mise en page en choisissant le meilleur algorithme parmi 5 moteurs (`elkTala` couloirs+TALA+Dummy Nodes, `radial` anneaux concentriques, `forceOrganic` clusters maillés, `bentoPos` POS 16:9 COMEX, `orthogonalPlanar` grille Manhattan, ou `autoBest` qui teste les 5 et garde le meilleur) + Rails Transverses 4 bords + routage orthogonal à pistes centrées. Retourne immédiatement les métriques avant/après.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
@@ -427,6 +494,25 @@ abstract final class ArchitecturePlanAiTools {
             'type': 'boolean',
             'description':
                 'Si vrai, réinitialise toute mise en page personnalisée.',
+          },
+          'algorithm': <String, Object?>{
+            'type': 'string',
+            'enum': <String>[
+              'elkTala',
+              'radial',
+              'forceOrganic',
+              'bentoPos',
+              'orthogonalPlanar',
+              'autoBest',
+            ],
+            'description':
+                'Algorithme de disposition : `elkTala` (couloirs métier Amont→Aval), `radial` (anneaux concentriques autour d’un pivot/hub), `forceOrganic` (clusters organiques sur graphe maillé), `bentoPos` (tuiles POS compactes 16:9 COMEX), `orthogonalPlanar` (grille Manhattan minimisant les coudes), ou `autoBest` (compare les 5 et retient le meilleur score).',
+          },
+          'radialCenters': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description':
+                'Noms ou clés canoniques à placer au cœur central si `algorithm` vaut `radial`.',
           },
           'orientation': <String, Object?>{
             'type': 'string',
@@ -615,6 +701,10 @@ abstract final class ArchitecturePlanAiTools {
     required ArchitecturePlanViewSnapshot? liveSnapshot,
     required PlanAiViewProposal? Function() readLatestProposal,
     required ValueChanged<PlanAiViewProposal> onProposal,
+    PlanLayoutPlan? currentLayoutPlan,
+    int maxAskQuestions = 4,
+    void Function(String message, VibeAskUserRequest request)? onAskUser,
+    ValueChanged<List<PlanAlgorithmBenchmark>>? onBenchmarks,
   }) {
     final handlers = <String, VibeToolHandler>{
       'find_plan_entities': (call) async =>
@@ -642,7 +732,14 @@ abstract final class ArchitecturePlanAiTools {
         currentFilters: currentFilters,
         currentHideEmptyContainers: currentHideEmptyContainers,
         currentActiveFlowId: currentActiveFlowId,
+        currentLayoutPlan: currentLayoutPlan,
         readLatestProposal: readLatestProposal,
+        onBenchmarks: onBenchmarks,
+      ),
+      'ask_layout_questions': (call) async => _executeAskLayoutQuestions(
+        call: call,
+        maxQuestions: maxAskQuestions,
+        onAskUser: onAskUser,
       ),
       'propose_plan_layout': (call) async => _executeProposePlanLayout(
         call: call,
@@ -653,6 +750,7 @@ abstract final class ArchitecturePlanAiTools {
         currentShowEdges: currentShowEdges,
         currentHideEmptyContainers: currentHideEmptyContainers,
         currentActiveFlowId: currentActiveFlowId,
+        currentLayoutPlan: currentLayoutPlan,
         readLatestProposal: readLatestProposal,
         onProposal: onProposal,
       ),
@@ -712,20 +810,29 @@ abstract final class ArchitecturePlanAiTools {
         final cr = result.data['crossingCount'] ?? 0;
         final ov = result.data['boxOverlapCount'] ?? 0;
         final hubs = (result.data['recommendedHubRails'] as List?)?.length ?? 0;
-        return '$cr croisement(s) · $ov survol(s) · $hubs hub(s) détecté(s)';
+        final reco = result.data['recommendedAlgorithmLabel'];
+        final recoSuffix = reco is String && reco.isNotEmpty
+            ? ' · reco : $reco'
+            : '';
+        return '$cr croisement(s) · $ov survol(s) · $hubs hub(s)$recoSuffix';
+      case 'ask_layout_questions':
+        final qCount = result.data['questionCount'] ?? 0;
+        return '$qCount question(s) de clarification préparée(s)';
       case 'propose_plan_layout':
+        final algoLabel = result.data['algorithmLabel']?.toString() ?? 'ELK + TALA';
         final lanes = result.data['laneCount'] ?? 0;
         final rails = result.data['hubRailCount'] ?? 0;
         final before = result.data['baselineCrossings'] ?? 0;
         final after = result.data['proposedCrossings'] ?? 0;
         final ovBefore = result.data['baselineBoxOverlaps'] ?? 0;
         final ovAfter = result.data['proposedBoxOverlaps'] ?? 0;
+        final lanePart = (lanes is num && lanes > 0) ? ' · $lanes couloir(s)' : '';
         final railSuffix = (rails is num && rails > 0) ? ' · $rails rail(s)' : '';
         final ovSuffix = (ovBefore is num && ovBefore > 0) ||
                 (ovAfter is num && ovAfter > 0)
             ? ' · $ovBefore → $ovAfter survol(s)'
             : '';
-        return '$lanes couloir(s)$railSuffix · $before → $after croisement(s)$ovSuffix';
+        return '$algoLabel$lanePart$railSuffix · $before → $after croisement(s)$ovSuffix';
       default:
         return 'OK';
     }
@@ -1653,12 +1760,15 @@ abstract final class ArchitecturePlanAiTools {
     required bool currentHideEmptyContainers,
     required String? currentActiveFlowId,
     required PlanAiViewProposal? Function() readLatestProposal,
+    PlanLayoutPlan? currentLayoutPlan,
+    ValueChanged<List<PlanAlgorithmBenchmark>>? onBenchmarks,
   }) {
     final prev = readLatestProposal();
     final groupingMode = prev?.groupingMode ?? currentGroupingMode;
     final filter = prev?.filter ?? currentFilters;
     final hideEmpty = prev?.hideEmptyContainers ?? currentHideEmptyContainers;
     final activeFlowId = prev?.activeFlowId ?? currentActiveFlowId;
+    final layoutPlan = prev?.layoutPlan ?? currentLayoutPlan;
     final maxNodes = call.arguments['maxNodes'] is num
         ? (call.arguments['maxNodes'] as num).toInt().clamp(5, 80)
         : 40;
@@ -1685,6 +1795,15 @@ abstract final class ArchitecturePlanAiTools {
       padLeft: 16.0,
       headerHeight: 56.0,
     );
+
+    final benchmarks = ArchitecturePlanAutoLayout.benchmarkAlgorithms(
+      children: childSpecs,
+      edges: graph.edges,
+      basePlan: layoutPlan,
+      hasPivotScope: filter.hasPivotScope,
+    );
+    onBenchmarks?.call(benchmarks);
+    final bestBench = benchmarks.isNotEmpty ? benchmarks.first : null;
 
     // Degrés par boîte de premier niveau
     final nodeToTop = <String, PlanNode>{};
@@ -1770,11 +1889,65 @@ abstract final class ArchitecturePlanAiTools {
         'boxOverlapCount': baseline.boxOverlapCount,
         'crossingPairs': baseline.crossingPairs,
         'boxOverlapDetails': baseline.boxOverlapDetails,
+        'recommendedAlgorithm':
+            bestBench?.algorithm.name ?? PlanLayoutAlgorithm.elkTala.name,
+        'recommendedAlgorithmLabel':
+            bestBench?.algorithm.label ?? PlanLayoutAlgorithm.elkTala.label,
+        'algorithmBenchmarks': [for (final b in benchmarks) b.toJson()],
         'recommendedOrientation': 'leftToRight',
         'recommendedEdgeCurveStyle': 'orthogonal',
         'recommendEdgeLabelsOnHoverOnly': graph.edges.length > 10,
         'recommendedHubRails': recommendedHubRails,
         'nodes': nodesInfo.take(maxNodes).toList(),
+      },
+    );
+  }
+
+  static VibeToolResult _executeAskLayoutQuestions({
+    required VibeToolCall call,
+    required int maxQuestions,
+    void Function(String message, VibeAskUserRequest request)? onAskUser,
+  }) {
+    final args = call.arguments;
+    final intro = (args['message'] as String?)?.trim() ?? '';
+    final rawQuestions = args['questions'];
+    final normalized = <Map<String, Object?>>[];
+    if (rawQuestions is List) {
+      for (final item in rawQuestions) {
+        if (item is! Map) continue;
+        final m = Map<String, Object?>.from(item);
+        if (!m.containsKey('default')) {
+          if (m['defaultOptions'] is List) {
+            m['default'] = m['defaultOptions'];
+          } else if (m['defaultBool'] is bool) {
+            m['default'] = m['defaultBool'];
+          } else if (m['defaultOption'] != null) {
+            m['default'] = m['defaultOption'];
+          }
+        }
+        normalized.add(m);
+      }
+    }
+    final parsed = VibeAskUserRequest.tryFromJson(normalized)?.truncate(
+      maxQuestions.clamp(1, VibeAskUserRequest.maxQuestions),
+    );
+    if (parsed == null || parsed.questions.isEmpty) {
+      return VibeToolResult(
+        callId: call.id,
+        name: call.name,
+        isError: true,
+        data: const <String, Object?>{
+          'error': 'Aucune question valide fournie dans `questions`.',
+        },
+      );
+    }
+    onAskUser?.call(intro, parsed);
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'asked': true,
+        'questionCount': parsed.questions.length,
       },
     );
   }
@@ -1790,6 +1963,7 @@ abstract final class ArchitecturePlanAiTools {
     required String? currentActiveFlowId,
     required PlanAiViewProposal? Function() readLatestProposal,
     required ValueChanged<PlanAiViewProposal> onProposal,
+    PlanLayoutPlan? currentLayoutPlan,
   }) {
     final args = call.arguments;
     final prev = readLatestProposal();
@@ -1911,6 +2085,25 @@ abstract final class ArchitecturePlanAiTools {
         }
       }
     }
+    final radialCenters = <String>{};
+    final rawRadial = args['radialCenters'];
+    if (rawRadial is List) {
+      for (final rawR in rawRadial) {
+        if (rawR is! String) continue;
+        final resolved = resolveCanonicalKey(catalog, rawR);
+        if (resolved != null) radialCenters.add(resolved);
+      }
+    }
+
+    final rawAlgo = (args['algorithm'] as String?)?.trim();
+    final isAutoBest =
+        rawAlgo != null && rawAlgo.toLowerCase() == 'autobest';
+    var chosenAlgorithm = rawAlgo != null && !isAutoBest
+        ? PlanLayoutAlgorithm.fromJson(rawAlgo)
+        : (prev?.layoutPlan?.algorithm ??
+              currentLayoutPlan?.algorithm ??
+              PlanLayoutAlgorithm.elkTala);
+
     final autoDetectHubRail = args['autoDetectHubRail'] == true;
     final trunkBundling = args['trunkBundling'] != false;
     // Sur un graphe dense (> 12 liens), active par défaut le mode Épuré (pastilles au survol)
@@ -1927,28 +2120,6 @@ abstract final class ArchitecturePlanAiTools {
     };
     final avoidBoxCrossings = args['avoidBoxCrossings'] != false;
     final polishSwaps = args['polishAdjacentSwaps'] != false;
-    // Privilégie le routage orthogonal en canaux à pistes dédiées par défaut
-    // dès que des couloirs ou Rails Hubs sont construits par l'IA.
-    final edgeCurveStyle = args['edgeCurveStyle'] is String
-        ? PlanEdgeCurveStyle.fromJson(args['edgeCurveStyle'])
-        : (lanes.isNotEmpty || hubRailKeys.isNotEmpty || autoDetectHubRail
-              ? PlanEdgeCurveStyle.orthogonal
-              : PlanEdgeCurveStyle.cubic);
-
-    final plan = PlanLayoutPlan(
-      orientation: orientation,
-      lanes: lanes,
-      nodeCardSizes: nodeCardSizes,
-      hubRailEntityKeys: hubRailKeys,
-      hubRailSides: hubRailSides,
-      autoDetectHubRail: autoDetectHubRail,
-      trunkBundling: trunkBundling,
-      edgeLabelsOnHoverOnly: edgeLabelsOnHoverOnly,
-      edgeCurveStyle: edgeCurveStyle,
-      colGap: colGap,
-      rowGap: rowGap,
-      avoidBoxCrossings: avoidBoxCrossings,
-    );
 
     // Mesure exacte des croisements avant (baseline) vs après (layout IA)
     final topChildren = simulated.root.children;
@@ -1964,6 +2135,49 @@ abstract final class ArchitecturePlanAiTools {
           );
         }(),
     ];
+
+    if (isAutoBest) {
+      final bench = ArchitecturePlanAutoLayout.benchmarkAlgorithms(
+        children: childSpecs,
+        edges: simulated.edges,
+        hasPivotScope: filter.hasPivotScope,
+      );
+      if (bench.isNotEmpty) {
+        chosenAlgorithm = bench.first.algorithm;
+      }
+    }
+
+    // Style de courbe adapté par défaut à l'algorithme choisi
+    final edgeCurveStyle = args['edgeCurveStyle'] is String
+        ? PlanEdgeCurveStyle.fromJson(args['edgeCurveStyle'])
+        : switch (chosenAlgorithm) {
+            PlanLayoutAlgorithm.radial ||
+            PlanLayoutAlgorithm.forceOrganic =>
+              (hubRailKeys.isNotEmpty || autoDetectHubRail)
+                  ? PlanEdgeCurveStyle.orthogonal
+                  : PlanEdgeCurveStyle.cubic,
+            PlanLayoutAlgorithm.elkTala ||
+            PlanLayoutAlgorithm.bentoPos ||
+            PlanLayoutAlgorithm.orthogonalPlanar =>
+              PlanEdgeCurveStyle.orthogonal,
+          };
+
+    final plan = PlanLayoutPlan(
+      algorithm: chosenAlgorithm,
+      orientation: orientation,
+      lanes: lanes,
+      nodeCardSizes: nodeCardSizes,
+      hubRailEntityKeys: hubRailKeys,
+      hubRailSides: hubRailSides,
+      radialCenterEntityKeys: radialCenters,
+      autoDetectHubRail: autoDetectHubRail,
+      trunkBundling: trunkBundling,
+      edgeLabelsOnHoverOnly: edgeLabelsOnHoverOnly,
+      edgeCurveStyle: edgeCurveStyle,
+      colGap: colGap,
+      rowGap: rowGap,
+      avoidBoxCrossings: avoidBoxCrossings,
+    );
 
     final baseline = ArchitecturePlanAutoLayout.layoutChildren(
       children: childSpecs,
@@ -1998,9 +2212,12 @@ abstract final class ArchitecturePlanAiTools {
           hideEmpty: hideEmpty,
           activeFlowId: activeFlowId,
         );
+    final algoSummaryLabel = chosenAlgorithm == PlanLayoutAlgorithm.elkTala
+        ? 'Layout IA ELK (${orientation.label}${lanes.isNotEmpty ? ' · ${lanes.length} couloirs' : ''})'
+        : 'Layout IA ${chosenAlgorithm.label}${lanes.isNotEmpty ? ' · ${lanes.length} groupes' : ''}';
     final updatedSummary = <String>[
       ...baseSummary,
-      'Layout IA ELK (${orientation.label}${lanes.isNotEmpty ? ' · ${lanes.length} couloirs' : ''})',
+      algoSummaryLabel,
       if (proposed.hubRailNodeIds.isNotEmpty)
         '${proposed.hubRailNodeIds.length} Rail(s) Hub',
       if (trunkBundling && edgeCurveStyle == PlanEdgeCurveStyle.orthogonal)
@@ -2037,6 +2254,8 @@ abstract final class ArchitecturePlanAiTools {
       name: call.name,
       data: <String, Object?>{
         'applied': true,
+        'algorithm': chosenAlgorithm.name,
+        'algorithmLabel': chosenAlgorithm.label,
         'orientation': orientation.name,
         'edgeCurveStyle': edgeCurveStyle.name,
         'laneCount': lanes.length,
@@ -2136,19 +2355,29 @@ abstract final class ArchitecturePlanAiAgent {
   static const String systemInstruction = r'''
 Tu es l’**Architecte IA du Plan interactif du SI** intégré à SuperSpecForge.
 
-Ta mission : comprendre la demande en langage naturel de l’utilisateur (même métier, implicite ou analytique : impact d’une panne, migration, couplage, parcours d’une donnée, périmètre d’une équipe, vue sans doublon autour d’une app, exclusions « sauf… »), **explorer factuellement** le catalogue avec tes outils, puis **composer la meilleure vue du graphe** avec `apply_architecture_plan_view`.
+Ta mission : comprendre la demande en langage naturel de l’utilisateur (objectif de lecture, impact d’une panne, migration, couplage, parcours d’une donnée, périmètre d’une équipe, vue sans doublon autour d’une app, exclusions « sauf… », mise en page optimale), **explorer factuellement** le catalogue avec tes outils, dialoguer si le questionnement est actif, puis **composer la meilleure vue et mise en page du graphe**.
 
-WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
-1. Pour optimiser la mise en page ou la lisibilité : commence TOUJOURS par appeler `audit_plan_readability` pour obtenir la liste exacte des boîtes visibles, les croisements/survols actuels et les `recommendedHubRails`.
-2. Pour une recherche métier ou d’impact : utilise `find_plan_entities`, `analyze_plan_impact`, `list_business_capabilities`, `get_context_map_overview`, `inspect_bounded_context` ou `get_c4_architecture`.
-3. Appelle `apply_architecture_plan_view` si le périmètre/filtres doivent changer, puis appelle `propose_plan_layout` pour produire une mise en page de niveau diagramme d’architecture pro :
-   - Promeus en **`hubRailPlacements`** (ou `hubRails`) les 1 à 3 services transverses les plus connectés (`recommendedHubRails`) en les répartissant intelligemment sur les **4 bords** pour éviter d’empiler deux rails du même côté : `bottom` (socle, IAM, bus Kafka, RCU), `top` (gouvernance / 2e service transverse), `left` (points d’entrée / portails très sortants), `right` (BI, reporting, archivage très entrants).
-   - Regroupe les boîtes restantes en **couloirs sémantiques courts** (`lanes`, 3 à 5 boîtes max par couloir : ex. `Canaux`, `Orchestration`, `Cœur métier`, `Partenaires & Externes`) en `orientation: "leftToRight"`.
-   - Active **`edgeCurveStyle: "orthogonal"`**, **`trunkBundling: true`** (tronc commun en peigne à 90°), et **`edgeLabelsOnHoverOnly: true`** dès qu’il y a plus de 10 liens (pastilles épurées affichées au survol).
-   - Le moteur Dart insère automatiquement des **Dummy Nodes** (couloirs réservés) pour les arêtes longues → **0 survol de bloc garanti** ! Vérifie `proposedCrossings` / `proposedBoxOverlaps` et ajuste une seconde fois si des croisements restent évitables.
+CATALOGUE DES 5 ALGORITHMES DE MISE EN PAGE (`propose_plan_layout.algorithm`) :
+- `elkTala` (**ELK + TALA**) : couloirs métier orientés (`lanes`), sous-grilles équilibrées, Dummy Nodes et Rails Hubs 4 bords → idéal flux séquentiels Amont → Aval et chaînes de valeur.
+- `radial` (**Radial / Concentrique**) : pivot(s) ou cœur SI au centre (`radialCenters`) et voisins sur anneaux concentriques ordonnés → idéal centrage autour d’une app/hub et analyse d’impact.
+- `forceOrganic` (**Organique / Force-Directed**) : clusters naturels par ressorts + répulsion sans chevauchement → idéal graphes très maillés / cycliques sans sens gauche→droite.
+- `bentoPos` (**Bento / POS 16:9**) : tuiles compactes nommées par affinité au ratio 16:9 → idéal présentation COMEX, Capability Map et inventaire global.
+- `orthogonalPlanar` (**Grille Planaire Manhattan**) : grille 2D libre minimisant la distance de Manhattan et les coudes à 90° → idéal schémas techniques denses.
+- `autoBest` : teste automatiquement les 5 algorithmes et retient le meilleur score mesuré.
+
+WORKFLOW OBLIGATOIRE :
+1. Commence TOUJOURS par appeler `audit_plan_readability` pour obtenir les boîtes visibles, les croisements/survols actuels, les `recommendedHubRails` et le benchmark réel des 5 algorithmes (`algorithmBenchmarks`, `recommendedAlgorithm`).
+2. Si l’outil `ask_layout_questions` est disponible et pertinent (mode questionnement actif et l’utilisateur n’a pas déjà tout tranché) :
+   - Appelle `ask_layout_questions` APRÈS `audit_plan_readability` en citant les vrais chiffres/hubs trouvés dans `message`, et propose des questions courtes avec la meilleure option pré-sélectionnée (`defaultOption` / `defaultOptions`) : choix d’algorithme parmi ceux benchmarkés, traitement des vrais hubs détectés (Rails Haut/Bas/Gauche/Droite, garder en boîte ou masquer), objectif/filtrage éventuel et style de liens.
+   - N’appelle PAS `propose_plan_layout` dans le même tour que `ask_layout_questions` : attends la validation du questionnaire.
+3. Pour une génération directe (ou après réception des réponses au questionnaire) :
+   - Appelle `apply_architecture_plan_view` si le périmètre/filtres doivent changer, puis `propose_plan_layout` avec l’`algorithm` optimal :
+     - Promeus en **`hubRailPlacements`** les 1 à 3 hubs transverses les plus bruyants sur les **4 bords** (`bottom`, `top`, `left`, `right`).
+     - Fournis des `lanes` métier propres pour `elkTala` ou `bentoPos`, ou `radialCenters` pour `radial`.
+     - Active `edgeLabelsOnHoverOnly: true` dès qu’il y a > 10 liens.
 4. Conclus par une réponse JSON valide (sans Markdown englobant) en français :
 {
-  "message": "Synthèse claire et actionnable (3–6 lignes) expliquant ce que montre la vue préparée, les éléments clés trouvés et les filtres choisis."
+  "message": "Synthèse claire et actionnable (3–6 lignes) expliquant ce que montre la vue préparée, l’algorithme choisi et le gain de lisibilité mesuré."
 }
 ''';
 
@@ -2162,6 +2391,10 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
     required bool hideEmptyContainers,
     required String userPrompt,
     String? activeFlowId,
+    PlanLayoutPlan? currentLayoutPlan,
+    VibeQuestioningLevel questioningLevel = VibeQuestioningLevel.none,
+    bool afterAskUserReply = false,
+    bool forceFollowUpQuestions = false,
     List<({String role, String text})> history = const [],
   }) {
     final buf = StringBuffer()
@@ -2176,11 +2409,15 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
       ..writeln(
         'ÉTAT ACTUEL DE LA VUE : mode=${currentGroupingMode.name}, '
         'zoom=${currentZoomDepth.shortLabel}, showEdges=$showEdges, '
-        'hideEmpty=$hideEmptyContainers, activeFlow=$activeFlowId',
+        'hideEmpty=$hideEmptyContainers, activeFlow=$activeFlowId'
+        '${currentLayoutPlan != null ? ', algorithm=${currentLayoutPlan.algorithm.name}, curve=${currentLayoutPlan.edgeCurveStyle.name}' : ''}',
       );
     final filterJson = currentFilters.toJson();
     if (filterJson.isNotEmpty) {
       buf.writeln('FILTRES ACTIFS : ${jsonEncode(filterJson)}');
+    }
+    if (currentLayoutPlan != null && currentLayoutPlan.isNotEmpty) {
+      buf.writeln('LAYOUT ACTIF : ${jsonEncode(currentLayoutPlan.toJson())}');
     }
 
     // Aperçu compact des domaines & applications (jusqu'à 30) pour limiter les aller-retours
@@ -2203,6 +2440,26 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
       }
     }
 
+    if (forceFollowUpQuestions) {
+      buf.writeln(
+        '\nCONSIGNE DE QUESTIONNEMENT : L’utilisateur demande explicitement « + de questions » '
+        '(2 à ${VibeQuestioningLevel.followUpMaxQuestions} questions complémentaires non redondantes). '
+        'Audite la vue si nécessaire puis appelle OBLIGATOIREMENT `ask_layout_questions` avec des valeurs par défaut recommandées.',
+      );
+    } else if (afterAskUserReply) {
+      buf.writeln(
+        '\nCONSIGNE DE QUESTIONNEMENT : Réponses utilisateur reçues — NE POSE PLUS DE QUESTIONS. '
+        'Applique directement les choix validés avec `apply_architecture_plan_view` (si périmètre modifié) et `propose_plan_layout`.',
+      );
+    } else if (questioningLevel != VibeQuestioningLevel.none) {
+      buf.writeln(
+        '\nCONSIGNE DE QUESTIONNEMENT (${questioningLevel.label}, max ${questioningLevel.maxQuestions} questions) : '
+        'Commence par `audit_plan_readability` pour connaître le benchmark des 5 algorithmes et les vrais hubs, '
+        'puis appelle `ask_layout_questions` (1 à ${questioningLevel.maxQuestions} questions ciblées avec recommandations par défaut) '
+        'avant d’appliquer un nouveau layout — sauf si l’utilisateur pose une pure question d’explication ou demande explicitement d’appliquer sans question.',
+      );
+    }
+
     buf
       ..writeln('\nDEMANDE UTILISATEUR :')
       ..writeln(userPrompt.trim());
@@ -2220,13 +2477,29 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
     required bool hideEmptyContainers,
     required String userPrompt,
     String? activeFlowId,
+    PlanLayoutPlan? currentLayoutPlan,
     ArchitecturePlanViewSnapshot? liveSnapshot,
     VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    VibeQuestioningLevel questioningLevel = VibeQuestioningLevel.none,
+    bool afterAskUserReply = false,
+    bool forceFollowUpQuestions = false,
     List<({String role, String text})> history = const [],
     void Function(String status, List<VibeToolTrace> traces)? onProgress,
   }) async {
     PlanAiViewProposal? latestProposal;
+    VibeAskUserRequest? pendingAskUser;
+    var pendingAskMessage = '';
+    var latestBenchmarks = const <PlanAlgorithmBenchmark>[];
     final toolTraces = <VibeToolTrace>[];
+
+    final allowAskUser =
+        forceFollowUpQuestions ||
+        (!afterAskUserReply && questioningLevel != VibeQuestioningLevel.none);
+    final maxAskQ = forceFollowUpQuestions
+        ? VibeQuestioningLevel.followUpMaxQuestions
+        : (questioningLevel.maxQuestions > 0
+              ? questioningLevel.maxQuestions
+              : 4);
 
     final registry = ArchitecturePlanAiTools.buildRegistry(
       catalog: catalog,
@@ -2236,9 +2509,16 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
       currentShowEdges: showEdges,
       currentHideEmptyContainers: hideEmptyContainers,
       currentActiveFlowId: activeFlowId,
+      currentLayoutPlan: currentLayoutPlan,
       liveSnapshot: liveSnapshot,
+      maxAskQuestions: maxAskQ,
       readLatestProposal: () => latestProposal,
       onProposal: (p) => latestProposal = p,
+      onBenchmarks: (b) => latestBenchmarks = b,
+      onAskUser: (msg, req) {
+        pendingAskMessage = msg;
+        pendingAskUser = req;
+      },
     );
 
     final basePrompt = buildTurnPrompt(
@@ -2249,6 +2529,10 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
       showEdges: showEdges,
       hideEmptyContainers: hideEmptyContainers,
       activeFlowId: activeFlowId,
+      currentLayoutPlan: currentLayoutPlan,
+      questioningLevel: questioningLevel,
+      afterAskUserReply: afterAskUserReply,
+      forceFollowUpQuestions: forceFollowUpQuestions,
       userPrompt: userPrompt,
       history: history,
     );
@@ -2264,12 +2548,17 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
 
     var roundPrompt = basePrompt;
     final parser = SpecStreamParser();
+    final filteredDeclarations = allowAskUser
+        ? ArchitecturePlanAiTools.declarations
+        : ArchitecturePlanAiTools.declarations
+              .where((d) => d.name != 'ask_layout_questions')
+              .toList(growable: false);
 
     try {
       for (var round = 0; round < maxToolRounds; round++) {
         final allowTools = round < maxToolRounds - 1;
         final activeTools = allowTools
-            ? ArchitecturePlanAiTools.declarations
+            ? filteredDeclarations
             : const <VibeToolDeclaration>[];
 
         onProgress?.call(
@@ -2321,6 +2610,9 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
 
         if (callsToRun.isEmpty || !allowTools) {
           final parsed = roundParsed ?? _tryParseResponse(parser.rawText);
+          final jsonAskUser = allowAskUser
+              ? parsed?.askUser?.truncate(maxAskQ)
+              : null;
           final finalMessage = (parsed?.message.trim().isNotEmpty == true)
               ? parsed!.message.trim()
               : (latestProposal?.explanation.isNotEmpty == true
@@ -2329,8 +2621,12 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
           return PlanAiLensTurnResult(
             message: finalMessage.isNotEmpty
                 ? finalMessage
-                : 'Vue préparée par l’assistant IA.',
+                : (jsonAskUser != null
+                      ? 'Précisez vos préférences de mise en page :'
+                      : 'Vue préparée par l’assistant IA.'),
             proposal: latestProposal,
+            askUser: jsonAskUser,
+            algorithmBenchmarks: latestBenchmarks,
             toolTraces: toolTraces,
           );
         }
@@ -2353,6 +2649,21 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
             ),
           );
         }
+
+        // Si l'IA a émis un questionnaire interactif via ask_layout_questions,
+        // on rend immédiatement la main à l'UI pour afficher la VibeAskUserCard.
+        if (pendingAskUser != null) {
+          return PlanAiLensTurnResult(
+            message: pendingAskMessage.isNotEmpty
+                ? pendingAskMessage
+                : 'J’ai audité la vue courante. Confirmez vos préférences avant application :',
+            proposal: latestProposal,
+            askUser: pendingAskUser,
+            algorithmBenchmarks: latestBenchmarks,
+            toolTraces: toolTraces,
+          );
+        }
+
         onProgress?.call(
           'Analyse des résultats d’outils…',
           List<VibeToolTrace>.unmodifiable(toolTraces),
@@ -2390,12 +2701,14 @@ WORKFLOW OBLIGATOIRE (APPROCHE IA-FIRST SUR MOTEUR ELK + CANAUX) :
             ? latestProposal!.explanation
             : 'Vue préparée par l’assistant IA.',
         proposal: latestProposal,
+        algorithmBenchmarks: latestBenchmarks,
         toolTraces: toolTraces,
       );
     } catch (e) {
       return PlanAiLensTurnResult(
         message: '',
         proposal: latestProposal,
+        algorithmBenchmarks: latestBenchmarks,
         toolTraces: toolTraces,
         error: e.toString(),
       );

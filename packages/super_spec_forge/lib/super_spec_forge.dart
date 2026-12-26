@@ -315,6 +315,7 @@ export 'widgets/design/outbound_mapping_detail_view.dart';
 export 'widgets/design/outbound_mapping_view.dart';
 export 'widgets/design/outbound_mappings_chat_pane.dart';
 export 'widgets/design/plan/architecture_plan_view.dart';
+export 'widgets/design/plan/plan_ai_chat_panel.dart';
 export 'widgets/design/plan/plan_filter_bar.dart';
 export 'widgets/design/plan/plan_inspector_panel.dart';
 export 'widgets/design/plan/plan_nested_canvas.dart';

@@ -4427,9 +4427,10 @@ class _PlanLayoutEngine {
         ),
     ];
 
-    // Plan de mise en page personnalisé (couloirs IA, Rails Hubs, orientation Gauche→Droite ou décalages manuels)
+    // Plan de mise en page personnalisé (algorithme alternatif, couloirs IA, Rails Hubs, orientation Gauche→Droite ou décalages manuels)
     if (isRootCall &&
-        (rootLayoutPlan.lanes.isNotEmpty ||
+        (rootLayoutPlan.algorithm != PlanLayoutAlgorithm.elkTala ||
+            rootLayoutPlan.lanes.isNotEmpty ||
             rootLayoutPlan.allHubRailEntityKeys.isNotEmpty ||
             rootLayoutPlan.autoDetectHubRail ||
             rootLayoutPlan.manualOffsets.isNotEmpty ||

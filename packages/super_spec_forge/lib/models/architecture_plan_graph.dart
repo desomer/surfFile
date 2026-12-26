@@ -603,13 +603,90 @@ enum PlanHubRailSide {
   }
 }
 
+/// Algorithme géométrique de disposition des boîtes dans le Plan interactif du SI.
+enum PlanLayoutAlgorithm {
+  /// Couloirs orientés ELK + sous-grilles TALA + Dummy Nodes + Rails Hubs 4 bords.
+  elkTala(
+    'ELK + TALA',
+    'ELK + TALA (Couloirs & Rails)',
+    'Couloirs métier orientés, sous-grilles équilibrées, Dummy Nodes et Rails Hubs 4 bords',
+  ),
+
+  /// Anneaux concentriques radiaux autour du/des pivots ou du cœur SI le plus connecté.
+  radial(
+    'Radial',
+    'Radial / Concentrique',
+    'Pivot(s) ou cœur SI au centre et voisins sur anneaux concentriques ordonnés sans croisement',
+  ),
+
+  /// Simulation Force-Directed (attraction + répulsion) avec séparation stricte sans chevauchement.
+  forceOrganic(
+    'Organique',
+    'Force-Directed / Clusters',
+    'Révèle les îlots fortement couplés sur les graphes maillés ou cycliques sans sens unique',
+  ),
+
+  /// Pavage Bento / Plan d'Occupation des Sols (POS) compact optimisé pour un écran 16:9.
+  bentoPos(
+    'Bento 16:9',
+    'Bento / POS 16:9',
+    'Regroupe les blocs par affinité en tuiles compactes au ratio 16:9 (idéal COMEX)',
+  ),
+
+  /// Grille orthogonale planaire minimisant la distance de Manhattan et les coudes à 90°.
+  orthogonalPlanar(
+    'Planaire 90°',
+    'Grille Planaire Manhattan',
+    'Placement libre sur grille 2D minimisant les coudes orthogonaux et les croisements',
+  );
+
+  /// Construit un type d'algorithme de mise en page.
+  const PlanLayoutAlgorithm(this.shortLabel, this.label, this.description);
+
+  /// Libellé compact pour puces et barre d'outils.
+  final String shortLabel;
+
+  /// Libellé complet pour menus et cartes IA.
+  final String label;
+
+  /// Description pédagogique du cas d'usage idéal.
+  final String description;
+
+  /// Désérialise un algorithme depuis une chaîne JSON ou un argument d'outil IA.
+  static PlanLayoutAlgorithm fromJson(Object? raw) {
+    if (raw is PlanLayoutAlgorithm) return raw;
+    if (raw is! String) return PlanLayoutAlgorithm.elkTala;
+    final norm = raw.trim().toLowerCase().replaceAll(RegExp(r'[\s_\-]+'), '');
+    return switch (norm) {
+      'radial' || 'concentric' || 'concentrique' || 'ego' || 'star' =>
+        PlanLayoutAlgorithm.radial,
+      'forceorganic' ||
+      'force' ||
+      'organic' ||
+      'organique' ||
+      'forcedirected' ||
+      'clusters' => PlanLayoutAlgorithm.forceOrganic,
+      'bentopos' || 'bento' || 'pos' || 'bento169' || 'matrix' || 'osage' =>
+        PlanLayoutAlgorithm.bentoPos,
+      'orthogonalplanar' ||
+      'planar' ||
+      'planaire' ||
+      'manhattan' ||
+      'tsm' ||
+      'grid' => PlanLayoutAlgorithm.orthogonalPlanar,
+      _ => PlanLayoutAlgorithm.elkTala,
+    };
+  }
+}
+
 /// Plan de mise en page structuré (hybride IA + ajustements manuels) :
-/// orientation, couloirs sémantiques, tailles par boîte, espacements et
-/// décalages manuels drag-and-drop, persistant dans [PlanViewProfile].
+/// algorithme géométrique, orientation, couloirs sémantiques, tailles par boîte,
+/// espacements et décalages manuels drag-and-drop, persistant dans [PlanViewProfile].
 @immutable
 class PlanLayoutPlan {
   /// Crée un plan de mise en page immuable.
   PlanLayoutPlan({
+    this.algorithm = PlanLayoutAlgorithm.elkTala,
     this.orientation = PlanLayoutOrientation.topToBottom,
     List<PlanLayoutLane> lanes = const <PlanLayoutLane>[],
     Map<String, PlanCardSizeMode> nodeCardSizes =
@@ -621,6 +698,7 @@ class PlanLayoutPlan {
     Set<String> hubRailEntityKeys = const <String>{},
     Map<String, PlanHubRailSide> hubRailSides =
         const <String, PlanHubRailSide>{},
+    Set<String> radialCenterEntityKeys = const <String>{},
     this.autoDetectHubRail = false,
     this.trunkBundling = true,
     this.edgeLabelsOnHoverOnly = false,
@@ -640,15 +718,21 @@ class PlanLayoutPlan {
          manualEdgeHandles,
        ),
        hubRailEntityKeys = Set<String>.unmodifiable(hubRailEntityKeys),
-       hubRailSides = Map<String, PlanHubRailSide>.unmodifiable(hubRailSides);
+       hubRailSides = Map<String, PlanHubRailSide>.unmodifiable(hubRailSides),
+       radialCenterEntityKeys = Set<String>.unmodifiable(
+         radialCenterEntityKeys,
+       );
 
   /// Plan vide par défaut (laisse le moteur automatique décider).
   static final PlanLayoutPlan empty = PlanLayoutPlan();
 
+  /// Algorithme géométrique principal (`elkTala`, `radial`, `forceOrganic`, `bentoPos`, `orthogonalPlanar`).
+  final PlanLayoutAlgorithm algorithm;
+
   /// Orientation des couches / couloirs (`Haut → Bas` ou `Gauche → Droite`).
   final PlanLayoutOrientation orientation;
 
-  /// Couloirs sémantiques ordonnés (proposés par le LLM via `propose_plan_layout`).
+  /// Couloirs sémantiques ordonnés (ou groupes d'affinité pour `bentoPos`).
   final List<PlanLayoutLane> lanes;
 
   /// Taille de carte spécifique par clé canonique (`app:...` → `wide` / `compact`…).
@@ -668,6 +752,10 @@ class PlanLayoutPlan {
   /// promue en Rail Transverse. Toute clé présente ici est automatiquement
   /// considérée comme Rail Hub.
   final Map<String, PlanHubRailSide> hubRailSides;
+
+  /// Clés canoniques placées au cœur central en mode [PlanLayoutAlgorithm.radial]
+  /// (si vide, le moteur choisit automatiquement les pivots actifs ou le hub principal).
+  final Set<String> radialCenterEntityKeys;
 
   /// Ensemble unifié de toutes les clés promues en Rail Hub.
   Set<String> get allHubRailEntityKeys => <String>{
@@ -727,6 +815,7 @@ class PlanLayoutPlan {
 
   /// Vrai si aucune personnalisation n'est active.
   bool get isEmpty =>
+      algorithm == PlanLayoutAlgorithm.elkTala &&
       orientation == PlanLayoutOrientation.topToBottom &&
       lanes.isEmpty &&
       nodeCardSizes.isEmpty &&
@@ -734,6 +823,7 @@ class PlanLayoutPlan {
       manualEdgeHandles.isEmpty &&
       hubRailEntityKeys.isEmpty &&
       hubRailSides.isEmpty &&
+      radialCenterEntityKeys.isEmpty &&
       !autoDetectHubRail &&
       trunkBundling &&
       !edgeLabelsOnHoverOnly &&
@@ -748,6 +838,7 @@ class PlanLayoutPlan {
 
   /// Retourne une copie modifiée du plan de mise en page.
   PlanLayoutPlan copyWith({
+    PlanLayoutAlgorithm? algorithm,
     PlanLayoutOrientation? orientation,
     List<PlanLayoutLane>? lanes,
     Map<String, PlanCardSizeMode>? nodeCardSizes,
@@ -755,6 +846,7 @@ class PlanLayoutPlan {
     Map<String, PlanLayoutOffset>? manualEdgeHandles,
     Set<String>? hubRailEntityKeys,
     Map<String, PlanHubRailSide>? hubRailSides,
+    Set<String>? radialCenterEntityKeys,
     bool? autoDetectHubRail,
     bool? trunkBundling,
     bool? edgeLabelsOnHoverOnly,
@@ -766,6 +858,7 @@ class PlanLayoutPlan {
     bool clearRowGap = false,
     bool? avoidBoxCrossings,
   }) => PlanLayoutPlan(
+    algorithm: algorithm ?? this.algorithm,
     orientation: orientation ?? this.orientation,
     lanes: lanes ?? this.lanes,
     nodeCardSizes: nodeCardSizes ?? this.nodeCardSizes,
@@ -773,6 +866,8 @@ class PlanLayoutPlan {
     manualEdgeHandles: manualEdgeHandles ?? this.manualEdgeHandles,
     hubRailEntityKeys: hubRailEntityKeys ?? this.hubRailEntityKeys,
     hubRailSides: hubRailSides ?? this.hubRailSides,
+    radialCenterEntityKeys:
+        radialCenterEntityKeys ?? this.radialCenterEntityKeys,
     autoDetectHubRail: autoDetectHubRail ?? this.autoDetectHubRail,
     trunkBundling: trunkBundling ?? this.trunkBundling,
     edgeLabelsOnHoverOnly:
@@ -804,7 +899,10 @@ class PlanLayoutPlan {
     for (final k in (hubRailSides.keys.toList()..sort())) {
       sortedHubSides[k] = hubRailSides[k]!.name;
     }
+    final sortedRadialCenters = radialCenterEntityKeys.toList()..sort();
     return <String, Object?>{
+      if (algorithm != PlanLayoutAlgorithm.elkTala)
+        'algorithm': algorithm.name,
       if (orientation != PlanLayoutOrientation.topToBottom)
         'orientation': orientation.name,
       if (lanes.isNotEmpty) 'lanes': [for (final l in lanes) l.toJson()],
@@ -814,6 +912,8 @@ class PlanLayoutPlan {
         'manualEdgeHandles': sortedEdgeHandles,
       if (sortedHubs.isNotEmpty) 'hubRailEntityKeys': sortedHubs,
       if (sortedHubSides.isNotEmpty) 'hubRailSides': sortedHubSides,
+      if (sortedRadialCenters.isNotEmpty)
+        'radialCenterEntityKeys': sortedRadialCenters,
       if (autoDetectHubRail) 'autoDetectHubRail': true,
       if (!trunkBundling) 'trunkBundling': false,
       if (edgeLabelsOnHoverOnly) 'edgeLabelsOnHoverOnly': true,
@@ -877,7 +977,14 @@ class PlanLayoutPlan {
         }
       }
     }
+    final radialRaw = raw['radialCenterEntityKeys'];
+    final radialCenters = <String>{
+      if (radialRaw is List)
+        for (final item in radialRaw)
+          if (item is String && item.trim().isNotEmpty) item.trim(),
+    };
     return PlanLayoutPlan(
+      algorithm: PlanLayoutAlgorithm.fromJson(raw['algorithm']),
       orientation: PlanLayoutOrientation.fromJson(raw['orientation']),
       lanes: lanes,
       nodeCardSizes: sizes,
@@ -885,6 +992,7 @@ class PlanLayoutPlan {
       manualEdgeHandles: edgeHandles,
       hubRailEntityKeys: hubs,
       hubRailSides: hubSides,
+      radialCenterEntityKeys: radialCenters,
       autoDetectHubRail: raw['autoDetectHubRail'] == true,
       trunkBundling: raw['trunkBundling'] != false,
       edgeLabelsOnHoverOnly: raw['edgeLabelsOnHoverOnly'] == true,
@@ -902,6 +1010,7 @@ class PlanLayoutPlan {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is PlanLayoutPlan &&
+          other.algorithm == algorithm &&
           other.orientation == orientation &&
           listEquals(other.lanes, lanes) &&
           mapEquals(other.nodeCardSizes, nodeCardSizes) &&
@@ -909,6 +1018,7 @@ class PlanLayoutPlan {
           mapEquals(other.manualEdgeHandles, manualEdgeHandles) &&
           setEquals(other.hubRailEntityKeys, hubRailEntityKeys) &&
           mapEquals(other.hubRailSides, hubRailSides) &&
+          setEquals(other.radialCenterEntityKeys, radialCenterEntityKeys) &&
           other.autoDetectHubRail == autoDetectHubRail &&
           other.trunkBundling == trunkBundling &&
           other.edgeLabelsOnHoverOnly == edgeLabelsOnHoverOnly &&
@@ -920,6 +1030,7 @@ class PlanLayoutPlan {
 
   @override
   int get hashCode => Object.hash(
+    algorithm,
     orientation,
     Object.hashAll(lanes),
     Object.hashAllUnordered([
@@ -935,6 +1046,7 @@ class PlanLayoutPlan {
     Object.hashAllUnordered([
       for (final e in hubRailSides.entries) Object.hash(e.key, e.value),
     ]),
+    Object.hashAllUnordered(radialCenterEntityKeys),
     autoDetectHubRail,
     trunkBundling,
     edgeLabelsOnHoverOnly,

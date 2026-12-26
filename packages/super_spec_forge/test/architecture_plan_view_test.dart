@@ -2637,6 +2637,170 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'PlanAiChatPanel ancré à droite affiche le benchmark des 5 algorithmes, pose les questions VibeAskUserCard et applique l’algorithme choisi en direct',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1600, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final fakeAi = _FakePlanViewAiService([
+          // Tour 1, round 1 : audit_plan_readability
+          [
+            GeminiStreamEvent(
+              deltaText: '',
+              accumulatedText: '',
+              usedContextCache: false,
+              isDone: true,
+              functionCalls: [
+                VibeToolCall(
+                  id: 'c_audit',
+                  name: 'audit_plan_readability',
+                  arguments: const <String, Object?>{},
+                ),
+              ],
+            ),
+          ],
+          // Tour 1, round 2 : ask_layout_questions -> VibeAskUserCard
+          [
+            GeminiStreamEvent(
+              deltaText: '',
+              accumulatedText: '',
+              usedContextCache: false,
+              isDone: true,
+              functionCalls: [
+                VibeToolCall(
+                  id: 'c_ask',
+                  name: 'ask_layout_questions',
+                  arguments: const <String, Object?>{
+                    'message':
+                        'Audit terminé : 5 algorithmes comparés sur la vue courante.',
+                    'questions': <Map<String, Object?>>[
+                      <String, Object?>{
+                        'id': 'algo_choice',
+                        'title': 'Algorithme de mise en page',
+                        'type': 'single',
+                        'options': <String>[
+                          'Bento / POS 16:9',
+                          'Radial / Concentrique',
+                          'ELK + TALA',
+                        ],
+                        'defaultOption': 'Bento / POS 16:9',
+                      },
+                    ],
+                  },
+                ),
+              ],
+            ),
+          ],
+          // Tour 2, round 1 (après validation VibeAskUserCard) : propose_plan_layout bentoPos
+          [
+            GeminiStreamEvent(
+              deltaText: '',
+              accumulatedText: '',
+              usedContextCache: false,
+              isDone: true,
+              functionCalls: [
+                VibeToolCall(
+                  id: 'c_bento',
+                  name: 'propose_plan_layout',
+                  arguments: const <String, Object?>{
+                    'algorithm': 'bentoPos',
+                    'lanes': <Map<String, Object?>>[
+                      <String, Object?>{
+                        'title': 'Pavé FinOps COMEX',
+                        'entities': <String>['Pilotage FinOps'],
+                      },
+                    ],
+                    'explanation': 'Vue Bento POS 16:9 appliquée.',
+                  },
+                ),
+              ],
+            ),
+          ],
+          const [
+            GeminiStreamEvent(
+              deltaText:
+                  '{"message": "Disposition Bento / POS 16:9 appliquée en direct."}',
+              accumulatedText:
+                  '{"message": "Disposition Bento / POS 16:9 appliquée en direct."}',
+              usedContextCache: false,
+              isDone: true,
+            ),
+          ],
+        ]);
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+          aiService: fakeAi,
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitecturePlanView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Sélecteur manuel d'algorithme présent dans la barre d'outils
+        expect(
+          find.byKey(const ValueKey('plan-algorithm-dropdown')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('plan-algorithm-dropdown')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Algo : Radial').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Algo : Radial'), findsOneWidget);
+
+        // 2. Ouvrir le panneau latéral Chat Layout IA -> lance l'audit + questionnaire
+        await tester.tap(find.byKey(const ValueKey('plan-ai-layout-btn')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('plan-ai-chat-panel')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('plan-ai-benchmark-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('plan-ai-ask-user-card-1')),
+          findsOneWidget,
+        );
+
+        // 3. Tester un algorithme en 1 clic directement depuis la carte Benchmark
+        final benchRowFinder = find.byKey(
+          const ValueKey('plan-ai-bench-row-orthogonalPlanar'),
+        );
+        await tester.ensureVisible(benchRowFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(benchRowFinder);
+        await tester.pumpAndSettle();
+        expect(find.text('Algo : Planaire 90°'), findsOneWidget);
+
+        // 4. Ignorer / valider avec les recommandations par défaut de la VibeAskUserCard
+        final askCard = tester.widget<VibeAskUserCard>(
+          find.byKey(const ValueKey('plan-ai-ask-user-card-1')),
+        );
+        askCard.onSkip();
+        await tester.pumpAndSettle();
+
+        // Le layout Bento 16:9 proposé au tour 2 s'applique automatiquement en direct sur le canevas !
+        expect(find.text('Algo : Bento 16:9'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('plan-lane-backdrop-Pavé FinOps COMEX')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 
