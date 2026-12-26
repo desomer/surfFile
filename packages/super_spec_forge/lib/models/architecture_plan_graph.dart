@@ -18,6 +18,13 @@ enum PlanGroupingMode {
     'Capabilities L1/L2 → Fonctions → Produits → Bounded Contexts → Apps',
   ),
 
+  /// Une boîte par capability L1, avec directement dedans les applications qui
+  /// la réalisent. Une application y figure autant de fois que nécessaire.
+  byCapabilityApps(
+    'Par Capability + Apps',
+    'Capabilities L1 → Applications qui les réalisent (doublons possibles)',
+  ),
+
   /// Regroupement par Business Functions et Produits.
   byProduct(
     'Par Fonction & Produit',
@@ -44,6 +51,10 @@ enum PlanGroupingMode {
 
   /// Description affichée en info-bulle.
   final String description;
+
+  /// Vrai si ce mode a son bouton dans la barre du Plan. Les autres s'ouvrent
+  /// depuis les vues rapides du menu « Vues » ou l'assistant IA.
+  bool get isInToolbar => this != byCapabilityApps;
 
   /// Désérialise un mode de regroupement (`byCapability` par défaut).
   static PlanGroupingMode fromJson(Object? raw) {
@@ -679,6 +690,70 @@ enum PlanLayoutAlgorithm {
   }
 }
 
+/// Ajustements faits à la souris sur une disposition donnée : ils n'ont de sens
+/// que pour l'algorithme et l'orientation sur lesquels ils ont été réalisés.
+@immutable
+class PlanManualAdjustments {
+  /// Crée un jeu d'ajustements immuable.
+  PlanManualAdjustments({
+    Map<String, PlanLayoutOffset> offsets = const <String, PlanLayoutOffset>{},
+    Map<String, PlanLayoutOffset> edgeHandles =
+        const <String, PlanLayoutOffset>{},
+  }) : offsets = Map<String, PlanLayoutOffset>.unmodifiable(offsets),
+       edgeHandles = Map<String, PlanLayoutOffset>.unmodifiable(edgeHandles);
+
+  /// Désérialise un jeu d'ajustements.
+  factory PlanManualAdjustments.fromJson(Object? raw) => PlanManualAdjustments(
+    offsets: raw is Map ? _parseOffsets(raw['offsets']) : const {},
+    edgeHandles: raw is Map ? _parseOffsets(raw['edgeHandles']) : const {},
+  );
+
+  /// Décalages des boîtes par clé.
+  final Map<String, PlanLayoutOffset> offsets;
+
+  /// Décalages des poignées de liens par clé.
+  final Map<String, PlanLayoutOffset> edgeHandles;
+
+  /// Vrai si aucun ajustement n'est présent.
+  bool get isEmpty => offsets.isEmpty && edgeHandles.isEmpty;
+
+  /// Sérialise en JSON déterministe.
+  Map<String, Object?> toJson() => <String, Object?>{
+    if (offsets.isNotEmpty) 'offsets': _offsetsToJson(offsets),
+    if (edgeHandles.isNotEmpty) 'edgeHandles': _offsetsToJson(edgeHandles),
+  };
+
+  static Map<String, PlanLayoutOffset> _parseOffsets(Object? raw) =>
+      <String, PlanLayoutOffset>{
+        if (raw is Map)
+          for (final e in raw.entries)
+            if (e.key is String && (e.key as String).trim().isNotEmpty)
+              (e.key as String).trim(): ?PlanLayoutOffset.fromJson(e.value),
+      };
+
+  static Map<String, Object?> _offsetsToJson(
+    Map<String, PlanLayoutOffset> map,
+  ) => <String, Object?>{
+    for (final k in map.keys.toList()..sort()) k: map[k]!.toJson(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlanManualAdjustments &&
+      mapEquals(other.offsets, offsets) &&
+      mapEquals(other.edgeHandles, edgeHandles);
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAllUnordered([
+      for (final e in offsets.entries) Object.hash(e.key, e.value),
+    ]),
+    Object.hashAllUnordered([
+      for (final e in edgeHandles.entries) Object.hash(e.key, e.value),
+    ]),
+  );
+}
+
 /// Plan de mise en page structuré (hybride IA + ajustements manuels) :
 /// algorithme géométrique, orientation, couloirs sémantiques, tailles par boîte,
 /// espacements et décalages manuels drag-and-drop, persistant dans [PlanViewProfile].
@@ -695,6 +770,8 @@ class PlanLayoutPlan {
         const <String, PlanLayoutOffset>{},
     Map<String, PlanLayoutOffset> manualEdgeHandles =
         const <String, PlanLayoutOffset>{},
+    Map<String, PlanManualAdjustments> shelvedAdjustments =
+        const <String, PlanManualAdjustments>{},
     Set<String> hubRailEntityKeys = const <String>{},
     Map<String, PlanHubRailSide> hubRailSides =
         const <String, PlanHubRailSide>{},
@@ -716,6 +793,9 @@ class PlanLayoutPlan {
        ),
        manualEdgeHandles = Map<String, PlanLayoutOffset>.unmodifiable(
          manualEdgeHandles,
+       ),
+       shelvedAdjustments = Map<String, PlanManualAdjustments>.unmodifiable(
+         shelvedAdjustments,
        ),
        hubRailEntityKeys = Set<String>.unmodifiable(hubRailEntityKeys),
        hubRailSides = Map<String, PlanHubRailSide>.unmodifiable(hubRailSides),
@@ -743,6 +823,10 @@ class PlanLayoutPlan {
 
   /// Décalages manuels `(dx, dy)` des poignées de contrôle de courbes de liens.
   final Map<String, PlanLayoutOffset> manualEdgeHandles;
+
+  /// Ajustements manuels des autres dispositions (`algorithme:orientation`),
+  /// rétablis par [withLayout] quand l'utilisateur y revient.
+  final Map<String, PlanManualAdjustments> shelvedAdjustments;
 
   /// Clés canoniques promues en **Rail Transverse (Bus)** (par défaut en bas
   /// si aucun côté explicite n'est précisé dans [hubRailSides]).
@@ -789,6 +873,49 @@ class PlanLayoutPlan {
     );
   }
 
+  /// Change d'algorithme ou d'orientation en mettant de côté les ajustements
+  /// manuels courants, et rétablit ceux déjà faits sur la disposition visée.
+  PlanLayoutPlan withLayout({
+    PlanLayoutAlgorithm? algorithm,
+    PlanLayoutOrientation? orientation,
+  }) {
+    final nextAlgorithm = algorithm ?? this.algorithm;
+    final nextOrientation = orientation ?? this.orientation;
+    if (nextAlgorithm == this.algorithm && nextOrientation == this.orientation) {
+      return this;
+    }
+    final current = PlanManualAdjustments(
+      offsets: manualOffsets,
+      edgeHandles: manualEdgeHandles,
+    );
+    final shelf = Map<String, PlanManualAdjustments>.of(shelvedAdjustments);
+    if (!current.isEmpty) {
+      shelf['${this.algorithm.name}:${this.orientation.name}'] = current;
+    }
+    final restored = shelf.remove(
+      '${nextAlgorithm.name}:${nextOrientation.name}',
+    );
+    return copyWith(
+      algorithm: nextAlgorithm,
+      orientation: nextOrientation,
+      manualOffsets: restored?.offsets ?? const {},
+      manualEdgeHandles: restored?.edgeHandles ?? const {},
+      shelvedAdjustments: shelf,
+    );
+  }
+
+  /// Copie sans aucun ajustement fait à la souris.
+  PlanLayoutPlan withoutManualAdjustments() =>
+      manualOffsets.isEmpty &&
+          manualEdgeHandles.isEmpty &&
+          shelvedAdjustments.isEmpty
+      ? this
+      : copyWith(
+          manualOffsets: const {},
+          manualEdgeHandles: const {},
+          shelvedAdjustments: const {},
+        );
+
   /// Si vrai, promeut automatiquement en Rail Transverse les hubs très connectés (≥ 4 liens).
   final bool autoDetectHubRail;
 
@@ -813,6 +940,18 @@ class PlanLayoutPlan {
   /// Routage d'arêtes contournant les boîtes intermédiaires.
   final bool avoidBoxCrossings;
 
+  /// Vrai si le plan change la position des boîtes par rapport au placement
+  /// automatique par défaut (et pas seulement l'aspect des liens).
+  bool get customizesPlacement =>
+      algorithm != PlanLayoutAlgorithm.elkTala ||
+      orientation != PlanLayoutOrientation.topToBottom ||
+      lanes.isNotEmpty ||
+      allHubRailEntityKeys.isNotEmpty ||
+      autoDetectHubRail ||
+      manualOffsets.isNotEmpty ||
+      colGap != null ||
+      rowGap != null;
+
   /// Vrai si aucune personnalisation n'est active.
   bool get isEmpty =>
       algorithm == PlanLayoutAlgorithm.elkTala &&
@@ -821,6 +960,7 @@ class PlanLayoutPlan {
       nodeCardSizes.isEmpty &&
       manualOffsets.isEmpty &&
       manualEdgeHandles.isEmpty &&
+      shelvedAdjustments.isEmpty &&
       hubRailEntityKeys.isEmpty &&
       hubRailSides.isEmpty &&
       radialCenterEntityKeys.isEmpty &&
@@ -837,6 +977,9 @@ class PlanLayoutPlan {
   bool get isNotEmpty => !isEmpty;
 
   /// Retourne une copie modifiée du plan de mise en page.
+  ///
+  /// Changer d'algorithme ou d'orientation sans préciser d'ajustements manuels
+  /// passe par [withLayout] : ceux de la disposition quittée sont mis de côté.
   PlanLayoutPlan copyWith({
     PlanLayoutAlgorithm? algorithm,
     PlanLayoutOrientation? orientation,
@@ -844,6 +987,7 @@ class PlanLayoutPlan {
     Map<String, PlanCardSizeMode>? nodeCardSizes,
     Map<String, PlanLayoutOffset>? manualOffsets,
     Map<String, PlanLayoutOffset>? manualEdgeHandles,
+    Map<String, PlanManualAdjustments>? shelvedAdjustments,
     Set<String>? hubRailEntityKeys,
     Map<String, PlanHubRailSide>? hubRailSides,
     Set<String>? radialCenterEntityKeys,
@@ -857,27 +1001,42 @@ class PlanLayoutPlan {
     double? rowGap,
     bool clearRowGap = false,
     bool? avoidBoxCrossings,
-  }) => PlanLayoutPlan(
-    algorithm: algorithm ?? this.algorithm,
-    orientation: orientation ?? this.orientation,
-    lanes: lanes ?? this.lanes,
-    nodeCardSizes: nodeCardSizes ?? this.nodeCardSizes,
-    manualOffsets: manualOffsets ?? this.manualOffsets,
-    manualEdgeHandles: manualEdgeHandles ?? this.manualEdgeHandles,
-    hubRailEntityKeys: hubRailEntityKeys ?? this.hubRailEntityKeys,
-    hubRailSides: hubRailSides ?? this.hubRailSides,
-    radialCenterEntityKeys:
-        radialCenterEntityKeys ?? this.radialCenterEntityKeys,
-    autoDetectHubRail: autoDetectHubRail ?? this.autoDetectHubRail,
-    trunkBundling: trunkBundling ?? this.trunkBundling,
-    edgeLabelsOnHoverOnly:
-        edgeLabelsOnHoverOnly ?? this.edgeLabelsOnHoverOnly,
-    edgeCurveStyle: edgeCurveStyle ?? this.edgeCurveStyle,
-    edgeCurvature: (edgeCurvature ?? this.edgeCurvature).clamp(0.3, 1.8),
-    colGap: clearColGap ? null : (colGap ?? this.colGap),
-    rowGap: clearRowGap ? null : (rowGap ?? this.rowGap),
-    avoidBoxCrossings: avoidBoxCrossings ?? this.avoidBoxCrossings,
-  );
+  }) {
+    final changesLayout =
+        (algorithm ?? this.algorithm) != this.algorithm ||
+        (orientation ?? this.orientation) != this.orientation;
+    if (changesLayout &&
+        manualOffsets == null &&
+        manualEdgeHandles == null &&
+        shelvedAdjustments == null) {
+      final target = withLayout(algorithm: algorithm, orientation: orientation);
+      manualOffsets = target.manualOffsets;
+      manualEdgeHandles = target.manualEdgeHandles;
+      shelvedAdjustments = target.shelvedAdjustments;
+    }
+    return PlanLayoutPlan(
+      algorithm: algorithm ?? this.algorithm,
+      orientation: orientation ?? this.orientation,
+      lanes: lanes ?? this.lanes,
+      nodeCardSizes: nodeCardSizes ?? this.nodeCardSizes,
+      manualOffsets: manualOffsets ?? this.manualOffsets,
+      manualEdgeHandles: manualEdgeHandles ?? this.manualEdgeHandles,
+      shelvedAdjustments: shelvedAdjustments ?? this.shelvedAdjustments,
+      hubRailEntityKeys: hubRailEntityKeys ?? this.hubRailEntityKeys,
+      hubRailSides: hubRailSides ?? this.hubRailSides,
+      radialCenterEntityKeys:
+          radialCenterEntityKeys ?? this.radialCenterEntityKeys,
+      autoDetectHubRail: autoDetectHubRail ?? this.autoDetectHubRail,
+      trunkBundling: trunkBundling ?? this.trunkBundling,
+      edgeLabelsOnHoverOnly:
+          edgeLabelsOnHoverOnly ?? this.edgeLabelsOnHoverOnly,
+      edgeCurveStyle: edgeCurveStyle ?? this.edgeCurveStyle,
+      edgeCurvature: (edgeCurvature ?? this.edgeCurvature).clamp(0.3, 1.8),
+      colGap: clearColGap ? null : (colGap ?? this.colGap),
+      rowGap: clearRowGap ? null : (rowGap ?? this.rowGap),
+      avoidBoxCrossings: avoidBoxCrossings ?? this.avoidBoxCrossings,
+    );
+  }
 
   /// Sérialise le plan en JSON compact déterministe.
   Map<String, Object?> toJson() {
@@ -910,6 +1069,11 @@ class PlanLayoutPlan {
       if (sortedOffsets.isNotEmpty) 'manualOffsets': sortedOffsets,
       if (sortedEdgeHandles.isNotEmpty)
         'manualEdgeHandles': sortedEdgeHandles,
+      if (shelvedAdjustments.isNotEmpty)
+        'shelvedAdjustments': <String, Object?>{
+          for (final k in shelvedAdjustments.keys.toList()..sort())
+            k: shelvedAdjustments[k]!.toJson(),
+        },
       if (sortedHubs.isNotEmpty) 'hubRailEntityKeys': sortedHubs,
       if (sortedHubSides.isNotEmpty) 'hubRailSides': sortedHubSides,
       if (sortedRadialCenters.isNotEmpty)
@@ -957,6 +1121,7 @@ class PlanLayoutPlan {
           if (e.key is String && (e.key as String).trim().isNotEmpty)
             (e.key as String).trim(): ?PlanLayoutOffset.fromJson(e.value),
     };
+    final shelvedRaw = raw['shelvedAdjustments'];
     final hubsRaw = raw['hubRailEntityKeys'];
     final hubs = <String>{
       if (hubsRaw is List)
@@ -990,6 +1155,12 @@ class PlanLayoutPlan {
       nodeCardSizes: sizes,
       manualOffsets: offsets,
       manualEdgeHandles: edgeHandles,
+      shelvedAdjustments: <String, PlanManualAdjustments>{
+        if (shelvedRaw is Map)
+          for (final e in shelvedRaw.entries)
+            if (e.key is String)
+              e.key as String: PlanManualAdjustments.fromJson(e.value),
+      },
       hubRailEntityKeys: hubs,
       hubRailSides: hubSides,
       radialCenterEntityKeys: radialCenters,
@@ -1016,6 +1187,7 @@ class PlanLayoutPlan {
           mapEquals(other.nodeCardSizes, nodeCardSizes) &&
           mapEquals(other.manualOffsets, manualOffsets) &&
           mapEquals(other.manualEdgeHandles, manualEdgeHandles) &&
+          mapEquals(other.shelvedAdjustments, shelvedAdjustments) &&
           setEquals(other.hubRailEntityKeys, hubRailEntityKeys) &&
           mapEquals(other.hubRailSides, hubRailSides) &&
           setEquals(other.radialCenterEntityKeys, radialCenterEntityKeys) &&
@@ -1041,6 +1213,9 @@ class PlanLayoutPlan {
     ]),
     Object.hashAllUnordered([
       for (final e in manualEdgeHandles.entries) Object.hash(e.key, e.value),
+    ]),
+    Object.hashAllUnordered([
+      for (final e in shelvedAdjustments.entries) Object.hash(e.key, e.value),
     ]),
     Object.hashAllUnordered(hubRailEntityKeys),
     Object.hashAllUnordered([
@@ -1379,6 +1554,27 @@ class PlanNode {
 
   /// Enfants imbriqués à l'intérieur de cette poupée russe.
   final List<PlanNode> children;
+
+  /// Enfants affichés au palier [zoomDepth] : ceux dont le niveau ne le dépasse
+  /// pas. Les boîtes de premier rang sont toujours visibles.
+  List<PlanNode> childrenAt(int zoomDepth) => depth == 0
+      ? children
+      : <PlanNode>[
+          for (final c in children)
+            if (c.depth <= zoomDepth) c,
+        ];
+
+  /// Vrai si ce nœud se déplie au palier [zoomDepth].
+  bool isExpandedAt(int zoomDepth) => depth == 0
+      ? children.isNotEmpty
+      : children.any((c) => c.depth <= zoomDepth);
+
+  /// Premier palier auquel l'intérieur de ce nœud est visible.
+  int get minZoomDepthInside => depth == 0
+      ? 1
+      : children.isEmpty
+      ? depth + 1
+      : children.fold(99, (m, c) => c.depth < m ? c.depth : m);
 
   /// Nombre total de descendants directs et indirects.
   int get totalDescendantsCount {

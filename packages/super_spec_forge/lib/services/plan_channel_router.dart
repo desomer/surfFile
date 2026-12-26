@@ -165,17 +165,39 @@ abstract final class PlanChannelRouter {
 
   /// Route l'ensemble des [inputs] sans traverser les [obstacleRectsById],
   /// avec pistes parallèles dédiées et tronc commun en peigne lorsque
-  /// [trunkBundling] est actif.
+  /// [trunkBundling] est actif. Les liens contournent les [containerRects]
+  /// (conteneurs dépliés) étrangers à leurs deux extrémités quand c'est possible.
   static List<PlanChannelRouteOutput> routeAll({
     required List<PlanChannelRouteInput> inputs,
     required Map<String, Rect> obstacleRectsById,
+    List<Rect> containerRects = const <Rect>[],
     bool trunkBundling = true,
   }) {
     if (inputs.isEmpty) return const <PlanChannelRouteOutput>[];
 
     // 1. Construction de la grille globale de gouttières libres (X et Y)
     final allBoxRects = obstacleRectsById.values.toList();
-    final grid = _GutterGrid.build(allBoxRects);
+    final boxGrid = _GutterGrid.build(allBoxRects);
+    // Des couloirs longent aussi l'extérieur des conteneurs dépliés
+    final grid = containerRects.isEmpty
+        ? boxGrid
+        : _GutterGrid(
+            xs: _mergeSortedCoords(boxGrid.xs, [
+              for (final r in containerRects) ...[r.left - 12, r.right + 12],
+            ]),
+            ys: _mergeSortedCoords(boxGrid.ys, [
+              for (final r in containerRects) ...[r.top - 12, r.bottom + 12],
+            ]),
+          );
+    final titleRects = <Rect>[
+      for (final r in containerRects)
+        Rect.fromLTWH(r.left, r.top, r.width, _containerTitleHeight),
+    ];
+    List<Rect> foreignTo(PlanChannelRouteInput inp) => <Rect>[
+      for (final r in containerRects)
+        if (!r.contains(inp.srcRect.center) && !r.contains(inp.dstRect.center))
+          r,
+    ];
 
     // 2. Identification des groupes de tronc commun (même source, même côté, >= 2 cibles adjacentes)
     final trunkGroupKeyByIdx = <int, String>{};
@@ -203,14 +225,20 @@ abstract final class PlanChannelRouter {
         final midC = isVert
             ? (inp.start.dx + inp.end.dx) * 0.5
             : (inp.start.dy + inp.end.dy) * 0.5;
-        final obs = _obstaclesFor(obstacleRectsById, inp.srcNodeId, inp.dstNodeId);
+        final obs = <Rect>[
+          ..._obstaclesFor(obstacleRectsById, inp.srcNodeId, inp.dstNodeId),
+          ...foreignTo(inp),
+        ];
         final clearDirect = isVert
             ? !_horizontalHitsAny(inp.start.dx, midC, inp.start.dy, obs) &&
                 !_horizontalHitsAny(midC, inp.end.dx, inp.end.dy, obs) &&
                 !_verticalHitsAny(midC, inp.start.dy, inp.end.dy, obs)
             : !_verticalHitsAny(inp.start.dx, inp.start.dy, midC, obs) &&
                 !_verticalHitsAny(inp.end.dx, midC, inp.end.dy, obs) &&
-                !_horizontalHitsAny(inp.start.dx, inp.end.dx, midC, obs);
+                !_horizontalHitsAny(inp.start.dx, inp.end.dx, midC, [
+                  ...obs,
+                  ...titleRects,
+                ]);
         if (!clearDirect) continue;
         final gk = '${inp.srcNodeId}|${inp.srcSide.name}|${inp.dstSide.name}';
         trunkGroupKeyByIdx[i] = gk;
@@ -303,6 +331,9 @@ abstract final class PlanChannelRouter {
       rawPathsByIdx[idx] = _routeViaGutterAStar(
         inp: inp,
         grid: grid,
+        rawBoxes: allBoxRects,
+        foreignContainers: foreignTo(inp),
+        titleRects: titleRects,
         otherObstacles: obs,
         allObstacles: allObstacles,
         segmentUsage: segmentUsage,
@@ -760,6 +791,8 @@ abstract final class PlanChannelRouter {
     return _routeViaGutterAStar(
       inp: synthetic,
       grid: grid,
+      rawBoxes: allObstacles.map((r) => r.deflate(_boxInflate)).toList(),
+      foreignContainers: const <Rect>[],
       otherObstacles: obstacles,
       allObstacles: allObstacles,
       segmentUsage: segmentUsage,
@@ -898,6 +931,8 @@ abstract final class PlanChannelRouter {
     return _routeViaGutterAStar(
       inp: synthetic,
       grid: grid,
+      rawBoxes: allObstacles.map((r) => r.deflate(_boxInflate)).toList(),
+      foreignContainers: const <Rect>[],
       otherObstacles: obstacles,
       allObstacles: allObstacles,
       segmentUsage: segmentUsage,
@@ -1019,18 +1054,47 @@ abstract final class PlanChannelRouter {
   }
 
   static const double _stubLength = 18.0;
+  static const double _crossedBoxPenalty = 3000.0;
+  static const double _containerTitleHeight = 48.0;
+
+  /// Longueur du segment sortant d'un port : jamais plus de la moitié de
+  /// l'espace libre devant lui, sinon il finirait dans la boîte voisine.
+  static double _stubFor(Offset port, PlanPortSide side, List<Rect> boxes) {
+    var free = double.infinity;
+    for (final r in boxes) {
+      final aligned = side.isHorizontal
+          ? port.dx > r.left - _boxInflate && port.dx < r.right + _boxInflate
+          : port.dy > r.top - _boxInflate && port.dy < r.bottom + _boxInflate;
+      if (!aligned) continue;
+      final distance = switch (side) {
+        PlanPortSide.top => port.dy - r.bottom,
+        PlanPortSide.bottom => r.top - port.dy,
+        PlanPortSide.left => port.dx - r.right,
+        PlanPortSide.right => r.left - port.dx,
+      };
+      if (distance >= 0) free = math.min(free, distance);
+    }
+    return (free * 0.5).clamp(_boxInflate + 0.5, _stubLength);
+  }
 
   static List<Offset> _routeViaGutterAStar({
     required PlanChannelRouteInput inp,
     required _GutterGrid grid,
+    required List<Rect> rawBoxes,
+    required List<Rect> foreignContainers,
     required List<Rect> otherObstacles,
+    List<Rect> titleRects = const <Rect>[],
     required List<Rect> allObstacles,
     required Map<String, int> segmentUsage,
   }) {
     final start = inp.start;
     final end = inp.end;
-    final startStub = start + inp.srcSide.outwardNormal * _stubLength;
-    final endStub = end + inp.dstSide.outwardNormal * _stubLength;
+    final startStub =
+        start +
+        inp.srcSide.outwardNormal * _stubFor(start, inp.srcSide, rawBoxes);
+    final endStub =
+        end + inp.dstSide.outwardNormal * _stubFor(end, inp.dstSide, rawBoxes);
+    final shortcutObstacles = <Rect>[...allObstacles, ...foreignContainers];
 
     // Raccourci rapide : si le raccord direct en Z (1 coude central entre startStub et endStub)
     // est 100 % libre (y compris hors srcRect/dstRect) et sans décalage manuel, on l'utilise !
@@ -1049,9 +1113,9 @@ abstract final class PlanChannelRouter {
             : candX >= endStub.dx - 1.0;
         if (validSrcSide &&
             validDstSide &&
-            !_horizontalHitsAny(startStub.dx, candX, start.dy, allObstacles) &&
-            !_verticalHitsAny(candX, start.dy, end.dy, allObstacles) &&
-            !_horizontalHitsAny(candX, endStub.dx, end.dy, allObstacles)) {
+            !_horizontalHitsAny(startStub.dx, candX, start.dy, shortcutObstacles) &&
+            !_verticalHitsAny(candX, start.dy, end.dy, shortcutObstacles) &&
+            !_horizontalHitsAny(candX, endStub.dx, end.dy, shortcutObstacles)) {
           segmentUsage[chKey] = used + 1;
           return <Offset>[
             start,
@@ -1073,9 +1137,10 @@ abstract final class PlanChannelRouter {
             : candY >= endStub.dy - 1.0;
         if (validSrcSide &&
             validDstSide &&
-            !_verticalHitsAny(start.dx, startStub.dy, candY, allObstacles) &&
-            !_horizontalHitsAny(start.dx, end.dx, candY, allObstacles) &&
-            !_verticalHitsAny(end.dx, candY, endStub.dy, allObstacles)) {
+            !_verticalHitsAny(start.dx, startStub.dy, candY, shortcutObstacles) &&
+            !_horizontalHitsAny(start.dx, end.dx, candY, shortcutObstacles) &&
+            !_horizontalHitsAny(start.dx, end.dx, candY, titleRects) &&
+            !_verticalHitsAny(end.dx, candY, endStub.dy, shortcutObstacles)) {
           segmentUsage[chKey] = used + 1;
           return <Offset>[
             start,
@@ -1122,9 +1187,12 @@ abstract final class PlanChannelRouter {
           endYi: endYi,
           initialDir: inp.srcSide.isHorizontal ? 1 : 0,
           obstacles: allObstacles,
+          foreignContainers: foreignContainers,
+          titleRects: titleRects,
           segmentUsage: segmentUsage,
         ) ??
-        // Repli tolérant (si deux boîtes se chevauchaient après un drag manuel)
+        // Repli tolérant (boîtes collées ou superposées après un déplacement
+        // manuel) : traverser une boîte devient très coûteux, pas impossible
         _runManhattanAStar(
           xs: xs,
           ys: ys,
@@ -1134,7 +1202,10 @@ abstract final class PlanChannelRouter {
           endYi: endYi,
           initialDir: inp.srcSide.isHorizontal ? 1 : 0,
           obstacles: otherObstacles,
+          foreignContainers: foreignContainers,
+          titleRects: titleRects,
           segmentUsage: segmentUsage,
+          crossingBoxCost: _crossedBoxPenalty,
         );
 
     if (pathCells == null || pathCells.isEmpty) {
@@ -1248,6 +1319,9 @@ abstract final class PlanChannelRouter {
     required int initialDir,
     required List<Rect> obstacles,
     required Map<String, int> segmentUsage,
+    List<Rect> foreignContainers = const <Rect>[],
+    List<Rect> titleRects = const <Rect>[],
+    double? crossingBoxCost,
   }) {
     final nx = xs.length;
     final ny = ys.length;
@@ -1273,7 +1347,9 @@ abstract final class PlanChannelRouter {
 
     int? goalState;
     var iterations = 0;
-    const maxIterations = 4500;
+    // Assez pour visiter tout état une fois : une recherche écourtée ferait
+    // passer le lien à travers les boîtes
+    final maxIterations = nx * ny * 4;
 
     while (open.isNotEmpty && iterations++ < maxIterations) {
       final cur = open.pop();
@@ -1310,7 +1386,7 @@ abstract final class PlanChannelRouter {
         final blocked = ndir == 0
             ? _horizontalHitsAny(xs[xi], xs[nxi], ys[yi], obstacles)
             : _verticalHitsAny(xs[xi], ys[yi], ys[nyi], obstacles);
-        if (blocked) continue;
+        if (blocked && crossingBoxCost == null) continue;
 
         final stepDist = ndir == 0
             ? (xs[nxi] - xs[xi]).abs()
@@ -1319,7 +1395,26 @@ abstract final class PlanChannelRouter {
         final segKey = _gridSegKey(xs, ys, xi, yi, nxi, nyi);
         final congCost = (segmentUsage[segKey] ?? 0) * _congestionPenalty;
 
-        final tentG = curG + stepDist + turnCost + congCost;
+        final crossesForeign =
+            foreignContainers.isNotEmpty &&
+            (ndir == 0
+                ? _horizontalHitsAny(xs[xi], xs[nxi], ys[yi], foreignContainers)
+                : _verticalHitsAny(xs[xi], ys[yi], ys[nyi], foreignContainers));
+
+        // Couper un titre à la verticale est inévitable pour entrer par le haut ;
+        // le barrer sur sa longueur, non
+        final strikesTitle =
+            ndir == 0 &&
+            titleRects.isNotEmpty &&
+            _horizontalHitsAny(xs[xi], xs[nxi], ys[yi], titleRects);
+
+        final tentG =
+            curG +
+            stepDist * (crossesForeign ? 3.0 : 1.0) +
+            (strikesTitle ? stepDist * 4.0 : 0.0) +
+            turnCost +
+            congCost +
+            (blocked ? crossingBoxCost! : 0.0);
         final existingG = gScore[nxtState];
         if (existingG == null || tentG < existingG) {
           gScore[nxtState] = tentG;

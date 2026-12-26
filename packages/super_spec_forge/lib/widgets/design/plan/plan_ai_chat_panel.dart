@@ -1,8 +1,8 @@
-/// Panneau latéral ancré de Chat IA (« Layout & Vue IA ») pour le visualiseur
-/// [ArchitecturePlanView] : dialogue multi-tours avec l'architecte IA,
-/// questionnaires interactifs [VibeAskUserCard], benchmark comparatif en direct
-/// des 5 algorithmes de disposition ([PlanLayoutAlgorithm]) et application
-/// instantanée sur le canevas avec historique d'annulation.
+/// Panneau latéral ancré à gauche de Chat IA (« Layout & Vue IA ») pour le
+/// visualiseur [ArchitecturePlanView] : dialogue multi-tours avec l'architecte
+/// IA, questionnaires interactifs [VibeAskUserCard], benchmark comparatif en
+/// direct des 5 algorithmes de disposition ([PlanLayoutAlgorithm]) et
+/// application instantanée sur le canevas avec historique d'annulation.
 library;
 
 import 'package:flutter/services.dart';
@@ -82,8 +82,11 @@ class PlanAiChatEntry {
   );
 }
 
-/// Panneau latéral droit de Chat Layout & Vue IA avec aperçu live du graphe.
+/// Panneau latéral gauche de Chat Layout & Vue IA avec aperçu live du graphe.
 class PlanAiChatPanel extends StatefulWidget {
+  /// Largeur par défaut du panneau latéral en pixels logiques.
+  static const double defaultWidth = 404.0;
+
   /// Crée le panneau latéral de Chat Layout IA.
   const PlanAiChatPanel({
     required this.currentAlgorithm,
@@ -92,8 +95,8 @@ class PlanAiChatPanel extends StatefulWidget {
     required this.onSelectAlgorithm,
     required this.onClose,
     this.aiService,
-    this.autoStartAuditPrompt,
-    this.autoStartToken = 0,
+    this.width = defaultWidth,
+    this.showLeftBorder = true,
     super.key,
   });
 
@@ -107,7 +110,8 @@ class PlanAiChatPanel extends StatefulWidget {
   final ValueChanged<PlanNlQueryResult> onApplyResult;
 
   /// Bascule directement l'algorithme actif sur le canevas en 1 clic.
-  final ValueChanged<PlanLayoutAlgorithm> onSelectAlgorithm;
+  final void Function(PlanLayoutAlgorithm algorithm, {bool? autoDetectHubRail})
+  onSelectAlgorithm;
 
   /// Ferme le panneau latéral.
   final VoidCallback onClose;
@@ -115,11 +119,11 @@ class PlanAiChatPanel extends StatefulWidget {
   /// Service IA optionnel pour l'aide contextuelle `?` des questions `VibeAskUserCard`.
   final SpecAiService? aiService;
 
-  /// Requête initiale lancée automatiquement à l'ouverture si fournie.
-  final String? autoStartAuditPrompt;
+  /// Largeur du panneau en pixels logiques.
+  final double width;
 
-  /// Jeton monotone permettant de déclencher un nouvel audit automatique.
-  final int autoStartToken;
+  /// Affiche une bordure gauche fine (désactivée lorsqu'un `SpecSplitHandle` précède le panneau).
+  final bool showLeftBorder;
 
   @override
   State<PlanAiChatPanel> createState() => _PlanAiChatPanelState();
@@ -135,34 +139,6 @@ class _PlanAiChatPanelState extends State<PlanAiChatPanel> {
   bool _isSending = false;
   String _liveStatus = '';
   List<VibeToolTrace> _liveTraces = const <VibeToolTrace>[];
-  int _lastHandledAutoToken = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _maybeRunAutoStart();
-  }
-
-  @override
-  void didUpdateWidget(PlanAiChatPanel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.autoStartToken != oldWidget.autoStartToken) {
-      _maybeRunAutoStart();
-    }
-  }
-
-  void _maybeRunAutoStart() {
-    final prompt = widget.autoStartAuditPrompt?.trim() ?? '';
-    if (prompt.isEmpty || widget.autoStartToken == _lastHandledAutoToken) {
-      return;
-    }
-    _lastHandledAutoToken = widget.autoStartToken;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_isSending) {
-        _sendTurn(prompt);
-      }
-    });
-  }
 
   @override
   void dispose() {
@@ -287,10 +263,12 @@ class _PlanAiChatPanelState extends State<PlanAiChatPanel> {
 
     return Container(
       key: const ValueKey('plan-ai-chat-panel'),
-      width: 404,
-      decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: colors.outlineVariant)),
-      ),
+      width: widget.width,
+      decoration: widget.showLeftBorder
+          ? BoxDecoration(
+              border: Border(left: BorderSide(color: colors.outlineVariant)),
+            )
+          : null,
       child: Material(
         color: colors.surfaceContainerLow,
         child: Column(
@@ -376,6 +354,7 @@ class _PlanAiChatPanelState extends State<PlanAiChatPanel> {
               label: const Text('Live'),
               selected: _autoApplyLive,
               visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               onSelected: (v) => setState(() => _autoApplyLive = v),
             ),
           ),
@@ -411,58 +390,52 @@ class _PlanAiChatPanelState extends State<PlanAiChatPanel> {
       VibeQuestioningLevel.thorough,
     ];
     return Padding(
+      key: const ValueKey('plan-ai-questioning-toolbar'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      child: Row(
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Icon(
-            Icons.quiz_outlined,
-            size: 14,
-            color: colors.onSurfaceVariant,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.quiz_outlined,
+                size: 14,
+                color: colors.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Questions :',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 6),
-          Text(
-            'Questions :',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: colors.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: SingleChildScrollView(
-              primary: false,
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final lvl in levels)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Tooltip(
-                        message: lvl.tooltip,
-                        child: ChoiceChip(
-                          key: ValueKey('plan-ai-qlevel-${lvl.name}'),
-                          label: Text(
-                            lvl == VibeQuestioningLevel.none
-                                ? 'Direct'
-                                : lvl.label,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          selected: _questioningLevel == lvl,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: _isSending
-                              ? null
-                              : (sel) {
-                                  if (sel) {
-                                    setState(() => _questioningLevel = lvl);
-                                  }
-                                },
-                        ),
-                      ),
-                    ),
-                ],
+          for (final lvl in levels)
+            Tooltip(
+              message: lvl.tooltip,
+              child: ChoiceChip(
+                key: ValueKey('plan-ai-qlevel-${lvl.name}'),
+                label: Text(
+                  lvl == VibeQuestioningLevel.none ? 'Direct' : lvl.label,
+                  style: const TextStyle(fontSize: 11),
+                ),
+                selected: _questioningLevel == lvl,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onSelected: _isSending
+                    ? null
+                    : (sel) {
+                        if (sel) {
+                          setState(() => _questioningLevel = lvl);
+                        }
+                      },
               ),
             ),
-          ),
         ],
       ),
     );
@@ -536,6 +509,7 @@ class _PlanAiChatPanelState extends State<PlanAiChatPanel> {
                     label: Text(algo.shortLabel),
                     selected: widget.currentAlgorithm == algo,
                     visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     onSelected: (_) => widget.onSelectAlgorithm(algo),
                   ),
                 ),
@@ -807,7 +781,10 @@ class _PlanAiChatPanelState extends State<PlanAiChatPanel> {
               return InkWell(
                 key: ValueKey('plan-ai-bench-row-${b.algorithm.name}'),
                 borderRadius: BorderRadius.circular(6),
-                onTap: () => widget.onSelectAlgorithm(b.algorithm),
+                onTap: () => widget.onSelectAlgorithm(
+                  b.algorithm,
+                  autoDetectHubRail: b.autoDetectHubRail,
+                ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 4,
@@ -831,7 +808,9 @@ class _PlanAiChatPanelState extends State<PlanAiChatPanel> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          b.algorithm.shortLabel,
+                          b.autoDetectHubRail
+                              ? '${b.algorithm.shortLabel} + rails'
+                              : b.algorithm.shortLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
@@ -957,26 +936,30 @@ class _PlanAiChatPanelState extends State<PlanAiChatPanel> {
   }
 
   Widget _buildQuickPromptsBar(ColorScheme colors) {
-    const quickChips = <({String label, String prompt, VibeQuestioningLevel? lvl})>[
+    const quickChips = <({String id, String label, String prompt, VibeQuestioningLevel? lvl})>[
       (
+        id: 'questions-audit',
         label: 'Questions & Audit',
         prompt:
             'Audite cette vue, compare les 5 algorithmes et pose-moi 2 à 3 questions pour affiner la mise en page.',
         lvl: VibeQuestioningLevel.balanced,
       ),
       (
+        id: 'comex-bento',
         label: 'Vue COMEX 16:9',
         prompt:
             'Organise ce graphe en pavés Bento / POS 16:9 propres par affinité métier pour une présentation COMEX.',
         lvl: null,
       ),
       (
+        id: 'radial-star',
         label: 'Radial Étoile',
         prompt:
             'Dispose cette vue en anneaux concentriques (algorithme radial) autour du hub ou pivot principal.',
         lvl: null,
       ),
       (
+        id: 'clusters-organic',
         label: 'Clusters maillés',
         prompt:
             'Utilise l’algorithme forceOrganic pour faire ressortir les clusters fortement couplés sans chevauchement.',
@@ -984,22 +967,23 @@ class _PlanAiChatPanelState extends State<PlanAiChatPanel> {
       ),
     ];
 
-    return SingleChildScrollView(
-      primary: false,
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
-      child: Row(
+    return Padding(
+      key: const ValueKey('plan-ai-quick-prompts-bar'),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final qc in quickChips)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: ActionChip(
-                label: Text(qc.label, style: const TextStyle(fontSize: 11)),
-                visualDensity: VisualDensity.compact,
-                onPressed: _isSending
-                    ? null
-                    : () => _sendTurn(qc.prompt, levelOverride: qc.lvl),
-              ),
+            ActionChip(
+              key: ValueKey('plan-ai-quick-chip-${qc.id}'),
+              label: Text(qc.label, style: const TextStyle(fontSize: 11)),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onPressed: _isSending
+                  ? null
+                  : () => _sendTurn(qc.prompt, levelOverride: qc.lvl),
             ),
         ],
       ),

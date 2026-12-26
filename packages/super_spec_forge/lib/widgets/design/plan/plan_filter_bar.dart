@@ -1,9 +1,12 @@
 /// Barre de filtres et de ciblage dédiée au visualiseur « Plan interactif du SI » :
 /// recherche textuelle, centrage Ego-Graph / chemin A→B, Domaine, Bounded Context,
-/// Application, Classification DDD, Équipe, déduplication « Sans doublon »,
-/// statistiques temps réel et panneau dépliable « Plus de filtres » organisé par
-/// thématiques (Périmètre & Métier, Flux & Liaisons, Topologie & Affichage)
-/// ([PlanFilterBar]).
+/// Application, Classification DDD, Équipe, déduplication « Sans doublon » et
+/// panneau dépliable « Plus de filtres » organisé par thématiques (Métier,
+/// Éléments, Flux & liaisons, Affichage) sur une grille à colonnes égales ([PlanFilterBar]), ainsi que
+/// le compteur temps réel du Plan ([PlanStatsBadge]).
+///
+/// Les sélecteurs vivent dans le menu « Filtres » ; chaque filtre actif reste
+/// visible dans la barre sous forme de puce supprimable.
 ///
 /// Tous les filtres sélectifs prennent en charge la sélection multiple, la
 /// recherche interne et le mode d'exclusion (« Sauf… »).
@@ -19,6 +22,7 @@ import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/system_capability.dart';
 import '../../../services/architecture_plan_builder.dart';
+import 'plan_toolbar_menus.dart';
 
 /// Barre globale de filtres et de sélection du contenu du visualiseur
 /// « Plan interactif du SI ».
@@ -33,6 +37,7 @@ class PlanFilterBar extends StatefulWidget {
     this.stats,
     this.activeProjectName,
     this.onSwitchToApplicationView,
+    this.trailingBuilder,
     super.key,
   });
 
@@ -60,6 +65,10 @@ class PlanFilterBar extends StatefulWidget {
   /// Callback optionnel pour basculer sur le mode plat « Par Application » lors
   /// d'un centrage sur une application.
   final VoidCallback? onSwitchToApplicationView;
+
+  /// Construit les menus alignés à droite de la barre (`compact` demande des
+  /// boutons réduits à leur icône).
+  final Widget Function(BuildContext context, bool compact)? trailingBuilder;
 
   @override
   State<PlanFilterBar> createState() => _PlanFilterBarState();
@@ -141,7 +150,6 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
         : catalog.microservices
               .where((s) => f.domainIds.contains(s.domainId))
               .toList();
-    final stats = widget.stats;
     final hasFocusOrCurationStrip =
         f.hasPivotScope ||
         f.hasPathScope ||
@@ -149,66 +157,38 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
         f.displayMode == PlanFilterDisplayMode.highlight ||
         f.includeDirectNeighbors;
 
-    return Container(
-      key: const ValueKey('plan-filter-bar'),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    // Les réglages « Liens » et « Cartes » relèvent du menu « Affichage ».
+    final advancedCount =
+        f.advancedActiveCount -
+        (f.edgeHoverVisibility != PlanEdgeHoverVisibility.always ? 1 : 0) -
+        (f.cardSizeMode != PlanCardSizeMode.comfortable ? 1 : 0);
+    final menuCount =
+        advancedCount +
+        f.domainIds.length +
+        f.boundedContextIds.length +
+        f.serviceIds.length +
+        f.strategicTypes.length +
+        f.ownerTeams.length +
+        (f.deduplicationMode != PlanDeduplicationMode.allowDuplicates ? 1 : 0);
+
+    final filtersMenu = PlanToolbarMenu(
+      buttonKey: const ValueKey('plan-filters-menu-btn'),
+      icon: Icons.filter_alt_outlined,
+      label: menuCount > 0 ? 'Filtres · $menuCount' : 'Filtres',
+      tooltip: 'Choisir ce que le plan affiche',
+      width: 860,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
+        spacing: 12,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          _PlanFilterSection(
+            label: 'Périmètre',
             children: [
-              // Recherche textuelle
-              SizedBox(
-                width: 215,
-                child: TextField(
-                  key: const ValueKey('plan-search-field'),
-                  controller: widget.searchController,
-                  focusNode: widget.searchFocusNode,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    prefixIcon: const Icon(Icons.search_rounded, size: 17),
-                    hintText: 'Filtrer (nom, team, techno)…',
-                    border: const OutlineInputBorder(),
-                    suffixIcon: f.searchQuery.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Effacer la recherche',
-                            icon: const Icon(Icons.close, size: 15),
-                            onPressed: () {
-                              widget.searchController.clear();
-                              widget.onFiltersChanged(
-                                f.copyWith(searchQuery: ''),
-                              );
-                            },
-                          ),
-                  ),
-                  onChanged: (v) =>
-                      widget.onFiltersChanged(f.copyWith(searchQuery: v)),
-                ),
-              ),
-
-              // Popover Centrer (Ego-Graph) & Chemin A -> B
-              _PlanFocusScopeButton(
-                catalog: catalog,
-                filters: f,
-                onFiltersChanged: widget.onFiltersChanged,
-                onSwitchToApplicationView: widget.onSwitchToApplicationView,
-              ),
-
-              // Domaine (multi-choix + exclure)
               if (catalog.domains.isNotEmpty)
                 _PlanMultiSelectDropdown<String>(
                   key: const ValueKey('plan-domain-filter-widget'),
                   filterId: 'domain',
-                  width: 175,
                   label: 'Domaine',
                   allLabel: 'Tous les domaines',
                   options: [
@@ -221,12 +201,10 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
                   ],
                   selectedValues: f.domainIds,
                   excludeMode: f.excludeDomainIds,
-                  onExcludeModeChanged: (ex) => widget.onFiltersChanged(
-                    f.copyWith(excludeDomainIds: ex),
-                  ),
+                  onExcludeModeChanged: (ex) =>
+                      widget.onFiltersChanged(f.copyWith(excludeDomainIds: ex)),
                   onChanged: (nextDomains) {
-                    final nextBcs =
-                        (nextDomains.isEmpty || f.excludeDomainIds)
+                    final nextBcs = (nextDomains.isEmpty || f.excludeDomainIds)
                         ? f.boundedContextIds
                         : f.boundedContextIds
                               .where(
@@ -243,13 +221,10 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
                     );
                   },
                 ),
-
-              // Bounded Context (multi-choix + exclure)
               if (scopedBcs.isNotEmpty)
                 _PlanMultiSelectDropdown<String>(
                   key: const ValueKey('plan-bc-filter-widget'),
                   filterId: 'bc',
-                  width: 185,
                   label: 'Bounded Context',
                   allLabel: 'Tous les contextes',
                   options: [
@@ -269,13 +244,10 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
                     f.copyWith(boundedContextIds: nextBcs),
                   ),
                 ),
-
-              // Application / Service (multi-choix + exclure)
               if (scopedServices.isNotEmpty)
                 _PlanMultiSelectDropdown<String>(
                   key: const ValueKey('plan-service-filter-widget'),
                   filterId: 'service',
-                  width: 185,
                   label: 'Application',
                   allLabel: 'Toutes les apps',
                   options: [
@@ -291,16 +263,12 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
                   onExcludeModeChanged: (ex) => widget.onFiltersChanged(
                     f.copyWith(excludeServiceIds: ex),
                   ),
-                  onChanged: (nextSvcs) => widget.onFiltersChanged(
-                    f.copyWith(serviceIds: nextSvcs),
-                  ),
+                  onChanged: (nextSvcs) =>
+                      widget.onFiltersChanged(f.copyWith(serviceIds: nextSvcs)),
                 ),
-
-              // Classification DDD (multi-choix + exclure)
               _PlanMultiSelectDropdown<CapabilityStrategicType>(
                 key: const ValueKey('plan-strategic-filter-widget'),
                 filterId: 'strategic',
-                width: 155,
                 label: 'Classification DDD',
                 allLabel: 'Toutes',
                 options: [
@@ -319,13 +287,10 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
                 onChanged: (next) =>
                     widget.onFiltersChanged(f.copyWith(strategicTypes: next)),
               ),
-
-              // Équipe / Owner Team (multi-choix + exclure)
               if (teams.isNotEmpty)
                 _PlanMultiSelectDropdown<String>(
                   key: const ValueKey('plan-team-filter-widget'),
                   filterId: 'team',
-                  width: 165,
                   label: 'Équipe',
                   allLabel: 'Toutes les équipes',
                   options: [
@@ -344,634 +309,519 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
                   onChanged: (next) =>
                       widget.onFiltersChanged(f.copyWith(ownerTeams: next)),
                 ),
-
-              // Toggle rapide « Sans doublon »
-              Tooltip(
-                message:
-                    'Garantit que chaque application et Bounded Context n’apparaît qu’une seule fois sur le graphe',
-                child: FilterChip(
-                  key: const ValueKey('plan-dedup-toggle'),
-                  visualDensity: VisualDensity.compact,
-                  avatar: const Icon(Icons.filter_1_rounded, size: 15),
-                  label: const Text('Sans doublon'),
-                  selected:
-                      f.deduplicationMode ==
-                      PlanDeduplicationMode.uniqueCanonical,
-                  onSelected: (v) => widget.onFiltersChanged(
-                    f.copyWith(
-                      deduplicationMode: v
-                          ? PlanDeduplicationMode.uniqueCanonical
-                          : PlanDeduplicationMode.allowDuplicates,
-                    ),
+              _PlanFilterToggle(
+                key: const ValueKey('plan-dedup-toggle'),
+                icon: Icons.filter_1_rounded,
+                label: 'Sans doublon',
+                tooltip: 'Garantit que chaque application et Bounded Context n’apparaît qu’une seule fois sur le graphe',
+                value:
+                    f.deduplicationMode ==
+                    PlanDeduplicationMode.uniqueCanonical,
+                onChanged: (v) => widget.onFiltersChanged(
+                  f.copyWith(
+                    deduplicationMode: v
+                        ? PlanDeduplicationMode.uniqueCanonical
+                        : PlanDeduplicationMode.allowDuplicates,
                   ),
                 ),
               ),
-
-              // Bouton filtres avancés
-              if (_showAdvanced || f.hasAdvancedFilter)
-                FilledButton.tonalIcon(
-                  key: const ValueKey('plan-more-filters-btn'),
-                  onPressed: () =>
-                      setState(() => _showAdvanced = !_showAdvanced),
-                  icon: Icon(
-                    _showAdvanced
-                        ? Icons.expand_less_rounded
-                        : Icons.tune_rounded,
-                    size: 16,
-                  ),
-                  label: Text(
-                    f.hasAdvancedFilter
-                        ? 'Plus de filtres (${f.advancedActiveCount})'
-                        : 'Moins de filtres',
-                  ),
-                )
-              else
-                OutlinedButton.icon(
-                  key: const ValueKey('plan-more-filters-btn'),
-                  onPressed: () =>
-                      setState(() => _showAdvanced = !_showAdvanced),
-                  icon: const Icon(Icons.tune_rounded, size: 16),
-                  label: const Text('Plus de filtres'),
-                ),
-
-              // Bouton Réinitialiser
-              if (f.hasAnyFilter)
-                TextButton.icon(
-                  key: const ValueKey('plan-reset-filters-btn'),
-                  onPressed: _resetAll,
-                  icon: const Icon(Icons.filter_alt_off_outlined, size: 16),
-                  label: Text('Réinitialiser (${f.activeCount})'),
-                ),
-
-              // Compteur live avant/après
-              if (stats != null &&
-                  (stats.totalApplications > 0 || stats.totalEdges > 0))
-                Container(
-                  key: const ValueKey('plan-stats-badge'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerHighest.withValues(
-                      alpha: 0.65,
-                    ),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: colors.outlineVariant.withValues(alpha: 0.7),
-                    ),
-                  ),
-                  child: Text(
-                    '${stats.visibleApplications}/${stats.totalApplications} app · '
-                    '${stats.visibleEdges}/${stats.totalEdges} flux',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w600,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
             ],
+          ),
+          _PlanMoreFiltersButton(
+            key: const ValueKey('plan-more-filters-btn'),
+            expanded: _showAdvanced,
+            activeCount: advancedCount,
+            onPressed: () => setState(() => _showAdvanced = !_showAdvanced),
+          ),
+          if (_showAdvanced)
+            Column(
+              key: const ValueKey('plan-advanced-filters-row'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 20,
+              children: [
+                _PlanFilterSection(
+                  label: 'Métier',
+                  children: [
+                    if (catalog.enterpriseCapabilities.isNotEmpty)
+                      _PlanMultiSelectDropdown<String>(
+                        key: const ValueKey('plan-capability-filter-widget'),
+                        filterId: 'capability',
+                        label: 'Capability',
+                        allLabel: 'Toutes les capabilities',
+                        options: [
+                          for (final c in catalog.enterpriseCapabilities)
+                            _PlanFilterOption<String>(
+                              value: c.id,
+                              label: c.name,
+                              optionKey: c.id,
+                            ),
+                        ],
+                        selectedValues: f.capabilityIds,
+                        excludeMode: f.excludeCapabilityIds,
+                        onExcludeModeChanged: (ex) => widget.onFiltersChanged(
+                          f.copyWith(excludeCapabilityIds: ex),
+                        ),
+                        onChanged: (next) => widget.onFiltersChanged(
+                          f.copyWith(capabilityIds: next),
+                        ),
+                      ),
+                    if (catalog.businessFunctions.isNotEmpty)
+                      _PlanMultiSelectDropdown<String>(
+                        key: const ValueKey('plan-function-filter-widget'),
+                        filterId: 'function',
+                        label: 'Fonction métier',
+                        allLabel: 'Toutes les fonctions',
+                        options: [
+                          for (final fn in catalog.businessFunctions)
+                            _PlanFilterOption<String>(
+                              value: fn.id,
+                              label: fn.name,
+                              optionKey: fn.id,
+                            ),
+                        ],
+                        selectedValues: f.businessFunctionIds,
+                        excludeMode: f.excludeBusinessFunctionIds,
+                        onExcludeModeChanged: (ex) => widget.onFiltersChanged(
+                          f.copyWith(excludeBusinessFunctionIds: ex),
+                        ),
+                        onChanged: (next) => widget.onFiltersChanged(
+                          f.copyWith(businessFunctionIds: next),
+                        ),
+                      ),
+                    if (catalog.products.isNotEmpty)
+                      _PlanMultiSelectDropdown<String>(
+                        key: const ValueKey('plan-product-filter-widget'),
+                        filterId: 'product',
+                        label: 'Produit',
+                        allLabel: 'Tous les produits',
+                        options: [
+                          for (final p in catalog.products)
+                            _PlanFilterOption<String>(
+                              value: p.id,
+                              label: p.name,
+                              optionKey: p.id,
+                            ),
+                        ],
+                        selectedValues: f.productIds,
+                        excludeMode: f.excludeProductIds,
+                        onExcludeModeChanged: (ex) => widget.onFiltersChanged(
+                          f.copyWith(excludeProductIds: ex),
+                        ),
+                        onChanged: (next) => widget.onFiltersChanged(
+                          f.copyWith(productIds: next),
+                        ),
+                      ),
+                  ],
+                ),
+                _PlanFilterSection(
+                  label: 'Éléments',
+                  children: [
+                    _PlanMultiSelectDropdown<PlanNodeKind>(
+                      key: const ValueKey('plan-node-kind-filter-widget'),
+                      filterId: 'node-kind',
+                      label: 'Type d’élément',
+                      allLabel: 'Tous les éléments',
+                      options: [
+                        for (final k in PlanNodeKind.values)
+                          if (k != PlanNodeKind.enterprise)
+                            _PlanFilterOption<PlanNodeKind>(
+                              value: k,
+                              label: k.label,
+                              optionKey: k.name,
+                            ),
+                      ],
+                      selectedValues: f.nodeKinds,
+                      excludeMode: f.excludeNodeKinds,
+                      onExcludeModeChanged: (ex) => widget.onFiltersChanged(
+                        f.copyWith(excludeNodeKinds: ex),
+                      ),
+                      onChanged: (next) =>
+                          widget.onFiltersChanged(f.copyWith(nodeKinds: next)),
+                    ),
+                    _PlanMultiSelectDropdown<DomainSystemKind>(
+                      key: const ValueKey('plan-system-kind-filter-widget'),
+                      filterId: 'system-kind',
+                      label: 'Type d’applicatif',
+                      allLabel: 'Tous les types',
+                      options: [
+                        for (final k in DomainSystemKind.values)
+                          _PlanFilterOption<DomainSystemKind>(
+                            value: k,
+                            label: k.label,
+                            optionKey: k.name,
+                          ),
+                      ],
+                      selectedValues: f.systemKinds,
+                      excludeMode: f.excludeSystemKinds,
+                      onExcludeModeChanged: (ex) => widget.onFiltersChanged(
+                        f.copyWith(excludeSystemKinds: ex),
+                      ),
+                      onChanged: (next) => widget.onFiltersChanged(
+                        f.copyWith(systemKinds: next),
+                      ),
+                    ),
+                    _PlanMultiSelectDropdown<C4ContainerKind>(
+                      key: const ValueKey('plan-c4-kind-filter-widget'),
+                      filterId: 'c4-kind',
+                      label: 'Type C4',
+                      allLabel: 'Tous les conteneurs',
+                      options: [
+                        for (final k in C4ContainerKind.values)
+                          _PlanFilterOption<C4ContainerKind>(
+                            value: k,
+                            label: k.label,
+                            optionKey: k.name,
+                          ),
+                      ],
+                      selectedValues: f.c4ContainerKinds,
+                      excludeMode: f.excludeC4ContainerKinds,
+                      onExcludeModeChanged: (ex) => widget.onFiltersChanged(
+                        f.copyWith(excludeC4ContainerKinds: ex),
+                      ),
+                      onChanged: (next) => widget.onFiltersChanged(
+                        f.copyWith(c4ContainerKinds: next),
+                      ),
+                    ),
+                    if (techs.isNotEmpty)
+                      _PlanMultiSelectDropdown<String>(
+                        key: const ValueKey('plan-tech-filter-widget'),
+                        filterId: 'tech',
+                        label: 'Technologie',
+                        allLabel: 'Toutes les technos',
+                        options: [
+                          for (final t in techs)
+                            _PlanFilterOption<String>(
+                              value: t,
+                              label: t,
+                              optionKey: t,
+                            ),
+                        ],
+                        selectedValues: f.technologies,
+                        excludeMode: f.excludeTechnologies,
+                        onExcludeModeChanged: (ex) => widget.onFiltersChanged(
+                          f.copyWith(excludeTechnologies: ex),
+                        ),
+                        onChanged: (next) => widget.onFiltersChanged(
+                          f.copyWith(technologies: next),
+                        ),
+                      ),
+                    _PlanMultiSelectDropdown<CapabilityMaturity>(
+                      key: const ValueKey('plan-maturity-filter-widget'),
+                      filterId: 'maturity',
+                      label: 'Maturité',
+                      allLabel: 'Toutes',
+                      options: [
+                        for (final m in CapabilityMaturity.values)
+                          _PlanFilterOption<CapabilityMaturity>(
+                            value: m,
+                            label: m.label,
+                            optionKey: m.name,
+                          ),
+                      ],
+                      selectedValues: f.maturities,
+                      excludeMode: f.excludeMaturities,
+                      onExcludeModeChanged: (ex) => widget.onFiltersChanged(
+                        f.copyWith(excludeMaturities: ex),
+                      ),
+                      onChanged: (next) =>
+                          widget.onFiltersChanged(f.copyWith(maturities: next)),
+                    ),
+                    _PlanFilterSelect<int>(
+                      dropdownKey: const ValueKey(
+                        'plan-min-connections-dropdown',
+                      ),
+                      label: 'Connexions',
+                      tooltip:
+                          'Ne garder que les boîtes les plus connectées (hubs)',
+                      value: f.minConnections,
+                      defaultValue: 0,
+                      options: const {
+                        0: 'Toutes',
+                        2: 'Hubs ≥ 2 flux',
+                        3: 'Hubs ≥ 3 flux',
+                        5: 'Hubs ≥ 5 flux',
+                      },
+                      onChanged: (v) => widget.onFiltersChanged(
+                        f.copyWith(minConnections: v),
+                      ),
+                    ),
+                  ],
+                ),
+                _PlanFilterSection(
+                  label: 'Flux & liaisons',
+                  children: [
+                    _PlanMultiSelectDropdown<PlanEdgeKind>(
+                      key: const ValueKey('plan-edge-kind-filter-widget'),
+                      filterId: 'edge-kind',
+                      label: 'Nature du flux',
+                      allLabel: 'Toutes natures',
+                      options: [
+                        for (final k in PlanEdgeKind.values)
+                          _PlanFilterOption<PlanEdgeKind>(
+                            value: k,
+                            label: k.label,
+                            optionKey: k.name,
+                          ),
+                      ],
+                      selectedValues: f.edgeKinds,
+                      excludeMode: f.excludeEdgeKinds,
+                      onExcludeModeChanged: (ex) => widget.onFiltersChanged(
+                        f.copyWith(excludeEdgeKinds: ex),
+                      ),
+                      onChanged: (next) =>
+                          widget.onFiltersChanged(f.copyWith(edgeKinds: next)),
+                    ),
+                    _PlanMultiSelectDropdown<DddRelationType>(
+                      key: const ValueKey('plan-relation-type-filter-widget'),
+                      filterId: 'relation-type',
+                      label: 'Pattern DDD',
+                      allLabel: 'Tous les patterns',
+                      options: [
+                        for (final r in DddRelationType.values)
+                          _PlanFilterOption<DddRelationType>(
+                            value: r,
+                            label: '${r.shortCode} · ${r.label}',
+                            optionKey: r.name,
+                          ),
+                      ],
+                      selectedValues: f.relationTypes,
+                      onChanged: (next) => widget.onFiltersChanged(
+                        f.copyWith(relationTypes: next),
+                      ),
+                    ),
+                    _PlanMultiSelectDropdown<ContextDependencyMode>(
+                      key: const ValueKey('plan-dep-mode-filter-widget'),
+                      filterId: 'dep-mode',
+                      label: 'Mode d’échange',
+                      allLabel: 'Tous les modes',
+                      options: [
+                        for (final m in ContextDependencyMode.values)
+                          _PlanFilterOption<ContextDependencyMode>(
+                            value: m,
+                            label: m.label,
+                            optionKey: m.name,
+                          ),
+                      ],
+                      selectedValues: f.dependencyModes,
+                      onChanged: (next) => widget.onFiltersChanged(
+                        f.copyWith(dependencyModes: next),
+                      ),
+                    ),
+                    _PlanMultiSelectDropdown<ContextDependencyCriticality>(
+                      key: const ValueKey('plan-criticality-filter-widget'),
+                      filterId: 'criticality',
+                      label: 'Criticité',
+                      allLabel: 'Toutes',
+                      options: [
+                        for (final c in ContextDependencyCriticality.values)
+                          _PlanFilterOption<ContextDependencyCriticality>(
+                            value: c,
+                            label: c.label,
+                            optionKey: c.name,
+                          ),
+                      ],
+                      selectedValues: f.criticalities,
+                      onChanged: (next) => widget.onFiltersChanged(
+                        f.copyWith(criticalities: next),
+                      ),
+                    ),
+                    _PlanFilterSelect<PlanEdgeRollupLevel>(
+                      dropdownKey: const ValueKey('plan-edge-rollup-dropdown'),
+                      label: 'Niveau des flèches',
+                      tooltip: f.edgeRollupLevel.description,
+                      value: f.edgeRollupLevel,
+                      defaultValue: PlanEdgeRollupLevel.auto,
+                      options: {
+                        for (final lvl in PlanEdgeRollupLevel.values)
+                          lvl: lvl.label,
+                      },
+                      onChanged: (v) => widget.onFiltersChanged(
+                        f.copyWith(edgeRollupLevel: v),
+                      ),
+                    ),
+                    _PlanFilterToggle(
+                      key: const ValueKey('plan-inter-container-edges-chip'),
+                      icon: Icons.call_split_rounded,
+                      label: 'Inter-conteneurs',
+                      tooltip: 'Masquer les liaisons internes à un même conteneur parent',
+                      value: f.interContainerEdgesOnly,
+                      onChanged: (v) => widget.onFiltersChanged(
+                        f.copyWith(interContainerEdgesOnly: v),
+                      ),
+                    ),
+                  ],
+                ),
+                _PlanFilterSection(
+                  label: 'Affichage',
+                  children: [
+                    _PlanFilterSelect<PlanFilterDisplayMode>(
+                      dropdownKey: const ValueKey('plan-display-mode-toggle'),
+                      label: 'Résultats',
+                      tooltip: f.displayMode.description,
+                      value: f.displayMode,
+                      defaultValue: PlanFilterDisplayMode.isolate,
+                      options: {
+                        for (final dm in PlanFilterDisplayMode.values)
+                          dm: dm.label,
+                      },
+                      onChanged: (v) =>
+                          widget.onFiltersChanged(f.copyWith(displayMode: v)),
+                    ),
+                    _PlanFilterSelect<PlanColorMode>(
+                      dropdownKey: const ValueKey('plan-color-mode-dropdown'),
+                      label: 'Couleur',
+                      tooltip: f.colorMode.description,
+                      value: f.colorMode,
+                      defaultValue: PlanColorMode.strategicDdd,
+                      options: {
+                        for (final cm in PlanColorMode.values) cm: cm.label,
+                      },
+                      onChanged: (v) =>
+                          widget.onFiltersChanged(f.copyWith(colorMode: v)),
+                    ),
+                    _PlanFilterToggle(
+                      key: const ValueKey('plan-include-neighbors-chip'),
+                      icon: Icons.share_outlined,
+                      label: 'Voisins directs',
+                      tooltip: 'Afficher en contexte grisé les voisins directs externes au filtre',
+                      value: f.includeDirectNeighbors,
+                      onChanged: (v) => widget.onFiltersChanged(
+                        f.copyWith(includeDirectNeighbors: v),
+                      ),
+                    ),
+                    _PlanFilterToggle(
+                      key: const ValueKey('plan-hide-isolated-chip'),
+                      icon: Icons.link_rounded,
+                      label: 'Sans isolées',
+                      tooltip: 'Masquer les boîtes sans aucune liaison dans la vue courante',
+                      value: f.hideIsolatedNodes,
+                      onChanged: (v) => widget.onFiltersChanged(
+                        f.copyWith(hideIsolatedNodes: v),
+                      ),
+                    ),
+                    _PlanFilterToggle(
+                      key: const ValueKey('plan-unlinked-filter'),
+                      icon: Icons.link_off_rounded,
+                      label: 'Non rattachés',
+                      tooltip: 'Afficher uniquement les éléments non rattachés (capabilities sans BC, BC sans applicatif, applicatifs internes sans BC, conteneurs C4 sans BC)',
+                      value: f.unlinkedOnly,
+                      onChanged: (v) =>
+                          widget.onFiltersChanged(f.copyWith(unlinkedOnly: v)),
+                    ),
+                    if (widget.activeProjectName?.trim().isNotEmpty ?? false)
+                      _PlanFilterToggle(
+                        key: const ValueKey('plan-project-impact-filter'),
+                        icon: Icons.rocket_launch_outlined,
+                        label: 'Impact projet',
+                        tooltip:
+                            'Isoler ou surligner les actifs SI impactés par le projet actif « ${widget.activeProjectName} »',
+                        value: f.projectImpactOnly,
+                        onChanged: (v) => widget.onFiltersChanged(
+                          f.copyWith(projectImpactOnly: v),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+
+    return Container(
+      key: const ValueKey('plan-filter-bar'),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) => Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 10,
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      // Recherche textuelle
+                      SizedBox(
+                        width: 215,
+                        child: TextField(
+                          key: const ValueKey('plan-search-field'),
+                          controller: widget.searchController,
+                          focusNode: widget.searchFocusNode,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 17,
+                            ),
+                            hintText: 'Filtrer (nom, team, techno)…',
+                            border: const OutlineInputBorder(),
+                            suffixIcon: f.searchQuery.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: 'Effacer la recherche',
+                                    icon: const Icon(Icons.close, size: 15),
+                                    onPressed: () {
+                                      widget.searchController.clear();
+                                      widget.onFiltersChanged(
+                                        f.copyWith(searchQuery: ''),
+                                      );
+                                    },
+                                  ),
+                          ),
+                          onChanged: (v) => widget.onFiltersChanged(
+                            f.copyWith(searchQuery: v),
+                          ),
+                        ),
+                      ),
+
+                      // Menu « Filtres » (critères principaux et avancés)
+                      filtersMenu,
+
+                      // Popover Centrer (Ego-Graph) & Chemin A -> B
+                      _PlanFocusScopeButton(
+                        catalog: catalog,
+                        filters: f,
+                        onFiltersChanged: widget.onFiltersChanged,
+                        onSwitchToApplicationView:
+                            widget.onSwitchToApplicationView,
+                      ),
+
+                      // Rappel permanent de chaque filtre actif
+                      ..._buildActiveMainChips(f, catalog),
+                      ..._buildActiveAdvancedChips(f, catalog),
+
+                      // Bouton Réinitialiser
+                      if (f.hasAnyFilter)
+                        TextButton.icon(
+                          key: const ValueKey('plan-reset-filters-btn'),
+                          onPressed: _resetAll,
+                          icon: const Icon(
+                            Icons.filter_alt_off_outlined,
+                            size: 16,
+                          ),
+                          label: Text('Réinitialiser (${f.activeCount})'),
+                        ),
+                    ],
+                  ),
+                ),
+                if (widget.trailingBuilder != null)
+                  widget.trailingBuilder!(context, constraints.maxWidth < 1000),
+              ],
+            ),
           ),
 
           // Bandeau contextuel actif (Pivots Ego-Graph, Chemin A->B, Curation, Surligner)
           if (hasFocusOrCurationStrip) _buildFocusAndCurationStrip(f, catalog),
-
-          // Rappel compact des filtres avancés actifs lorsqu'ils sont repliés
-          if (!_showAdvanced && f.hasAdvancedFilter)
-            _buildActiveAdvancedChips(f, catalog),
-
-          // Panneau avancé structuré par thématiques
-          if (_showAdvanced)
-            Container(
-              key: const ValueKey('plan-advanced-filters-row'),
-              padding: const EdgeInsets.only(top: 8),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(
-                    color: colors.outlineVariant.withValues(alpha: 0.6),
-                  ),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 8,
-                children: [
-                  // Groupe 1 : Périmètre & Architecture
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _SectionTag(label: 'Métier & Types'),
-                      if (catalog.enterpriseCapabilities.isNotEmpty)
-                        _PlanMultiSelectDropdown<String>(
-                          key: const ValueKey('plan-capability-filter-widget'),
-                          filterId: 'capability',
-                          width: 175,
-                          label: 'Capability',
-                          allLabel: 'Toutes les capabilities',
-                          options: [
-                            for (final c in catalog.enterpriseCapabilities)
-                              _PlanFilterOption<String>(
-                                value: c.id,
-                                label: c.name,
-                                optionKey: c.id,
-                              ),
-                          ],
-                          selectedValues: f.capabilityIds,
-                          excludeMode: f.excludeCapabilityIds,
-                          onExcludeModeChanged: (ex) => widget.onFiltersChanged(
-                            f.copyWith(excludeCapabilityIds: ex),
-                          ),
-                          onChanged: (next) => widget.onFiltersChanged(
-                            f.copyWith(capabilityIds: next),
-                          ),
-                        ),
-                      if (catalog.businessFunctions.isNotEmpty)
-                        _PlanMultiSelectDropdown<String>(
-                          key: const ValueKey('plan-function-filter-widget'),
-                          filterId: 'function',
-                          width: 170,
-                          label: 'Fonction métier',
-                          allLabel: 'Toutes les fonctions',
-                          options: [
-                            for (final fn in catalog.businessFunctions)
-                              _PlanFilterOption<String>(
-                                value: fn.id,
-                                label: fn.name,
-                                optionKey: fn.id,
-                              ),
-                          ],
-                          selectedValues: f.businessFunctionIds,
-                          excludeMode: f.excludeBusinessFunctionIds,
-                          onExcludeModeChanged: (ex) => widget.onFiltersChanged(
-                            f.copyWith(excludeBusinessFunctionIds: ex),
-                          ),
-                          onChanged: (next) => widget.onFiltersChanged(
-                            f.copyWith(businessFunctionIds: next),
-                          ),
-                        ),
-                      if (catalog.products.isNotEmpty)
-                        _PlanMultiSelectDropdown<String>(
-                          key: const ValueKey('plan-product-filter-widget'),
-                          filterId: 'product',
-                          width: 165,
-                          label: 'Produit',
-                          allLabel: 'Tous les produits',
-                          options: [
-                            for (final p in catalog.products)
-                              _PlanFilterOption<String>(
-                                value: p.id,
-                                label: p.name,
-                                optionKey: p.id,
-                              ),
-                          ],
-                          selectedValues: f.productIds,
-                          excludeMode: f.excludeProductIds,
-                          onExcludeModeChanged: (ex) => widget.onFiltersChanged(
-                            f.copyWith(excludeProductIds: ex),
-                          ),
-                          onChanged: (next) => widget.onFiltersChanged(
-                            f.copyWith(productIds: next),
-                          ),
-                        ),
-                      _PlanMultiSelectDropdown<CapabilityMaturity>(
-                        key: const ValueKey('plan-maturity-filter-widget'),
-                        filterId: 'maturity',
-                        width: 155,
-                        label: 'Maturité',
-                        allLabel: 'Toutes',
-                        options: [
-                          for (final m in CapabilityMaturity.values)
-                            _PlanFilterOption<CapabilityMaturity>(
-                              value: m,
-                              label: m.label,
-                              optionKey: m.name,
-                            ),
-                        ],
-                        selectedValues: f.maturities,
-                        excludeMode: f.excludeMaturities,
-                        onExcludeModeChanged: (ex) => widget.onFiltersChanged(
-                          f.copyWith(excludeMaturities: ex),
-                        ),
-                        onChanged: (next) => widget.onFiltersChanged(
-                          f.copyWith(maturities: next),
-                        ),
-                      ),
-                      if (techs.isNotEmpty)
-                        _PlanMultiSelectDropdown<String>(
-                          key: const ValueKey('plan-tech-filter-widget'),
-                          filterId: 'tech',
-                          width: 165,
-                          label: 'Technologie',
-                          allLabel: 'Toutes les technos',
-                          options: [
-                            for (final t in techs)
-                              _PlanFilterOption<String>(
-                                value: t,
-                                label: t,
-                                optionKey: t,
-                              ),
-                          ],
-                          selectedValues: f.technologies,
-                          excludeMode: f.excludeTechnologies,
-                          onExcludeModeChanged: (ex) => widget.onFiltersChanged(
-                            f.copyWith(excludeTechnologies: ex),
-                          ),
-                          onChanged: (next) => widget.onFiltersChanged(
-                            f.copyWith(technologies: next),
-                          ),
-                        ),
-                      _PlanMultiSelectDropdown<DomainSystemKind>(
-                        key: const ValueKey('plan-system-kind-filter-widget'),
-                        filterId: 'system-kind',
-                        width: 175,
-                        label: 'Type d’applicatif',
-                        allLabel: 'Tous les types',
-                        options: [
-                          for (final k in DomainSystemKind.values)
-                            _PlanFilterOption<DomainSystemKind>(
-                              value: k,
-                              label: k.label,
-                              optionKey: k.name,
-                            ),
-                        ],
-                        selectedValues: f.systemKinds,
-                        excludeMode: f.excludeSystemKinds,
-                        onExcludeModeChanged: (ex) => widget.onFiltersChanged(
-                          f.copyWith(excludeSystemKinds: ex),
-                        ),
-                        onChanged: (next) => widget.onFiltersChanged(
-                          f.copyWith(systemKinds: next),
-                        ),
-                      ),
-                      _PlanMultiSelectDropdown<C4ContainerKind>(
-                        key: const ValueKey('plan-c4-kind-filter-widget'),
-                        filterId: 'c4-kind',
-                        width: 165,
-                        label: 'Type C4',
-                        allLabel: 'Tous les conteneurs',
-                        options: [
-                          for (final k in C4ContainerKind.values)
-                            _PlanFilterOption<C4ContainerKind>(
-                              value: k,
-                              label: k.label,
-                              optionKey: k.name,
-                            ),
-                        ],
-                        selectedValues: f.c4ContainerKinds,
-                        excludeMode: f.excludeC4ContainerKinds,
-                        onExcludeModeChanged: (ex) => widget.onFiltersChanged(
-                          f.copyWith(excludeC4ContainerKinds: ex),
-                        ),
-                        onChanged: (next) => widget.onFiltersChanged(
-                          f.copyWith(c4ContainerKinds: next),
-                        ),
-                      ),
-                      _PlanMultiSelectDropdown<PlanNodeKind>(
-                        key: const ValueKey('plan-node-kind-filter-widget'),
-                        filterId: 'node-kind',
-                        width: 170,
-                        label: 'Type d’élément',
-                        allLabel: 'Tous les éléments',
-                        options: [
-                          for (final k in PlanNodeKind.values)
-                            if (k != PlanNodeKind.enterprise)
-                              _PlanFilterOption<PlanNodeKind>(
-                                value: k,
-                                label: k.label,
-                                optionKey: k.name,
-                              ),
-                        ],
-                        selectedValues: f.nodeKinds,
-                        excludeMode: f.excludeNodeKinds,
-                        onExcludeModeChanged: (ex) => widget.onFiltersChanged(
-                          f.copyWith(excludeNodeKinds: ex),
-                        ),
-                        onChanged: (next) => widget.onFiltersChanged(
-                          f.copyWith(nodeKinds: next),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  // Groupe 2 : Flux & Liaisons
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _SectionTag(label: 'Flux & Liaisons'),
-                      _PlanMultiSelectDropdown<PlanEdgeKind>(
-                        key: const ValueKey('plan-edge-kind-filter-widget'),
-                        filterId: 'edge-kind',
-                        width: 165,
-                        label: 'Nature du flux',
-                        allLabel: 'Toutes natures',
-                        options: [
-                          for (final k in PlanEdgeKind.values)
-                            _PlanFilterOption<PlanEdgeKind>(
-                              value: k,
-                              label: k.label,
-                              optionKey: k.name,
-                            ),
-                        ],
-                        selectedValues: f.edgeKinds,
-                        excludeMode: f.excludeEdgeKinds,
-                        onExcludeModeChanged: (ex) => widget.onFiltersChanged(
-                          f.copyWith(excludeEdgeKinds: ex),
-                        ),
-                        onChanged: (next) => widget.onFiltersChanged(
-                          f.copyWith(edgeKinds: next),
-                        ),
-                      ),
-                      _PlanMultiSelectDropdown<DddRelationType>(
-                        key: const ValueKey('plan-relation-type-filter-widget'),
-                        filterId: 'relation-type',
-                        width: 185,
-                        label: 'Pattern DDD',
-                        allLabel: 'Tous les patterns',
-                        options: [
-                          for (final r in DddRelationType.values)
-                            _PlanFilterOption<DddRelationType>(
-                              value: r,
-                              label: '${r.shortCode} · ${r.label}',
-                              optionKey: r.name,
-                            ),
-                        ],
-                        selectedValues: f.relationTypes,
-                        onChanged: (next) => widget.onFiltersChanged(
-                          f.copyWith(relationTypes: next),
-                        ),
-                      ),
-                      _PlanMultiSelectDropdown<ContextDependencyMode>(
-                        key: const ValueKey('plan-dep-mode-filter-widget'),
-                        filterId: 'dep-mode',
-                        width: 170,
-                        label: 'Mode d’échange',
-                        allLabel: 'Tous les modes',
-                        options: [
-                          for (final m in ContextDependencyMode.values)
-                            _PlanFilterOption<ContextDependencyMode>(
-                              value: m,
-                              label: m.label,
-                              optionKey: m.name,
-                            ),
-                        ],
-                        selectedValues: f.dependencyModes,
-                        onChanged: (next) => widget.onFiltersChanged(
-                          f.copyWith(dependencyModes: next),
-                        ),
-                      ),
-                      _PlanMultiSelectDropdown<ContextDependencyCriticality>(
-                        key: const ValueKey('plan-criticality-filter-widget'),
-                        filterId: 'criticality',
-                        width: 145,
-                        label: 'Criticité',
-                        allLabel: 'Toutes',
-                        options: [
-                          for (final c in ContextDependencyCriticality.values)
-                            _PlanFilterOption<ContextDependencyCriticality>(
-                              value: c,
-                              label: c.label,
-                              optionKey: c.name,
-                            ),
-                        ],
-                        selectedValues: f.criticalities,
-                        onChanged: (next) => widget.onFiltersChanged(
-                          f.copyWith(criticalities: next),
-                        ),
-                      ),
-                      // Niveau de remontée des flèches
-                      DropdownButtonHideUnderline(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: BoxDecoration(
-                            color: colors.surface,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: f.edgeRollupLevel != PlanEdgeRollupLevel.auto
-                                  ? colors.primary
-                                  : colors.outlineVariant,
-                            ),
-                          ),
-                          child: DropdownButton<PlanEdgeRollupLevel>(
-                            key: const ValueKey('plan-edge-rollup-dropdown'),
-                            value: f.edgeRollupLevel,
-                            isDense: true,
-                            items: [
-                              for (final lvl in PlanEdgeRollupLevel.values)
-                                DropdownMenuItem<PlanEdgeRollupLevel>(
-                                  value: lvl,
-                                  child: Text(
-                                    'Flèches : ${lvl.label}',
-                                    style: theme.textTheme.labelMedium,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v == null) return;
-                              widget.onFiltersChanged(
-                                f.copyWith(edgeRollupLevel: v),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      FilterChip(
-                        key: const ValueKey('plan-inter-container-edges-chip'),
-                        visualDensity: VisualDensity.compact,
-                        avatar: const Icon(Icons.call_split_rounded, size: 14),
-                        label: const Text('Inter-conteneurs'),
-                        tooltip:
-                            'Masquer les liaisons internes à un même conteneur parent',
-                        selected: f.interContainerEdgesOnly,
-                        onSelected: (v) => widget.onFiltersChanged(
-                          f.copyWith(interContainerEdgesOnly: v),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  // Groupe 3 : Topologie & Affichage
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _SectionTag(label: 'Topologie'),
-                      SegmentedButton<PlanFilterDisplayMode>(
-                        key: const ValueKey('plan-display-mode-toggle'),
-                        style: SegmentedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        showSelectedIcon: false,
-                        segments: [
-                          for (final dm in PlanFilterDisplayMode.values)
-                            ButtonSegment<PlanFilterDisplayMode>(
-                              value: dm,
-                              label: Text(
-                                dm.label,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              tooltip: dm.description,
-                            ),
-                        ],
-                        selected: {f.displayMode},
-                        onSelectionChanged: (s) => widget.onFiltersChanged(
-                          f.copyWith(displayMode: s.first),
-                        ),
-                      ),
-                      FilterChip(
-                        key: const ValueKey('plan-include-neighbors-chip'),
-                        visualDensity: VisualDensity.compact,
-                        avatar: const Icon(Icons.share_outlined, size: 14),
-                        label: const Text('+ Voisins directs'),
-                        tooltip:
-                            'Afficher en contexte grisé les voisins directs externes au filtre',
-                        selected: f.includeDirectNeighbors,
-                        onSelected: (v) => widget.onFiltersChanged(
-                          f.copyWith(includeDirectNeighbors: v),
-                        ),
-                      ),
-                      FilterChip(
-                        key: const ValueKey('plan-hide-isolated-chip'),
-                        visualDensity: VisualDensity.compact,
-                        avatar: const Icon(Icons.link_rounded, size: 14),
-                        label: const Text('Sans isolées (0 flux)'),
-                        tooltip:
-                            'Masquer les boîtes sans aucune liaison dans la vue courante',
-                        selected: f.hideIsolatedNodes,
-                        onSelected: (v) => widget.onFiltersChanged(
-                          f.copyWith(hideIsolatedNodes: v),
-                        ),
-                      ),
-                      // Hubs >= N
-                      DropdownButtonHideUnderline(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: BoxDecoration(
-                            color: colors.surface,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: f.minConnections > 0
-                                  ? colors.primary
-                                  : colors.outlineVariant,
-                            ),
-                          ),
-                          child: DropdownButton<int>(
-                            key: const ValueKey('plan-min-connections-dropdown'),
-                            value: f.minConnections,
-                            isDense: true,
-                            items: const [
-                              DropdownMenuItem<int>(
-                                value: 0,
-                                child: Text('Hubs : Tous'),
-                              ),
-                              DropdownMenuItem<int>(
-                                value: 2,
-                                child: Text('Hubs ≥ 2 flux'),
-                              ),
-                              DropdownMenuItem<int>(
-                                value: 3,
-                                child: Text('Hubs ≥ 3 flux'),
-                              ),
-                              DropdownMenuItem<int>(
-                                value: 5,
-                                child: Text('Hubs ≥ 5 flux'),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              if (v == null) return;
-                              widget.onFiltersChanged(
-                                f.copyWith(minConnections: v),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      // Couleur thématique / Heatmap
-                      DropdownButtonHideUnderline(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: BoxDecoration(
-                            color: colors.surface,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: f.colorMode != PlanColorMode.strategicDdd
-                                  ? colors.primary
-                                  : colors.outlineVariant,
-                            ),
-                          ),
-                          child: DropdownButton<PlanColorMode>(
-                            key: const ValueKey('plan-color-mode-dropdown'),
-                            value: f.colorMode,
-                            isDense: true,
-                            items: [
-                              for (final cm in PlanColorMode.values)
-                                DropdownMenuItem<PlanColorMode>(
-                                  value: cm,
-                                  child: Text(
-                                    'Couleur : ${cm.label}',
-                                    style: theme.textTheme.labelMedium,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v == null) return;
-                              widget.onFiltersChanged(
-                                f.copyWith(colorMode: v),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      // Calque d'impact Projet actif
-                      if (widget.activeProjectName != null &&
-                          widget.activeProjectName!.trim().isNotEmpty)
-                        Tooltip(
-                          message:
-                              'Isoler ou surligner les actifs SI impactés par le projet actif « ${widget.activeProjectName} »',
-                          child: FilterChip(
-                            key: const ValueKey('plan-project-impact-filter'),
-                            visualDensity: VisualDensity.compact,
-                            selected: f.projectImpactOnly,
-                            avatar: const Icon(
-                              Icons.rocket_launch_outlined,
-                              size: 14,
-                            ),
-                            label: Text(
-                              'Impact : ${widget.activeProjectName}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onSelected: (v) => widget.onFiltersChanged(
-                              f.copyWith(projectImpactOnly: v),
-                            ),
-                          ),
-                        ),
-                      // Orphelins / Non rattachés
-                      Tooltip(
-                        message:
-                            'Afficher uniquement les éléments non rattachés '
-                            '(capabilities sans BC, BC sans applicatif, '
-                            'applicatifs internes sans BC, conteneurs C4 sans BC)',
-                        child: FilterChip(
-                          key: const ValueKey('plan-unlinked-filter'),
-                          visualDensity: VisualDensity.compact,
-                          selected: f.unlinkedOnly,
-                          avatar: const Icon(Icons.link_off_rounded, size: 15),
-                          label: const Text('Non rattachés'),
-                          onSelected: (v) => widget.onFiltersChanged(
-                            f.copyWith(unlinkedOnly: v),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
         ],
       ),
     );
@@ -995,8 +845,11 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
             InputChip(
               key: ValueKey('plan-pivot-chip-$key'),
               visualDensity: VisualDensity.compact,
-              avatar: Icon(Icons.my_location_rounded,
-                  size: 14, color: colors.primary),
+              avatar: Icon(
+                Icons.my_location_rounded,
+                size: 14,
+                color: colors.primary,
+              ),
               backgroundColor: colors.primaryContainer.withValues(alpha: 0.45),
               label: Text(
                 'Centré : ${_labelForCanonicalKey(catalog, key)}',
@@ -1014,7 +867,9 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
               decoration: BoxDecoration(
                 color: colors.surface,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colors.primary.withValues(alpha: 0.5)),
+                border: Border.all(
+                  color: colors.primary.withValues(alpha: 0.5),
+                ),
               ),
               child: DropdownButton<int>(
                 key: const ValueKey('plan-pivot-hops-dropdown'),
@@ -1040,7 +895,9 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
               decoration: BoxDecoration(
                 color: colors.surface,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colors.primary.withValues(alpha: 0.5)),
+                border: Border.all(
+                  color: colors.primary.withValues(alpha: 0.5),
+                ),
               ),
               child: DropdownButton<PlanNeighborhoodDirection>(
                 key: const ValueKey('plan-pivot-direction-dropdown'),
@@ -1068,7 +925,9 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
               key: const ValueKey('plan-path-chip'),
               visualDensity: VisualDensity.compact,
               avatar: Icon(
-                notFound ? Icons.warning_amber_rounded : Icons.alt_route_rounded,
+                notFound
+                    ? Icons.warning_amber_rounded
+                    : Icons.alt_route_rounded,
                 size: 14,
                 color: notFound ? colors.error : colors.tertiary,
               ),
@@ -1147,297 +1006,693 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
     );
   }
 
-  Widget _buildActiveAdvancedChips(
+  /// Puces d'un critère principal ; au-delà de trois valeurs, une seule puce
+  /// récapitulative évite d'encombrer la barre.
+  List<Widget> _chipsFor<T>({
+    required String id,
+    required String label,
+    required Set<T> values,
+    required bool exclude,
+    required String Function(T value) nameOf,
+    required ValueChanged<Set<T>> onChanged,
+  }) {
+    final prefix = exclude ? 'Sauf ${label.toLowerCase()}' : label;
+    if (values.length > 3) {
+      return [
+        InputChip(
+          key: ValueKey('plan-chip-$id'),
+          visualDensity: VisualDensity.compact,
+          tooltip: values.map(nameOf).join(', '),
+          label: Text('$prefix : ${values.length} sélections'),
+          onDeleted: () => onChanged(<T>{}),
+        ),
+      ];
+    }
+    return [
+      for (final value in values)
+        InputChip(
+          key: ValueKey('plan-chip-$id-$value'),
+          visualDensity: VisualDensity.compact,
+          label: Text('$prefix : ${nameOf(value)}'),
+          onDeleted: () => onChanged(Set<T>.of(values)..remove(value)),
+        ),
+    ];
+  }
+
+  List<Widget> _buildActiveMainChips(
     ArchitecturePlanFilter f,
     DomainCatalog catalog,
-  ) => Wrap(
-    key: const ValueKey('plan-active-advanced-chips'),
-    spacing: 6,
-    runSpacing: 4,
-    children: [
-      for (final capId in f.capabilityIds)
+  ) => [
+    ..._chipsFor<String>(
+      id: 'domain',
+      label: 'Domaine',
+      values: f.domainIds,
+      exclude: f.excludeDomainIds,
+      nameOf: (id) => _labelForCanonicalKey(catalog, 'dom:$id'),
+      onChanged: (next) => widget.onFiltersChanged(
+        f.copyWith(
+          domainIds: next,
+          excludeDomainIds: next.isNotEmpty && f.excludeDomainIds,
+        ),
+      ),
+    ),
+    ..._chipsFor<String>(
+      id: 'bc',
+      label: 'Contexte',
+      values: f.boundedContextIds,
+      exclude: f.excludeBoundedContextIds,
+      nameOf: (id) => _labelForCanonicalKey(catalog, 'bc:$id'),
+      onChanged: (next) => widget.onFiltersChanged(
+        f.copyWith(
+          boundedContextIds: next,
+          excludeBoundedContextIds:
+              next.isNotEmpty && f.excludeBoundedContextIds,
+        ),
+      ),
+    ),
+    ..._chipsFor<String>(
+      id: 'service',
+      label: 'Application',
+      values: f.serviceIds,
+      exclude: f.excludeServiceIds,
+      nameOf: (id) => _labelForCanonicalKey(catalog, 'app:$id'),
+      onChanged: (next) => widget.onFiltersChanged(
+        f.copyWith(
+          serviceIds: next,
+          excludeServiceIds: next.isNotEmpty && f.excludeServiceIds,
+        ),
+      ),
+    ),
+    ..._chipsFor<CapabilityStrategicType>(
+      id: 'strategic',
+      label: 'Classification',
+      values: f.strategicTypes,
+      exclude: f.excludeStrategicTypes,
+      nameOf: (t) => t.label,
+      onChanged: (next) => widget.onFiltersChanged(
+        f.copyWith(
+          strategicTypes: next,
+          excludeStrategicTypes: next.isNotEmpty && f.excludeStrategicTypes,
+        ),
+      ),
+    ),
+    ..._chipsFor<String>(
+      id: 'team',
+      label: 'Équipe',
+      values: f.ownerTeams,
+      exclude: f.excludeOwnerTeams,
+      nameOf: (team) => team,
+      onChanged: (next) => widget.onFiltersChanged(
+        f.copyWith(
+          ownerTeams: next,
+          excludeOwnerTeams: next.isNotEmpty && f.excludeOwnerTeams,
+        ),
+      ),
+    ),
+    if (f.deduplicationMode != PlanDeduplicationMode.allowDuplicates)
+      InputChip(
+        key: const ValueKey('plan-chip-dedup'),
+        visualDensity: VisualDensity.compact,
+        label: const Text('Sans doublon'),
+        onDeleted: () => widget.onFiltersChanged(
+          f.copyWith(deduplicationMode: PlanDeduplicationMode.allowDuplicates),
+        ),
+      ),
+  ];
+
+  List<Widget> _buildActiveAdvancedChips(
+    ArchitecturePlanFilter f,
+    DomainCatalog catalog,
+  ) => [
+    for (final capId in f.capabilityIds)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: Text(
+          '${f.excludeCapabilityIds ? 'Sauf cap.' : 'Capability'} : '
+          '${catalog.enterpriseCapabilities.where((c) => c.id == capId).firstOrNull?.name ?? capId}',
+        ),
+        onDeleted: () {
+          final next = Set<String>.of(f.capabilityIds)..remove(capId);
+          widget.onFiltersChanged(
+            f.copyWith(
+              capabilityIds: next,
+              excludeCapabilityIds: next.isEmpty
+                  ? false
+                  : f.excludeCapabilityIds,
+            ),
+          );
+        },
+      ),
+    for (final fnId in f.businessFunctionIds)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: Text(
+          '${f.excludeBusinessFunctionIds ? 'Sauf fonction' : 'Fonction'} : '
+          '${catalog.businessFunctions.where((fn) => fn.id == fnId).firstOrNull?.name ?? fnId}',
+        ),
+        onDeleted: () {
+          final next = Set<String>.of(f.businessFunctionIds)..remove(fnId);
+          widget.onFiltersChanged(
+            f.copyWith(
+              businessFunctionIds: next,
+              excludeBusinessFunctionIds: next.isEmpty
+                  ? false
+                  : f.excludeBusinessFunctionIds,
+            ),
+          );
+        },
+      ),
+    for (final prodId in f.productIds)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: Text(
+          '${f.excludeProductIds ? 'Sauf produit' : 'Produit'} : '
+          '${catalog.products.where((p) => p.id == prodId).firstOrNull?.name ?? prodId}',
+        ),
+        onDeleted: () {
+          final next = Set<String>.of(f.productIds)..remove(prodId);
+          widget.onFiltersChanged(
+            f.copyWith(
+              productIds: next,
+              excludeProductIds: next.isEmpty ? false : f.excludeProductIds,
+            ),
+          );
+        },
+      ),
+    for (final m in CapabilityMaturity.values)
+      if (f.maturities.contains(m))
         InputChip(
           visualDensity: VisualDensity.compact,
           label: Text(
-            '${f.excludeCapabilityIds ? 'Sauf cap.' : 'Capability'} : '
-            '${catalog.enterpriseCapabilities.where((c) => c.id == capId).firstOrNull?.name ?? capId}',
+            '${f.excludeMaturities ? 'Sauf maturité' : 'Maturité'} : ${m.label}',
           ),
           onDeleted: () {
-            final next = Set<String>.of(f.capabilityIds)..remove(capId);
+            final next = Set.of(f.maturities)..remove(m);
             widget.onFiltersChanged(
               f.copyWith(
-                capabilityIds: next,
-                excludeCapabilityIds: next.isEmpty
+                maturities: next,
+                excludeMaturities: next.isEmpty ? false : f.excludeMaturities,
+              ),
+            );
+          },
+        ),
+    for (final t in f.technologies)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: Text('${f.excludeTechnologies ? 'Sauf techno' : 'Techno'} : $t'),
+        onDeleted: () {
+          final next = Set.of(f.technologies)..remove(t);
+          widget.onFiltersChanged(
+            f.copyWith(
+              technologies: next,
+              excludeTechnologies: next.isEmpty ? false : f.excludeTechnologies,
+            ),
+          );
+        },
+      ),
+    for (final k in PlanEdgeKind.values)
+      if (f.edgeKinds.contains(k))
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text(
+            '${f.excludeEdgeKinds ? 'Sauf flux' : 'Flux'} : ${k.label}',
+          ),
+          onDeleted: () {
+            final next = Set.of(f.edgeKinds)..remove(k);
+            widget.onFiltersChanged(
+              f.copyWith(
+                edgeKinds: next,
+                excludeEdgeKinds: next.isEmpty ? false : f.excludeEdgeKinds,
+              ),
+            );
+          },
+        ),
+    for (final r in DddRelationType.values)
+      if (f.relationTypes.contains(r))
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text('Pattern : ${r.shortCode}'),
+          onDeleted: () => widget.onFiltersChanged(
+            f.copyWith(relationTypes: Set.of(f.relationTypes)..remove(r)),
+          ),
+        ),
+    for (final m in ContextDependencyMode.values)
+      if (f.dependencyModes.contains(m))
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text('Mode : ${m.shortLabel}'),
+          onDeleted: () => widget.onFiltersChanged(
+            f.copyWith(dependencyModes: Set.of(f.dependencyModes)..remove(m)),
+          ),
+        ),
+    for (final c in ContextDependencyCriticality.values)
+      if (f.criticalities.contains(c))
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text('Criticité : ${c.label}'),
+          onDeleted: () => widget.onFiltersChanged(
+            f.copyWith(criticalities: Set.of(f.criticalities)..remove(c)),
+          ),
+        ),
+    for (final k in DomainSystemKind.values)
+      if (f.systemKinds.contains(k))
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text(
+            '${f.excludeSystemKinds ? 'Sauf app' : 'Applicatif'} : ${k.shortLabel}',
+          ),
+          onDeleted: () {
+            final next = Set.of(f.systemKinds)..remove(k);
+            widget.onFiltersChanged(
+              f.copyWith(
+                systemKinds: next,
+                excludeSystemKinds: next.isEmpty ? false : f.excludeSystemKinds,
+              ),
+            );
+          },
+        ),
+    for (final k in C4ContainerKind.values)
+      if (f.c4ContainerKinds.contains(k))
+        InputChip(
+          visualDensity: VisualDensity.compact,
+          label: Text(
+            '${f.excludeC4ContainerKinds ? 'Sauf C4' : 'C4'} : ${k.shortLabel}',
+          ),
+          onDeleted: () {
+            final next = Set.of(f.c4ContainerKinds)..remove(k);
+            widget.onFiltersChanged(
+              f.copyWith(
+                c4ContainerKinds: next,
+                excludeC4ContainerKinds: next.isEmpty
                     ? false
-                    : f.excludeCapabilityIds,
+                    : f.excludeC4ContainerKinds,
               ),
             );
           },
         ),
-      for (final fnId in f.businessFunctionIds)
+    for (final k in PlanNodeKind.values)
+      if (f.nodeKinds.contains(k))
         InputChip(
           visualDensity: VisualDensity.compact,
           label: Text(
-            '${f.excludeBusinessFunctionIds ? 'Sauf fonction' : 'Fonction'} : '
-            '${catalog.businessFunctions.where((fn) => fn.id == fnId).firstOrNull?.name ?? fnId}',
+            '${f.excludeNodeKinds ? 'Sauf' : 'Élément'} : ${k.label}',
           ),
           onDeleted: () {
-            final next = Set<String>.of(f.businessFunctionIds)..remove(fnId);
+            final next = Set.of(f.nodeKinds)..remove(k);
             widget.onFiltersChanged(
               f.copyWith(
-                businessFunctionIds: next,
-                excludeBusinessFunctionIds: next.isEmpty
-                    ? false
-                    : f.excludeBusinessFunctionIds,
+                nodeKinds: next,
+                excludeNodeKinds: next.isEmpty ? false : f.excludeNodeKinds,
               ),
             );
           },
         ),
-      for (final prodId in f.productIds)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text(
-            '${f.excludeProductIds ? 'Sauf produit' : 'Produit'} : '
-            '${catalog.products.where((p) => p.id == prodId).firstOrNull?.name ?? prodId}',
-          ),
-          onDeleted: () {
-            final next = Set<String>.of(f.productIds)..remove(prodId);
-            widget.onFiltersChanged(
-              f.copyWith(
-                productIds: next,
-                excludeProductIds: next.isEmpty ? false : f.excludeProductIds,
-              ),
-            );
-          },
+    if (f.colorMode != PlanColorMode.strategicDdd)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: Text('Couleur : ${f.colorMode.label}'),
+        onDeleted: () => widget.onFiltersChanged(
+          f.copyWith(colorMode: PlanColorMode.strategicDdd),
         ),
-      for (final m in CapabilityMaturity.values)
-        if (f.maturities.contains(m))
-          InputChip(
-            visualDensity: VisualDensity.compact,
-            label: Text(
-              '${f.excludeMaturities ? 'Sauf maturité' : 'Maturité'} : ${m.label}',
-            ),
-            onDeleted: () {
-              final next = Set.of(f.maturities)..remove(m);
-              widget.onFiltersChanged(
-                f.copyWith(
-                  maturities: next,
-                  excludeMaturities: next.isEmpty ? false : f.excludeMaturities,
-                ),
-              );
-            },
-          ),
-      for (final t in f.technologies)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text(
-            '${f.excludeTechnologies ? 'Sauf techno' : 'Techno'} : $t',
-          ),
-          onDeleted: () {
-            final next = Set.of(f.technologies)..remove(t);
-            widget.onFiltersChanged(
-              f.copyWith(
-                technologies: next,
-                excludeTechnologies: next.isEmpty
-                    ? false
-                    : f.excludeTechnologies,
-              ),
-            );
-          },
+      ),
+    if (f.projectImpactOnly)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: Text('Impact : ${widget.activeProjectName ?? 'Projet actif'}'),
+        onDeleted: () =>
+            widget.onFiltersChanged(f.copyWith(projectImpactOnly: false)),
+      ),
+    if (f.hideIsolatedNodes)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: const Text('Sans isolées'),
+        onDeleted: () =>
+            widget.onFiltersChanged(f.copyWith(hideIsolatedNodes: false)),
+      ),
+    if (f.minConnections > 0)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: Text('Hubs ≥ ${f.minConnections}'),
+        onDeleted: () => widget.onFiltersChanged(f.copyWith(minConnections: 0)),
+      ),
+    if (f.interContainerEdgesOnly)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: const Text('Inter-conteneurs'),
+        onDeleted: () =>
+            widget.onFiltersChanged(f.copyWith(interContainerEdgesOnly: false)),
+      ),
+    if (f.edgeRollupLevel != PlanEdgeRollupLevel.auto)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: Text('Flèches : ${f.edgeRollupLevel.label}'),
+        onDeleted: () => widget.onFiltersChanged(
+          f.copyWith(edgeRollupLevel: PlanEdgeRollupLevel.auto),
         ),
-      for (final k in PlanEdgeKind.values)
-        if (f.edgeKinds.contains(k))
-          InputChip(
-            visualDensity: VisualDensity.compact,
-            label: Text(
-              '${f.excludeEdgeKinds ? 'Sauf flux' : 'Flux'} : ${k.label}',
-            ),
-            onDeleted: () {
-              final next = Set.of(f.edgeKinds)..remove(k);
-              widget.onFiltersChanged(
-                f.copyWith(
-                  edgeKinds: next,
-                  excludeEdgeKinds: next.isEmpty ? false : f.excludeEdgeKinds,
-                ),
-              );
-            },
-          ),
-      for (final r in DddRelationType.values)
-        if (f.relationTypes.contains(r))
-          InputChip(
-            visualDensity: VisualDensity.compact,
-            label: Text('Pattern : ${r.shortCode}'),
-            onDeleted: () => widget.onFiltersChanged(
-              f.copyWith(relationTypes: Set.of(f.relationTypes)..remove(r)),
-            ),
-          ),
-      for (final m in ContextDependencyMode.values)
-        if (f.dependencyModes.contains(m))
-          InputChip(
-            visualDensity: VisualDensity.compact,
-            label: Text('Mode : ${m.shortLabel}'),
-            onDeleted: () => widget.onFiltersChanged(
-              f.copyWith(
-                dependencyModes: Set.of(f.dependencyModes)..remove(m),
-              ),
-            ),
-          ),
-      for (final c in ContextDependencyCriticality.values)
-        if (f.criticalities.contains(c))
-          InputChip(
-            visualDensity: VisualDensity.compact,
-            label: Text('Criticité : ${c.label}'),
-            onDeleted: () => widget.onFiltersChanged(
-              f.copyWith(criticalities: Set.of(f.criticalities)..remove(c)),
-            ),
-          ),
-      for (final k in DomainSystemKind.values)
-        if (f.systemKinds.contains(k))
-          InputChip(
-            visualDensity: VisualDensity.compact,
-            label: Text(
-              '${f.excludeSystemKinds ? 'Sauf app' : 'Applicatif'} : ${k.shortLabel}',
-            ),
-            onDeleted: () {
-              final next = Set.of(f.systemKinds)..remove(k);
-              widget.onFiltersChanged(
-                f.copyWith(
-                  systemKinds: next,
-                  excludeSystemKinds: next.isEmpty
-                      ? false
-                      : f.excludeSystemKinds,
-                ),
-              );
-            },
-          ),
-      for (final k in C4ContainerKind.values)
-        if (f.c4ContainerKinds.contains(k))
-          InputChip(
-            visualDensity: VisualDensity.compact,
-            label: Text(
-              '${f.excludeC4ContainerKinds ? 'Sauf C4' : 'C4'} : ${k.shortLabel}',
-            ),
-            onDeleted: () {
-              final next = Set.of(f.c4ContainerKinds)..remove(k);
-              widget.onFiltersChanged(
-                f.copyWith(
-                  c4ContainerKinds: next,
-                  excludeC4ContainerKinds: next.isEmpty
-                      ? false
-                      : f.excludeC4ContainerKinds,
-                ),
-              );
-            },
-          ),
-      for (final k in PlanNodeKind.values)
-        if (f.nodeKinds.contains(k))
-          InputChip(
-            visualDensity: VisualDensity.compact,
-            label: Text(
-              '${f.excludeNodeKinds ? 'Sauf' : 'Élément'} : ${k.label}',
-            ),
-            onDeleted: () {
-              final next = Set.of(f.nodeKinds)..remove(k);
-              widget.onFiltersChanged(
-                f.copyWith(
-                  nodeKinds: next,
-                  excludeNodeKinds: next.isEmpty ? false : f.excludeNodeKinds,
-                ),
-              );
-            },
-          ),
-      if (f.colorMode != PlanColorMode.strategicDdd)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('Couleur : ${f.colorMode.label}'),
-          onDeleted: () => widget.onFiltersChanged(
-            f.copyWith(colorMode: PlanColorMode.strategicDdd),
-          ),
+      ),
+    if (f.edgeHoverVisibility != PlanEdgeHoverVisibility.always)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: Text('Liens : ${f.edgeHoverVisibility.shortLabel}'),
+        onDeleted: () => widget.onFiltersChanged(
+          f.copyWith(edgeHoverVisibility: PlanEdgeHoverVisibility.always),
         ),
-      if (f.projectImpactOnly)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text(
-            'Impact : ${widget.activeProjectName ?? 'Projet actif'}',
-          ),
-          onDeleted: () =>
-              widget.onFiltersChanged(f.copyWith(projectImpactOnly: false)),
+      ),
+    if (f.cardSizeMode != PlanCardSizeMode.comfortable)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: Text('Cartes : ${f.cardSizeMode.shortLabel}'),
+        onDeleted: () => widget.onFiltersChanged(
+          f.copyWith(cardSizeMode: PlanCardSizeMode.comfortable),
         ),
-      if (f.hideIsolatedNodes)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: const Text('Sans isolées'),
-          onDeleted: () =>
-              widget.onFiltersChanged(f.copyWith(hideIsolatedNodes: false)),
-        ),
-      if (f.minConnections > 0)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('Hubs ≥ ${f.minConnections}'),
-          onDeleted: () =>
-              widget.onFiltersChanged(f.copyWith(minConnections: 0)),
-        ),
-      if (f.interContainerEdgesOnly)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: const Text('Inter-conteneurs'),
-          onDeleted: () => widget.onFiltersChanged(
-            f.copyWith(interContainerEdgesOnly: false),
-          ),
-        ),
-      if (f.edgeRollupLevel != PlanEdgeRollupLevel.auto)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('Flèches : ${f.edgeRollupLevel.label}'),
-          onDeleted: () => widget.onFiltersChanged(
-            f.copyWith(edgeRollupLevel: PlanEdgeRollupLevel.auto),
-          ),
-        ),
-      if (f.edgeHoverVisibility != PlanEdgeHoverVisibility.always)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('Liens : ${f.edgeHoverVisibility.shortLabel}'),
-          onDeleted: () => widget.onFiltersChanged(
-            f.copyWith(edgeHoverVisibility: PlanEdgeHoverVisibility.always),
-          ),
-        ),
-      if (f.cardSizeMode != PlanCardSizeMode.comfortable)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: Text('Cartes : ${f.cardSizeMode.shortLabel}'),
-          onDeleted: () => widget.onFiltersChanged(
-            f.copyWith(cardSizeMode: PlanCardSizeMode.comfortable),
-          ),
-        ),
-      if (f.unlinkedOnly)
-        InputChip(
-          visualDensity: VisualDensity.compact,
-          label: const Text('Non rattachés'),
-          onDeleted: () =>
-              widget.onFiltersChanged(f.copyWith(unlinkedOnly: false)),
-        ),
-    ],
-  );
+      ),
+    if (f.unlinkedOnly)
+      InputChip(
+        visualDensity: VisualDensity.compact,
+        label: const Text('Non rattachés'),
+        onDeleted: () =>
+            widget.onFiltersChanged(f.copyWith(unlinkedOnly: false)),
+      ),
+  ];
 }
 
-class _SectionTag extends StatelessWidget {
-  const _SectionTag({required this.label});
+/// Compteur temps réel « visibles / total » des applications et des flux.
+class PlanStatsBadge extends StatelessWidget {
+  /// Crée le compteur.
+  const PlanStatsBadge({required this.stats, super.key});
+
+  /// Statistiques du graphe affiché.
+  final PlanGraphStats? stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = this.stats;
+    if (stats == null ||
+        (stats.totalApplications == 0 && stats.totalEdges == 0)) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    return Text(
+      '${stats.visibleApplications}/${stats.totalApplications} app · '
+      '${stats.visibleEdges}/${stats.totalEdges} flux',
+      key: const ValueKey('plan-stats-badge'),
+      style: theme.textTheme.labelSmall?.copyWith(
+        fontFamily: 'monospace',
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+  }
+}
+
+/// Hauteur commune à toutes les cellules de la grille de filtres.
+const double _planFilterCellHeight = 40;
+
+/// Largeur de fenêtre à partir de laquelle la grille passe à trois colonnes,
+/// avec les intitulés de section dans une marge à gauche.
+const double _planFilterWideBreakpoint = 800;
+
+/// Contour commun aux cellules ; [accent] signale un filtre actif.
+InputDecoration _planFilterDecoration(
+  ColorScheme colors, {
+  required String label,
+  Color? accent,
+}) => InputDecoration(
+  isDense: true,
+  labelText: label,
+  labelStyle: TextStyle(color: accent ?? colors.onSurfaceVariant),
+  border: const OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(8)),
+  ),
+  enabledBorder: OutlineInputBorder(
+    borderRadius: const BorderRadius.all(Radius.circular(8)),
+    borderSide: BorderSide(color: accent ?? colors.outlineVariant),
+  ),
+  filled: accent != null,
+  fillColor: accent?.withValues(alpha: 0.1),
+  constraints: const BoxConstraints.tightFor(height: _planFilterCellHeight),
+  contentPadding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+);
+
+/// Section thématique : intitulé et cellules réparties en colonnes égales.
+class _PlanFilterSection extends StatelessWidget {
+  const _PlanFilterSection({required this.label, required this.children});
 
   final String label;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final isWide = viewportWidth >= _planFilterWideBreakpoint;
+    final columns = isWide ? 3 : (viewportWidth >= 480 ? 2 : 1);
+
+    final title = Text(
+      label,
+      style: theme.textTheme.labelMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    final grid = Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 12,
+      children: [
+        for (var start = 0; start < children.length; start += columns)
+          Row(
+            spacing: 10,
+            children: [
+              for (var i = start; i < start + columns; i++)
+                Expanded(
+                  child: i < children.length
+                      ? children[i]
+                      : const SizedBox.shrink(),
+                ),
+            ],
+          ),
+      ],
+    );
+
+    if (!isWide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [title, grid],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 116,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 11, right: 8),
+            child: title,
+          ),
+        ),
+        Expanded(child: grid),
+      ],
+    );
+  }
+}
+
+/// Séparateur cliquable dépliant les filtres avancés.
+class _PlanMoreFiltersButton extends StatelessWidget {
+  const _PlanMoreFiltersButton({
+    required this.expanded,
+    required this.activeCount,
+    required this.onPressed,
+    super.key,
+  });
+
+  final bool expanded;
+  final int activeCount;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    const label = 'Plus de filtres';
+    return Row(
+      spacing: 8,
+      children: [
+        const Expanded(child: Divider(height: 1)),
+        TextButton.icon(
+          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+          onPressed: onPressed,
+          icon: Icon(
+            expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            size: 16,
+          ),
+          label: Text(activeCount > 0 ? '$label ($activeCount)' : label),
+        ),
+        const Expanded(child: Divider(height: 1)),
+      ],
+    );
+  }
+}
+
+/// Cellule à choix unique, au même gabarit que les sélecteurs multiples.
+class _PlanFilterSelect<T> extends StatelessWidget {
+  const _PlanFilterSelect({
+    required this.dropdownKey,
+    required this.label,
+    required this.tooltip,
+    required this.value,
+    required this.defaultValue,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final Key dropdownKey;
+  final String label;
+  final String tooltip;
+  final T value;
+  final T defaultValue;
+  final Map<T, String> options;
+  final ValueChanged<T> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return SizedBox(
-      width: 96,
-      child: Text(
-        label.toUpperCase(),
-        style: theme.textTheme.labelSmall?.copyWith(
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.4,
-          color: colors.onSurfaceVariant,
+    final isActive = value != defaultValue;
+    return Tooltip(
+      message: tooltip,
+      child: InputDecorator(
+        decoration: _planFilterDecoration(
+          colors,
+          label: label,
+          accent: isActive ? colors.primary : null,
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<T>(
+            key: dropdownKey,
+            // Une valeur enregistrée hors liste ne doit pas casser le menu.
+            value: options.containsKey(value) ? value : null,
+            hint: Text('$value'),
+            isDense: true,
+            isExpanded: true,
+            focusColor: Colors.transparent,
+            icon: const Icon(Icons.arrow_drop_down_rounded),
+            iconSize: 20,
+            iconEnabledColor: isActive
+                ? colors.primary
+                : colors.onSurfaceVariant,
+            style: theme.textTheme.bodyMedium,
+            selectedItemBuilder: (context) => [
+              for (final optionLabel in options.values)
+                Text(
+                  optionLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: isActive ? FontWeight.w500 : null,
+                    color: isActive
+                        ? colors.onSurface
+                        : colors.onSurfaceVariant,
+                  ),
+                ),
+            ],
+            items: [
+              for (final entry in options.entries)
+                DropdownMenuItem<T>(
+                  value: entry.key,
+                  child: Text(
+                    entry.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (next) {
+              if (next == null || next == value) return;
+              onChanged(next);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Cellule à bascule, au même gabarit que les sélecteurs.
+class _PlanFilterToggle extends StatelessWidget {
+  const _PlanFilterToggle({
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.value,
+    required this.onChanged,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final foreground = value ? colors.onSurface : colors.onSurfaceVariant;
+    return Tooltip(
+      message: tooltip,
+      child: MergeSemantics(
+        child: Material(
+          color: value
+              ? colors.primary.withValues(alpha: 0.1)
+              : Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(
+              color: value ? colors.primary : colors.outlineVariant,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => onChanged(!value),
+            child: SizedBox(
+              height: _planFilterCellHeight,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12, right: 4),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 16,
+                      color: value ? colors.primary : colors.onSurfaceVariant,
+                    ),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: value ? FontWeight.w500 : null,
+                          color: foreground,
+                        ),
+                      ),
+                    ),
+                    ExcludeFocus(
+                      child: IgnorePointer(
+                        child: Checkbox(
+                          value: value,
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          onChanged: (_) {},
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1459,7 +1714,6 @@ class _PlanFilterOption<T> {
 class _PlanMultiSelectDropdown<T> extends StatefulWidget {
   const _PlanMultiSelectDropdown({
     required this.filterId,
-    required this.width,
     required this.label,
     required this.allLabel,
     required this.options,
@@ -1471,7 +1725,6 @@ class _PlanMultiSelectDropdown<T> extends StatefulWidget {
   });
 
   final String filterId;
-  final double width;
   final String label;
   final String allLabel;
   final List<_PlanFilterOption<T>> options;
@@ -1628,7 +1881,7 @@ class _PlanMultiSelectDropdownState<T>
       return width;
     }
 
-    var idealWidth = math.max(widget.width, 300.0);
+    var idealWidth = 300.0;
     idealWidth = math.max(idealWidth, measureText(widget.allLabel) + 120.0);
     for (final opt in widget.options) {
       idealWidth = math.max(idealWidth, measureText(opt.label) + 84.0);
@@ -1636,7 +1889,7 @@ class _PlanMultiSelectDropdownState<T>
 
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final maxWidth = math.min(math.max(viewportWidth - 32.0, 300.0), 520.0);
-    final minWidth = math.min(math.max(widget.width, 300.0), maxWidth);
+    final minWidth = math.min(300.0, maxWidth);
     return idealWidth.clamp(minWidth, maxWidth).ceilToDouble();
   }
 
@@ -1776,9 +2029,7 @@ class _PlanMultiSelectDropdownState<T>
                         fontWeight: isAllChecked
                             ? FontWeight.w600
                             : FontWeight.w500,
-                        color: isAllChecked
-                            ? colors.primary
-                            : colors.onSurface,
+                        color: isAllChecked ? colors.primary : colors.onSurface,
                       ),
                     ),
                   ),
@@ -1967,15 +2218,10 @@ class _PlanMultiSelectDropdownState<T>
           SizedBox(
             width: menuWidth,
             child: InkWell(
-              key: ValueKey(
-                'plan-${widget.filterId}-option-${opt.optionKey}',
-              ),
+              key: ValueKey('plan-${widget.filterId}-option-${opt.optionKey}'),
               onTap: () => _toggleOption(opt.value),
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Row(
                   children: [
                     IgnorePointer(
@@ -1983,8 +2229,7 @@ class _PlanMultiSelectDropdownState<T>
                         value: effectiveSelected.contains(opt.value),
                         activeColor: _isExclude ? colors.error : null,
                         visualDensity: VisualDensity.compact,
-                        materialTapTargetSize:
-                            MaterialTapTargetSize.shrinkWrap,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         onChanged: (_) {},
                       ),
                     ),
@@ -1998,7 +2243,8 @@ class _PlanMultiSelectDropdownState<T>
                           fontWeight: effectiveSelected.contains(opt.value)
                               ? FontWeight.w600
                               : FontWeight.w400,
-                          color: _isExclude &&
+                          color:
+                              _isExclude &&
                                   effectiveSelected.contains(opt.value)
                               ? colors.error
                               : null,
@@ -2012,12 +2258,12 @@ class _PlanMultiSelectDropdownState<T>
           ),
       ],
       builder: (context, controller, child) => SizedBox(
-        width: widget.width,
+        height: _planFilterCellHeight,
         child: Tooltip(
           message: tooltipText,
           child: InkWell(
             key: ValueKey('plan-${widget.filterId}-filter'),
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(8),
             onTap: () {
               if (controller.isOpen) {
                 controller.close();
@@ -2027,24 +2273,10 @@ class _PlanMultiSelectDropdownState<T>
             },
             child: InputDecorator(
               isFocused: controller.isOpen,
-              decoration: InputDecoration(
-                isDense: true,
-                labelText: widget.label,
-                border: const OutlineInputBorder(),
-                enabledBorder: hasPartialSelection
-                    ? OutlineInputBorder(
-                        borderSide: BorderSide(
-                          color: activeAccent.withValues(alpha: 0.8),
-                        ),
-                      )
-                    : null,
-                filled: hasPartialSelection,
-                fillColor: hasPartialSelection
-                    ? (isExcludeActive
-                          ? colors.errorContainer.withValues(alpha: 0.22)
-                          : colors.primaryContainer.withValues(alpha: 0.16))
-                    : null,
-                contentPadding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+              decoration: _planFilterDecoration(
+                colors,
+                label: widget.label,
+                accent: hasPartialSelection ? activeAccent : null,
               ),
               child: Row(
                 children: [
@@ -2054,8 +2286,14 @@ class _PlanMultiSelectDropdownState<T>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: hasPartialSelection ? FontWeight.w500 : null,
-                        color: isExcludeActive ? colors.error : null,
+                        fontWeight: hasPartialSelection
+                            ? FontWeight.w500
+                            : null,
+                        color: isExcludeActive
+                            ? colors.error
+                            : (hasPartialSelection
+                                  ? colors.onSurface
+                                  : colors.onSurfaceVariant),
                       ),
                     ),
                   ),
@@ -2139,44 +2377,43 @@ class _PlanFocusScopeButtonState extends State<_PlanFocusScopeButton> {
 
   List<({String key, String label, String group, IconData icon})>
   _allFocusEntities(DomainCatalog catalog) {
-    final list =
-        <({String key, String label, String group, IconData icon})>[
-          for (final svc in catalog.microservices)
-            (
-              key: ArchitecturePlanBuilder.serviceKey(svc.id),
-              label: svc.name,
-              group: 'Application · ${svc.kind.shortLabel}',
-              icon: Icons.apps_rounded,
-            ),
-          for (final bc in catalog.boundedContexts)
-            (
-              key: ArchitecturePlanBuilder.boundedContextKey(bc.id),
-              label: bc.name,
-              group: 'Bounded Context · ${bc.strategicType.label}',
-              icon: Icons.account_tree_rounded,
-            ),
-          for (final actor in catalog.c4Architecture.actors)
-            (
-              key: ArchitecturePlanBuilder.actorKey(actor.id),
-              label: actor.name,
-              group: actor.isExternal ? 'Acteur externe' : 'Acteur interne',
-              icon: Icons.person_outline_rounded,
-            ),
-          for (final prod in catalog.products)
-            (
-              key: ArchitecturePlanBuilder.productKey(prod.id),
-              label: prod.name,
-              group: 'Produit',
-              icon: Icons.inventory_2_outlined,
-            ),
-          for (final cap in catalog.enterpriseCapabilities)
-            (
-              key: ArchitecturePlanBuilder.capabilityKey(cap.id),
-              label: cap.name,
-              group: 'Capability',
-              icon: Icons.grid_view_rounded,
-            ),
-        ];
+    final list = <({String key, String label, String group, IconData icon})>[
+      for (final svc in catalog.microservices)
+        (
+          key: ArchitecturePlanBuilder.serviceKey(svc.id),
+          label: svc.name,
+          group: 'Application · ${svc.kind.shortLabel}',
+          icon: Icons.apps_rounded,
+        ),
+      for (final bc in catalog.boundedContexts)
+        (
+          key: ArchitecturePlanBuilder.boundedContextKey(bc.id),
+          label: bc.name,
+          group: 'Bounded Context · ${bc.strategicType.label}',
+          icon: Icons.account_tree_rounded,
+        ),
+      for (final actor in catalog.c4Architecture.actors)
+        (
+          key: ArchitecturePlanBuilder.actorKey(actor.id),
+          label: actor.name,
+          group: actor.isExternal ? 'Acteur externe' : 'Acteur interne',
+          icon: Icons.person_outline_rounded,
+        ),
+      for (final prod in catalog.products)
+        (
+          key: ArchitecturePlanBuilder.productKey(prod.id),
+          label: prod.name,
+          group: 'Produit',
+          icon: Icons.inventory_2_outlined,
+        ),
+      for (final cap in catalog.enterpriseCapabilities)
+        (
+          key: ArchitecturePlanBuilder.capabilityKey(cap.id),
+          label: cap.name,
+          group: 'Capability',
+          icon: Icons.grid_view_rounded,
+        ),
+    ];
     return list;
   }
 
@@ -2477,9 +2714,8 @@ class _PlanFocusScopeButtonState extends State<_PlanFocusScopeButton> {
                 // Onglet 2 : Chemin A -> B
                 DropdownButtonFormField<String?>(
                   key: const ValueKey('plan-path-source-dropdown'),
-                  initialValue: entities.any(
-                    (e) => e.key == f.pathSourceEntityKey,
-                  )
+                  initialValue:
+                      entities.any((e) => e.key == f.pathSourceEntityKey)
                       ? f.pathSourceEntityKey
                       : null,
                   isDense: true,
@@ -2515,9 +2751,8 @@ class _PlanFocusScopeButtonState extends State<_PlanFocusScopeButton> {
                 ),
                 DropdownButtonFormField<String?>(
                   key: const ValueKey('plan-path-target-dropdown'),
-                  initialValue: entities.any(
-                    (e) => e.key == f.pathTargetEntityKey,
-                  )
+                  initialValue:
+                      entities.any((e) => e.key == f.pathTargetEntityKey)
                       ? f.pathTargetEntityKey
                       : null,
                   isDense: true,
@@ -2594,8 +2829,7 @@ class _PlanFocusScopeButtonState extends State<_PlanFocusScopeButton> {
             ? 'Centré (${f.pivotEntityKeys.length}) · ±${f.neighborhoodHops}'
             : (f.hasPathScope ? 'Chemin A → B' : 'Centrer / Chemin');
         return Tooltip(
-          message:
-              'Centrer le graphe autour d’une application / BC (±N sauts, sans doublon) ou tracer un chemin A → B',
+          message: 'Centrer le graphe autour d’une application / BC (±N sauts, sans doublon) ou tracer un chemin A → B',
           child: isActive
               ? FilledButton.tonalIcon(
                   key: const ValueKey('plan-focus-scope-btn'),

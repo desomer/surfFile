@@ -23,6 +23,7 @@ import 'package:super_spec_forge/services/spec_project_store.dart';
 import 'package:super_spec_forge/widgets/design/context_map/c4_model_tab.dart';
 import 'package:super_spec_forge/widgets/design/context_map/capability_map_tab.dart';
 import 'package:super_spec_forge/widgets/design/plan/architecture_plan_view.dart';
+import 'package:super_spec_forge/widgets/design/plan/plan_history_controller.dart';
 import 'package:super_spec_forge/widgets/design/plan/plan_nested_canvas.dart';
 import 'package:super_spec_forge/widgets/design_links_view.dart';
 import 'package:super_spec_forge/widgets/spec_forge_tooltip.dart';
@@ -459,13 +460,17 @@ void main() {
         await tester.tap(find.text(PlanZoomDepth.l3Applications.label).last);
         await tester.pumpAndSettle();
 
-        // Sélectionner le Bounded Context
-        await tester.tap(
-          find.byKey(
-            const ValueKey(
-              'plan-node-plan_capmap_cap_cap_finops_bc_bc_alloc',
-            ),
-          ),
+        // Sélectionner le Bounded Context par son en-tête : en L3, son centre
+        // est occupé par ses applications
+        await tester.tapAt(
+          tester.getTopLeft(
+                find.byKey(
+                  const ValueKey(
+                    'plan-node-plan_capmap_cap_cap_finops_bc_bc_alloc',
+                  ),
+                ),
+              ) +
+              const Offset(60, 20),
         );
         await tester.pumpAndSettle();
 
@@ -486,6 +491,150 @@ void main() {
           find.byKey(const ValueKey('plan-node-plan_dom_dom_it_bc_bc_alloc')),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'Annuler / Rétablir de la barre supérieure agit sur le plan, pas sur les données',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+        final catalog = controller.domainCatalog;
+        await tester.pumpWidget(
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Design'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('design-link-architecture_plan')),
+        );
+        await tester.pumpAndSettle();
+
+        Finder byKey(String key) => find.byKey(ValueKey(key));
+        bool isEnabled(String key) =>
+            tester.widget<IconButton>(byKey(key)).onPressed != null;
+        Future<void> tap(String key) async {
+          await tester.tap(byKey(key));
+          await tester.pumpAndSettle();
+        }
+
+        const undo = 'spec-appbar-undo-btn';
+        const redo = 'spec-appbar-redo-btn';
+        // Le catalogue a bien une modification annulable : elle est ignorée ici
+        expect(controller.canUndoDomainCatalog, isTrue);
+        expect(isEnabled(undo), isFalse);
+
+        PlanNestedCanvas canvas() =>
+            tester.widget<PlanNestedCanvas>(find.byType(PlanNestedCanvas));
+        Map<String, PlanLayoutOffset> moved() =>
+            canvas().layoutPlan?.manualOffsets ?? const {};
+
+        // Masquer les liens
+        await tap('plan-display-menu-btn');
+        await tap('plan-edges-toggle');
+        await tap('plan-display-menu-btn');
+        expect(canvas().showEdges, isFalse);
+
+        // Déplacer une boîte en plusieurs mouvements : une seule étape
+        await tap('plan-move-boxes-toggle');
+        final gesture = await tester.startGesture(
+          tester.getCenter(byKey('plan-node-plan_capmap_cap_cap_finops')),
+        );
+        for (var i = 0; i < 4; i++) {
+          await gesture.moveBy(const Offset(12, 6));
+          await tester.pump();
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(moved(), isNotEmpty);
+
+        await tap(undo);
+        expect(moved(), isEmpty);
+        expect(canvas().showEdges, isFalse);
+        await tap(undo);
+        expect(canvas().showEdges, isTrue);
+        expect(isEnabled(undo), isFalse);
+
+        await tap(redo);
+        await tap(redo);
+        expect(canvas().showEdges, isFalse);
+        expect(moved(), isNotEmpty);
+        expect(isEnabled(redo), isFalse);
+
+        // Zoomer dans une boîte est aussi une étape
+        canvas().onDrillDownNode(
+          canvas().graph.nodeById('plan_capmap_cap_cap_finops')!,
+        );
+        await tester.pumpAndSettle();
+        expect(canvas().focusNode.id, 'plan_capmap_cap_cap_finops');
+        await tap(undo);
+        expect(canvas().focusNode.depth, 0);
+
+        expect(identical(controller.domainCatalog, catalog), isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'La vue rapide Capabilities & applications montre les applications dans leur capability',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: ArchitecturePlanView(controller: controller)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('plan-view-profiles-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('plan-lens-capability_apps')),
+        );
+        await tester.pumpAndSettle();
+
+        // Regroupement sans bouton : aucun n'est actif, tous restent cliquables
+        Set<PlanGroupingMode> selected() => tester
+            .widget<SegmentedButton<PlanGroupingMode>>(
+              find.byKey(const ValueKey('plan-grouping-toggle')),
+            )
+            .selected;
+        expect(selected(), isEmpty);
+
+        final depth = tester.widget<DropdownButton<PlanZoomDepth>>(
+          find.byKey(const ValueKey('plan-depth-dropdown')),
+        );
+        expect(depth.value, PlanZoomDepth.l3Applications);
+        expect(
+          find.byWidgetPredicate((w) {
+            final key = w.key;
+            return key is ValueKey<String> &&
+                key.value.startsWith('plan-node-plan_capapps_cap_finops_app_');
+          }),
+          findsWidgets,
+        );
+
+        // Le bouton actif, recliqué, reste actif
+        for (var i = 0; i < 2; i++) {
+          await tester.tap(find.text(PlanGroupingMode.byCapability.label));
+          await tester.pumpAndSettle();
+          expect(selected(), {PlanGroupingMode.byCapability});
+        }
+        expect(tester.takeException(), isNull);
       },
     );
 
@@ -672,6 +821,93 @@ void main() {
       },
     );
 
+    for (final width in <double>[2600, 1280, 900]) {
+      testWidgets(
+        'La barre du Plan range les réglages dans des menus persistants (${width.toInt()} px)',
+        (WidgetTester tester) async {
+          await tester.binding.setSurfaceSize(Size(width, 1000));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+
+          final controller = SpecForgeController(
+            store: _MemProjectStore(),
+            domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+          );
+          addTearDown(controller.dispose);
+          await controller.updateDomainCatalog(_samplePlanCatalog());
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(body: ArchitecturePlanView(controller: controller)),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          Finder byKey(String key) => find.byKey(ValueKey(key));
+          Future<void> tap(String key) async {
+            await tester.tap(byKey(key));
+            await tester.pumpAndSettle();
+          }
+
+          // Police de test plus large que la police réelle : 2600 px ici
+          // équivalent à environ 1500 px dans l'application.
+          if (width >= 2600) {
+            expect(
+              tester.getSize(byKey('plan-main-toolbar')).height,
+              lessThan(70),
+            );
+            expect(
+              tester.getSize(byKey('plan-filter-bar')).height,
+              lessThan(70),
+            );
+          }
+          // L'assistant IA ouvre un panneau à gauche : son bouton y est aussi
+          expect(
+            tester.getTopLeft(byKey('plan-ai-layout-btn')).dx,
+            lessThan(tester.getTopLeft(byKey('plan-main-toolbar')).dx + 24),
+          );
+          for (final key in [
+            'plan-algorithm-dropdown',
+            'plan-edges-toggle',
+            'plan-domain-filter',
+            'plan-nl-lens-btn',
+          ]) {
+            expect(byKey(key), findsNothing);
+          }
+
+          // Choisir dans une liste ne ferme pas le menu Affichage
+          await tap('plan-display-menu-btn');
+          await tap('plan-edge-curve-dropdown');
+          await tester.tap(
+            find.text(PlanEdgeCurveStyle.orthogonal.shortLabel).last,
+          );
+          await tester.pumpAndSettle();
+          expect(byKey('plan-edge-curve-dropdown'), findsOneWidget);
+          expect(byKey('plan-edge-curvature-dropdown'), findsNothing);
+          await tap('plan-edges-toggle');
+          expect(byKey('plan-edge-curve-dropdown'), findsNothing);
+          expect(byKey('plan-hide-empty-toggle'), findsOneWidget);
+          await tap('plan-display-menu-btn');
+
+          await tap('plan-layout-menu-btn');
+          expect(byKey('plan-hub-rail-toggle'), findsOneWidget);
+          await tap('plan-layout-menu-btn');
+
+          await tap('plan-view-profiles-btn');
+          expect(byKey('plan-lens-app_landscape'), findsOneWidget);
+          expect(byKey('plan-view-profiles-popover'), findsOneWidget);
+          await tap('plan-view-profiles-btn');
+
+          await tap('plan-filters-menu-btn');
+          await tap('plan-more-filters-btn');
+          expect(byKey('plan-advanced-filters-row'), findsOneWidget);
+          await tap('plan-dedup-toggle');
+          expect(byKey('plan-chip-dedup'), findsOneWidget);
+          await tap('plan-filters-menu-btn');
+          expect(byKey('plan-chip-dedup'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
     testWidgets(
       'PlanFilterBar s’affiche au-dessus du fil d’Ariane et gère filtres principaux, Plus de filtres, chips actifs et réinitialisation',
       (WidgetTester tester) async {
@@ -706,7 +942,11 @@ void main() {
         final breadcrumbTop = tester.getTopLeft(breadcrumbFinder).dy;
         expect(filterBarBottom, lessThanOrEqualTo(breadcrumbTop));
 
-        // Filtres principaux visibles (recherche, Domaine, Bounded Context, Classification DDD, Équipe, Plus de filtres)
+        // La recherche reste visible ; les sélecteurs vivent dans le menu Filtres
+        expect(find.text('Bounded Context'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('plan-filters-menu-btn')));
+        await tester.pumpAndSettle();
+        // Filtres principaux du menu (recherche, Domaine, Bounded Context, Classification DDD, Équipe, Plus de filtres)
         expect(find.byKey(const ValueKey('plan-search-field')), findsOneWidget);
         expect(find.text('Domaine'), findsOneWidget);
         expect(find.text('Bounded Context'), findsOneWidget);
@@ -749,10 +989,11 @@ void main() {
         );
         expect(find.text('Plus de filtres (1)'), findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey('plan-more-filters-btn')));
+        await tester.tap(find.byKey(const ValueKey('plan-filters-menu-btn')));
         await tester.pumpAndSettle();
+        expect(find.text('Filtres · 1'), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('plan-active-advanced-chips')),
+          find.widgetWithText(InputChip, 'Non rattachés'),
           findsOneWidget,
         );
 
@@ -764,7 +1005,7 @@ void main() {
           findsNothing,
         );
         expect(
-          find.byKey(const ValueKey('plan-active-advanced-chips')),
+          find.widgetWithText(InputChip, 'Non rattachés'),
           findsNothing,
         );
         expect(find.text('Pilotage FinOps'), findsWidgets);
@@ -802,6 +1043,8 @@ void main() {
           return checkbox.value;
         }
 
+        await tester.tap(find.byKey(const ValueKey('plan-filters-menu-btn')));
+        await tester.pumpAndSettle();
         // 1. Ouvrir Classification DDD (« Toutes ») : toutes les cases doivent être cochées
         await tester.tap(find.byKey(const ValueKey('plan-strategic-filter')));
         await tester.pumpAndSettle();
@@ -841,6 +1084,14 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Core, Supporting'), findsOneWidget);
+        expect(
+          find.byKey(
+            const ValueKey(
+              'plan-chip-strategic-CapabilityStrategicType.core',
+            ),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Réinitialiser (2)'), findsOneWidget);
 
         // 3. Raccourci « Tout cocher » : recoche tout, réinitialise le filtre et garde le menu ouvert
@@ -919,8 +1170,8 @@ void main() {
 
         expect(find.text('Plus de filtres (2)'), findsOneWidget);
 
-        // Replier la ligne avancée : 2 chips distincts s'affichent
-        await tester.tap(find.byKey(const ValueKey('plan-more-filters-btn')));
+        // Fermer le menu Filtres : 2 chips distincts restent affichés
+        await tester.tap(find.byKey(const ValueKey('plan-filters-menu-btn')));
         await tester.pumpAndSettle();
         expect(
           find.text('Maturité : ${CapabilityMaturity.target.label}'),
@@ -941,7 +1192,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Plus de filtres (1)'), findsOneWidget);
+        expect(find.text('Filtres · 1'), findsOneWidget);
         expect(
           find.text('Maturité : ${CapabilityMaturity.target.label}'),
           findsNothing,
@@ -1034,20 +1285,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Le bouton Profils est positionné entre Masquer vides et le zoom (-)
-        final hideEmptyRect = tester.getRect(
-          find.byKey(const ValueKey('plan-hide-empty-toggle')),
-        );
         final profilesBtnFinder = find.byKey(
           const ValueKey('plan-view-profiles-btn'),
         );
-        final zoomOutRect = tester.getRect(
-          find.byKey(const ValueKey('plan-zoom-out-btn')),
-        );
         expect(profilesBtnFinder, findsOneWidget);
-        final profilesRect = tester.getRect(profilesBtnFinder);
-        expect(profilesRect.left, greaterThanOrEqualTo(hideEmptyRect.right));
-        expect(profilesRect.right, lessThanOrEqualTo(zoomOutRect.left));
+        expect(find.text('Vues'), findsOneWidget);
 
         // Configurer une vue personnalisée : Par Domaine, L3, Masquer vides, sans Flux, zoom 110%
         await tester.tap(find.text('Par Domaine'));
@@ -1056,9 +1298,14 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text(PlanZoomDepth.l3Applications.label).last);
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('plan-display-menu-btn')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('plan-edges-toggle')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('plan-hide-empty-toggle')));
+        await tester.pumpAndSettle();
+        // Le menu Affichage reste ouvert pendant les réglages
+        await tester.tap(find.byKey(const ValueKey('plan-display-menu-btn')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('plan-zoom-in-btn')));
         await tester.pumpAndSettle();
@@ -1194,7 +1441,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(controller.domainCatalog.planViewProfiles, isEmpty);
-        expect(find.text('Profils'), findsOneWidget);
+        expect(find.text('Vues'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -1280,11 +1527,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        await tester.tap(find.byKey(const ValueKey('plan-layout-menu-btn')));
+        await tester.pumpAndSettle();
         final toggleFinder = find.byKey(
           const ValueKey('plan-auto-layout-toggle'),
         );
         expect(toggleFinder, findsOneWidget);
-        expect(tester.widget<FilterChip>(toggleFinder).selected, isTrue);
+        expect(tester.widget<CheckboxListTile>(toggleFinder).value, isTrue);
 
         final actorFinder = find.byKey(
           const ValueKey('plan-node-plan_actor_act_buyer'),
@@ -1304,7 +1553,7 @@ void main() {
         // Désactiver Auto-disposition revient à la grille compacte (capability avant acteur sur la même ligne)
         await tester.tap(toggleFinder);
         await tester.pumpAndSettle();
-        expect(tester.widget<FilterChip>(toggleFinder).selected, isFalse);
+        expect(tester.widget<CheckboxListTile>(toggleFinder).value, isFalse);
         expect(
           tester.getTopLeft(actorFinder).dy,
           closeTo(tester.getTopLeft(capFinder).dy, 1.0),
@@ -1789,9 +2038,6 @@ void main() {
 
         // Statistiques live, bouton Sans doublon, Lenses, Vue IA, Inventaire, Centrer/Chemin
         expect(find.byKey(const ValueKey('plan-stats-badge')), findsOneWidget);
-        expect(find.byKey(const ValueKey('plan-dedup-toggle')), findsOneWidget);
-        expect(find.byKey(const ValueKey('plan-lenses-btn')), findsOneWidget);
-        expect(find.byKey(const ValueKey('plan-nl-lens-btn')), findsOneWidget);
         expect(
           find.byKey(const ValueKey('plan-outliner-toggle-btn')),
           findsOneWidget,
@@ -1802,8 +2048,9 @@ void main() {
         );
 
         // 1. Appliquer un Lens rapide (« Paysage applicatif »)
-        await tester.tap(find.byKey(const ValueKey('plan-lenses-btn')));
+        await tester.tap(find.byKey(const ValueKey('plan-view-profiles-btn')));
         await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('plan-nl-lens-btn')), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('plan-lens-app_landscape')));
         await tester.pumpAndSettle();
         expect(find.text('Budget API'), findsWidgets);
@@ -1833,6 +2080,8 @@ void main() {
         );
 
         // 3. Ouvrir le dialogue Vue IA, saisir une requête et appliquer
+        await tester.tap(find.byKey(const ValueKey('plan-view-profiles-btn')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('plan-nl-lens-btn')));
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -1849,6 +2098,9 @@ void main() {
         expect(find.text('Budget API'), findsWidgets);
 
         // 4. Tester le mode Exclure (Sauf…) dans le filtre Classification DDD
+        await tester.tap(find.byKey(const ValueKey('plan-filters-menu-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('plan-dedup-toggle')), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('plan-strategic-filter')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Exclure (Sauf)'));
@@ -1862,6 +2114,9 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('plan-strategic-filter')));
         await tester.pumpAndSettle();
 
+        await tester.tap(find.byKey(const ValueKey('plan-filters-menu-btn')));
+        await tester.pumpAndSettle();
+        
         // 5. Ouvrir le popover Centrer / Chemin (sans erreur RenderShrinkWrappingViewport)
         await tester.tap(find.byKey(const ValueKey('plan-focus-scope-btn')));
         await tester.pumpAndSettle();
@@ -1983,15 +2238,22 @@ void main() {
         addTearDown(controller.dispose);
         await controller.updateDomainCatalog(_samplePlanCatalog());
 
+        final history = PlanHistoryController();
+        addTearDown(history.dispose);
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: ArchitecturePlanView(controller: controller),
+              body: ArchitecturePlanView(
+                controller: controller,
+                historyController: history,
+              ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
+        await tester.tap(find.byKey(const ValueKey('plan-view-profiles-btn')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('plan-nl-lens-btn')));
         await tester.pumpAndSettle();
 
@@ -2025,14 +2287,16 @@ void main() {
           findsOneWidget,
         );
 
-        // Historique ← Précédent / Suivant →
-        await tester.tap(find.byKey(const ValueKey('plan-history-back-btn')));
+        // Annuler / Rétablir de l'hôte
+        expect(history.canRedo, isFalse);
+        history.undo();
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('plan-pivot-chip-app:svc_budget_api')),
           findsNothing,
         );
-        await tester.tap(find.byKey(const ValueKey('plan-history-forward-btn')));
+        expect(history.canRedo, isTrue);
+        history.redo();
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('plan-pivot-chip-app:svc_budget_api')),
@@ -2044,14 +2308,19 @@ void main() {
         await tester.pumpAndSettle();
 
         // Mode de coloration Heatmap + légende
+        await tester.tap(find.byKey(const ValueKey('plan-filters-menu-btn')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('plan-more-filters-btn')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('plan-color-mode-dropdown')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Couleur : Heatmap Couplage').last);
+        await tester.tap(find.text('Heatmap Couplage').last);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('plan-color-legend')), findsOneWidget);
 
+        await tester.tap(find.byKey(const ValueKey('plan-filters-menu-btn')));
+        await tester.pumpAndSettle();
+        
         // Dialogue d'export Mermaid / PNG
         await tester.tap(find.byKey(const ValueKey('plan-export-btn')));
         await tester.pumpAndSettle();
@@ -2444,9 +2713,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // 1. Bascule orientation Haut → Bas / Gauche → Droite
-        await tester.tap(
-          find.byKey(const ValueKey('plan-orientation-toggle-btn')),
-        );
+        await tester.tap(find.byKey(const ValueKey('plan-layout-menu-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('plan-orientation-dropdown')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Gauche → Droite').last);
         await tester.pumpAndSettle();
         expect(find.text('Gauche → Droite'), findsOneWidget);
         expect(
@@ -2454,8 +2725,18 @@ void main() {
           findsOneWidget,
         );
 
+        await tester.tap(find.byKey(const ValueKey('plan-layout-menu-btn')));
+        await tester.pumpAndSettle();
+        
         // 2. Bouton Layout IA (auto-submit LLM + propose_plan_layout)
         await tester.tap(find.byKey(const ValueKey('plan-ai-layout-btn')));
+        await tester.pumpAndSettle();
+        final startAudit = find.byKey(
+          const ValueKey('plan-ai-start-guided-btn'),
+        );
+        await tester.ensureVisible(startAudit);
+        await tester.pumpAndSettle();
+        await tester.tap(startAudit);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('plan-nl-apply-btn')));
         await tester.pumpAndSettle();
@@ -2477,6 +2758,8 @@ void main() {
         expect((afterPos.dx - beforePos.dx).abs(), greaterThan(50));
 
         // 4. Réinitialiser le layout
+        await tester.tap(find.byKey(const ValueKey('plan-layout-menu-btn')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('plan-reset-layout-btn')));
         await tester.pumpAndSettle();
         expect(
@@ -2575,6 +2858,47 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        // La poignée est centrée sur le tracé réellement peint
+        void expectHandleOnLine(String reason) {
+          final paintFinder = find.byWidgetPredicate(
+            (w) =>
+                w is CustomPaint &&
+                w.painter.runtimeType.toString() == '_PlanEdgesPainter',
+          );
+          final dynamic painter = tester
+              .widget<CustomPaint>(paintFinder)
+              .painter;
+          final path = painter.edges.single.solidPath as Path;
+          final handle = tester
+              .renderObject<RenderBox>(paintFinder)
+              .globalToLocal(
+                tester.getCenter(
+                  find.byKey(const ValueKey('plan-edge-handle-edge_ab')),
+                ),
+              );
+          var distance = double.infinity;
+          for (final metric in path.computeMetrics()) {
+            for (var d = 0.0; d <= metric.length; d++) {
+              final gap =
+                  (metric.getTangentForOffset(d)!.position - handle).distance;
+              if (gap < distance) distance = gap;
+            }
+          }
+          expect(distance, lessThan(1.5), reason: reason);
+        }
+
+        for (final style in PlanEdgeCurveStyle.values) {
+          await pumpPlan(
+            PlanLayoutPlan(
+              edgeCurveStyle: style,
+              manualEdgeHandles: const {'edge_ab': PlanLayoutOffset(30, -50)},
+            ),
+          );
+          expectHandleOnLine('${style.name} déplacé');
+          await pumpPlan(PlanLayoutPlan(edgeCurveStyle: style));
+          expectHandleOnLine(style.name);
+        }
+
         // Tous les 4 styles de courbe + tension rendent proprement
         for (final style in PlanEdgeCurveStyle.values) {
           await pumpPlan(
@@ -2639,7 +2963,7 @@ void main() {
     );
 
     testWidgets(
-      'PlanAiChatPanel ancré à droite affiche le benchmark des 5 algorithmes, pose les questions VibeAskUserCard et applique l’algorithme choisi en direct',
+      'PlanAiChatPanel ancré à gauche affiche le benchmark des 5 algorithmes, pose les questions VibeAskUserCard et applique l’algorithme choisi en direct',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(1600, 1000));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -2747,19 +3071,41 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Sélecteur manuel d'algorithme présent dans la barre d'outils
-        expect(
+        // 1. Sélecteur manuel d'algorithme présent dans le menu Disposition
+        await tester.tap(find.byKey(const ValueKey('plan-layout-menu-btn')));
+        await tester.pumpAndSettle();
+                expect(
           find.byKey(const ValueKey('plan-algorithm-dropdown')),
           findsOneWidget,
         );
         await tester.tap(find.byKey(const ValueKey('plan-algorithm-dropdown')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Algo : Radial').last);
+        await tester.tap(find.text('Radial').last);
         await tester.pumpAndSettle();
-        expect(find.text('Algo : Radial'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('plan-algorithm-dropdown')),
+            matching: find.text('Radial'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('plan-layout-menu-btn')));
+        await tester.pumpAndSettle();
 
-        // 2. Ouvrir le panneau latéral Chat Layout IA -> lance l'audit + questionnaire
+        // 2. Ouvrir le panneau latéral Chat Layout IA : rien ne part tout seul,
+        // l'audit + questionnaire attend un clic
         await tester.tap(find.byKey(const ValueKey('plan-ai-layout-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('plan-ai-benchmark-card')),
+          findsNothing,
+        );
+        final startAudit = find.byKey(
+          const ValueKey('plan-ai-start-guided-btn'),
+        );
+        await tester.ensureVisible(startAudit);
+        await tester.pumpAndSettle();
+        await tester.tap(startAudit);
         await tester.pumpAndSettle();
 
         expect(
@@ -2783,7 +3129,18 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(benchRowFinder);
         await tester.pumpAndSettle();
-        expect(find.text('Algo : Planaire 90°'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('plan-layout-menu-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<DropdownButton<PlanLayoutAlgorithm>>(
+                find.byKey(const ValueKey('plan-algorithm-dropdown')),
+              )
+              .value,
+          PlanLayoutAlgorithm.orthogonalPlanar,
+        );
+        await tester.tap(find.byKey(const ValueKey('plan-layout-menu-btn')));
+        await tester.pumpAndSettle();
 
         // 4. Ignorer / valider avec les recommandations par défaut de la VibeAskUserCard
         final askCard = tester.widget<VibeAskUserCard>(
@@ -2793,12 +3150,165 @@ void main() {
         await tester.pumpAndSettle();
 
         // Le layout Bento 16:9 proposé au tour 2 s'applique automatiquement en direct sur le canevas !
-        expect(find.text('Algo : Bento 16:9'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('plan-layout-menu-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<DropdownButton<PlanLayoutAlgorithm>>(
+                find.byKey(const ValueKey('plan-algorithm-dropdown')),
+              )
+              .value,
+          PlanLayoutAlgorithm.bentoPos,
+        );
+        await tester.tap(find.byKey(const ValueKey('plan-layout-menu-btn')));
+        await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('plan-lane-backdrop-Pavé FinOps COMEX')),
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanAiChatPanel affiche les puces Questions et Actions rapides en Wrap sans coupure et se redimensionne via SpecSplitHandle',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = SpecForgeController(
+          store: _MemProjectStore(),
+          domainCatalogStore: _MemDomainStore(DomainCatalog.empty),
+          aiService: _FakePlanViewAiService(const [
+            [
+              GeminiStreamEvent(
+                deltaText: '{"message": "Audit terminé."}',
+                accumulatedText: '{"message": "Audit terminé."}',
+                usedContextCache: false,
+                isDone: true,
+              ),
+            ],
+          ]),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(_samplePlanCatalog());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ArchitecturePlanView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('plan-ai-layout-btn')));
+        await tester.pumpAndSettle();
+
+        final chatPanelFinder = find.byKey(
+          const ValueKey('plan-ai-chat-panel'),
+        );
+        final canvasFinder = find.byKey(
+          const ValueKey('plan-nested-canvas'),
+        );
+        final inspectorFinder = find.byKey(
+          const ValueKey('plan-inspector-panel'),
+        );
+        final splitHandleFinder = find.byKey(
+          const ValueKey('plan-left-split-handle'),
+        );
+        expect(chatPanelFinder, findsOneWidget);
+        expect(canvasFinder, findsOneWidget);
+        expect(inspectorFinder, findsOneWidget);
+        expect(splitHandleFinder, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('plan-right-split-handle')),
+          findsOneWidget,
+        );
+        // L'assistant IA est ancré à gauche du canevas, et l'inspecteur reste à droite
+        expect(
+          tester.getRect(chatPanelFinder).right,
+          lessThanOrEqualTo(tester.getRect(canvasFinder).left),
+        );
+        expect(
+          tester.getRect(inspectorFinder).left,
+          greaterThanOrEqualTo(tester.getRect(canvasFinder).right),
+        );
+        expect(tester.getSize(chatPanelFinder).width, closeTo(404.0, 0.5));
+
+        // Les barres Questions et Actions rapides utilisent toutes deux un Wrap
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('plan-ai-questioning-toolbar')),
+            matching: find.byType(Wrap),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('plan-ai-quick-prompts-bar')),
+            matching: find.byType(Wrap),
+          ),
+          findsOneWidget,
+        );
+
+        void expectAllChipsInsidePanel() {
+          final panelRect = tester.getRect(chatPanelFinder);
+          for (final key in const <String>[
+            'plan-ai-qlevel-none',
+            'plan-ai-qlevel-light',
+            'plan-ai-qlevel-balanced',
+            'plan-ai-qlevel-thorough',
+            'plan-ai-quick-chip-questions-audit',
+            'plan-ai-quick-chip-comex-bento',
+            'plan-ai-quick-chip-radial-star',
+            'plan-ai-quick-chip-clusters-organic',
+          ]) {
+            final chipRect = tester.getRect(find.byKey(ValueKey<String>(key)));
+            expect(
+              chipRect.left,
+              greaterThanOrEqualTo(panelRect.left),
+              reason: '$key déborde à gauche du panneau',
+            );
+            expect(
+              chipRect.right,
+              lessThanOrEqualTo(panelRect.right),
+              reason: '$key est coupé à droite du panneau',
+            );
+          }
+        }
+
+        // À 404 px, aucune puce (notamment Approfondi et Clusters maillés) n'est coupée
+        expectAllChipsInsidePanel();
+
+        // Glisser le split de 140 px vers la droite agrandit le panneau à 544 px
+        await tester.drag(splitHandleFinder, const Offset(140, 0));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(chatPanelFinder).width, closeTo(544.0, 1.0));
+        expect(
+          controller.panelWidth(SpecForgeController.planAiChatPanelKey),
+          closeTo(544.0, 1.0),
+        );
+        expectAllChipsInsidePanel();
+
+        // Glisser le split fortement vers la gauche borne le panneau à sa largeur minimale (280 px) sans overflow
+        await tester.drag(splitHandleFinder, const Offset(-420, 0));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(chatPanelFinder).width, closeTo(280.0, 1.0));
+        expectAllChipsInsidePanel();
+        expect(tester.takeException(), isNull);
+
+        // Un double-clic sur la poignée réinitialise la largeur par défaut (404 px)
+        final handleCenter = tester.getCenter(splitHandleFinder);
+        await tester.tapAt(handleCenter);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tapAt(handleCenter);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(chatPanelFinder).width, closeTo(404.0, 0.5));
+        expect(
+          controller.panelWidth(SpecForgeController.planAiChatPanelKey),
+          isNull,
+        );
       },
     );
   });

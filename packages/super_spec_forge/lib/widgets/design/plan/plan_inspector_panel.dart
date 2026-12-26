@@ -11,6 +11,9 @@ import 'plan_nested_canvas.dart' show planNodeAccentColor, planNodeIcon;
 
 /// Inspecteur latéral droit du visualiseur en poupées russes.
 class PlanInspectorPanel extends StatelessWidget {
+  /// Largeur par défaut de l'inspecteur en pixels logiques.
+  static const double defaultWidth = 330.0;
+
   /// Crée l'inspecteur du Plan.
   const PlanInspectorPanel({
     required this.graph,
@@ -31,6 +34,8 @@ class PlanInspectorPanel extends StatelessWidget {
     this.onSetPathSource,
     this.onSetPathTarget,
     this.onSetHubRailSide,
+    this.width = defaultWidth,
+    this.showLeftBorder = true,
     super.key,
   });
 
@@ -88,6 +93,12 @@ class PlanInspectorPanel extends StatelessWidget {
   /// Épingle le nœud en Rail Transverse sur un des 4 bords (ou `null` pour le remettre dans les couloirs).
   final void Function(PlanNode node, PlanHubRailSide? side)? onSetHubRailSide;
 
+  /// Largeur du panneau en pixels logiques.
+  final double width;
+
+  /// Affiche une bordure gauche fine (désactivée lorsqu'un `SpecSplitHandle` précède le panneau).
+  final bool showLeftBorder;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -95,10 +106,12 @@ class PlanInspectorPanel extends StatelessWidget {
 
     return Container(
       key: const ValueKey('plan-inspector-panel'),
-      width: 330,
-      decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: colors.outlineVariant)),
-      ),
+      width: width,
+      decoration: showLeftBorder
+          ? BoxDecoration(
+              border: Border(left: BorderSide(color: colors.outlineVariant)),
+            )
+          : null,
       child: Material(
         color: colors.surfaceContainerLow,
         child: Column(

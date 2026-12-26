@@ -8,7 +8,7 @@ library;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable, mapEquals;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,8 +16,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../models/architecture_plan_graph.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/system_capability.dart';
-import '../../../services/architecture_plan_auto_layout.dart';
+import '../../../services/plan_card_metrics.dart';
 import '../../../services/plan_channel_router.dart';
+import '../../../services/plan_edge_geometry.dart';
+import '../../../services/plan_scene.dart';
 import '../../spec_forge_tooltip.dart';
 import '../context_map/capability_map_tab.dart' show strategicTypeColor;
 import '../context_map/context_map_canvas_tab.dart' show criticalityColor;
@@ -398,11 +400,13 @@ String planAggregatedEdgeTooltipMessage(
 class PlanNestedCanvas extends StatefulWidget {
   /// Budget maximal par défaut de boîtes simultanément dépliées avant repli
   /// intelligent (modifiable ou levable via le bandeau du canevas).
-  static const int defaultMaxVisibleNodes = 180;
+  static const int defaultMaxVisibleNodes =
+      PlanCardProfile.defaultMaxVisibleNodes;
 
   /// Nombre maximal par défaut d'enfants directs affichés dans un même
   /// conteneur avant regroupement dans une carte synthétique « +N autres ».
-  static const int defaultMaxDirectChildren = 24;
+  static const int defaultMaxDirectChildren =
+      PlanCardProfile.defaultMaxDirectChildren;
 
   /// Nombre maximal par défaut de pastilles d'arêtes affichées simultanément
   /// hors mode focus (au-delà, les pastilles se concentrent sur la sélection).
@@ -434,6 +438,7 @@ class PlanNestedCanvas extends StatefulWidget {
     this.colorMode = PlanColorMode.strategicDdd,
     this.layoutPlan,
     this.enableBoxDrag = false,
+    this.onManualDragStart,
     this.onNodeDragged,
     this.onEdgeHandleDragged,
     this.onEdgeHandleReset,
@@ -522,6 +527,9 @@ class PlanNestedCanvas extends StatefulWidget {
   /// Active le déplacement manuel des boîtes à la souris (drag-and-drop).
   final bool enableBoxDrag;
 
+  /// Callback appelé à l'appui sur une boîte ou une poignée déplaçable.
+  final VoidCallback? onManualDragStart;
+
   /// Callback appelé lors du déplacement manuel d'une boîte (delta en pixels scène).
   final void Function(PlanNode node, Offset sceneDelta)? onNodeDragged;
 
@@ -578,10 +586,10 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
   int _overflowGeneration = 0;
 
   // Caches de layout et d'arêtes résolues
-  _PlanLayoutResult? _lastLayout;
+  PlanScene? _lastLayout;
   ArchitecturePlanGraph? _cachedGraph;
   String? _cachedFocusId;
-  _PlanDetailProfile? _cachedProfile;
+  PlanCardProfile? _cachedProfile;
   bool? _cachedAutoLayout;
   PlanLayoutPlan? _cachedLayoutPlan;
   String? _cachedFlowId;
@@ -590,8 +598,13 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
   int? _cachedMaxDirectChildren;
   int? _cachedOverflowGeneration;
 
+  /// Positions affichées juste avant le dernier changement de graphe. Fixe tant
+  /// que le graphe ne change pas : la disposition reste stable pendant un
+  /// glisser-déposer ou un zoom.
+  Map<String, Offset>? _stabilitySeed;
+
   List<_RenderedEdge>? _cachedRenderedEdges;
-  _PlanLayoutResult? _cachedEdgesLayout;
+  PlanScene? _cachedEdgesLayout;
   bool? _cachedEdgesBypass;
   PlanEdgeRollupLevel? _cachedEdgesRollup;
   PlanLayoutPlan? _cachedEdgesPlan;
@@ -629,6 +642,22 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
         _overflowGeneration++;
       }
       _culledSceneRect = null;
+    }
+
+    final oldPlan = oldWidget.effectiveLayoutPlan;
+    final plan = widget.effectiveLayoutPlan;
+    if (oldWidget.focusNode.id != widget.focusNode.id ||
+        oldPlan.algorithm != plan.algorithm ||
+        oldPlan.orientation != plan.orientation ||
+        (plan.isEmpty && oldPlan.isNotEmpty)) {
+      // Autre disposition ou réinitialisation : repartir de zéro
+      if (_stabilitySeed != null) {
+        _stabilitySeed = null;
+        _lastLayout = null;
+      }
+    } else if (!identical(oldWidget.graph, widget.graph)) {
+      final centers = _lastLayout?.rootBaseCenters;
+      _stabilitySeed = centers == null || centers.isEmpty ? null : centers;
     }
   }
 
@@ -687,13 +716,13 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     }
   }
 
-  _PlanLayoutResult _computeLayoutForProfile(_PlanDetailProfile profile) {
+  PlanScene _computeLayoutForProfile(PlanCardProfile profile) {
     final plan = widget.effectiveLayoutPlan;
     final edges = widget.autoLayout || plan.isNotEmpty
         ? widget.graph.edges
         : const <PlanEdge>[];
     final flow = widget.autoLayout ? widget.activeFlow : null;
-    return _PlanLayoutEngine.compute(
+    return PlanSceneBuilder.compute(
       root: widget.focusNode,
       maxDisplayDepth: profile.maxDisplayDepth,
       profile: profile,
@@ -702,6 +731,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
       activeFlow: flow,
       autoLayout: widget.autoLayout,
       layoutPlan: plan,
+      previousCenters: _stabilitySeed,
       selectedNodeId: widget.selectedNodeId,
       maxVisibleNodes: _bypassLimits ? null : widget.maxVisibleNodes,
       maxDirectChildren: _bypassLimits ? null : widget.maxDirectChildren,
@@ -709,7 +739,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     );
   }
 
-  _PlanLayoutResult _getOrComputeLayout(_PlanDetailProfile profile) {
+  PlanScene _getOrComputeLayout(PlanCardProfile profile) {
     final plan = widget.effectiveLayoutPlan;
     if (_lastLayout != null &&
         identical(_cachedGraph, widget.graph) &&
@@ -739,7 +769,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     return computed;
   }
 
-  List<_RenderedEdge> _getOrResolveVisibleEdges(_PlanLayoutResult layout) {
+  List<_RenderedEdge> _getOrResolveVisibleEdges(PlanScene layout) {
     final plan = widget.effectiveLayoutPlan;
     if (_cachedRenderedEdges != null &&
         identical(_cachedEdgesLayout, layout) &&
@@ -879,9 +909,9 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     }
   }
 
-  _LayoutBox? _findHoveredBox(
+  PlanSceneBox? _findHoveredBox(
     Offset viewportPosition,
-    _PlanLayoutResult layout,
+    PlanScene layout,
   ) {
     final scenePoint = widget.transformationController.toScene(
       viewportPosition,
@@ -896,7 +926,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     return null;
   }
 
-  void _updateHoveredNode(Offset viewportPosition, _PlanLayoutResult layout) {
+  void _updateHoveredNode(Offset viewportPosition, PlanScene layout) {
     final nextId = _findHoveredBox(viewportPosition, layout)?.node.id;
     if (nextId != _hoveredNodeNotifier.value) {
       _hoveredNodeNotifier.value = nextId;
@@ -973,7 +1003,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     if (oldLayout == null) return;
     final currentScale = widget.transformationController.value
         .getMaxScaleOnAxis();
-    final nextProfile = _PlanDetailProfile.from(
+    final nextProfile = PlanCardProfile.from(
       zoomDepth: nextDepth,
       focusDepth: widget.focusNode.depth,
       zoomScale: currentScale,
@@ -1010,8 +1040,8 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
   void _applyNodeAnchorTransform({
     required String anchorNodeId,
     required double targetScale,
-    required _PlanLayoutResult oldLayout,
-    required _PlanLayoutResult nextLayout,
+    required PlanScene oldLayout,
+    required PlanScene nextLayout,
   }) {
     final oldRect = oldLayout.nodeRects[anchorNodeId];
     if (oldRect == null) return;
@@ -1041,8 +1071,8 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
   void _applyProportionalAnchorTransform({
     required Offset viewportAnchor,
     required double targetScale,
-    required _PlanLayoutResult oldLayout,
-    required _PlanLayoutResult nextLayout,
+    required PlanScene oldLayout,
+    required PlanScene nextLayout,
   }) {
     final oldScene = widget.transformationController.toScene(viewportAnchor);
     final rx = oldLayout.canvasSize.width > 0
@@ -1064,7 +1094,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
 
   void _handlePointerSignal(
     PointerSignalEvent event,
-    _PlanLayoutResult layout,
+    PlanScene layout,
   ) {
     if (event is! PointerScrollEvent || event.scrollDelta.dy == 0.0) return;
 
@@ -1078,7 +1108,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
 
   void _handleSemanticScroll(
     PointerScrollEvent event,
-    _PlanLayoutResult layout,
+    PlanScene layout,
   ) {
     final now = DateTime.now();
     if (_lastScrollTime != null &&
@@ -1103,7 +1133,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
 
     final currentScale = widget.transformationController.value
         .getMaxScaleOnAxis();
-    final nextProfile = _PlanDetailProfile.from(
+    final nextProfile = PlanCardProfile.from(
       zoomDepth: nextDepth,
       focusDepth: widget.focusNode.depth,
       zoomScale: currentScale,
@@ -1136,7 +1166,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
 
   void _handleVisualScroll(
     PointerScrollEvent event,
-    _PlanLayoutResult layout,
+    PlanScene layout,
   ) {
     // Pas exact de ±10 % par cran standard de molette (120 px).
     final notches = (-event.scrollDelta.dy / 120.0).clamp(-2.0, 2.0);
@@ -1145,13 +1175,13 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     final nextScale = (currentScale + notches * 0.10).clamp(0.25, 2.80);
     if ((nextScale - currentScale).abs() < 0.0001) return;
 
-    final currentProfile = _PlanDetailProfile.from(
+    final currentProfile = PlanCardProfile.from(
       zoomDepth: widget.zoomDepth,
       focusDepth: widget.focusNode.depth,
       zoomScale: currentScale,
       cardSizeMode: widget.cardSizeMode,
     );
-    final nextProfile = _PlanDetailProfile.from(
+    final nextProfile = PlanCardProfile.from(
       zoomDepth: widget.zoomDepth,
       focusDepth: widget.focusNode.depth,
       zoomScale: nextScale,
@@ -1200,7 +1230,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
           ..setTranslationRaw(newTx, newTy, 0.0);
   }
 
-  void _handleNodeTap(PlanNode node, _PlanLayoutResult layout) {
+  void _handleNodeTap(PlanNode node, PlanScene layout) {
     final overflowParentId = layout.overflowCardToParentId[node.id];
     if (overflowParentId != null) {
       Tooltip.dismissAllToolTips();
@@ -1324,7 +1354,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
       );
     }
 
-    final profile = _PlanDetailProfile.from(
+    final profile = PlanCardProfile.from(
       zoomDepth: widget.zoomDepth,
       focusDepth: focusNode.depth,
       zoomScale: widget.zoomScale,
@@ -1387,7 +1417,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
           // Viewport culling : ne monter que les boîtes intersectant la zone visible
           final culledBoxes = visibleSceneRect == null
               ? layout.orderedBoxes
-              : <_LayoutBox>[
+              : <PlanSceneBox>[
                   for (final box in layout.orderedBoxes)
                     if (box.rect.overlaps(visibleSceneRect) ||
                         box.node.id == focusNode.id ||
@@ -1771,10 +1801,14 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
                                           cursor: SystemMouseCursors.grab,
                                           child: Listener(
                                             behavior: HitTestBehavior.opaque,
-                                            onPointerDown: (_) => setState(
-                                              () => _isDraggingInteractiveItem =
-                                                  true,
-                                            ),
+                                            onPointerDown: (_) {
+                                              widget.onManualDragStart?.call();
+                                              setState(
+                                                () =>
+                                                    _isDraggingInteractiveItem =
+                                                        true,
+                                              );
+                                            },
                                             onPointerMove: (event) {
                                               if (!_isDraggingInteractiveItem) {
                                                 return;
@@ -1869,6 +1903,25 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
                                             ]
                                           : visiblePillEdges;
 
+                                      bool hasHandle(_RenderedEdge re) =>
+                                          widget.onEdgeHandleDragged != null &&
+                                          (widget.enableBoxDrag ||
+                                              (selectedEdgeId != null &&
+                                                  re.containsEdgeId(
+                                                    selectedEdgeId,
+                                                  )));
+                                      // La poignée reste sur le trait :
+                                      // l'étiquette se décale au-dessus d'elle
+                                      double pillCenterY(_RenderedEdge re) {
+                                        final gap =
+                                            re.labelCenter - re.handlePosition;
+                                        return hasHandle(re) &&
+                                                gap.dx.abs() < 64 &&
+                                                gap.dy.abs() < 20
+                                            ? re.handlePosition.dy - 20
+                                            : re.labelCenter.dy;
+                                      }
+
                                       return Stack(
                                         clipBehavior: Clip.none,
                                         children: [
@@ -1905,7 +1958,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
                                           for (final re in shownPills)
                                             Positioned(
                                               left: re.labelCenter.dx - 54,
-                                              top: re.labelCenter.dy - 11,
+                                              top: pillCenterY(re) - 11,
                                               width: 108,
                                               height: 22,
                                               child: Opacity(
@@ -2086,18 +2139,13 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
                                               ),
                                             ),
                                           // Poignées déplaçables sur les courbes (lien sélectionné ou mode Déplacer)
-                                          if (widget.onEdgeHandleDragged != null)
-                                            for (final re in paintedEdges)
-                                              if (widget.enableBoxDrag ||
-                                                  (selectedEdgeId != null &&
-                                                      re.containsEdgeId(
-                                                        selectedEdgeId,
-                                                      )))
+                                          for (final re in paintedEdges)
+                                            if (hasHandle(re))
                                                 Positioned(
                                                   left:
                                                       re.handlePosition.dx - 10,
                                                   top:
-                                                      re.handlePosition.dy - 26,
+                                                      re.handlePosition.dy - 10,
                                                   width: 20,
                                                   height: 20,
                                                   child: Tooltip(
@@ -2110,12 +2158,16 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
                                                         behavior:
                                                             HitTestBehavior
                                                                 .opaque,
-                                                        onPointerDown: (_) =>
-                                                            setState(
-                                                              () =>
-                                                                  _isDraggingInteractiveItem =
-                                                                      true,
-                                                            ),
+                                                        onPointerDown: (_) {
+                                                          widget
+                                                              .onManualDragStart
+                                                              ?.call();
+                                                          setState(
+                                                            () =>
+                                                                _isDraggingInteractiveItem =
+                                                                    true,
+                                                          );
+                                                        },
                                                         onPointerMove: (e) {
                                                           if (!_isDraggingInteractiveItem) {
                                                             return;
@@ -2316,7 +2368,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
   ({List<_RenderedEdge> edges, int aggregatedSourceCount})
   _resolveVisibleEdges({
     required Set<String> visibleNodeIds,
-    required _PlanLayoutResult layout,
+    required PlanScene layout,
   }) {
     final rawCandidates =
         <({PlanEdge edge, String src, String dst, String groupKey})>[];
@@ -2324,39 +2376,13 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     final focusNode = widget.focusNode;
     final graph = widget.graph;
 
-    String? resolveWithRollup(String rawNodeId) {
-      final resolved = graph.resolveVisibleEndpoint(
-        rawNodeId,
-        visibleNodeIds,
-        stopAtRootId: focusNode.id,
-      );
-      if (resolved == null) return null;
-      final rollup = widget.edgeRollupLevel;
-      if (rollup == PlanEdgeRollupLevel.auto ||
-          rollup == PlanEdgeRollupLevel.application) {
-        return resolved;
-      }
-      String? cursor = resolved;
-      String? topCandidate = resolved;
-      while (cursor != null && cursor != focusNode.id) {
-        final node = graph.nodeById(cursor);
-        if (node == null) break;
-        if (rollup == PlanEdgeRollupLevel.boundedContext &&
-            node.kind == PlanNodeKind.boundedContext &&
-            visibleNodeIds.contains(cursor)) {
-          return cursor;
-        }
-        if (rollup == PlanEdgeRollupLevel.topContainer &&
-            graph.parentIdOf(cursor) == focusNode.id &&
-            visibleNodeIds.contains(cursor)) {
-          topCandidate = cursor;
-        }
-        cursor = graph.parentIdOf(cursor);
-      }
-      return rollup == PlanEdgeRollupLevel.topContainer
-          ? topCandidate
-          : resolved;
-    }
+    String? resolveWithRollup(String rawNodeId) => PlanScene.resolveEndpoint(
+      rawNodeId,
+      graph: graph,
+      visibleNodeIds: visibleNodeIds,
+      focusId: focusNode.id,
+      rollup: widget.edgeRollupLevel,
+    );
 
     for (final edge in graph.edges) {
       final src = resolveWithRollup(edge.sourceNodeId);
@@ -2426,84 +2452,65 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     final curveStyle = plan.edgeCurveStyle;
     final curvature = plan.edgeCurvature;
 
-    // 1. Sélection des bords d'ancrage (top / right / bottom / left) pour chaque arête
-    final edgeSides = <({
-      _BoxPortSide srcSide,
-      _BoxPortSide dstSide,
-      bool spansOtherCards,
-    })>[];
-    for (final item in entries) {
-      final srcRect = layout.nodeRects[item.src]!;
-      final dstRect = layout.nodeRects[item.dst]!;
-      final dx = dstRect.center.dx - srcRect.center.dx;
-      final dy = dstRect.center.dy - srcRect.center.dy;
-      final isSameRow = dy.abs() < 42.0;
-      final spansOtherCards =
-          isSameRow &&
-          dx.abs() > math.max(srcRect.width, dstRect.width) + 60.0;
-
-      final _BoxPortSide srcSide;
-      final _BoxPortSide dstSide;
-      if (spansOtherCards) {
-        srcSide = _BoxPortSide.top;
-        dstSide = _BoxPortSide.top;
-      } else {
-        final normX = dx.abs() / math.max(1.0, (srcRect.width + dstRect.width) * 0.5);
-        final normY = dy.abs() / math.max(1.0, (srcRect.height + dstRect.height) * 0.5);
-        if (normX >= normY) {
-          srcSide = dx >= 0 ? _BoxPortSide.right : _BoxPortSide.left;
-          dstSide = dx >= 0 ? _BoxPortSide.left : _BoxPortSide.right;
-        } else {
-          srcSide = dy >= 0 ? _BoxPortSide.bottom : _BoxPortSide.top;
-          dstSide = dy >= 0 ? _BoxPortSide.top : _BoxPortSide.bottom;
-        }
-      }
-      edgeSides.add((
-        srcSide: srcSide,
-        dstSide: dstSide,
-        spansOtherCards: spansOtherCards,
-      ));
+    // 1. Bords d'ancrage et ports ordonnés, communs avec la mesure de lisibilité
+    final isCurved =
+        curveStyle == PlanEdgeCurveStyle.cubic ||
+        curveStyle == PlanEdgeCurveStyle.quadratic;
+    final avoidObstacles =
+        plan.avoidBoxCrossings && layout.orderedBoxes.length <= 60;
+    List<Rect> obstaclesFor(String src, String dst) => <Rect>[
+      for (final b in layout.orderedBoxes)
+          if (b.node.id != focusNode.id &&
+              b.node.id != src &&
+              b.node.id != dst &&
+              !b.isExpandedContainer &&
+              !graph.isDescendantOrSelf(src, b.node.id) &&
+              !graph.isDescendantOrSelf(dst, b.node.id))
+            b.rect.inflate(4.0),
+    ];
+    var ends = <PlanEdgeEnds>[
+      for (final item in entries)
+        () {
+          final srcRect = layout.nodeRects[item.src]!;
+          final dstRect = layout.nodeRects[item.dst]!;
+          final waypoints =
+              layout.dummyWaypointsByPair['${item.src}->${item.dst}'] ??
+              const <Offset>[];
+          return (
+            srcId: item.src,
+            dstId: item.dst,
+            srcRect: srcRect,
+            dstRect: dstRect,
+            sides: PlanEdgeGeometry.selectSidesVia(
+              srcRect,
+              dstRect,
+              waypoints,
+              obstacles: obstaclesFor(item.src, item.dst),
+              isRouted:
+                  curveStyle == PlanEdgeCurveStyle.orthogonal ||
+                  layout.hubRailNodeIds.contains(item.src) ||
+                  layout.hubRailNodeIds.contains(item.dst),
+            ),
+            waypoints: waypoints,
+          );
+        }(),
+    ];
+    if (curveStyle == PlanEdgeCurveStyle.orthogonal &&
+        layout.hubRailNodeIds.isEmpty) {
+      ends = PlanEdgeGeometry.relieveCrowdedSides(ends);
     }
+    ends = PlanEdgeGeometry.uncrossSharedSides(
+      ends,
+      plan: plan,
+      isRouted: (i) =>
+          curveStyle == PlanEdgeCurveStyle.orthogonal ||
+          layout.hubRailNodeIds.contains(ends[i].srcId) ||
+          layout.hubRailNodeIds.contains(ends[i].dstId),
+      obstaclesOf: (i) => obstaclesFor(ends[i].srcId, ends[i].dstId),
+    );
+    final ports = PlanEdgeGeometry.distributePorts(ends);
 
-    // 2. Répartition ordonnée des ports sur chaque bord (triés par position cible → 0 croisement au départ)
-    final portBuckets =
-        <String, List<({int entryIdx, bool isSrc, double sortCoord})>>{};
-    for (var i = 0; i < entries.length; i++) {
-      final item = entries[i];
-      final sides = edgeSides[i];
-      final srcRect = layout.nodeRects[item.src]!;
-      final dstRect = layout.nodeRects[item.dst]!;
-      final srcSort = sides.srcSide.isHorizontal
-          ? dstRect.center.dx
-          : dstRect.center.dy;
-      final dstSort = sides.dstSide.isHorizontal
-          ? srcRect.center.dx
-          : srcRect.center.dy;
-      portBuckets
-          .putIfAbsent('${item.src}|${sides.srcSide.name}', () => [])
-          .add((entryIdx: i, isSrc: true, sortCoord: srcSort));
-      portBuckets
-          .putIfAbsent('${item.dst}|${sides.dstSide.name}', () => [])
-          .add((entryIdx: i, isSrc: false, sortCoord: dstSort));
-    }
-
-    final srcPortT = List<double>.filled(entries.length, 0.5);
-    final dstPortT = List<double>.filled(entries.length, 0.5);
-    for (final bucket in portBuckets.values) {
-      bucket.sort((a, b) => a.sortCoord.compareTo(b.sortCoord));
-      final m = bucket.length;
-      for (var k = 0; k < m; k++) {
-        final t = m == 1 ? 0.5 : 0.18 + (0.64 * k / (m - 1));
-        final slot = bucket[k];
-        if (slot.isSrc) {
-          srcPortT[slot.entryIdx] = t;
-        } else {
-          dstPortT[slot.entryIdx] = t;
-        }
-      }
-    }
-
-    // 3. Pré-calcul par lots via PlanChannelRouter pour les arêtes orthogonales,
+    // 2. Pré-calcul par lots via PlanChannelRouter pour les arêtes orthogonales,
     // les branchements sur Rail Hub Transverse et les passages Dummy Nodes
     final obstacleRectsById = <String, Rect>{
       for (final b in layout.orderedBoxes)
@@ -2516,20 +2523,13 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
     final endByEntry = List<Offset>.filled(entries.length, Offset.zero);
     final handleKeyByEntry = List<String>.filled(entries.length, '');
 
-    PlanPortSide toPortSide(_BoxPortSide s) => switch (s) {
-      _BoxPortSide.top => PlanPortSide.top,
-      _BoxPortSide.right => PlanPortSide.right,
-      _BoxPortSide.bottom => PlanPortSide.bottom,
-      _BoxPortSide.left => PlanPortSide.left,
-    };
-
     for (var i = 0; i < entries.length; i++) {
       final item = entries[i];
-      final sides = edgeSides[i];
-      final srcRect = layout.nodeRects[item.src]!;
-      final dstRect = layout.nodeRects[item.dst]!;
-      final start = _portOnSide(srcRect, sides.srcSide, srcPortT[i]);
-      final end = _portOnSide(dstRect, sides.dstSide, dstPortT[i]);
+      final sides = ends[i].sides;
+      final srcRect = ends[i].srcRect;
+      final dstRect = ends[i].dstRect;
+      final start = ports[i].start;
+      final end = ports[i].end;
       startByEntry[i] = start;
       endByEntry[i] = end;
       final handleKey = item.edges.length == 1
@@ -2541,14 +2541,11 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
       final dstHubSide = layout.hubRailSidesByNodeId[item.dst];
       final isSrcHub = srcHubSide != null || layout.hubRailNodeIds.contains(item.src);
       final isDstHub = dstHubSide != null || layout.hubRailNodeIds.contains(item.dst);
-      final dummyWps =
-          layout.dummyWaypointsByPair['${item.src}->${item.dst}'] ??
-          const <Offset>[];
+      final dummyWps = ends[i].waypoints;
       final useChannelRouter =
           curveStyle == PlanEdgeCurveStyle.orthogonal ||
           isSrcHub ||
-          isDstHub ||
-          dummyWps.isNotEmpty;
+          isDstHub;
       if (useChannelRouter) {
         final md = plan.manualEdgeHandles[handleKey];
         channelEntryIndices.add(i);
@@ -2559,8 +2556,8 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
             dstNodeId: item.dst,
             srcRect: srcRect,
             dstRect: dstRect,
-            srcSide: toPortSide(sides.srcSide),
-            dstSide: toPortSide(sides.dstSide),
+            srcSide: sides.srcSide,
+            dstSide: sides.dstSide,
             start: start,
             end: end,
             dummyWaypoints: dummyWps,
@@ -2579,6 +2576,10 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
       final routedList = PlanChannelRouter.routeAll(
         inputs: channelInputs,
         obstacleRectsById: obstacleRectsById,
+        containerRects: [
+          for (final b in layout.orderedBoxes)
+            if (b.isExpandedContainer && b.node.id != focusNode.id) b.rect,
+        ],
         trunkBundling: plan.trunkBundling,
       );
       for (var k = 0; k < channelEntryIndices.length; k++) {
@@ -2596,7 +2597,7 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
 
     for (var i = 0; i < entries.length; i++) {
       final item = entries[i];
-      final sides = edgeSides[i];
+      final sides = ends[i].sides;
       final srcRect = layout.nodeRects[item.src]!;
       final dstRect = layout.nodeRects[item.dst]!;
       final total = pairTotals[item.pairKey]!;
@@ -2606,38 +2607,16 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
       var start = startByEntry[i];
       var end = endByEntry[i];
       final mid = Offset((start.dx + end.dx) / 2, (start.dy + end.dy) / 2);
-      final delta = end - start;
-      final dist = delta.distance;
-
-      // Normale canonique (indépendante du sens src/dst) pour séparer les arêtes parallèles
-      final flip =
-          (start.dx < end.dx || (start.dx == end.dx && start.dy <= end.dy))
-          ? 1.0
-          : -1.0;
-      final canonicalNormal = dist > 1
-          ? Offset((-delta.dy / dist) * flip, (delta.dx / dist) * flip)
-          : const Offset(0, -1);
-
       final handleKey = handleKeyByEntry[i];
       final manualDelta = plan.manualEdgeHandles[handleKey];
       final manualShift = manualDelta != null
           ? Offset(manualDelta.dx, manualDelta.dy)
           : Offset.zero;
 
+      final waypoints = ends[i].waypoints;
       final obstacleRects =
-          (plan.avoidBoxCrossings &&
-              manualDelta == null &&
-              layout.orderedBoxes.length <= 60)
-          ? <Rect>[
-              for (final b in layout.orderedBoxes)
-                if (b.node.id != focusNode.id &&
-                    b.node.id != item.src &&
-                    b.node.id != item.dst &&
-                    !b.isExpandedContainer &&
-                    !graph.isDescendantOrSelf(item.src, b.node.id) &&
-                    !graph.isDescendantOrSelf(item.dst, b.node.id))
-                  b.rect.inflate(4.0),
-            ]
+          avoidObstacles && manualDelta == null && waypoints.isEmpty
+          ? obstaclesFor(item.src, item.dst)
           : const <Rect>[];
 
       late final Path solidPath;
@@ -2648,7 +2627,41 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
       final boundPoints = <Offset>[start, end];
 
       final channelRouted = routedByEntryIdx[i];
-      if (channelRouted != null) {
+      if (channelRouted != null &&
+          curveStyle != PlanEdgeCurveStyle.orthogonal) {
+        // Lien vers un Rail Hub : le routeur trouve le passage, le style de
+        // courbe choisi par l'utilisateur reste celui du tracé
+        final segments = PlanEdgeGeometry.restyleRoute(
+          route: channelRouted.waypoints,
+          style: curveStyle,
+          obstacles: PlanEdgeGeometry.restyleObstacles(
+            obstacleRectsById,
+            item.src,
+            item.dst,
+          ),
+          keepShape: manualDelta != null,
+        );
+        solidPath = PlanEdgeGeometry.splinePath(segments);
+        start = channelRouted.start;
+        end = channelRouted.end;
+        arrowFrom = segments.last.c2;
+        final middle = segments[segments.length ~/ 2];
+        curveMid = manualDelta != null
+            ? _nearestOnPath(solidPath, channelRouted.midPoint)
+            : segments.length.isEven
+            ? middle.from
+            : PlanEdgeGeometry.cubicAt(
+                middle.from,
+                middle.c1,
+                middle.c2,
+                middle.to,
+                0.5,
+              );
+        handlePos = curveMid;
+        for (final s in segments) {
+          boundPoints.addAll(<Offset>[s.c1, s.c2, s.to]);
+        }
+      } else if (channelRouted != null) {
         solidPath = channelRouted.path;
         start = channelRouted.start;
         end = channelRouted.end;
@@ -2659,128 +2672,70 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
         boundPoints
           ..clear()
           ..addAll(channelRouted.waypoints);
+      } else if (waypoints.isNotEmpty && manualDelta == null) {
+        // Lien long : il suit le passage réservé entre les cartes
+        if (isCurved) {
+          final segments = PlanEdgeGeometry.splineVia(
+            start: start,
+            end: end,
+            waypoints: waypoints,
+            sides: sides,
+          );
+          solidPath = PlanEdgeGeometry.splinePath(segments);
+          arrowFrom = segments.last.c2;
+          for (final s in segments) {
+            boundPoints.addAll(<Offset>[s.c1, s.c2, s.to]);
+          }
+        } else {
+          solidPath = Path()..moveTo(start.dx, start.dy);
+          for (final p in <Offset>[...waypoints, end]) {
+            solidPath.lineTo(p.dx, p.dy);
+          }
+          arrowFrom = waypoints.last;
+          boundPoints.addAll(waypoints);
+        }
+        final half = waypoints.length ~/ 2;
+        curveMid = waypoints.length.isEven
+            ? _nearestOnPath(
+                solidPath,
+                (waypoints[half - 1] + waypoints[half]) / 2,
+              )
+            : waypoints[half];
+        handlePos = curveMid;
       } else {
         switch (curveStyle) {
           case PlanEdgeCurveStyle.cubic:
-            final srcDir = sides.srcSide.outwardNormal;
-            final dstDir = sides.dstSide.outwardNormal;
-            var handleLen = (dist * 0.36 * curvature).clamp(28.0, 220.0);
-            if (sides.spansOtherCards) {
-              handleLen = math.max(handleLen, 72.0 * curvature);
-            }
-            final parallelOffset = total > 1
-                ? canonicalNormal * ((idx - (total - 1) / 2.0) * 28.0)
-                : Offset.zero;
-            var c1 = start + srcDir * handleLen + parallelOffset + manualShift;
-            var c2 = end + dstDir * handleLen + parallelOffset + manualShift;
-
-            Offset evalCubic(Offset p1, Offset p2, double t) {
-              final mt = 1.0 - t;
-              return Offset(
-                mt * mt * mt * start.dx +
-                    3 * mt * mt * t * p1.dx +
-                    3 * mt * t * t * p2.dx +
-                    t * t * t * end.dx,
-                mt * mt * mt * start.dy +
-                    3 * mt * mt * t * p1.dy +
-                    3 * mt * t * t * p2.dy +
-                    t * t * t * end.dy,
-              );
-            }
-
-            if (obstacleRects.isNotEmpty) {
-              bool hits(Offset p1, Offset p2) {
-                for (final t in const <double>[0.25, 0.5, 0.75]) {
-                  final pt = evalCubic(p1, p2, t);
-                  if (obstacleRects.any((r) => r.contains(pt))) return true;
-                }
-                return false;
-              }
-
-              if (hits(c1, c2)) {
-                for (final shift in const <double>[
-                  78.0,
-                  -78.0,
-                  148.0,
-                  -148.0,
-                  216.0,
-                  -216.0,
-                ]) {
-                  final shiftVec = canonicalNormal * shift;
-                  final cand1 = c1 + shiftVec;
-                  final cand2 = c2 + shiftVec;
-                  if (!hits(cand1, cand2)) {
-                    c1 = cand1;
-                    c2 = cand2;
-                    break;
-                  }
-                }
-              }
-            }
-
+            final (:c1, :c2) = PlanEdgeGeometry.cubicControls(
+              start: start,
+              end: end,
+              sides: sides,
+              curvature: curvature,
+              parallelIndex: idx,
+              parallelTotal: total,
+              manualShift: manualShift,
+              obstacles: obstacleRects,
+            );
             solidPath = Path()
               ..moveTo(start.dx, start.dy)
               ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, end.dx, end.dy);
             arrowFrom = c2;
-            curveMid = evalCubic(c1, c2, 0.5);
+            curveMid = PlanEdgeGeometry.cubicAt(start, c1, c2, end, 0.5);
             handlePos = curveMid;
             boundPoints.addAll(<Offset>[c1, c2]);
 
           case PlanEdgeCurveStyle.quadratic:
-            Offset control;
-            if (sides.spansOtherCards) {
-              final archLift =
-                  (58.0 +
-                          (((srcRect.center.dx - dstRect.center.dx).abs() -
-                                      300.0) *
-                                  0.12)
-                              .clamp(0.0, 96.0)) *
-                      curvature;
-              final parallelShift = total <= 1
-                  ? 0.0
-                  : (idx - (total - 1) / 2.0) * 28.0;
-              control = Offset(mid.dx, mid.dy - archLift - parallelShift);
-            } else if (total > 1) {
-              final spread = (idx - (total - 1) / 2.0) * 34.0 * curvature;
-              control = mid + canonicalNormal * spread;
-            } else {
-              final curveOffset =
-                  math.min(36.0, math.max(12.0, dist * 0.12)) * curvature;
-              control = mid + canonicalNormal * curveOffset;
-            }
-            control = control + manualShift;
-
-            if (obstacleRects.isNotEmpty) {
-              bool hits(Offset ctrl) {
-                for (final t in const <double>[0.25, 0.5, 0.75]) {
-                  final mt = 1.0 - t;
-                  final pt = Offset(
-                    mt * mt * start.dx + 2 * mt * t * ctrl.dx + t * t * end.dx,
-                    mt * mt * start.dy + 2 * mt * t * ctrl.dy + t * t * end.dy,
-                  );
-                  if (obstacleRects.any((r) => r.contains(pt))) return true;
-                }
-                return false;
-              }
-
-              if (hits(control)) {
-                for (final shift in const <double>[
-                  84.0,
-                  -84.0,
-                  152.0,
-                  -152.0,
-                  220.0,
-                  -220.0,
-                ]) {
-                  final candidate = mid + canonicalNormal * shift;
-                  if (!hits(candidate)) {
-                    control = candidate;
-                    break;
-                  }
-                }
-              }
-            }
-
+            final control = PlanEdgeGeometry.quadraticControl(
+              start: start,
+              end: end,
+              srcRect: srcRect,
+              dstRect: dstRect,
+              sides: sides,
+              curvature: curvature,
+              parallelIndex: idx,
+              parallelTotal: total,
+              manualShift: manualShift,
+              obstacles: obstacleRects,
+            );
             solidPath = Path()
               ..moveTo(start.dx, start.dy)
               ..quadraticBezierTo(control.dx, control.dy, end.dx, end.dy);
@@ -2827,9 +2782,10 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
 
       var labelCenter = curveMid;
 
-      // Évite la superposition directe entre pastilles d'arêtes voisines
-      const labelW = 108.0;
-      const labelH = 22.0;
+      // Évite la superposition directe entre pastilles d'arêtes voisines. En
+      // mode « au survol », seul un point s'affiche : il reste sur sa courbe
+      final labelW = plan.edgeLabelsOnHoverOnly ? 0.0 : 108.0;
+      final labelH = plan.edgeLabelsOnHoverOnly ? 0.0 : 22.0;
       Rect rectAt(Offset c) =>
           Rect.fromCenter(center: c, width: labelW, height: labelH);
       bool collides(Rect r) => placedLabelRects.any((p) => p.overlaps(r));
@@ -2867,28 +2823,23 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
   }
 }
 
-enum _BoxPortSide {
-  top,
-  right,
-  bottom,
-  left;
-
-  bool get isHorizontal => this == top || this == bottom;
-
-  Offset get outwardNormal => switch (this) {
-    _BoxPortSide.top => const Offset(0, -1),
-    _BoxPortSide.right => const Offset(1, 0),
-    _BoxPortSide.bottom => const Offset(0, 1),
-    _BoxPortSide.left => const Offset(-1, 0),
-  };
+/// Point de [path] le plus proche de [target] (échantillonné tous les 4 px).
+Offset _nearestOnPath(Path path, Offset target) {
+  var best = target;
+  var bestDistance = double.infinity;
+  for (final metric in path.computeMetrics()) {
+    for (var d = 0.0; d <= metric.length; d += 4) {
+      final point = metric.getTangentForOffset(d)?.position;
+      if (point == null) continue;
+      final distance = (point - target).distanceSquared;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = point;
+      }
+    }
+  }
+  return best;
 }
-
-Offset _portOnSide(Rect rect, _BoxPortSide side, double t) => switch (side) {
-  _BoxPortSide.top => Offset(rect.left + rect.width * t, rect.top),
-  _BoxPortSide.bottom => Offset(rect.left + rect.width * t, rect.bottom),
-  _BoxPortSide.left => Offset(rect.left, rect.top + rect.height * t),
-  _BoxPortSide.right => Offset(rect.right, rect.top + rect.height * t),
-};
 
 Offset _planEdgeAnchor(Rect rect, Offset towards) {
   final c = rect.center;
@@ -2899,186 +2850,6 @@ Offset _planEdgeAnchor(Rect rect, Offset towards) {
   final sy = dy == 0 ? double.infinity : (rect.height / 2) / dy.abs();
   final t = math.min(sx, sy);
   return Offset(c.dx + dx * t, c.dy + dy * t);
-}
-
-class _PlanDetailProfile {
-  const _PlanDetailProfile({
-    required this.maxDisplayDepth,
-    required this.leafWidth,
-    required this.maxBadges,
-    required this.maxDescriptionLines,
-    required this.maxAttributes,
-    required this.showMetadataLine,
-    this.cardSizeMode = PlanCardSizeMode.comfortable,
-    this.nodeCardSizes = const <String, PlanCardSizeMode>{},
-  });
-
-  final int maxDisplayDepth;
-  final double leafWidth;
-  final int maxBadges;
-  final int maxDescriptionLines;
-  final int maxAttributes;
-  final bool showMetadataLine;
-  final PlanCardSizeMode cardSizeMode;
-  final Map<String, PlanCardSizeMode> nodeCardSizes;
-
-  int get titleMaxLines => cardSizeMode.titleMaxLines;
-  int get subtitleMaxLines => cardSizeMode.subtitleMaxLines;
-
-  PlanCardSizeMode effectiveCardSizeFor(PlanNode node) {
-    final ck = node.canonicalEntityKey;
-    if (ck != null && nodeCardSizes.containsKey(ck)) {
-      return nodeCardSizes[ck]!;
-    }
-    return cardSizeMode;
-  }
-
-  /// Calcule la largeur effective d'une carte feuille [node] selon [cardSizeMode]
-  /// ou la taille personnalisée par nœud ([nodeCardSizes]).
-  double leafWidthFor(PlanNode node) {
-    final mode = effectiveCardSizeFor(node);
-    switch (mode) {
-      case PlanCardSizeMode.compact:
-        return leafWidth;
-      case PlanCardSizeMode.comfortable:
-        return math.max(leafWidth, PlanCardSizeMode.comfortable.baseWidth);
-      case PlanCardSizeMode.wide:
-        return math.max(leafWidth, PlanCardSizeMode.wide.baseWidth);
-      case PlanCardSizeMode.autoFit:
-        // Estime la largeur idéale pour éviter la coupure du titre & sous-titre
-        // (icône + padding + bouton drill + badges d'état éventuels)
-        final extraPills =
-            (node.isProjectImpacted ? 52.0 : 0.0) +
-            (node.hopDistance != null ? 48.0 : 0.0) +
-            (node.children.isNotEmpty ? 30.0 : 0.0);
-        final titleNeeded = node.title.trim().length * 7.6 + 96.0 + extraPills;
-        final subtitleNeeded =
-            node.subtitle.trim().length * 6.4 +
-            node.kind.shortLabel.length * 6.4 +
-            96.0;
-        final target = math.max(titleNeeded, subtitleNeeded);
-        return target.clamp(math.max(leafWidth, 264.0), 460.0);
-    }
-  }
-
-  factory _PlanDetailProfile.from({
-    required PlanZoomDepth zoomDepth,
-    required int focusDepth,
-    double zoomScale = 1.0,
-    PlanCardSizeMode cardSizeMode = PlanCardSizeMode.comfortable,
-    Map<String, PlanCardSizeMode> nodeCardSizes =
-        const <String, PlanCardSizeMode>{},
-  }) {
-    final visualDepthBonus = zoomScale >= 2.10
-        ? 2
-        : (zoomScale >= 1.55 ? 1 : 0);
-    final effectiveDepth = PlanZoomDepth.fromDepth(
-      zoomDepth.depth + visualDepthBonus,
-    );
-    final base = _forDepth(effectiveDepth, focusDepth: focusDepth);
-    final baseDesc = zoomScale >= 1.15
-        ? math.max(base.maxDescriptionLines, 2)
-        : base.maxDescriptionLines;
-    final adjustedDesc = baseDesc > 0
-        ? baseDesc + cardSizeMode.descriptionBonusLines
-        : 0;
-    return _PlanDetailProfile(
-      maxDisplayDepth: base.maxDisplayDepth,
-      leafWidth: base.leafWidth,
-      maxBadges: base.maxBadges,
-      maxDescriptionLines: adjustedDesc,
-      maxAttributes: zoomScale >= 1.15
-          ? math.max(base.maxAttributes, 4)
-          : base.maxAttributes,
-      showMetadataLine: base.showMetadataLine,
-      cardSizeMode: cardSizeMode,
-      nodeCardSizes: nodeCardSizes,
-    );
-  }
-
-  static _PlanDetailProfile _forDepth(
-    PlanZoomDepth zoomDepth, {
-    required int focusDepth,
-  }) {
-    final depth = zoomDepth.depth;
-    final showDeepAttrs = focusDepth >= 3;
-    return switch (zoomDepth) {
-      PlanZoomDepth.l1DomainsCapabilities => _PlanDetailProfile(
-        maxDisplayDepth: depth,
-        leafWidth: 248.0,
-        maxBadges: 2,
-        maxDescriptionLines: 0,
-        maxAttributes: showDeepAttrs ? 4 : 0,
-        showMetadataLine: false,
-      ),
-      PlanZoomDepth.l2BoundedContexts => _PlanDetailProfile(
-        maxDisplayDepth: depth,
-        leafWidth: 248.0,
-        maxBadges: 3,
-        maxDescriptionLines: 0,
-        maxAttributes: showDeepAttrs ? 4 : 0,
-        showMetadataLine: false,
-      ),
-      PlanZoomDepth.l3Applications => _PlanDetailProfile(
-        maxDisplayDepth: depth,
-        leafWidth: 248.0,
-        maxBadges: 3,
-        maxDescriptionLines: 0,
-        maxAttributes: showDeepAttrs ? 4 : 0,
-        showMetadataLine: false,
-      ),
-      PlanZoomDepth.l4ServicesApis => const _PlanDetailProfile(
-        maxDisplayDepth: 4,
-        leafWidth: 256.0,
-        maxBadges: 3,
-        maxDescriptionLines: 2,
-        maxAttributes: 4,
-        showMetadataLine: false,
-      ),
-      PlanZoomDepth.l5ComponentsAggregates => const _PlanDetailProfile(
-        maxDisplayDepth: 5,
-        leafWidth: 264.0,
-        maxBadges: 4,
-        maxDescriptionLines: 2,
-        maxAttributes: 5,
-        showMetadataLine: true,
-      ),
-      PlanZoomDepth.l6DetailedSpecs => const _PlanDetailProfile(
-        maxDisplayDepth: 6,
-        leafWidth: 292.0,
-        maxBadges: 6,
-        maxDescriptionLines: 3,
-        maxAttributes: 8,
-        showMetadataLine: true,
-      ),
-    };
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is _PlanDetailProfile &&
-      other.maxDisplayDepth == maxDisplayDepth &&
-      other.leafWidth == leafWidth &&
-      other.maxBadges == maxBadges &&
-      other.maxDescriptionLines == maxDescriptionLines &&
-      other.maxAttributes == maxAttributes &&
-      other.showMetadataLine == showMetadataLine &&
-      other.cardSizeMode == cardSizeMode &&
-      mapEquals(other.nodeCardSizes, nodeCardSizes);
-
-  @override
-  int get hashCode => Object.hash(
-    maxDisplayDepth,
-    leafWidth,
-    maxBadges,
-    maxDescriptionLines,
-    maxAttributes,
-    showMetadataLine,
-    cardSizeMode,
-    Object.hashAllUnordered([
-      for (final e in nodeCardSizes.entries) Object.hash(e.key, e.value),
-    ]),
-  );
 }
 
 class _PlanNodeHoverAdapter extends StatefulWidget {
@@ -3317,26 +3088,12 @@ class _PlanDollCard extends StatelessWidget {
   final bool simplifiedLod;
   final List<PlanFlowStep> flowSteps;
   final bool isDimmed;
-  final _PlanDetailProfile detailProfile;
+  final PlanCardProfile detailProfile;
   final PlanTooltipPlacement? tooltipPlacement;
   final VoidCallback onTap;
   final VoidCallback? onDrillDown;
   final GestureTapUpCallback? onSecondaryTapUp;
   final VoidCallback? onExpandNeighbors;
-
-  static String metadataLineFor(PlanNode node) {
-    final parts = <String>[];
-    final subLower = node.subtitle.toLowerCase();
-    final owner = node.ownerTeam.trim();
-    if (owner.isNotEmpty && !subLower.contains(owner.toLowerCase())) {
-      parts.add(owner);
-    }
-    final tech = node.protocolOrTech.trim();
-    if (tech.isNotEmpty && !subLower.contains(tech.toLowerCase())) {
-      parts.add(tech);
-    }
-    return parts.join(' · ');
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -3841,10 +3598,10 @@ class _PlanDollCard extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (detailProfile.showMetadataLine &&
-                            metadataLineFor(node).isNotEmpty) ...[
+                            PlanCardProfile.metadataLineFor(node).isNotEmpty) ...[
                           const SizedBox(height: 5),
                           Text(
-                            metadataLineFor(node),
+                            PlanCardProfile.metadataLineFor(node),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelSmall?.copyWith(
@@ -3854,16 +3611,13 @@ class _PlanDollCard extends StatelessWidget {
                             ),
                           ),
                         ],
-                        if (node.badges.isNotEmpty &&
-                            detailProfile.maxBadges > 0) ...[
+                        if (detailProfile.badgesFor(node).isNotEmpty) ...[
                           const SizedBox(height: 6),
                           Wrap(
                             spacing: 4,
                             runSpacing: 4,
                             children: [
-                              for (final b in node.badges.take(
-                                detailProfile.maxBadges,
-                              ))
+                              for (final b in detailProfile.badgesFor(node))
                                 _MiniTag(text: b, color: colors.secondary),
                             ],
                           ),
@@ -4020,586 +3774,6 @@ class _MiniTag extends StatelessWidget {
           color: color,
         ),
       ),
-    );
-  }
-}
-
-class _LayoutBox {
-  const _LayoutBox({
-    required this.node,
-    required this.rect,
-    required this.isExpandedContainer,
-  });
-
-  final PlanNode node;
-  final Rect rect;
-  final bool isExpandedContainer;
-}
-
-class _PlanLayoutResult {
-  const _PlanLayoutResult({
-    required this.canvasSize,
-    required this.orderedBoxes,
-    required this.nodeRects,
-    this.laneBackdrops = const <PlanLaneBackdrop>[],
-    this.hubRailNodeIds = const <String>{},
-    this.hubRailSidesByNodeId = const <String, PlanHubRailSide>{},
-    this.dummyWaypointsByPair = const <String, List<Offset>>{},
-    this.overflowCardToParentId = const <String, String>{},
-    this.totalUnconstrainedNodes = 0,
-    this.collapsedByBudgetCount = 0,
-    this.truncatedSiblingCount = 0,
-  });
-
-  final Size canvasSize;
-  final List<_LayoutBox> orderedBoxes;
-  final Map<String, Rect> nodeRects;
-  final List<PlanLaneBackdrop> laneBackdrops;
-  final Set<String> hubRailNodeIds;
-  final Map<String, PlanHubRailSide> hubRailSidesByNodeId;
-  final Map<String, List<Offset>> dummyWaypointsByPair;
-  final Map<String, String> overflowCardToParentId;
-  final int totalUnconstrainedNodes;
-  final int collapsedByBudgetCount;
-  final int truncatedSiblingCount;
-
-  bool get isBudgetLimited =>
-      collapsedByBudgetCount > 0 || truncatedSiblingCount > 0;
-}
-
-class _MeasuredSubtree {
-  const _MeasuredSubtree({
-    required this.node,
-    required this.size,
-    required this.isExpandedContainer,
-    required this.childOffsets,
-    required this.children,
-    this.laneBackdrops = const <PlanLaneBackdrop>[],
-    this.hubRailNodeIds = const <String>{},
-    this.hubRailSidesByNodeId = const <String, PlanHubRailSide>{},
-    this.dummyWaypointsByPair = const <String, List<Offset>>{},
-  });
-
-  final PlanNode node;
-  final Size size;
-  final bool isExpandedContainer;
-  final List<Offset> childOffsets;
-  final List<_MeasuredSubtree> children;
-  final List<PlanLaneBackdrop> laneBackdrops;
-  final Set<String> hubRailNodeIds;
-  final Map<String, PlanHubRailSide> hubRailSidesByNodeId;
-  final Map<String, List<Offset>> dummyWaypointsByPair;
-}
-
-class _PlanLayoutEngine {
-  static const double _margin = 36.0;
-  static const double _gap = 18.0;
-  static const double _headerHeight = 56.0;
-  static const double _padSide = 16.0;
-  static const double _padBottom = 16.0;
-  static const String _overflowPrefix = '__plan_overflow__';
-
-  static _PlanLayoutResult compute({
-    required PlanNode root,
-    required int maxDisplayDepth,
-    required _PlanDetailProfile profile,
-    List<PlanEdge> edges = const <PlanEdge>[],
-    List<PlanEdge> allEdgesForPriority = const <PlanEdge>[],
-    PlanFlowOverlay? activeFlow,
-    bool autoLayout = true,
-    PlanLayoutPlan? layoutPlan,
-    String? selectedNodeId,
-    int? maxVisibleNodes,
-    int? maxDirectChildren,
-    Set<String> expandedOverflowContainers = const <String>{},
-  }) {
-    final totalUnconstrained = _countUnconstrained(root, maxDisplayDepth);
-    final priorityEdges = allEdgesForPriority.isNotEmpty
-        ? allEdgesForPriority
-        : edges;
-    final edgeDegree = <String, int>{};
-    for (final e in priorityEdges) {
-      edgeDegree[e.sourceNodeId] = (edgeDegree[e.sourceNodeId] ?? 0) + 1;
-      edgeDegree[e.targetNodeId] = (edgeDegree[e.targetNodeId] ?? 0) + 1;
-    }
-    final flowNodeIds = <String>{
-      if (activeFlow != null)
-        for (final step in activeFlow.steps) step.nodeId,
-    };
-
-    // Pré-indexe les ancêtres des nœuds prioritaires (sélection & parcours)
-    final priorityAncestorIds = <String>{};
-    bool markPriorityAncestors(PlanNode current) {
-      var hit =
-          current.id == selectedNodeId || flowNodeIds.contains(current.id);
-      for (final child in current.children) {
-        if (markPriorityAncestors(child)) {
-          hit = true;
-        }
-      }
-      if (hit) priorityAncestorIds.add(current.id);
-      return hit;
-    }
-
-    if (selectedNodeId != null || flowNodeIds.isNotEmpty) {
-      markPriorityAncestors(root);
-    }
-
-    final effectiveChildrenCache = <String, List<PlanNode>>{};
-    final overflowCardToParentId = <String, String>{};
-    var truncatedSiblingCount = 0;
-
-    List<PlanNode> effectiveChildrenOf(PlanNode parent) {
-      return effectiveChildrenCache.putIfAbsent(parent.id, () {
-        if (maxDirectChildren == null ||
-            parent.children.length <= maxDirectChildren ||
-            expandedOverflowContainers.contains(parent.id)) {
-          return parent.children;
-        }
-        final scored = <({PlanNode node, int originalIndex, int score})>[];
-        for (var i = 0; i < parent.children.length; i++) {
-          final child = parent.children[i];
-          var score = 0;
-          if (child.id == selectedNodeId ||
-              priorityAncestorIds.contains(child.id)) {
-            score += 10000;
-          }
-          if (flowNodeIds.contains(child.id)) {
-            score += 5000;
-          }
-          score += (edgeDegree[child.id] ?? 0) * 10;
-          scored.add((node: child, originalIndex: i, score: score));
-        }
-        scored.sort((a, b) {
-          final cmp = b.score.compareTo(a.score);
-          return cmp != 0 ? cmp : a.originalIndex.compareTo(b.originalIndex);
-        });
-        final kept = scored.take(maxDirectChildren).toList()
-          ..sort((a, b) => a.originalIndex.compareTo(b.originalIndex));
-        final hidden = scored.skip(maxDirectChildren).map((s) => s.node).toList();
-        truncatedSiblingCount += hidden.length;
-
-        final overflowId = '$_overflowPrefix${parent.id}';
-        overflowCardToParentId[overflowId] = parent.id;
-        final previewNames = hidden
-            .take(10)
-            .map((n) => '• ${n.title}')
-            .join('\n');
-        final extraSuffix = hidden.length > 10
-            ? '\n… (+${hidden.length - 10})'
-            : '';
-        final overflowNode = PlanNode(
-          id: overflowId,
-          kind: parent.children.first.kind,
-          title: '+${hidden.length} autre${hidden.length > 1 ? 's' : ''}',
-          subtitle: 'Dans « ${parent.title} » · Cliquer pour afficher',
-          description: '$previewNames$extraSuffix',
-          depth: parent.depth + 1,
-          isVirtual: true,
-        );
-        return <PlanNode>[for (final k in kept) k.node, overflowNode];
-      });
-    }
-
-    // Planification d'expansion sous budget maxVisibleNodes (BFS prioritaire)
-    Set<String>? allowedExpandedIds;
-    var collapsedByBudgetCount = 0;
-
-    if (maxVisibleNodes != null && totalUnconstrained > maxVisibleNodes) {
-      allowedExpandedIds = <String>{};
-      var visibleCount = 1;
-      var currentLayer = <PlanNode>[];
-      if (root.children.isNotEmpty && root.depth < maxDisplayDepth) {
-        allowedExpandedIds.add(root.id);
-        final rootChildren = effectiveChildrenOf(root);
-        visibleCount += rootChildren.length;
-        for (final c in rootChildren) {
-          if (c.children.isNotEmpty && c.depth < maxDisplayDepth) {
-            currentLayer.add(c);
-          }
-        }
-      }
-
-      while (currentLayer.isNotEmpty) {
-        currentLayer.sort((a, b) {
-          final pa = priorityAncestorIds.contains(a.id) ? 0 : 1;
-          final pb = priorityAncestorIds.contains(b.id) ? 0 : 1;
-          if (pa != pb) return pa.compareTo(pb);
-          return a.children.length.compareTo(b.children.length);
-        });
-        final nextLayer = <PlanNode>[];
-        for (final container in currentLayer) {
-          final effChildren = effectiveChildrenOf(container);
-          if (visibleCount + effChildren.length <= maxVisibleNodes) {
-            allowedExpandedIds.add(container.id);
-            visibleCount += effChildren.length;
-            for (final child in effChildren) {
-              if (child.children.isNotEmpty && child.depth < maxDisplayDepth) {
-                nextLayer.add(child);
-              }
-            }
-          } else {
-            collapsedByBudgetCount +=
-                _countUnconstrained(container, maxDisplayDepth) - 1;
-          }
-        }
-        currentLayer = nextLayer;
-      }
-    }
-
-    final effectivePlan = layoutPlan ?? PlanLayoutPlan.empty;
-    final measured = _measure(
-      root,
-      maxDisplayDepth: maxDisplayDepth,
-      profile: profile,
-      edges: edges,
-      activeFlow: activeFlow,
-      autoLayout: autoLayout,
-      rootLayoutPlan: effectivePlan,
-      isRootCall: true,
-      allowedExpandedIds: allowedExpandedIds,
-      effectiveChildrenOf: effectiveChildrenOf,
-    );
-
-    final orderedBoxes = <_LayoutBox>[];
-    final nodeRects = <String, Rect>{};
-    final allBackdrops = <PlanLaneBackdrop>[];
-    final allHubRails = <String>{};
-    final allHubRailSides = <String, PlanHubRailSide>{};
-    final allDummyWps = <String, List<Offset>>{};
-
-    void place(_MeasuredSubtree item, Offset origin) {
-      final rect = Rect.fromLTWH(
-        origin.dx,
-        origin.dy,
-        item.size.width,
-        item.size.height,
-      );
-      orderedBoxes.add(
-        _LayoutBox(
-          node: item.node,
-          rect: rect,
-          isExpandedContainer: item.isExpandedContainer,
-        ),
-      );
-      nodeRects[item.node.id] = rect;
-      allHubRails.addAll(item.hubRailNodeIds);
-      allHubRailSides.addAll(item.hubRailSidesByNodeId);
-      for (final b in item.laneBackdrops) {
-        allBackdrops.add(
-          PlanLaneBackdrop(title: b.title, rect: b.rect.shift(origin)),
-        );
-      }
-      for (final e in item.dummyWaypointsByPair.entries) {
-        allDummyWps[e.key] = [for (final p in e.value) p + origin];
-      }
-      for (var i = 0; i < item.children.length; i++) {
-        place(item.children[i], origin + item.childOffsets[i]);
-      }
-    }
-
-    place(measured, const Offset(_margin, _margin));
-    final canvasSize = Size(
-      math.max(920, measured.size.width + _margin * 2),
-      math.max(620, measured.size.height + _margin * 2),
-    );
-    return _PlanLayoutResult(
-      canvasSize: canvasSize,
-      orderedBoxes: orderedBoxes,
-      nodeRects: nodeRects,
-      laneBackdrops: allBackdrops,
-      hubRailNodeIds: allHubRails,
-      hubRailSidesByNodeId: allHubRailSides,
-      dummyWaypointsByPair: allDummyWps,
-      overflowCardToParentId: overflowCardToParentId,
-      totalUnconstrainedNodes: totalUnconstrained,
-      collapsedByBudgetCount: collapsedByBudgetCount,
-      truncatedSiblingCount: truncatedSiblingCount,
-    );
-  }
-
-  static int _countUnconstrained(PlanNode node, int maxDisplayDepth) {
-    var count = 1;
-    if (node.children.isNotEmpty && node.depth < maxDisplayDepth) {
-      for (final child in node.children) {
-        count += _countUnconstrained(child, maxDisplayDepth);
-      }
-    }
-    return count;
-  }
-
-  static _MeasuredSubtree _measure(
-    PlanNode node, {
-    required int maxDisplayDepth,
-    required _PlanDetailProfile profile,
-    required List<PlanEdge> edges,
-    required PlanFlowOverlay? activeFlow,
-    required bool autoLayout,
-    required PlanLayoutPlan rootLayoutPlan,
-    required bool isRootCall,
-    required Set<String>? allowedExpandedIds,
-    required List<PlanNode> Function(PlanNode) effectiveChildrenOf,
-  }) {
-    final expand =
-        node.children.isNotEmpty &&
-        node.depth < maxDisplayDepth &&
-        (allowedExpandedIds == null || allowedExpandedIds.contains(node.id));
-    if (!expand) {
-      final w = profile.leafWidthFor(node);
-      var h = 76.0;
-      if (profile.titleMaxLines > 1) {
-        final headerAvailW = math.max(
-          90.0,
-          w -
-              76.0 -
-              (node.children.isNotEmpty ? 28.0 : 0.0) -
-              (node.isProjectImpacted ? 46.0 : 0.0) -
-              (node.hopDistance != null ? 44.0 : 0.0),
-        );
-        final titleCharsPerLine = (headerAvailW / 7.2).floor().clamp(12, 64);
-        final titleLines = (node.title.trim().length / titleCharsPerLine)
-            .ceil()
-            .clamp(1, profile.titleMaxLines);
-        h += (titleLines - 1) * 17.0 + 4.0;
-        if (node.subtitle.trim().isNotEmpty && profile.subtitleMaxLines > 1) {
-          final subCharsPerLine = ((headerAvailW - 56.0) / 6.2)
-              .floor()
-              .clamp(10, 56);
-          final subLines = (node.subtitle.trim().length / subCharsPerLine)
-              .ceil()
-              .clamp(1, profile.subtitleMaxLines);
-          h += (subLines - 1) * 15.0;
-        }
-      }
-      if (profile.showMetadataLine &&
-          _PlanDollCard.metadataLineFor(node).isNotEmpty) {
-        h += 22.0;
-      }
-      if (node.badges.isNotEmpty && profile.maxBadges > 0) {
-        final shownBadges = node.badges.take(profile.maxBadges);
-        final badgeChars = shownBadges.fold<int>(
-          0,
-          (s, b) => s + b.length + 3,
-        );
-        final charsPerRow = ((w - 24) / 7.5).floor().clamp(16, 64);
-        final badgeRows = (badgeChars / charsPerRow).ceil().clamp(1, 3);
-        h += 6.0 + badgeRows * 24.0;
-      }
-      if (profile.maxDescriptionLines > 0 &&
-          node.description.trim().isNotEmpty) {
-        final charsPerLine = ((w - 24) / 6.2).floor().clamp(24, 72);
-        final estLines = (node.description.trim().length / charsPerLine)
-            .ceil()
-            .clamp(1, profile.maxDescriptionLines);
-        h += 6.0 + estLines * 16.0;
-      }
-      if (profile.maxAttributes > 0 && node.attributes.isNotEmpty) {
-        final attrCount = math.min(
-          profile.maxAttributes,
-          node.attributes.length,
-        );
-        h += 6.0 + attrCount * 18.0 + 4.0;
-      }
-      if (node.children.isNotEmpty) h += 34.0;
-      return _MeasuredSubtree(
-        node: node,
-        size: Size(w, h),
-        isExpandedContainer: false,
-        childOffsets: const <Offset>[],
-        children: const <_MeasuredSubtree>[],
-      );
-    }
-
-    final effChildren = effectiveChildrenOf(node);
-    final measuredChildren = <_MeasuredSubtree>[
-      for (final child in effChildren)
-        _measure(
-          child,
-          maxDisplayDepth: maxDisplayDepth,
-          profile: profile,
-          edges: edges,
-          activeFlow: activeFlow,
-          autoLayout: autoLayout,
-          rootLayoutPlan: rootLayoutPlan,
-          isRootCall: false,
-          allowedExpandedIds: allowedExpandedIds,
-          effectiveChildrenOf: effectiveChildrenOf,
-        ),
-    ];
-
-    // Plan de mise en page personnalisé (algorithme alternatif, couloirs IA, Rails Hubs, orientation Gauche→Droite ou décalages manuels)
-    if (isRootCall &&
-        (rootLayoutPlan.algorithm != PlanLayoutAlgorithm.elkTala ||
-            rootLayoutPlan.lanes.isNotEmpty ||
-            rootLayoutPlan.allHubRailEntityKeys.isNotEmpty ||
-            rootLayoutPlan.autoDetectHubRail ||
-            rootLayoutPlan.manualOffsets.isNotEmpty ||
-            rootLayoutPlan.orientation != PlanLayoutOrientation.topToBottom ||
-            rootLayoutPlan.colGap != null ||
-            rootLayoutPlan.rowGap != null)) {
-      final planned = ArchitecturePlanAutoLayout.layoutWithPlan(
-        children: [
-          for (final mc in measuredChildren)
-            PlanLayoutChildSpec(node: mc.node, size: mc.size),
-        ],
-        edges: edges,
-        plan: rootLayoutPlan,
-        activeFlow: activeFlow,
-        padLeft: _padSide,
-        headerHeight: _headerHeight,
-      );
-      final adjustedChildren = <_MeasuredSubtree>[
-        for (var i = 0; i < measuredChildren.length; i++)
-          planned.childSizeOverrides.containsKey(i)
-              ? _MeasuredSubtree(
-                  node: measuredChildren[i].node,
-                  size: planned.childSizeOverrides[i]!,
-                  isExpandedContainer: false,
-                  childOffsets: const <Offset>[],
-                  children: const <_MeasuredSubtree>[],
-                )
-              : measuredChildren[i],
-      ];
-      return _MeasuredSubtree(
-        node: node,
-        size: Size(
-          math.max(264.0, planned.contentSize.width + _padSide * 2),
-          _headerHeight + planned.contentSize.height + _padBottom,
-        ),
-        isExpandedContainer: true,
-        childOffsets: planned.childOffsets,
-        children: adjustedChildren,
-        laneBackdrops: planned.laneBackdrops,
-        hubRailNodeIds: planned.hubRailNodeIds,
-        hubRailSidesByNodeId: planned.hubRailSidesByNodeId,
-        dummyWaypointsByPair: planned.dummyWaypointsByPair,
-      );
-    }
-
-    // Disposition orientée 3+ colonnes (Amont ← Pivot(s) → Aval) en mode Ego-Graph ou Chemin A→B
-    final hasSignedColumns =
-        measuredChildren.length >= 2 &&
-        measuredChildren.any((mc) => mc.node.hopSignedColumn != null);
-    if (hasSignedColumns) {
-      final colBuckets = <int, List<int>>{};
-      for (var i = 0; i < measuredChildren.length; i++) {
-        final col = measuredChildren[i].node.hopSignedColumn ?? 0;
-        colBuckets.putIfAbsent(col, () => <int>[]).add(i);
-      }
-      final sortedCols = colBuckets.keys.toList()..sort();
-      const colGap = 72.0;
-      const rowGap = 20.0;
-
-      final colWidths = <int, double>{};
-      final colHeights = <int, double>{};
-      var maxColHeight = 0.0;
-      for (final col in sortedCols) {
-        final indices = colBuckets[col]!;
-        var w = 0.0;
-        var h = 0.0;
-        for (var k = 0; k < indices.length; k++) {
-          final sz = measuredChildren[indices[k]].size;
-          w = math.max(w, sz.width);
-          h += sz.height + (k > 0 ? rowGap : 0.0);
-        }
-        colWidths[col] = w;
-        colHeights[col] = h;
-        maxColHeight = math.max(maxColHeight, h);
-      }
-
-      final offsets = List<Offset>.filled(measuredChildren.length, Offset.zero);
-      var x = _padSide;
-      for (final col in sortedCols) {
-        final indices = colBuckets[col]!;
-        final colW = colWidths[col]!;
-        final colH = colHeights[col]!;
-        var y = _headerHeight + (maxColHeight - colH) / 2.0;
-        for (final idx in indices) {
-          final sz = measuredChildren[idx].size;
-          offsets[idx] = Offset(x + (colW - sz.width) / 2.0, y);
-          y += sz.height + rowGap;
-        }
-        x += colW + colGap;
-      }
-
-      final totalWidth = math.max(264.0, x - colGap + _padSide);
-      final totalHeight = _headerHeight + maxColHeight + _padBottom;
-      return _MeasuredSubtree(
-        node: node,
-        size: Size(totalWidth, totalHeight),
-        isExpandedContainer: true,
-        childOffsets: offsets,
-        children: measuredChildren,
-      );
-    }
-
-    if (autoLayout && (edges.isNotEmpty || activeFlow != null)) {
-      final smart = ArchitecturePlanAutoLayout.layoutChildren(
-        children: [
-          for (final mc in measuredChildren)
-            PlanLayoutChildSpec(node: mc.node, size: mc.size),
-        ],
-        edges: edges,
-        activeFlow: activeFlow,
-        padLeft: _padSide,
-        headerHeight: _headerHeight,
-      );
-      return _MeasuredSubtree(
-        node: node,
-        size: Size(
-          math.max(264.0, smart.contentSize.width + _padSide * 2),
-          _headerHeight + smart.contentSize.height + _padBottom,
-        ),
-        isExpandedContainer: true,
-        childOffsets: smart.childOffsets,
-        children: measuredChildren,
-      );
-    }
-
-    final count = measuredChildren.length;
-    final cols = count <= 1 ? 1 : (count <= 4 ? 2 : (count <= 9 ? 3 : 4));
-
-    final rowCount = (count / cols).ceil();
-    final colWidths = List<double>.filled(cols, 0);
-    final rowHeights = List<double>.filled(rowCount, 0);
-
-    for (var i = 0; i < count; i++) {
-      final col = i % cols;
-      final row = i ~/ cols;
-      colWidths[col] = math.max(colWidths[col], measuredChildren[i].size.width);
-      rowHeights[row] = math.max(
-        rowHeights[row],
-        measuredChildren[i].size.height,
-      );
-    }
-
-    final colXs = List<double>.filled(cols, _padSide);
-    for (var c = 1; c < cols; c++) {
-      colXs[c] = colXs[c - 1] + colWidths[c - 1] + _gap;
-    }
-    final rowYs = List<double>.filled(rowCount, _headerHeight);
-    for (var r = 1; r < rowCount; r++) {
-      rowYs[r] = rowYs[r - 1] + rowHeights[r - 1] + _gap;
-    }
-
-    final childOffsets = <Offset>[
-      for (var i = 0; i < count; i++) Offset(colXs[i % cols], rowYs[i ~/ cols]),
-    ];
-
-    final contentWidth =
-        colWidths.fold<double>(0, (s, w) => s + w) + (cols - 1) * _gap;
-    final contentHeight =
-        rowHeights.fold<double>(0, (s, h) => s + h) + (rowCount - 1) * _gap;
-
-    return _MeasuredSubtree(
-      node: node,
-      size: Size(
-        math.max(264.0, contentWidth + _padSide * 2),
-        _headerHeight + contentHeight + _padBottom,
-      ),
-      isExpandedContainer: true,
-      childOffsets: childOffsets,
-      children: measuredChildren,
     );
   }
 }

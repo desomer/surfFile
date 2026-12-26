@@ -1572,6 +1572,12 @@ class SpecForgeController extends _SpecForgeControllerBase
   static const String boundedContextsMasterPanelKey =
       'design.bounded_contexts_master_width';
 
+  /// Clé de persistance de la largeur du panneau Chat Layout & Vue IA du Plan.
+  static const String planAiChatPanelKey = 'design.plan_ai_chat_width';
+
+  /// Clé de persistance de la largeur de l'inspecteur latéral du Plan.
+  static const String planInspectorPanelKey = 'design.plan_inspector_width';
+
   /// Clé de cache session pour l'aperçu JavaScript pur d'un Use Case.
   static String pureJsPreviewCacheKeyForUseCase(
     String domainId,

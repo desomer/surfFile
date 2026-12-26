@@ -263,6 +263,154 @@ models:
 
 void main() {
   group('ArchitecturePlanBuilder', () {
+    test('un palier montre la même nature de boîtes dans tous les regroupements', () {
+      final catalog = _buildSampleCatalog();
+      const finerThanApps = {
+        PlanNodeKind.serviceApi,
+        PlanNodeKind.useCase,
+        PlanNodeKind.aggregate,
+        PlanNodeKind.entity,
+        PlanNodeKind.valueObject,
+        PlanNodeKind.uiComponent,
+        PlanNodeKind.c4Component,
+      };
+      for (final mode in PlanGroupingMode.values) {
+        final root = ArchitecturePlanBuilder.build(
+          catalog,
+          groupingMode: mode,
+        ).root;
+        Set<PlanNodeKind> shownAt(int zoom) {
+          final kinds = <PlanNodeKind>{};
+          void visit(PlanNode n) {
+            kinds.add(n.kind);
+            n.childrenAt(zoom).forEach(visit);
+          }
+
+          visit(root);
+          return kinds;
+        }
+
+        int appsAt(int zoom) {
+          int count(PlanNode n) =>
+              (n.kind == PlanNodeKind.application ? 1 : 0) +
+              n.childrenAt(zoom).fold(0, (s, c) => s + count(c));
+          return count(root);
+        }
+
+        expect(
+          shownAt(3).intersection(finerThanApps),
+          isEmpty,
+          reason: '$mode en L3',
+        );
+        expect(appsAt(3), greaterThan(0), reason: '$mode en L3');
+        expect(appsAt(3), appsAt(6), reason: '$mode : toutes les apps en L3');
+        expect(shownAt(4), contains(PlanNodeKind.serviceApi), reason: '$mode');
+      }
+    });
+
+    test('Par Capability + Apps : applications dans chaque capability, doublons compris', () {
+      Microservice app(String id) => Microservice(
+        id: id,
+        domainId: 'd',
+        serviceCode: id,
+        name: id,
+        kind: DomainSystemKind.microservice,
+        capabilities: [
+          SystemCapability(id: 'fn1_$id', code: 'fn1_$id', name: 'F1'),
+          SystemCapability(id: 'fn2_$id', code: 'fn2_$id', name: 'F2'),
+        ],
+      );
+      EnterpriseCapability cap(
+        String id,
+        List<String> functions, {
+        String? parent,
+        List<String> bcs = const [],
+      }) => EnterpriseCapability(
+        id: id,
+        code: id,
+        name: id,
+        parentCapabilityId: parent,
+        linkedSystemCapabilityIds: functions,
+        linkedBoundedContextIds: bcs,
+      );
+      final catalog = DomainCatalog(
+        domains: [
+          const FunctionalDomain(id: 'd', domainCode: 'd', name: 'Domaine'),
+        ],
+        microservices: [
+          for (final id in ['oms', 'crm', 'mongo', 'seule']) app(id),
+        ],
+        boundedContexts: [
+          BoundedContext(
+            id: 'bc',
+            domainId: 'd',
+            code: 'bc',
+            name: 'BC',
+            systemIds: ['oms', 'crm', 'mongo'],
+          ),
+        ],
+        enterpriseCapabilities: [
+          cap('ventes', ['fn1_oms', 'fn1_crm', 'fn2_crm']),
+          cap('sav', ['fn2_oms'], bcs: ['bc']),
+          // Une sous-capability apporte ses applications à sa capability L1
+          cap('sav_dossiers', ['fn1_crm'], parent: 'sav'),
+          // Sans fonction déclarée : applications de ses Bounded Contexts
+          cap('stock', const [], bcs: ['bc']),
+        ],
+        contextDependencies: [
+          ContextDependency(
+            id: 'dep',
+            sourceContextId: 'bc',
+            sourceServiceId: 'oms',
+            targetSystemId: 'crm',
+          ),
+          ContextDependency(
+            id: 'dep_far',
+            sourceContextId: 'bc',
+            sourceServiceId: 'crm',
+            targetSystemId: 'seule',
+          ),
+        ],
+      );
+      final graph = ArchitecturePlanBuilder.build(
+        catalog,
+        groupingMode: PlanGroupingMode.byCapabilityApps,
+      );
+      final content = {
+        for (final box in graph.root.children)
+          box.title: {for (final a in box.children) a.title},
+      };
+      expect(content, {
+        'ventes': {'oms', 'crm'},
+        'sav': {'oms', 'crm'},
+        'stock': {'oms', 'crm', 'mongo'},
+        'Applications sans capability': {'seule'},
+      });
+      // Visibles en L3, sans identifiant en double
+      final apps = [for (final b in graph.root.children) ...b.children];
+      expect(apps.every((a) => a.depth == 3), isTrue);
+      expect({for (final a in apps) a.id}, hasLength(apps.length));
+
+      // Le lien OMS → CRM figure dans chacune des trois capabilities, le lien
+      // vers une application isolée n'est dessiné qu'une fois
+      String boxOf(String nodeId) => graph.root.children
+          .firstWhere((b) => b.children.any((a) => a.id == nodeId))
+          .title;
+      final inner = graph.edges.where((e) => e.id.startsWith('edge_dep_dep@') || e.id == 'edge_dep_dep');
+      expect(
+        {for (final e in inner) boxOf(e.sourceNodeId)},
+        {'ventes', 'sav', 'stock'},
+      );
+      expect(
+        inner.every((e) => boxOf(e.sourceNodeId) == boxOf(e.targetNodeId)),
+        isTrue,
+      );
+      expect(
+        graph.edges.where((e) => e.id.startsWith('edge_dep_dep_far')),
+        hasLength(1),
+      );
+    });
+
     test('construit la hiérarchie en poupées russes en mode Par Domaine', () {
       final catalog = _buildSampleCatalog();
 

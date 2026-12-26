@@ -1,11 +1,13 @@
 /// Contrôle de barre d'outils et panneau popover permettant d'enregistrer,
 /// charger, mettre à jour, renommer, définir par défaut et supprimer des
-/// profils de vue du visualiseur « Design > Plan » ([PlanViewProfilesControl]).
+/// profils de vue du visualiseur « Design > Plan ». Ce menu « Vues » réunit aussi
+/// les vues rapides et la Vue IA ([PlanViewProfilesControl]).
 library;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/architecture_plan_graph.dart';
+import 'plan_lenses.dart';
 
 /// Données saisies dans le dialogue de création ou d'édition d'un profil de vue.
 @immutable
@@ -45,6 +47,9 @@ class PlanViewProfilesControl extends StatefulWidget {
     required this.onToggleDefaultProfile,
     required this.onDeleteProfile,
     required this.onResetView,
+    required this.onApplyLens,
+    required this.onComposeWithAi,
+    this.compact = false,
     super.key,
   });
 
@@ -90,6 +95,15 @@ class PlanViewProfilesControl extends StatefulWidget {
 
   /// Réinitialise la vue Plan sur son état standard L1 sans filtres.
   final VoidCallback onResetView;
+
+  /// Applique une vue rapide (« Lens »).
+  final ValueChanged<PlanLensPreset> onApplyLens;
+
+  /// Ouvre la composition d'une vue en langage naturel.
+  final VoidCallback onComposeWithAi;
+
+  /// Réduit le bouton à son icône lorsqu'aucun profil n'est actif.
+  final bool compact;
 
   @override
   State<PlanViewProfilesControl> createState() =>
@@ -171,7 +185,7 @@ class _PlanViewProfilesControlState extends State<PlanViewProfilesControl> {
 
     final buttonLabel = hasActive
         ? active.name
-        : (count > 0 ? 'Profils ($count)' : 'Profils');
+        : (count > 0 ? 'Vues ($count)' : 'Vues');
 
     final backgroundColor = hasActive
         ? colors.secondaryContainer.withValues(alpha: 0.78)
@@ -183,7 +197,7 @@ class _PlanViewProfilesControlState extends State<PlanViewProfilesControl> {
 
     final tooltipMessage = hasActive
         ? 'Profil actif : ${active.name}${widget.isDirty ? ' (modifié)' : ''}\n${active.summaryLine}'
-        : 'Enregistrer et gérer les profils de vue du Plan';
+        : 'Vues rapides, Vue IA et profils de vue enregistrés';
 
     return MenuAnchor(
       controller: _menuController,
@@ -200,36 +214,59 @@ class _PlanViewProfilesControlState extends State<PlanViewProfilesControl> {
         ),
       ),
       menuChildren: <Widget>[
-        _PlanProfilesPopover(
-          profiles: widget.profiles,
-          activeProfile: active,
-          isDirty: widget.isDirty,
-          canResetView: widget.canResetView,
-          currentSummary: widget.currentSummary,
-          onApply: (profile) {
-            _menuController.close();
-            widget.onApplyProfile(profile);
-          },
-          onSaveNew: _openCreateDialog,
-          onUpdateActive: active == null
-              ? null
-              : () async {
-                  _menuController.close();
-                  await widget.onOverwriteProfile(active);
-                },
-          onOverwrite: (profile) async {
-            _menuController.close();
-            await widget.onOverwriteProfile(profile);
-          },
-          onEdit: _openEditDialog,
-          onToggleDefault: (profile) async {
-            await widget.onToggleDefaultProfile(profile);
-          },
-          onDelete: _confirmDelete,
-          onResetView: () {
-            _menuController.close();
-            widget.onResetView();
-          },
+        Flex(
+          direction: MediaQuery.sizeOf(context).width >= 780
+              ? Axis.horizontal
+              : Axis.vertical,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            PlanLensesList(
+              onApplyLens: (preset) {
+                _menuController.close();
+                widget.onApplyLens(preset);
+              },
+              onResetStandard: () {
+                _menuController.close();
+                widget.onResetView();
+              },
+              onComposeWithAi: () {
+                _menuController.close();
+                widget.onComposeWithAi();
+              },
+            ),
+            _PlanProfilesPopover(
+              profiles: widget.profiles,
+              activeProfile: active,
+              isDirty: widget.isDirty,
+              canResetView: widget.canResetView,
+              currentSummary: widget.currentSummary,
+              onApply: (profile) {
+                _menuController.close();
+                widget.onApplyProfile(profile);
+              },
+              onSaveNew: _openCreateDialog,
+              onUpdateActive: active == null
+                  ? null
+                  : () async {
+                      _menuController.close();
+                      await widget.onOverwriteProfile(active);
+                    },
+              onOverwrite: (profile) async {
+                _menuController.close();
+                await widget.onOverwriteProfile(profile);
+              },
+              onEdit: _openEditDialog,
+              onToggleDefault: (profile) async {
+                await widget.onToggleDefaultProfile(profile);
+              },
+              onDelete: _confirmDelete,
+              onResetView: () {
+                _menuController.close();
+                widget.onResetView();
+              },
+            ),
+          ],
         ),
       ],
       builder: (context, menuController, _) {
@@ -265,21 +302,23 @@ class _PlanViewProfilesControlState extends State<PlanViewProfilesControl> {
                       size: 15,
                       color: foregroundColor,
                     ),
-                    const SizedBox(width: 6),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 150),
-                      child: Text(
-                        buttonLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: hasActive
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: foregroundColor,
+                    if (hasActive || !widget.compact) ...[
+                      const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 150),
+                        child: Text(
+                          buttonLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: hasActive
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: foregroundColor,
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                     if (hasActive && widget.isDirty) ...[
                       const SizedBox(width: 5),
                       Container(
@@ -480,8 +519,7 @@ class _PlanProfilesPopover extends StatelessWidget {
                           _PlanProfileTile(
                             profile: profile,
                             isActive: activeProfile?.id == profile.id,
-                            isDirty:
-                                activeProfile?.id == profile.id && isDirty,
+                            isDirty: activeProfile?.id == profile.id && isDirty,
                             onApply: () => onApply(profile),
                             onOverwrite: () => onOverwrite(profile),
                             onEdit: () => onEdit(profile),
@@ -683,10 +721,7 @@ class _PlanProfileTile extends StatelessWidget {
                   padding: EdgeInsets.zero,
                   iconSize: 16,
                   onPressed: onDelete,
-                  icon: Icon(
-                    Icons.delete_outline_rounded,
-                    color: colors.error,
-                  ),
+                  icon: Icon(Icons.delete_outline_rounded, color: colors.error),
                 ),
               ],
             ),
@@ -864,8 +899,7 @@ class _PlanProfileFormDialogState extends State<_PlanProfileFormDialog> {
               controlAffinity: ListTileControlAffinity.leading,
               dense: true,
               title: const Text('Profil par défaut à l’ouverture du Plan'),
-              onChanged: (value) =>
-                  setState(() => _isDefault = value ?? false),
+              onChanged: (value) => setState(() => _isDefault = value ?? false),
             ),
             if (widget.capturedSummary != null) ...[
               const SizedBox(height: 8),

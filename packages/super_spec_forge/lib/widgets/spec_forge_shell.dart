@@ -62,6 +62,7 @@ import 'design/models_contracts_view.dart';
 import 'design/openspec_sdd_view.dart';
 import 'design/outbound_mapping_view.dart';
 import 'design/plan/architecture_plan_view.dart';
+import 'design/plan/plan_history_controller.dart';
 import 'design/reverse_design_backend_view.dart';
 import 'design/reverse_engineering_dialog.dart';
 import 'design/systems_services_view.dart';
@@ -381,6 +382,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       OutboundMappingNavigationController();
   final SystemsServicesNavigationController _systemsServicesNavController =
       SystemsServicesNavigationController();
+  final PlanHistoryController _planHistoryController = PlanHistoryController();
   final BuildNavigationController _buildNavController =
       BuildNavigationController();
   final RunRequestsNavigationController _requestsNavController =
@@ -582,6 +584,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _inboundNavController.dispose();
     _outboundNavController.dispose();
     _systemsServicesNavController.dispose();
+    _planHistoryController.dispose();
     _buildNavController.dispose();
     _requestsNavController.dispose();
     super.dispose();
@@ -1440,6 +1443,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         _effectivePrismController,
         _effectivePageVisibilityController,
         _effectiveMcpServerController,
+        _planHistoryController,
         _modelsNavController,
         _inboundNavController,
         _outboundNavController,
@@ -1938,7 +1942,21 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     String redoTooltip,
   })?
   _resolveAppBarUndoRedo(SpecForgeProject? project, SpecForgePrism prism) {
-    if (_showLandingPage || !prism.canEdit) return null;
+    if (_showLandingPage) return null;
+    // Le Plan n'annule que son affichage : utile même en lecture seule, et sans
+    // risque de défaire à l'aveugle une modification d'une autre page Design
+    if (_selectedRailIndex == _railDesign &&
+        _activeDesignLinkId == 'architecture_plan') {
+      return (
+        canUndo: _planHistoryController.canUndo,
+        canRedo: _planHistoryController.canRedo,
+        onUndo: _planHistoryController.undo,
+        onRedo: _planHistoryController.redo,
+        undoTooltip: 'Annuler — Affichage du plan (Ctrl+Z)',
+        redoTooltip: 'Rétablir — Affichage du plan (Ctrl+Y)',
+      );
+    }
+    if (!prism.canEdit) return null;
     final ctrl = widget.controller;
     switch (_selectedRailIndex) {
       case _railDesign:
@@ -2771,6 +2789,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         initialBoundedContextId: _initialPlanBoundedContextId,
         initialSearchQuery: _initialDesignSearchQuery,
         onBack: _popDesignBackTarget,
+        historyController: _planHistoryController,
         onOpenDesignTarget: (target, domainId) {
           final pageId = switch (target) {
             PlanDesignTarget.domainManagement => 'domain_management',

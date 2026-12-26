@@ -42,7 +42,7 @@ abstract final class PlanGraphExporter {
     final impactedIds = <String>[];
 
     void emitNode(PlanNode node, String indent) {
-      final expand = node.children.isNotEmpty && node.depth < maxDepth;
+      final expand = node.isExpandedAt(maxDepth);
       final mid = _mermaidId(node.id);
       final title = _escapeLabel(node.title);
       final tag = node.kind.shortLabel;
@@ -50,7 +50,7 @@ abstract final class PlanGraphExporter {
       if (expand) {
         visibleIds.add(node.id);
         buf.writeln('${indent}subgraph $mid ["$title ($tag)"]');
-        for (final child in node.children) {
+        for (final child in node.childrenAt(maxDepth)) {
           emitNode(child, '$indent  ');
         }
         buf.writeln('${indent}end');

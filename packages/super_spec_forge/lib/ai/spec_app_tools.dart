@@ -1922,9 +1922,14 @@ abstract final class SpecForgeToolRegistry {
           },
           'groupingMode': <String, Object?>{
             'type': 'string',
-            'enum': <String>['byCapability', 'byProduct', 'byDomain'],
+            'enum': <String>[
+              'byCapability',
+              'byCapabilityApps',
+              'byProduct',
+              'byDomain',
+            ],
             'description':
-                'Surcharge optionnelle du mode de regroupement racine (`byCapability`, `byProduct`, `byDomain`).',
+                'Surcharge optionnelle du mode de regroupement racine (`byCapability`, `byCapabilityApps`, `byProduct`, `byDomain`).',
           },
           'zoomDepth': <String, Object?>{
             'type': 'string',

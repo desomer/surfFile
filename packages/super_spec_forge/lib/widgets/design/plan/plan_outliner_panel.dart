@@ -21,6 +21,9 @@ enum _OutlinerTab {
 
 /// Panneau latéral gauche de curation rapide du contenu du Plan.
 class PlanOutlinerPanel extends StatefulWidget {
+  /// Largeur par défaut du panneau d'inventaire en pixels logiques.
+  static const double defaultWidth = 286.0;
+
   /// Crée le panneau d'inventaire.
   const PlanOutlinerPanel({
     required this.catalog,
@@ -115,7 +118,7 @@ class _PlanOutlinerPanelState extends State<PlanOutlinerPanel> {
 
     return Container(
       key: const ValueKey('plan-outliner-panel'),
-      width: 286,
+      width: PlanOutlinerPanel.defaultWidth,
       decoration: BoxDecoration(
         border: Border(right: BorderSide(color: colors.outlineVariant)),
       ),

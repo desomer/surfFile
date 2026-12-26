@@ -125,6 +125,10 @@ class ArchitecturePlanBuilder {
         children.addAll(
           _buildByCapability(registry, filterDomainIds: buildDomainFilter),
         );
+      case PlanGroupingMode.byCapabilityApps:
+        children.addAll(
+          _buildByCapabilityApps(registry, filterDomainIds: buildDomainFilter),
+        );
       case PlanGroupingMode.byProduct:
         children.addAll(
           _buildByProduct(registry, filterDomainIds: buildDomainFilter),
@@ -137,6 +141,7 @@ class ArchitecturePlanBuilder {
 
     // Shared Kernel (Value Objects transverses)
     if (groupingMode != PlanGroupingMode.byApplication &&
+        groupingMode != PlanGroupingMode.byCapabilityApps &&
         catalog.sharedValueObjects.isNotEmpty &&
         !hasBuildScopeRestriction) {
       final voNodes = <PlanNode>[
@@ -244,7 +249,12 @@ class ArchitecturePlanBuilder {
       children: children,
     );
 
-    final allEdges = _buildEdges(registry, groupingMode: groupingMode);
+    root = _withSemanticDepth(root);
+
+    final allEdges = _spreadOverDuplicates(
+      _buildEdges(registry, groupingMode: groupingMode),
+      registry,
+    );
     final allFlows = _buildFlows(registry);
 
     // Statistiques avant filtrage (calculées directement sur le catalogue complet
@@ -820,6 +830,175 @@ class ArchitecturePlanBuilder {
       return _buildByDomain(registry, filterDomainIds: filterDomainIds);
     }
 
+    return out;
+  }
+
+  /// Une boîte par capability L1 contenant les applications qui la réalisent,
+  /// elle ou ses sous-capabilities. À défaut de fonction applicative déclarée,
+  /// les applications de ses Bounded Contexts sont reprises.
+  static List<PlanNode> _buildByCapabilityApps(
+    _PlanBuildRegistry registry, {
+    Set<String> filterDomainIds = const <String>{},
+  }) {
+    final catalog = registry.catalog;
+    final domainById = <String, FunctionalDomain>{
+      for (final d in catalog.domains) d.id: d,
+    };
+    final childrenByParent = <String, List<EnterpriseCapability>>{};
+    for (final cap in catalog.enterpriseCapabilities) {
+      if (cap.parentCapabilityId case final parent? when !cap.isRoot) {
+        childrenByParent
+            .putIfAbsent(parent, () => <EnterpriseCapability>[])
+            .add(cap);
+      }
+    }
+    bool isInScope(Microservice s) =>
+        domainById.containsKey(s.domainId) &&
+        (filterDomainIds.isEmpty || filterDomainIds.contains(s.domainId));
+
+    final out = <PlanNode>[];
+    final placedServiceIds = <String>{};
+    final placedBcIds = <String>{};
+
+    PlanNode? placeApp(
+      Microservice service,
+      String groupId, {
+      BoundedContext? bc,
+      String? contextLabel,
+    }) {
+      final node = _buildApplicationNode(
+        registry: registry,
+        domain: domainById[service.domainId]!,
+        service: service,
+        parentBc: bc,
+        idPrefix: groupId,
+        depth: 2,
+        parentContextLabel: contextLabel,
+      );
+      if (node == null) return null;
+      placedServiceIds.add(service.id);
+      registry.appCopies.putIfAbsent(
+        registry.serviceNodeIds[service.id]!,
+        () => <String, String>{},
+      )[groupId] = node.id;
+      return node;
+    }
+
+    for (final root in catalog.enterpriseCapabilities.where((c) => c.isRoot)) {
+      final family = <EnterpriseCapability>[root];
+      final seen = <String>{root.id};
+      for (var i = 0; i < family.length; i++) {
+        for (final sub
+            in childrenByParent[family[i].id] ??
+                const <EnterpriseCapability>[]) {
+          if (seen.add(sub.id)) family.add(sub);
+        }
+      }
+      final bcs = <BoundedContext>[
+        for (final id in {for (final c in family) ...c.linkedBoundedContextIds})
+          ?catalog.boundedContextById(id),
+      ];
+      final realizing = <Microservice>{
+        for (final c in family)
+          for (final id in c.linkedSystemCapabilityIds)
+            ?catalog.systemCapabilityById(id)?.service,
+      };
+      final apps = <String, Microservice>{
+        for (final s
+            in realizing.isNotEmpty
+                ? realizing
+                : {
+                    for (final bc in bcs)
+                      for (final id in bc.systemIds) ?catalog.serviceById(id),
+                  })
+          if (isInScope(s)) s.id: s,
+      };
+      if (filterDomainIds.isNotEmpty && apps.isEmpty) continue;
+
+      final nodeId = 'plan_capapps_${root.id}';
+      for (final c in family) {
+        registry.capNodeIds.putIfAbsent(c.id, () => nodeId);
+      }
+      final appNodes = <PlanNode>[
+        for (final s in apps.values)
+          ?placeApp(
+            s,
+            nodeId,
+            bc: bcs.where((b) => b.systemIds.contains(s.id)).firstOrNull,
+            contextLabel: root.name,
+          ),
+        // Conteneurs C4 des mêmes contextes, sans applicatif déclaré
+        if (realizing.isEmpty)
+          for (final bc in bcs)
+            if ((filterDomainIds.isEmpty ||
+                    filterDomainIds.contains(bc.domainId)) &&
+                placedBcIds.add(bc.id))
+              for (final c4 in catalog.c4Architecture.containers)
+                if (c4.boundedContextId == bc.id &&
+                    c4.linkedMicroserviceId == null)
+                  _buildC4ContainerNode(
+                    registry: registry,
+                    c4: c4,
+                    idPrefix: nodeId,
+                    depth: 2,
+                    domainId: bc.domainId,
+                    boundedContextId: bc.id,
+                  ),
+      ];
+      out.add(
+        PlanNode(
+          id: nodeId,
+          kind: PlanNodeKind.capability,
+          title: root.name,
+          subtitle:
+              '${root.strategicType.label} · ${appNodes.length} app.'
+              '${root.ownerTeam.isNotEmpty ? ' · ${root.ownerTeam}' : ''}',
+          code: root.code,
+          description: root.description,
+          depth: 1,
+          strategicType: root.strategicType,
+          maturity: root.maturity,
+          ownerTeam: root.ownerTeam,
+          domainId: root.linkedDomainIds.firstOrNull,
+          capabilityId: root.id,
+          canonicalEntityKey: capabilityKey(root.id),
+          badges: <String>[
+            root.strategicType.label,
+            if (family.length > 1) '${family.length - 1} sous-cap.',
+          ],
+          designTarget: PlanDesignTarget.contextMap,
+          isUnlinked: appNodes.isEmpty,
+          children: appNodes,
+        ),
+      );
+    }
+
+    const orphanId = 'plan_capapps_orphans';
+    final orphans = <PlanNode>[
+      for (final s in catalog.microservices)
+        if (isInScope(s) && !placedServiceIds.contains(s.id))
+          ?placeApp(
+            s,
+            orphanId,
+            bc: catalog.boundedContexts
+                .where((b) => b.systemIds.contains(s.id))
+                .firstOrNull,
+          ),
+    ];
+    if (orphans.isNotEmpty) {
+      out.add(
+        PlanNode(
+          id: orphanId,
+          kind: PlanNodeKind.capability,
+          title: 'Applications sans capability',
+          subtitle: '${orphans.length} app. non reliée(s) à une capability',
+          depth: 1,
+          isVirtual: true,
+          designTarget: PlanDesignTarget.contextMap,
+          children: orphans,
+        ),
+      );
+    }
     return out;
   }
 
@@ -2041,12 +2220,59 @@ class ArchitecturePlanBuilder {
     return out;
   }
 
+  /// Répartit les liens entre applications dupliquées : chaque capability qui
+  /// contient les deux extrémités montre le lien chez elle. Si aucune ne les
+  /// réunit, un seul lien relie leurs premiers exemplaires.
+  static List<PlanEdge> _spreadOverDuplicates(
+    List<PlanEdge> edges,
+    _PlanBuildRegistry registry,
+  ) {
+    if (registry.appCopies.isEmpty) return edges;
+    final out = <PlanEdge>[];
+    for (final edge in edges) {
+      final src = registry.appCopies[edge.sourceNodeId];
+      final dst = registry.appCopies[edge.targetNodeId];
+      final shared = <String>[
+        if (src != null && dst != null)
+          for (final group in src.keys)
+            if (dst.containsKey(group)) group,
+      ];
+      if (shared.isEmpty) {
+        out.add(edge);
+        continue;
+      }
+      for (final (k, group) in shared.indexed) {
+        out.add(
+          PlanEdge(
+            id: k == 0 ? edge.id : '${edge.id}@$group',
+            sourceNodeId: src![group]!,
+            targetNodeId: dst![group]!,
+            kind: edge.kind,
+            label: edge.label,
+            protocol: edge.protocol,
+            relationType: edge.relationType,
+            dependencyMode: edge.dependencyMode,
+            isAsync: edge.isAsync,
+            isSymmetric: edge.isSymmetric,
+            criticality: edge.criticality,
+            description: edge.description,
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
   static List<PlanEdge> _buildEdges(
     _PlanBuildRegistry registry, {
     required PlanGroupingMode groupingMode,
   }) {
     final catalog = registry.catalog;
     final edges = <PlanEdge>[];
+    // Vues sans boîtes de Bounded Context : leurs liens portent sur les apps
+    final linksApps =
+        groupingMode == PlanGroupingMode.byApplication ||
+        groupingMode == PlanGroupingMode.byCapabilityApps;
 
     String? primaryServiceNodeForBc(String? bcId) {
       if (bcId == null || bcId.isEmpty) return null;
@@ -2079,7 +2305,7 @@ class ArchitecturePlanBuilder {
               ? registry.serviceNodeIds[dep.sourceServiceId]
               : null) ??
           registry.bcNodeIds[dep.sourceContextId] ??
-          (groupingMode == PlanGroupingMode.byApplication
+          (linksApps
               ? primaryServiceNodeForBc(dep.sourceContextId)
               : null);
       final dst =
@@ -2089,7 +2315,7 @@ class ArchitecturePlanBuilder {
           (dep.targetContextId != null
               ? registry.bcNodeIds[dep.targetContextId]
               : null) ??
-          (groupingMode == PlanGroupingMode.byApplication
+          (linksApps
               ? primaryServiceNodeForBc(dep.targetContextId)
               : null);
       if (src == null || dst == null || src == dst) continue;
@@ -2115,16 +2341,16 @@ class ArchitecturePlanBuilder {
     for (final rel in catalog.contextMapRelations) {
       final src =
           registry.bcNodeIds[rel.upstreamContextId] ??
-          (groupingMode == PlanGroupingMode.byApplication
+          (linksApps
               ? primaryServiceNodeForBc(rel.upstreamContextId)
               : null);
       final dst =
           registry.bcNodeIds[rel.downstreamContextId] ??
-          (groupingMode == PlanGroupingMode.byApplication
+          (linksApps
               ? primaryServiceNodeForBc(rel.downstreamContextId)
               : null);
       if (src == null || dst == null || src == dst) continue;
-      if (groupingMode == PlanGroupingMode.byApplication &&
+      if (linksApps &&
           directAppPairs.contains('$src->$dst')) {
         continue;
       }
@@ -2152,7 +2378,7 @@ class ArchitecturePlanBuilder {
           registry.c4NodeIds[rel.sourceId] ??
           registry.c4ComponentNodeIds[rel.sourceId] ??
           registry.bcNodeIds[rel.sourceId] ??
-          (groupingMode == PlanGroupingMode.byApplication
+          (linksApps
               ? primaryServiceNodeForBc(rel.sourceId)
               : null);
       final dst =
@@ -2160,7 +2386,7 @@ class ArchitecturePlanBuilder {
           registry.c4NodeIds[rel.targetId] ??
           registry.c4ComponentNodeIds[rel.targetId] ??
           registry.bcNodeIds[rel.targetId] ??
-          (groupingMode == PlanGroupingMode.byApplication
+          (linksApps
               ? primaryServiceNodeForBc(rel.targetId)
               : null);
       if (src == null || dst == null || src == dst) continue;
@@ -2179,6 +2405,9 @@ class ArchitecturePlanBuilder {
         ),
       );
     }
+
+    // L'application est déjà dessinée dans les capabilities qu'elle réalise
+    if (groupingMode == PlanGroupingMode.byCapabilityApps) return edges;
 
     // Liaisons ArchiMate « Realization » : Application Component / Function → Business Capability
     final emittedRealizations = <String>{};
@@ -3430,9 +3659,48 @@ class ArchitecturePlanBuilder {
     return ids;
   }
 
+  /// Aligne la profondeur des nœuds sur les paliers L1 à L6 : elle suit leur
+  /// nature et non le nombre de boîtes qui les entourent. Un événement rangé
+  /// directement dans un Bounded Context reste ainsi un détail de niveau L4,
+  /// et une application est au niveau L3 où qu'elle soit.
+  static PlanNode _withSemanticDepth(PlanNode node, [int? parentDepth]) {
+    final int depth;
+    if (parentDepth == null) {
+      depth = 0;
+    } else if (parentDepth == 0 && node.kind != PlanNodeKind.application) {
+      depth = 1;
+    } else {
+      final level = switch (node.kind) {
+        PlanNodeKind.enterprise ||
+        PlanNodeKind.domain ||
+        PlanNodeKind.capability ||
+        PlanNodeKind.businessFunction ||
+        PlanNodeKind.product ||
+        PlanNodeKind.boundedContext ||
+        PlanNodeKind.actor => 2,
+        // Sous-capability métier, ou fonction portée par une application
+        PlanNodeKind.subCapability => parentDepth >= 3 ? 4 : 2,
+        PlanNodeKind.application => 3,
+        PlanNodeKind.serviceApi || PlanNodeKind.useCase => 4,
+        PlanNodeKind.c4Component ||
+        PlanNodeKind.aggregate ||
+        PlanNodeKind.entity ||
+        PlanNodeKind.valueObject ||
+        PlanNodeKind.uiComponent => 5,
+      };
+      depth = math.max(level, parentDepth);
+    }
+    return _copyNodeWithChildren(
+      node,
+      <PlanNode>[for (final c in node.children) _withSemanticDepth(c, depth)],
+      depth: depth,
+    );
+  }
+
   static PlanNode _copyNodeWithChildren(
     PlanNode node,
     List<PlanNode> children, {
+    int? depth,
     int? hopDistance,
     int? hopSignedColumn,
     bool? isContextNeighbor,
@@ -3445,7 +3713,7 @@ class ArchitecturePlanBuilder {
     subtitle: node.subtitle,
     code: node.code,
     description: node.description,
-    depth: node.depth,
+    depth: depth ?? node.depth,
     strategicType: node.strategicType,
     maturity: node.maturity,
     ownerTeam: node.ownerTeam,
@@ -3579,6 +3847,11 @@ class _PlanBuildRegistry {
   final Map<String, Set<String>> _capIdsByBcId = <String, Set<String>>{};
   final Map<String, Set<String>> _prodIdsByBcId = <String, Set<String>>{};
   final Map<String, Set<String>> _fnIdsByBcId = <String, Set<String>>{};
+
+  /// Exemplaires d'une application affichée dans plusieurs boîtes : nœud du
+  /// premier exemplaire → boîte parente → nœud de l'exemplaire.
+  final Map<String, Map<String, String>> appCopies =
+      <String, Map<String, String>>{};
 
   final Set<String> placedCanonicalServiceIds = <String>{};
   final Set<String> placedCanonicalBcIds = <String>{};

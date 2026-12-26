@@ -1,18 +1,27 @@
-/// Moteur d'auto-disposition intelligente pour les conteneurs en poupées russes
-/// du visualiseur « Plan » ([ArchitecturePlanAutoLayout]) : projection des
-/// arêtes entre sous-arbres frères, découpage en couches sémantiques et
-/// topologiques (acteurs en haut, flux amont → aval au centre, externes/puits
-/// et isolés en bas), minimisation des croisements de type Sugiyama + recherche
-/// locale, et alignement horizontal PAVA compatible avec des boîtes de tailles
-/// variables.
+/// Moteur d'auto-disposition des conteneurs en poupées russes du visualiseur
+/// « Plan » ([ArchitecturePlanAutoLayout]).
+///
+/// Chaque disposition suit le même déroulé :
+/// 1. projection des arêtes sur les boîtes sœurs (un lien par paire) ;
+/// 2. mise à part des Rails Hubs et des boîtes sans lien ;
+/// 3. placement des boîtes reliées par l'algorithme choisi ;
+/// 4. échanges anti-croisement communs ([PlanLayoutOptimizer]) ;
+/// 5. bande compacte des boîtes sans lien, rails, puis décalages manuels.
+///
+/// La mesure ([PlanLayoutMetrics]) porte sur les tracés réellement dessinés et
+/// n'est calculée qu'à la demande.
 library;
 
 import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect, Size;
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../models/architecture_plan_graph.dart';
 import '../models/c4_architecture_spec.dart';
 import '../models/system_capability.dart';
+import 'plan_edge_geometry.dart';
+import 'plan_layout_optimizer.dart';
 
 /// Zone visuelle d'arrière-plan d'un couloir sémantique nommé (`PlanLayoutLane`).
 class PlanLaneBackdrop {
@@ -29,16 +38,16 @@ class PlanLaneBackdrop {
 /// Enfant mesuré soumis au placement au sein d'un conteneur du Plan.
 class PlanLayoutChildSpec {
   /// Crée la spécification de placement d'un enfant.
-  const PlanLayoutChildSpec({
-    required this.node,
-    required this.size,
-  });
+  const PlanLayoutChildSpec({required this.node, required this.size});
 
   /// Nœud architectural.
   final PlanNode node;
 
   /// Dimensions déjà mesurées (feuille ou conteneur imbriqué).
   final Size size;
+
+  /// Clé stable entre deux filtrages (clé canonique, sinon identifiant).
+  String get stableKey => node.canonicalEntityKey ?? node.id;
 }
 
 /// Mesure comparative d'un [PlanLayoutAlgorithm] sur le graphe courant
@@ -52,15 +61,17 @@ class PlanAlgorithmBenchmark {
     required this.totalEdgeLength,
     required this.contentSize,
     this.topologyBonus = 0.0,
+    this.autoDetectHubRail = false,
+    this.cardArea = 0.0,
   });
 
   /// Algorithme évalué.
   final PlanLayoutAlgorithm algorithm;
 
-  /// Nombre exact de croisements 2D entre liens.
+  /// Nombre de croisements entre liens, tels que dessinés.
   final int crossingCount;
 
-  /// Nombre exact de survols de liens au-dessus de boîtes intermédiaires.
+  /// Nombre de passages de liens sur une boîte tierce, tels que dessinés.
   final int boxOverlapCount;
 
   /// Longueur cumulée des liens entre boîtes.
@@ -73,6 +84,12 @@ class PlanAlgorithmBenchmark {
   /// à la structure du graphe (ex. `radial` en mode centré pivot).
   final double topologyBonus;
 
+  /// Réglage de détection automatique des Rails Hubs ayant donné ces mesures.
+  final bool autoDetectHubRail;
+
+  /// Surface cumulée des boîtes, pour évaluer la place perdue.
+  final double cardArea;
+
   /// Ratio largeur / hauteur (`1.78` ≈ écran 16:9).
   double get aspectRatio =>
       contentSize.height > 1.0 ? contentSize.width / contentSize.height : 1.0;
@@ -80,9 +97,12 @@ class PlanAlgorithmBenchmark {
   /// Score composite à minimiser (croisements > survols > longueur + ratio 16:9).
   double get compositeScore {
     final arPenalty = ((aspectRatio - 1.75).abs() * 420.0).clamp(0.0, 2400.0);
-    return crossingCount * 10000.0 +
-        boxOverlapCount * 3500.0 +
-        totalEdgeLength * 0.35 +
+    return PlanLayoutMetrics(
+          crossings: crossingCount,
+          boxOverlaps: boxOverlapCount,
+          totalLength: totalEdgeLength,
+        ).cost +
+        PlanLayoutMetrics.emptinessCost(contentSize, cardArea) +
         arPenalty +
         topologyBonus;
   }
@@ -97,28 +117,33 @@ class PlanAlgorithmBenchmark {
     'width': contentSize.width.round(),
     'height': contentSize.height.round(),
     'aspectRatio': double.parse(aspectRatio.toStringAsFixed(2)),
+    'autoDetectHubRail': autoDetectHubRail,
     'idealUseCase': algorithm.description,
   };
 }
 
 /// Résultat du placement optimisé des enfants directs d'un conteneur du Plan.
 class PlanContainerLayoutResult {
-  /// Crée un résultat de placement pour un conteneur.
-  const PlanContainerLayoutResult({
+  /// Crée un résultat de placement pour un conteneur. [measure] n'est appelé
+  /// qu'à la première lecture d'une mesure.
+  PlanContainerLayoutResult({
     required this.childOffsets,
     required this.contentSize,
     required this.usedSmartLayout,
-    required this.crossingCount,
-    this.boxOverlapCount = 0,
+    this._measure,
     this.laneBackdrops = const <PlanLaneBackdrop>[],
-    this.crossingPairs = const <String>[],
-    this.boxOverlapDetails = const <String>[],
     this.hubRailNodeIds = const <String>{},
     this.hubRailSidesByNodeId = const <String, PlanHubRailSide>{},
     this.childSizeOverrides = const <int, Size>{},
     this.dummyWaypointsByPair = const <String, List<Offset>>{},
-    this.totalEdgeLength = 0.0,
+    this.baseCentersByKey = const <String, Offset>{},
   });
+
+  final PlanLayoutMetrics Function()? _measure;
+
+  /// Mesures de lisibilité sur les tracés réellement dessinés.
+  late final PlanLayoutMetrics metrics =
+      _measure?.call() ?? PlanLayoutMetrics.zero;
 
   /// Décalages `(dx, dy)` relatifs à l'origine du conteneur, dans l'ordre des
   /// enfants d'entrée.
@@ -131,21 +156,21 @@ class PlanContainerLayoutResult {
   /// compacte de repli en l'absence d'arêtes entre frères).
   final bool usedSmartLayout;
 
-  /// Nombre exact de croisements géométriques 2D entre arêtes projetées.
-  final int crossingCount;
+  /// Nombre de croisements entre liens.
+  int get crossingCount => metrics.crossings;
 
-  /// Nombre exact de survols d'arêtes au-dessus de boîtes intermédiaires.
-  final int boxOverlapCount;
+  /// Nombre de passages de liens sur une boîte tierce.
+  int get boxOverlapCount => metrics.boxOverlaps;
 
   /// Bandes visuelles de couloirs sémantiques (non vide lorsqu'un `PlanLayoutPlan`
   /// à couloirs est appliqué).
   final List<PlanLaneBackdrop> laneBackdrops;
 
   /// Jusqu'à 8 paires concrètes d'arêtes qui se croisent encore (retournées au LLM).
-  final List<String> crossingPairs;
+  List<String> get crossingPairs => metrics.crossingPairs;
 
   /// Jusqu'à 8 exemples concrets de liens qui survolent une boîte intermédiaire.
-  final List<String> boxOverlapDetails;
+  List<String> get boxOverlapDetails => metrics.boxOverlapDetails;
 
   /// Identifiants des enfants promus en Rail Transverse (Haut, Bas, Gauche ou Droite).
   final Set<String> hubRailNodeIds;
@@ -156,25 +181,166 @@ class PlanContainerLayoutResult {
   /// Surcharges de dimensions (ex. pleine largeur pour les Rails Hubs).
   final Map<int, Size> childSizeOverrides;
 
-  /// Points de passage réservés (Dummy Nodes) par paire `"srcNodeId->dstNodeId"`.
+  /// Points de passage réservés (Dummy Nodes) par paire `"srcNodeId->dstNodeId"`,
+  /// dans les deux sens.
   final Map<String, List<Offset>> dummyWaypointsByPair;
 
-  /// Longueur cumulée des segments d'arêtes (indicateur secondaire de compacité).
-  final double totalEdgeLength;
+  /// Centres avant décalages manuels, par [PlanLayoutChildSpec.stableKey] :
+  /// point de départ du placement suivant pour garder la vue stable.
+  final Map<String, Offset> baseCentersByKey;
+
+  /// Longueur cumulée des liens (indicateur secondaire de compacité).
+  double get totalEdgeLength => metrics.totalLength;
 }
 
-class _SiblingEdge {
-  _SiblingEdge({
-    required this.u,
-    required this.v,
-    required this.weight,
-    required this.multiplicity,
+/// Placement intermédiaire des boîtes hors Rails Hubs.
+class _Interior {
+  _Interior({
+    required this.offsets,
+    required this.centers,
+    required this.maxRight,
+    required this.maxBottom,
+    List<PlanLaneBackdrop>? backdrops,
+    Map<String, List<Offset>>? waypoints,
+  }) : backdrops = backdrops ?? <PlanLaneBackdrop>[],
+       waypoints = waypoints ?? <String, List<Offset>>{};
+
+  final List<Offset> offsets;
+  final Map<int, Offset> centers;
+  final List<PlanLaneBackdrop> backdrops;
+  final Map<String, List<Offset>> waypoints;
+  double maxRight;
+  double maxBottom;
+}
+
+/// Arêtes du graphe ramenées aux enfants directs d'un conteneur.
+class _Projection {
+  _Projection._(int count)
+    : directed = <int, Map<int, double>>{
+        for (var i = 0; i < count; i++) i: <int, double>{},
+      },
+      inDegree = List<int>.filled(count, 0),
+      outDegree = List<int>.filled(count, 0);
+
+  factory _Projection.of(
+    List<PlanLayoutChildSpec> children,
+    List<PlanEdge> edges,
+    PlanFlowOverlay? activeFlow,
+  ) {
+    final childOf = <String, int>{};
+    void index(PlanNode node, int i) {
+      childOf[node.id] = i;
+      for (final c in node.children) {
+        index(c, i);
+      }
+    }
+
+    for (var i = 0; i < children.length; i++) {
+      index(children[i].node, i);
+    }
+
+    final p = _Projection._(children.length);
+    final byPair = <(int, int), PlanLayoutLink>{};
+    void add(int from, int to, double weight, {required bool directed}) {
+      final key = from < to ? (from, to) : (to, from);
+      final link = byPair[key];
+      if (link == null) {
+        byPair[key] = PlanLayoutLink(u: key.$1, v: key.$2, weight: weight);
+      } else {
+        link.weight += weight;
+        link.multiplicity += 1;
+      }
+      if (directed) {
+        p.directed[from]![to] = (p.directed[from]![to] ?? 0.0) + weight;
+      }
+    }
+
+    final seen = <(int, int)>{};
+    for (final e in edges) {
+      final u = childOf[e.sourceNodeId];
+      final v = childOf[e.targetNodeId];
+      if (u == null || v == null || u == v) continue;
+      add(u, v, switch (e.kind) {
+        PlanEdgeKind.dddRelation => 2.0,
+        PlanEdgeKind.c4Flow => 1.5,
+        PlanEdgeKind.dependency => 1.2,
+        PlanEdgeKind.realization => 1.0,
+      }, directed: !e.isSymmetric);
+      if (seen.add((u, v))) {
+        p.outDegree[u]++;
+        p.inDegree[v]++;
+      }
+    }
+    p.drawnLinks = byPair.values.toList();
+
+    if (activeFlow != null) {
+      for (var i = 0; i < activeFlow.steps.length - 1; i++) {
+        final a = childOf[activeFlow.steps[i].nodeId];
+        final b = childOf[activeFlow.steps[i + 1].nodeId];
+        if (a == null || b == null || a == b) continue;
+        add(a, b, 3.0, directed: true);
+      }
+    }
+    p.links = byPair.values.toList();
+    return p;
+  }
+
+  /// Liens guidant le placement (relations et parcours actif).
+  late final List<PlanLayoutLink> links;
+
+  /// Liens dessinés, seuls mesurés.
+  late final List<PlanLayoutLink> drawnLinks;
+
+  final Map<int, Map<int, double>> directed;
+  final List<int> inDegree;
+  final List<int> outDegree;
+
+  int degree(int i) => inDegree[i] + outDegree[i];
+}
+
+/// Disposition mémorisée, hors décalages manuels.
+class _MemoEntry {
+  _MemoEntry({
+    required this.children,
+    required this.edges,
+    required this.plan,
+    required this.activeFlow,
+    required this.previous,
+    required this.padLeft,
+    required this.headerHeight,
+    required this.polish,
+    required this.result,
   });
 
-  final int u;
-  final int v;
-  double weight;
-  int multiplicity;
+  final List<PlanLayoutChildSpec> children;
+  final List<PlanEdge> edges;
+  final PlanLayoutPlan plan;
+  final PlanFlowOverlay? activeFlow;
+  final Map<String, Offset>? previous;
+  final double padLeft;
+  final double headerHeight;
+  final bool polish;
+  final PlanContainerLayoutResult result;
+
+  bool matches(_MemoEntry o) {
+    if (!identical(edges, o.edges) ||
+        !identical(activeFlow, o.activeFlow) ||
+        !identical(previous, o.previous) ||
+        padLeft != o.padLeft ||
+        headerHeight != o.headerHeight ||
+        polish != o.polish ||
+        children.length != o.children.length ||
+        plan != o.plan) {
+      return false;
+    }
+    for (var i = 0; i < children.length; i++) {
+      if (!identical(children[i].node, o.children[i].node) ||
+          children[i].size != o.children[i].size) {
+        return false;
+      }
+    }
+    return true;
+  }
 }
 
 class _VarPavaBlock {
@@ -193,16 +359,171 @@ class _VarPavaBlock {
   double get average => totalWeight > 0 ? weightedSum / totalWeight : 0.0;
 }
 
+/// Coût d'un ordre de couches, avec les liens rangés une fois pour toutes par
+/// intervalle entre couches voisines.
+class _LayerOrderCost {
+  _LayerOrderCost(
+    List<PlanLayoutLink> segments,
+    Map<int, int> layerOf,
+    int layerCount,
+    int nodeCount,
+  ) : _between = List.generate(layerCount, (_) => <(int, int)>[]),
+      _pos = List<int>.filled(nodeCount, 0),
+      _norm = List<double>.filled(nodeCount, 0.0),
+      _segments = segments {
+    for (final s in segments) {
+      final lu = layerOf[s.u]!;
+      final lv = layerOf[s.v]!;
+      if (lu == lv) {
+        _sameLayer.add(s);
+      } else if ((lu - lv).abs() == 1) {
+        _between[math.min(lu, lv)].add(lu < lv ? (s.u, s.v) : (s.v, s.u));
+      }
+    }
+  }
+
+  final List<PlanLayoutLink> _segments;
+  final List<List<(int, int)>> _between;
+  final List<PlanLayoutLink> _sameLayer = <PlanLayoutLink>[];
+  final List<int> _pos;
+  final List<double> _norm;
+
+  double of(List<List<int>> layers) {
+    for (final layer in layers) {
+      for (var i = 0; i < layer.length; i++) {
+        _pos[layer[i]] = i;
+        _norm[layer[i]] = (i + 0.5) / layer.length;
+      }
+    }
+    var cost = 0.0;
+    for (final bucket in _between) {
+      for (var i = 0; i < bucket.length; i++) {
+        final (u1, l1) = bucket[i];
+        for (var j = i + 1; j < bucket.length; j++) {
+          final (u2, l2) = bucket[j];
+          if ((_pos[u1] - _pos[u2]) * (_pos[l1] - _pos[l2]) < 0) cost += 1000.0;
+        }
+      }
+    }
+    for (final s in _segments) {
+      cost += 15.0 * (_norm[s.u] - _norm[s.v]).abs() * s.weight;
+    }
+    for (final s in _sameLayer) {
+      final span = (_pos[s.u] - _pos[s.v]).abs();
+      if (span > 1) cost += 250.0 * (span - 1) * s.weight;
+    }
+    return cost;
+  }
+}
+
+/// Positions d'un graphe en couches, dans le repère haut → bas.
+typedef _PlacedLayers = ({
+  Map<int, Offset> centers,
+  List<double> tops,
+  List<double> heights,
+  bool isWarm,
+});
+
+/// Graphe en couches dont chaque lien long est découpé en maillons par des
+/// points de passage (taille vide), un par couche traversée.
+class _LayeredGraph {
+  _LayeredGraph(
+    List<List<int>> base,
+    List<PlanLayoutLink> links,
+    List<Size> cardSizes,
+    List<double> cardInWeight,
+  ) : layers = [for (final l in base) List<int>.of(l)],
+      sizes = List<Size>.of(cardSizes),
+      inWeight = List<double>.of(cardInWeight) {
+    var memberCount = 0;
+    for (var l = 0; l < layers.length; l++) {
+      memberCount += layers[l].length;
+      for (final idx in layers[l]) {
+        layerOf[idx] = l;
+      }
+    }
+    int span(PlanLayoutLink l) => (layerOf[l.u]! - layerOf[l.v]!).abs();
+    // Budget servi aux liens courts d'abord, pour ne pas élargir démesurément
+    // un graphe dense
+    var budget = math.max(60, memberCount * 3);
+    final sorted = List<PlanLayoutLink>.of(links)
+      ..sort((a, b) {
+        final cmp = span(a).compareTo(span(b));
+        if (cmp != 0) return cmp;
+        final u = a.u.compareTo(b.u);
+        return u != 0 ? u : a.v.compareTo(b.v);
+      });
+    for (final link in sorted) {
+      final needed = span(link) - 1;
+      if (needed <= 0 || needed > budget) {
+        segments.add(link);
+        continue;
+      }
+      budget -= needed;
+      final step = layerOf[link.v]! > layerOf[link.u]! ? 1 : -1;
+      final chain = <int>[];
+      var from = link.u;
+      for (var l = layerOf[link.u]! + step; l != layerOf[link.v]!; l += step) {
+        final dummy = sizes.length;
+        sizes.add(const Size(20.0, 0.0));
+        inWeight.add(link.weight);
+        layers[l].add(dummy);
+        layerOf[dummy] = l;
+        // Un maillon entre deux passages pèse plus lourd : il reste droit
+        segments.add(
+          PlanLayoutLink(
+            u: from,
+            v: dummy,
+            weight: link.weight * (chain.isEmpty ? 2.0 : 6.0),
+          ),
+        );
+        chain.add(dummy);
+        from = dummy;
+      }
+      segments.add(
+        PlanLayoutLink(u: from, v: link.v, weight: link.weight * 2.0),
+      );
+      chains.add((link, chain));
+    }
+    for (final idx in layerOf.keys) {
+      adj[idx] = <int, double>{};
+    }
+    for (final s in segments) {
+      adj[s.u]![s.v] = (adj[s.u]![s.v] ?? 0.0) + s.weight;
+      adj[s.v]![s.u] = (adj[s.v]![s.u] ?? 0.0) + s.weight;
+    }
+  }
+
+  final List<List<int>> layers;
+  final List<Size> sizes;
+  final List<double> inWeight;
+  final Map<int, int> layerOf = <int, int>{};
+  final List<PlanLayoutLink> segments = <PlanLayoutLink>[];
+  final List<(PlanLayoutLink, List<int>)> chains =
+      <(PlanLayoutLink, List<int>)>[];
+  final Map<int, Map<int, double>> adj = <int, Map<int, double>>{};
+
+  late final _LayerOrderCost orderCost = _LayerOrderCost(
+    segments,
+    layerOf,
+    layers.length,
+    sizes.length,
+  );
+}
+
 /// Moteur pur de disposition intelligente des boîtes d'un conteneur du Plan.
 abstract final class ArchitecturePlanAutoLayout {
   static const double _smartColGap = 44.0;
   static const double _smartRowGap = 78.0;
   static const double _isolatedGap = 24.0;
-  static const double _compactGap = 18.0;
+  static const double _compactGap = 30.0;
 
-  /// Calcule les positions `(dx, dy)` des [children] d'un conteneur du Plan,
-  /// en projetant les [edges] (et un éventuel [activeFlow]) sur les sous-arbres
-  /// de chaque enfant.
+  static const int _memoCapacity = 6;
+  static final List<_MemoEntry> _memo = <_MemoEntry>[];
+
+  /// Calcule les positions `(dx, dy)` des [children] d'un conteneur du Plan par
+  /// couches orientées, en projetant les [edges] (et un éventuel [activeFlow])
+  /// sur les sous-arbres de chaque enfant.
   static PlanContainerLayoutResult layoutChildren({
     required List<PlanLayoutChildSpec> children,
     required List<PlanEdge> edges,
@@ -213,411 +534,41 @@ abstract final class ArchitecturePlanAutoLayout {
     PlanLayoutOrientation orientation = PlanLayoutOrientation.topToBottom,
     double? colGapOverride,
     double? rowGapOverride,
+    Map<String, Offset>? previousCenters,
   }) {
-    final count = children.length;
-    if (count == 0) {
-      return const PlanContainerLayoutResult(
-        childOffsets: <Offset>[],
-        contentSize: Size.zero,
-        usedSmartLayout: false,
-        crossingCount: 0,
-      );
-    }
-    if (count == 1) {
-      return PlanContainerLayoutResult(
-        childOffsets: <Offset>[Offset(padLeft, headerHeight)],
-        contentSize: children.first.size,
-        usedSmartLayout: false,
-        crossingCount: 0,
-      );
-    }
-
-    // 1. Indexation des sous-arbres -> indice d'enfant direct
-    final childIndexByNodeId = <String, int>{};
-    for (var i = 0; i < count; i++) {
-      _indexSubtree(children[i].node, i, childIndexByNodeId);
-    }
-
-    // 2. Projection des arêtes et du parcours actif sur les frères
-    final edgeMap = <String, _SiblingEdge>{};
-    final directedWeights = <int, Map<int, double>>{
-      for (var i = 0; i < count; i++) i: <int, double>{},
-    };
-    final inWeight = List<double>.filled(count, 0.0);
-    final outWeight = List<double>.filled(count, 0.0);
-
-    void registerEdge(
-      int from,
-      int to,
-      double weight, {
-      bool directed = true,
-    }) {
-      if (from == to) return;
-      final a = math.min(from, to);
-      final b = math.max(from, to);
-      final key = '$a|$b';
-      final existing = edgeMap[key];
-      if (existing != null) {
-        existing.weight += weight;
-        existing.multiplicity += 1;
-      } else {
-        edgeMap[key] = _SiblingEdge(
-          u: a,
-          v: b,
-          weight: weight,
-          multiplicity: 1,
-        );
-      }
-      if (directed) {
-        directedWeights[from]![to] =
-            (directedWeights[from]![to] ?? 0.0) + weight;
-        outWeight[from] += weight;
-        inWeight[to] += weight;
-      }
-    }
-
-    for (final edge in edges) {
-      final srcIdx = childIndexByNodeId[edge.sourceNodeId];
-      final dstIdx = childIndexByNodeId[edge.targetNodeId];
-      if (srcIdx == null || dstIdx == null || srcIdx == dstIdx) continue;
-      final baseWeight = switch (edge.kind) {
-        PlanEdgeKind.dddRelation => 2.0,
-        PlanEdgeKind.c4Flow => 1.5,
-        PlanEdgeKind.dependency => 1.2,
-        PlanEdgeKind.realization => 1.0,
-      };
-      registerEdge(
-        srcIdx,
-        dstIdx,
-        baseWeight,
-        directed: !edge.isSymmetric,
-      );
-    }
-
-    if (activeFlow != null && activeFlow.steps.length >= 2) {
-      for (var i = 0; i < activeFlow.steps.length - 1; i++) {
-        final aIdx = childIndexByNodeId[activeFlow.steps[i].nodeId];
-        final bIdx = childIndexByNodeId[activeFlow.steps[i + 1].nodeId];
-        if (aIdx == null || bIdx == null || aIdx == bIdx) continue;
-        registerEdge(aIdx, bIdx, 3.0, directed: true);
-      }
-    }
-
-    final siblingEdges = edgeMap.values.toList();
-    if (siblingEdges.isEmpty) {
-      return _layoutCompactGrid(
+    final projection = _Projection.of(children, edges, activeFlow);
+    final plan = PlanLayoutPlan(
+      orientation: orientation,
+      colGap: colGapOverride,
+      rowGap: rowGapOverride,
+    );
+    return _buildResult(
+      children: children,
+      interior: _layoutInterior(
         children: children,
+        regulars: [for (var i = 0; i < children.length; i++) i],
+        projection: projection,
+        plan: plan,
         padLeft: padLeft,
         headerHeight: headerHeight,
-      );
-    }
-
-    // 3. Adjacence non orientée pondérée
-    final adj = <int, Map<int, double>>{
-      for (var i = 0; i < count; i++) i: <int, double>{},
-    };
-    for (final e in siblingEdges) {
-      adj[e.u]![e.v] = (adj[e.u]![e.v] ?? 0.0) + e.weight;
-      adj[e.v]![e.u] = (adj[e.v]![e.u] ?? 0.0) + e.weight;
-    }
-
-    // 4. Séparation nœuds connectés vs isolés
-    final connected = <int>[];
-    final isolated = <int>[];
-    for (var i = 0; i < count; i++) {
-      if (adj[i]!.isEmpty) {
-        isolated.add(i);
-      } else {
-        connected.add(i);
-      }
-    }
-
-    // 5. Attribution des couches sémantiques & topologiques aux nœuds connectés
-    final baseLayers = _assignLayers(
-      connected: connected,
-      children: children,
-      directedWeights: directedWeights,
-      inWeight: inWeight,
-      outWeight: outWeight,
-      maxNodesPerLayer: maxNodesPerLayer,
-    );
-
-    final layerOf = <int, int>{};
-    for (var l = 0; l < baseLayers.length; l++) {
-      for (final idx in baseLayers[l]) {
-        layerOf[idx] = l;
-      }
-    }
-
-    // 6. Optimisation des ordres intra-couches (Sugiyama + recherche locale)
-    final startA = _initialClusteredOrder(
-      baseLayers: baseLayers,
-      adj: adj,
-      inWeight: inWeight,
-      reverseBfs: false,
-    );
-    final startB = _initialClusteredOrder(
-      baseLayers: baseLayers,
-      adj: adj,
-      inWeight: inWeight,
-      reverseBfs: true,
-    );
-    final optA = _optimizeLayerOrders(
-      initialLayers: startA,
-      layerOf: layerOf,
-      adj: adj,
-      edges: siblingEdges,
-      startFromBottom: false,
-    );
-    final optB = _optimizeLayerOrders(
-      initialLayers: startB,
-      layerOf: layerOf,
-      adj: adj,
-      edges: siblingEdges,
-      startFromBottom: true,
-    );
-
-    final bestLayers =
-        _layerOrderCost(optA, layerOf, siblingEdges) <=
-            _layerOrderCost(optB, layerOf, siblingEdges)
-        ? optA
-        : optB;
-
-    // 7. Coordonnées Y des couches connectées
-    final layerTops = <double>[];
-    final layerHeights = <double>[];
-    var currentY = headerHeight;
-    for (var l = 0; l < bestLayers.length; l++) {
-      final h = bestLayers[l].fold<double>(
-        0.0,
-        (m, idx) => math.max(m, children[idx].size.height),
-      );
-      layerTops.add(currentY);
-      layerHeights.add(h);
-      currentY += h + _smartRowGap;
-    }
-
-    // 8. Alignement horizontal PAVA à largeurs variables + raffinement 2D
-    var centers = _assignVariableHorizontalCoordinates(
-      layers: bestLayers,
-      children: children,
-      adj: adj,
-      layerOf: layerOf,
-      layerTops: layerTops,
-      layerHeights: layerHeights,
-      padLeft: padLeft,
-    );
-
-    final refinedLayers = _cloneLayers(bestLayers);
-    var bestGeoScore = _geometricScore(
-      centers: centers,
-      edges: siblingEdges,
-      layerOf: layerOf,
-      children: children,
-    );
-    for (var pass = 0; pass < 3; pass++) {
-      var improved = false;
-      for (var l = 0; l < refinedLayers.length; l++) {
-        final layer = refinedLayers[l];
-        if (layer.length < 2) continue;
-        for (var j = 0; j < layer.length - 1; j++) {
-          final tmp = layer[j];
-          layer[j] = layer[j + 1];
-          layer[j + 1] = tmp;
-
-          final candidate = _assignVariableHorizontalCoordinates(
-            layers: refinedLayers,
-            children: children,
-            adj: adj,
-            layerOf: layerOf,
-            layerTops: layerTops,
-            layerHeights: layerHeights,
-            padLeft: padLeft,
-          );
-          final score = _geometricScore(
-            centers: candidate,
-            edges: siblingEdges,
-            layerOf: layerOf,
-            children: children,
-          );
-          if (score + 1e-6 < bestGeoScore) {
-            bestGeoScore = score;
-            centers = candidate;
-            improved = true;
-          } else {
-            layer[j + 1] = layer[j];
-            layer[j] = tmp;
-          }
-        }
-      }
-      if (!improved) break;
-    }
-
-    // 9. Mode Gauche → Droite : chaque couche raffinée devient une colonne verticale
-    if (orientation == PlanLayoutOrientation.leftToRight) {
-      final effectiveColGap = colGapOverride ?? _smartColGap;
-      final effectiveRowGap = rowGapOverride ?? _smartRowGap;
-      final colHeights = <double>[];
-      final colWidths = <double>[];
-      var maxColH = 0.0;
-      for (final layer in refinedLayers) {
-        var w = 0.0;
-        var h = 0.0;
-        for (var k = 0; k < layer.length; k++) {
-          final sz = children[layer[k]].size;
-          w = math.max(w, sz.width);
-          h += sz.height + (k > 0 ? effectiveColGap : 0.0);
-        }
-        colWidths.add(w);
-        colHeights.add(h);
-        maxColH = math.max(maxColH, h);
-      }
-      final offsets = List<Offset>.filled(count, Offset.zero);
-      final finalCenters = <int, Offset>{};
-      var x = padLeft;
-      var maxRight = padLeft;
-      var maxBottom = headerHeight;
-      for (var l = 0; l < refinedLayers.length; l++) {
-        final colW = colWidths[l];
-        var y = headerHeight + (maxColH - colHeights[l]) / 2.0;
-        for (final idx in refinedLayers[l]) {
-          final sz = children[idx].size;
-          final left = (x + (colW - sz.width) / 2.0).roundToDouble();
-          final top = y.roundToDouble();
-          offsets[idx] = Offset(left, top);
-          finalCenters[idx] = Offset(left + sz.width / 2, top + sz.height / 2);
-          maxRight = math.max(maxRight, left + sz.width);
-          maxBottom = math.max(maxBottom, top + sz.height);
-          y += sz.height + effectiveColGap;
-        }
-        x += colW + effectiveRowGap;
-      }
-      if (isolated.isNotEmpty) {
-        var isoY = maxBottom + (_smartRowGap * 0.7).roundToDouble();
-        var isoX = padLeft;
-        var rowH = 0.0;
-        final maxLineW = math.max(920.0, maxRight - padLeft);
-        for (final idx in isolated) {
-          final sz = children[idx].size;
-          if (isoX > padLeft && (isoX - padLeft) + sz.width > maxLineW) {
-            isoX = padLeft;
-            isoY += rowH + _isolatedGap;
-            rowH = 0.0;
-          }
-          offsets[idx] = Offset(isoX, isoY);
-          maxRight = math.max(maxRight, isoX + sz.width);
-          maxBottom = math.max(maxBottom, isoY + sz.height);
-          isoX += sz.width + _isolatedGap;
-          rowH = math.max(rowH, sz.height);
-        }
-      }
-      final metrics = _computeLayoutMetrics(
-        children: children,
-        centers: finalCenters,
-        edges: siblingEdges,
-      );
-      return PlanContainerLayoutResult(
-        childOffsets: offsets,
-        contentSize: Size(
-          math.max(0.0, maxRight - padLeft),
-          math.max(0.0, maxBottom - headerHeight),
-        ),
-        usedSmartLayout: true,
-        crossingCount: metrics.crossings,
-        boxOverlapCount: metrics.boxOverlaps,
-        crossingPairs: metrics.crossingPairs,
-        boxOverlapDetails: metrics.boxOverlapDetails,
-        totalEdgeLength: metrics.totalLength,
-      );
-    }
-
-    // 9b. Normalisation horizontale (minLeft == padLeft)
-    var minLeft = double.infinity;
-    var maxRight = 0.0;
-    for (final entry in centers.entries) {
-      final w = children[entry.key].size.width;
-      final left = entry.value.dx - w / 2;
-      if (left < minLeft) minLeft = left;
-    }
-    final shiftX = minLeft.isFinite ? (padLeft - minLeft) : 0.0;
-
-    final offsets = List<Offset>.filled(count, Offset.zero);
-    final finalCenters = <int, Offset>{};
-    var maxBottom = headerHeight;
-
-    for (var l = 0; l < refinedLayers.length; l++) {
-      final top = layerTops[l];
-      for (final idx in refinedLayers[l]) {
-        final size = children[idx].size;
-        final left = (centers[idx]!.dx + shiftX - size.width / 2).roundToDouble();
-        offsets[idx] = Offset(left, top);
-        finalCenters[idx] = Offset(left + size.width / 2, top + size.height / 2);
-        maxRight = math.max(maxRight, left + size.width);
-        maxBottom = math.max(maxBottom, top + size.height);
-      }
-    }
-
-    // 10. Placement compact des nœuds isolés en bas (aucune flèche ne les traverse)
-    if (isolated.isNotEmpty) {
-      final isoStartY = maxBottom + (_smartRowGap * 0.7).roundToDouble();
-      final isoCols = isolated.length <= 1
-          ? 1
-          : (isolated.length <= 4
-                ? 2
-                : math.min(maxNodesPerLayer, math.max(3, (isolated.length / 2).ceil())));
-      final isoRows = (isolated.length / isoCols).ceil();
-      final colWidths = List<double>.filled(isoCols, 0.0);
-      final rowHeights = List<double>.filled(isoRows, 0.0);
-      for (var k = 0; k < isolated.length; k++) {
-        final c = k % isoCols;
-        final r = k ~/ isoCols;
-        final sz = children[isolated[k]].size;
-        colWidths[c] = math.max(colWidths[c], sz.width);
-        rowHeights[r] = math.max(rowHeights[r], sz.height);
-      }
-      final colXs = List<double>.filled(isoCols, padLeft);
-      for (var c = 1; c < isoCols; c++) {
-        colXs[c] = colXs[c - 1] + colWidths[c - 1] + _isolatedGap;
-      }
-      final rowYs = List<double>.filled(isoRows, isoStartY);
-      for (var r = 1; r < isoRows; r++) {
-        rowYs[r] = rowYs[r - 1] + rowHeights[r - 1] + _isolatedGap;
-      }
-      for (var k = 0; k < isolated.length; k++) {
-        final idx = isolated[k];
-        final left = colXs[k % isoCols];
-        final top = rowYs[k ~/ isoCols];
-        offsets[idx] = Offset(left, top);
-        maxRight = math.max(maxRight, left + children[idx].size.width);
-        maxBottom = math.max(maxBottom, top + children[idx].size.height);
-      }
-    }
-
-    final metrics = _computeLayoutMetrics(
-      children: children,
-      centers: finalCenters,
-      edges: siblingEdges,
-    );
-
-    return PlanContainerLayoutResult(
-      childOffsets: offsets,
-      contentSize: Size(
-        math.max(0.0, maxRight - padLeft),
-        math.max(0.0, maxBottom - headerHeight),
+        previous: previousCenters,
+        maxNodesPerLayer: maxNodesPerLayer,
       ),
-      usedSmartLayout: true,
-      crossingCount: metrics.crossings,
-      boxOverlapCount: metrics.boxOverlaps,
-      crossingPairs: metrics.crossingPairs,
-      boxOverlapDetails: metrics.boxOverlapDetails,
-      totalEdgeLength: metrics.totalLength,
+      projection: projection,
+      plan: plan,
+      padLeft: padLeft,
+      headerHeight: headerHeight,
     );
   }
 
-  /// Met en page les [children] selon un [PlanLayoutPlan] structuré (couloirs
-  /// sémantiques IA, orientation, espacements, polissage local des croisements
-  /// et décalages manuels drag-and-drop). Garantit 0 chevauchement entre boîtes
-  /// avant décalages manuels et retourne le nombre exact de croisements 2D.
+  /// Met en page les [children] selon un [PlanLayoutPlan] structuré (algorithme,
+  /// couloirs sémantiques IA, Rails Hubs, orientation, espacements et décalages
+  /// manuels drag-and-drop). Garantit 0 chevauchement entre boîtes avant
+  /// décalages manuels.
+  ///
+  /// [previousCenters] (voir [PlanContainerLayoutResult.baseCentersByKey]) sert
+  /// de point de départ aux algorithmes ELK et Organique, pour que la vue bouge
+  /// peu quand le graphe change légèrement.
   static PlanContainerLayoutResult layoutWithPlan({
     required List<PlanLayoutChildSpec> children,
     required List<PlanEdge> edges,
@@ -626,248 +577,1521 @@ abstract final class ArchitecturePlanAutoLayout {
     double padLeft = 16.0,
     double headerHeight = 56.0,
     bool polishAdjacentSwaps = true,
+    Map<String, Offset>? previousCenters,
   }) {
-    final n = children.length;
-    if (n == 0) {
-      return const PlanContainerLayoutResult(
-        childOffsets: <Offset>[],
+    // Les déplacements à la souris ne changent pas la disposition de base : elle
+    // est mémorisée pour rester fluide pendant le glisser-déposer.
+    final basePlan = plan.withoutManualAdjustments();
+    final probe = _MemoEntry(
+      children: children,
+      edges: edges,
+      plan: basePlan,
+      activeFlow: activeFlow,
+      previous: previousCenters,
+      padLeft: padLeft,
+      headerHeight: headerHeight,
+      polish: polishAdjacentSwaps,
+      result: PlanContainerLayoutResult(
+        childOffsets: const <Offset>[],
         contentSize: Size.zero,
         usedSmartLayout: false,
-        crossingCount: 0,
-      );
-    }
-
-    // Si algorithme ELK+TALA par défaut sans couloir personnalisé ni rail hub : déléguer à layoutChildren
-    if (plan.algorithm == PlanLayoutAlgorithm.elkTala &&
-        plan.lanes.isEmpty &&
-        plan.allHubRailEntityKeys.isEmpty &&
-        !plan.autoDetectHubRail) {
-      final base = layoutChildren(
-        children: children,
-        edges: edges,
-        activeFlow: activeFlow,
-        padLeft: padLeft,
-        headerHeight: headerHeight,
-        orientation: plan.orientation,
-        colGapOverride: plan.colGap,
-        rowGapOverride: plan.rowGap,
-      );
-      return _applyManualOffsets(
-        base: base,
-        children: children,
-        edges: edges,
-        manualOffsets: plan.manualOffsets,
-        padLeft: padLeft,
-        headerHeight: headerHeight,
-      );
-    }
-
-    // 1. Projeter les arêtes entre frères pour le polissage, les dummy nodes et les hubs
-    final nodeToChild = <String, int>{};
-    for (var i = 0; i < n; i++) {
-      _indexSubtree(children[i].node, i, nodeToChild);
-    }
-    final edgeMap = <String, _SiblingEdge>{};
-    final degree = List<int>.filled(n, 0);
-    final inDegAll = List<int>.filled(n, 0);
-    final outDegAll = List<int>.filled(n, 0);
-    for (final e in edges) {
-      final u = nodeToChild[e.sourceNodeId];
-      final v = nodeToChild[e.targetNodeId];
-      if (u == null || v == null || u == v) continue;
-      final key = '$u->$v';
-      final existing = edgeMap[key];
-      if (existing == null) {
-        edgeMap[key] = _SiblingEdge(u: u, v: v, weight: 1.0, multiplicity: 1);
-        degree[u]++;
-        degree[v]++;
-        outDegAll[u]++;
-        inDegAll[v]++;
-      } else {
-        existing.weight += 1.0;
-        existing.multiplicity += 1;
+      ),
+    );
+    PlanContainerLayoutResult? base;
+    for (final entry in _memo) {
+      if (entry.matches(probe)) {
+        base = entry.result;
+        break;
       }
     }
-    final siblingEdges = edgeMap.values.toList();
+    final projection = _Projection.of(children, edges, activeFlow);
+    if (base == null) {
+      base = _computeBase(
+        children: children,
+        projection: projection,
+        plan: basePlan,
+        padLeft: padLeft,
+        headerHeight: headerHeight,
+        polish: polishAdjacentSwaps,
+        previous: previousCenters,
+      );
+      if (_memo.length >= _memoCapacity) _memo.removeAt(0);
+      _memo.add(
+        _MemoEntry(
+          children: List<PlanLayoutChildSpec>.of(children),
+          edges: edges,
+          plan: basePlan,
+          activeFlow: activeFlow,
+          previous: previousCenters,
+          padLeft: padLeft,
+          headerHeight: headerHeight,
+          polish: polishAdjacentSwaps,
+          result: base,
+        ),
+      );
+    }
+    return _applyManualOffsets(
+      base: base,
+      children: children,
+      projection: projection,
+      plan: plan,
+      padLeft: padLeft,
+      headerHeight: headerHeight,
+    );
+  }
 
-    // 1b. Identifier les Hubs promus en Rail Transverse et assigner leur bord (haut/bas/gauche/droite)
-    final allHubKeys = plan.allHubRailEntityKeys;
-    final hubRailSet = <int>{};
-    final hubSideByIdx = <int, PlanHubRailSide>{};
-    final usedHubSides = <PlanHubRailSide>{};
+  /// Vrai si les boîtes portent une colonne amont/aval (vue centrée sur un
+  /// pivot ou chemin A→B).
+  static bool hasSignedColumns(List<PlanLayoutChildSpec> children) =>
+      children.length >= 2 &&
+      children.any((c) => c.node.hopSignedColumn != null);
+
+  /// Dispose les [children] en colonnes Amont ← Pivot(s) → Aval, sans
+  /// optimisation : l'ordre des colonnes porte le sens de lecture.
+  static PlanContainerLayoutResult layoutSignedColumns({
+    required List<PlanLayoutChildSpec> children,
+    required List<PlanEdge> edges,
+    required PlanLayoutPlan plan,
+    double padLeft = 16.0,
+    double headerHeight = 56.0,
+  }) {
+    const colGap = 72.0;
+    const rowGap = 20.0;
+    final columns = <int, List<int>>{};
+    for (var i = 0; i < children.length; i++) {
+      columns
+          .putIfAbsent(children[i].node.hopSignedColumn ?? 0, () => <int>[])
+          .add(i);
+    }
+    double heightOf(List<int> column) =>
+        column.fold<double>(0.0, (h, i) => h + children[i].size.height) +
+        (column.length - 1) * rowGap;
+    final tallest = columns.values.map(heightOf).fold<double>(0.0, math.max);
+    final interior = _Interior(
+      offsets: List<Offset>.filled(children.length, Offset.zero),
+      centers: <int, Offset>{},
+      maxRight: padLeft,
+      maxBottom: headerHeight + tallest,
+    );
+    var x = padLeft;
+    for (final col in columns.keys.toList()..sort()) {
+      final column = columns[col]!;
+      final width = column.fold<double>(
+        0.0,
+        (w, i) => math.max(w, children[i].size.width),
+      );
+      var y = headerHeight + (tallest - heightOf(column)) / 2.0;
+      for (final i in column) {
+        final sz = children[i].size;
+        interior.offsets[i] = Offset(x + (width - sz.width) / 2.0, y);
+        interior.centers[i] = Offset(x + width / 2.0, y + sz.height / 2.0);
+        y += sz.height + rowGap;
+      }
+      interior.maxRight = x + width;
+      x += width + colGap;
+    }
+    return _buildResult(
+      children: children,
+      interior: interior,
+      projection: _Projection.of(children, edges, null),
+      plan: plan,
+      padLeft: padLeft,
+      headerHeight: headerHeight,
+    );
+  }
+
+  static PlanContainerLayoutResult _computeBase({
+    required List<PlanLayoutChildSpec> children,
+    required _Projection projection,
+    required PlanLayoutPlan plan,
+    required double padLeft,
+    required double headerHeight,
+    required bool polish,
+    required Map<String, Offset>? previous,
+  }) {
+    final sides = _resolveHubRails(children, projection, plan);
+    final regulars = <int>[
+      for (var i = 0; i < children.length; i++)
+        if (!sides.containsKey(i)) i,
+    ];
+    final interior =
+        plan.algorithm == PlanLayoutAlgorithm.elkTala && plan.lanes.isNotEmpty
+        ? _layoutLanesInterior(
+            children: children,
+            regulars: regulars,
+            links: _linksWithin(projection.links, regulars),
+            plan: plan,
+            padLeft: padLeft,
+            headerHeight: headerHeight,
+            polish: polish,
+          )
+        : _layoutInterior(
+            children: children,
+            regulars: regulars,
+            projection: projection,
+            plan: plan,
+            padLeft: padLeft,
+            headerHeight: headerHeight,
+            previous: previous,
+            hubSides: sides,
+          );
+    return _buildResult(
+      children: children,
+      interior: interior,
+      projection: projection,
+      plan: plan,
+      padLeft: padLeft,
+      headerHeight: headerHeight,
+      hubSides: sides,
+    );
+  }
+
+  static List<PlanLayoutLink> _linksWithin(
+    List<PlanLayoutLink> links,
+    List<int> members,
+  ) {
+    final set = members.toSet();
+    return [
+      for (final l in links)
+        if (set.contains(l.u) && set.contains(l.v)) l,
+    ];
+  }
+
+  /// Identifie les hubs promus en Rail Transverse et le bord de chacun.
+  static Map<int, PlanHubRailSide> _resolveHubRails(
+    List<PlanLayoutChildSpec> children,
+    _Projection projection,
+    PlanLayoutPlan plan,
+  ) {
+    final n = children.length;
+    final keys = plan.allHubRailEntityKeys;
+    final hubs = <int>{};
+    final sides = <int, PlanHubRailSide>{};
     for (var i = 0; i < n; i++) {
       final ck = children[i].node.canonicalEntityKey;
       final id = children[i].node.id;
-      if ((ck != null && allHubKeys.contains(ck)) || allHubKeys.contains(id)) {
-        hubRailSet.add(i);
+      if ((ck != null && keys.contains(ck)) || keys.contains(id)) {
+        hubs.add(i);
         final explicit =
             (ck != null ? plan.hubRailSides[ck] : null) ??
             plan.hubRailSides[id];
-        if (explicit != null) {
-          hubSideByIdx[i] = explicit;
-          usedHubSides.add(explicit);
-        }
+        if (explicit != null) sides[i] = explicit;
       }
     }
     if (plan.autoDetectHubRail && n >= 5) {
-      final candidates = <int>[
-        for (var i = 0; i < n; i++)
-          if (!hubRailSet.contains(i) && degree[i] >= 4) i,
-      ]..sort((a, b) => degree[b].compareTo(degree[a]));
+      final candidates =
+          <int>[
+            for (var i = 0; i < n; i++)
+              if (!hubs.contains(i) && projection.degree(i) >= 4) i,
+          ]..sort((a, b) {
+            final cmp = projection.degree(b).compareTo(projection.degree(a));
+            return cmp != 0 ? cmp : a.compareTo(b);
+          });
       for (final idx in candidates.take(2)) {
-        if (hubRailSet.length < math.max(1, n - 2)) {
-          hubRailSet.add(idx);
-        }
+        if (hubs.length < math.max(1, n - 2)) hubs.add(idx);
       }
     }
-    final hubRailIndices = hubRailSet.toList()..sort();
-    for (final idx in hubRailIndices) {
-      if (hubSideByIdx.containsKey(idx)) continue;
-      final inc = inDegAll[idx];
-      final out = outDegAll[idx];
+    final used = sides.values.toSet();
+    for (final idx in hubs.toList()..sort()) {
+      if (sides.containsKey(idx)) continue;
+      final inc = projection.inDegree[idx];
+      final out = projection.outDegree[idx];
       final PlanHubRailSide chosen;
-      if (out >= 3 &&
-          out >= inc * 2 &&
-          !usedHubSides.contains(PlanHubRailSide.left)) {
+      if (out >= 3 && out >= inc * 2 && !used.contains(PlanHubRailSide.left)) {
         chosen = PlanHubRailSide.left;
       } else if (inc >= 3 &&
           inc >= out * 2 &&
-          !usedHubSides.contains(PlanHubRailSide.right)) {
+          !used.contains(PlanHubRailSide.right)) {
         chosen = PlanHubRailSide.right;
-      } else if (!usedHubSides.contains(PlanHubRailSide.bottom)) {
+      } else if (!used.contains(PlanHubRailSide.bottom)) {
         chosen = PlanHubRailSide.bottom;
-      } else if (!usedHubSides.contains(PlanHubRailSide.top)) {
+      } else if (!used.contains(PlanHubRailSide.top)) {
         chosen = PlanHubRailSide.top;
       } else {
         chosen = PlanHubRailSide.bottom;
       }
-      hubSideByIdx[idx] = chosen;
-      usedHubSides.add(chosen);
+      sides[idx] = chosen;
+      used.add(chosen);
     }
-    final topRails = <int>[
-      for (final idx in hubRailIndices)
-        if (hubSideByIdx[idx] == PlanHubRailSide.top) idx,
-    ];
-    final bottomRails = <int>[
-      for (final idx in hubRailIndices)
-        if (hubSideByIdx[idx] == PlanHubRailSide.bottom) idx,
-    ];
-    final leftRails = <int>[
-      for (final idx in hubRailIndices)
-        if (hubSideByIdx[idx] == PlanHubRailSide.left) idx,
-    ];
-    final rightRails = <int>[
-      for (final idx in hubRailIndices)
-        if (hubSideByIdx[idx] == PlanHubRailSide.right) idx,
-    ];
+    return sides;
+  }
 
-    // Arêtes entre nœuds réguliers (hors Rails Hubs)
-    final regularEdges = <_SiblingEdge>[
-      for (final e in siblingEdges)
-        if (!hubRailSet.contains(e.u) && !hubRailSet.contains(e.v)) e,
-    ];
-
-    // Dispatch vers les algorithmes alternatifs (Radial, Force-Directed, Bento 16:9, Planaire 90°)
-    if (plan.algorithm != PlanLayoutAlgorithm.elkTala) {
-      final regulars = <int>[
-        for (var i = 0; i < n; i++)
-          if (!hubRailSet.contains(i)) i,
-      ];
-      final interior = switch (plan.algorithm) {
-        PlanLayoutAlgorithm.radial => _layoutRadialInterior(
-          children: children,
-          regulars: regulars,
-          regularEdges: regularEdges,
-          degree: degree,
-          plan: plan,
-          padLeft: padLeft,
-          headerHeight: headerHeight,
-        ),
-        PlanLayoutAlgorithm.forceOrganic => _layoutForceOrganicInterior(
-          children: children,
-          regulars: regulars,
-          regularEdges: regularEdges,
-          degree: degree,
-          plan: plan,
-          padLeft: padLeft,
-          headerHeight: headerHeight,
-        ),
-        PlanLayoutAlgorithm.bentoPos => _layoutBentoPosInterior(
-          children: children,
-          regulars: regulars,
-          regularEdges: regularEdges,
-          inDegAll: inDegAll,
-          outDegAll: outDegAll,
-          plan: plan,
-          padLeft: padLeft,
-          headerHeight: headerHeight,
-        ),
-        PlanLayoutAlgorithm.orthogonalPlanar => _layoutOrthogonalPlanarInterior(
-          children: children,
-          regulars: regulars,
-          regularEdges: regularEdges,
-          degree: degree,
-          plan: plan,
-          padLeft: padLeft,
-          headerHeight: headerHeight,
-        ),
-        PlanLayoutAlgorithm.elkTala => throw StateError('Unreachable'),
-      };
-
-      final framed = _frameInteriorWithHubRails(
-        n: n,
-        offsets: interior.offsets,
-        centers: interior.centers,
-        backdrops: interior.backdrops,
-        dummyWaypoints: <String, List<Offset>>{},
-        maxRight: interior.maxRight,
-        maxBottom: interior.maxBottom,
+  /// Place les [regulars] avec l'algorithme de [plan], les boîtes sans lien
+  /// étant rangées à part en bande compacte.
+  static _Interior _layoutInterior({
+    required List<PlanLayoutChildSpec> children,
+    required List<int> regulars,
+    required _Projection projection,
+    required PlanLayoutPlan plan,
+    required double padLeft,
+    required double headerHeight,
+    required Map<String, Offset>? previous,
+    Map<int, PlanHubRailSide> hubSides = const <int, PlanHubRailSide>{},
+    int maxNodesPerLayer = 5,
+  }) {
+    final links = _linksWithin(projection.links, regulars);
+    if (plan.algorithm == PlanLayoutAlgorithm.bentoPos && regulars.isNotEmpty) {
+      return _layoutBentoPosInterior(
+        children: children,
+        regulars: regulars,
+        regularEdges: links,
+        inDegAll: projection.inDegree,
+        outDegAll: projection.outDegree,
+        plan: plan,
         padLeft: padLeft,
         headerHeight: headerHeight,
-        hubRailIndices: hubRailIndices,
-        hubRailSet: hubRailSet,
-        topRails: topRails,
-        bottomRails: bottomRails,
-        leftRails: leftRails,
-        rightRails: rightRails,
       );
-      final metrics = _computeLayoutMetrics(
+    }
+    if (links.isEmpty) {
+      return _layoutCompactGrid(
         children: children,
-        centers: framed.centers,
-        edges: regularEdges,
+        members: regulars,
+        padLeft: padLeft,
+        headerHeight: headerHeight,
       );
-      final baseAlt = PlanContainerLayoutResult(
-        childOffsets: framed.offsets,
-        contentSize: Size(
-          math.max(0.0, framed.maxRight - padLeft),
-          math.max(0.0, framed.maxBottom - headerHeight),
-        ),
-        usedSmartLayout: true,
+    }
+    final linkedSet = <int>{
+      for (final l in links) ...[l.u, l.v],
+    };
+    final linked = <int>[
+      for (final i in regulars)
+        if (linkedSet.contains(i)) i,
+    ];
+    final interior = switch (plan.algorithm) {
+      PlanLayoutAlgorithm.radial => _layoutRadialInterior(
+        children: children,
+        regulars: linked,
+        regularEdges: links,
+        projection: projection,
+        plan: plan,
+        padLeft: padLeft,
+        headerHeight: headerHeight,
+      ),
+      PlanLayoutAlgorithm.forceOrganic => _layoutForceOrganicInterior(
+        children: children,
+        regulars: linked,
+        links: links,
+        plan: plan,
+        padLeft: padLeft,
+        headerHeight: headerHeight,
+        previous: previous,
+      ),
+      PlanLayoutAlgorithm.orthogonalPlanar => _layoutOrthogonalPlanarInterior(
+        children: children,
+        regulars: linked,
+        regularEdges: links,
+        projection: projection,
+        plan: plan,
+        padLeft: padLeft,
+        headerHeight: headerHeight,
+      ),
+      PlanLayoutAlgorithm.elkTala ||
+      PlanLayoutAlgorithm.bentoPos => _layoutLayeredInterior(
+        children: children,
+        members: linked,
+        links: links,
+        projection: projection,
+        hubSides: hubSides,
+        plan: plan,
+        padLeft: padLeft,
+        headerHeight: headerHeight,
+        previous: previous,
+        maxNodesPerLayer: maxNodesPerLayer,
+      ),
+    };
+    _appendIsolatedBand(
+      interior: interior,
+      isolated: [
+        for (final i in regulars)
+          if (!linkedSet.contains(i)) i,
+      ],
+      children: children,
+      padLeft: padLeft,
+    );
+    return interior;
+  }
+
+  /// Range les boîtes sans lien sous le graphe, où aucune flèche ne passe.
+  static void _appendIsolatedBand({
+    required _Interior interior,
+    required List<int> isolated,
+    required List<PlanLayoutChildSpec> children,
+    required double padLeft,
+  }) {
+    if (isolated.isEmpty) return;
+    var area = 0.0;
+    for (final idx in isolated) {
+      final sz = children[idx].size;
+      area += (sz.width + _isolatedGap) * (sz.height + _isolatedGap);
+    }
+    final lineWidth = math.max(
+      interior.maxRight - padLeft,
+      math.sqrt(area * 16.0 / 9.0),
+    );
+    var x = padLeft;
+    var y = interior.maxBottom + (_smartRowGap * 0.7).roundToDouble();
+    var rowH = 0.0;
+    for (final idx in isolated) {
+      final sz = children[idx].size;
+      if (x > padLeft && x - padLeft + sz.width > lineWidth) {
+        x = padLeft;
+        y += rowH + _isolatedGap;
+        rowH = 0.0;
+      }
+      interior.offsets[idx] = Offset(x, y);
+      interior.centers[idx] = Offset(x + sz.width / 2, y + sz.height / 2);
+      interior.maxRight = math.max(interior.maxRight, x + sz.width);
+      interior.maxBottom = math.max(interior.maxBottom, y + sz.height);
+      x += sz.width + _isolatedGap;
+      rowH = math.max(rowH, sz.height);
+    }
+  }
+
+  /// Cale des centres libres à `(padLeft, headerHeight)`.
+  static _Interior _interiorFromCenters({
+    required Map<int, Offset> raw,
+    required List<PlanLayoutChildSpec> children,
+    required double padLeft,
+    required double headerHeight,
+  }) {
+    var minLeft = double.infinity;
+    var minTop = double.infinity;
+    raw.forEach((idx, c) {
+      minLeft = math.min(minLeft, c.dx - children[idx].size.width * 0.5);
+      minTop = math.min(minTop, c.dy - children[idx].size.height * 0.5);
+    });
+    final result = _Interior(
+      offsets: List<Offset>.filled(children.length, Offset.zero),
+      centers: <int, Offset>{},
+      maxRight: padLeft,
+      maxBottom: headerHeight,
+    );
+    raw.forEach((idx, c) {
+      final sz = children[idx].size;
+      final topLeft = Offset(
+        (c.dx - sz.width * 0.5 - minLeft + padLeft).roundToDouble(),
+        (c.dy - sz.height * 0.5 - minTop + headerHeight).roundToDouble(),
+      );
+      result.offsets[idx] = topLeft;
+      result.centers[idx] = topLeft + Offset(sz.width * 0.5, sz.height * 0.5);
+      result.maxRight = math.max(result.maxRight, topLeft.dx + sz.width);
+      result.maxBottom = math.max(result.maxBottom, topLeft.dy + sz.height);
+    });
+    return result;
+  }
+
+  static PlanContainerLayoutResult _buildResult({
+    required List<PlanLayoutChildSpec> children,
+    required _Interior interior,
+    required _Projection projection,
+    required PlanLayoutPlan plan,
+    required double padLeft,
+    required double headerHeight,
+    Map<int, PlanHubRailSide> hubSides = const <int, PlanHubRailSide>{},
+  }) {
+    final overrides = _frameWithHubRails(
+      interior: interior,
+      hubSides: hubSides,
+      padLeft: padLeft,
+      headerHeight: headerHeight,
+    );
+    final sidesById = <String, PlanHubRailSide>{
+      for (final e in hubSides.entries) children[e.key].node.id: e.value,
+    };
+    return PlanContainerLayoutResult(
+      childOffsets: interior.offsets,
+      contentSize: Size(
+        math.max(0.0, interior.maxRight - padLeft),
+        math.max(0.0, interior.maxBottom - headerHeight),
+      ),
+      usedSmartLayout:
+          projection.links.isNotEmpty ||
+          hubSides.isNotEmpty ||
+          plan.lanes.isNotEmpty ||
+          plan.algorithm != PlanLayoutAlgorithm.elkTala,
+      measure: () => _measureDrawn(
+        children: children,
+        offsets: interior.offsets,
+        overrides: overrides,
+        projection: projection,
+        plan: plan,
+        hubSidesById: sidesById,
+        waypoints: interior.waypoints,
+      ),
+      laneBackdrops: interior.backdrops,
+      hubRailNodeIds: sidesById.keys.toSet(),
+      hubRailSidesByNodeId: sidesById,
+      childSizeOverrides: overrides,
+      dummyWaypointsByPair: interior.waypoints,
+      baseCentersByKey: <String, Offset>{
+        for (final e in interior.centers.entries)
+          children[e.key].stableKey: e.value,
+      },
+    );
+  }
+
+  static PlanLayoutMetrics _measureDrawn({
+    required List<PlanLayoutChildSpec> children,
+    required List<Offset> offsets,
+    required Map<int, Size> overrides,
+    required _Projection projection,
+    required PlanLayoutPlan plan,
+    required Map<String, PlanHubRailSide> hubSidesById,
+    required Map<String, List<Offset>> waypoints,
+  }) {
+    if (projection.drawnLinks.isEmpty) return PlanLayoutMetrics.zero;
+    final rects = <Rect>[
+      for (var i = 0; i < children.length; i++)
+        offsets[i] & (overrides[i] ?? children[i].size),
+    ];
+    return PlanEdgeGeometry.measure(
+      titles: [for (final c in children) c.node.title],
+      rects: rects,
+      links: projection.drawnLinks,
+      polylines: PlanEdgeGeometry.polylinesFor(
+        ids: [for (final c in children) c.node.id],
+        rects: rects,
+        links: projection.drawnLinks,
+        plan: plan,
+        hubSidesById: hubSidesById,
+        waypointsByPair: waypoints,
+      ),
+    );
+  }
+
+  static void _addWaypoints(
+    Map<String, List<Offset>> into,
+    PlanNode from,
+    PlanNode to,
+    List<Offset> points,
+  ) {
+    into['${from.id}->${to.id}'] = points;
+    into['${to.id}->${from.id}'] = points.reversed.toList();
+  }
+
+  /// Évalue les 5 [PlanLayoutAlgorithm] sur [children] et [edges], triés du
+  /// meilleur au moins bon score composite.
+  ///
+  /// Les décalages manuels de [basePlan] sont ignorés : ils ne valent que pour
+  /// l'algorithme sur lequel ils ont été faits. Sauf rails choisis à la main,
+  /// ELK est essayé avec et sans Rails Hubs automatiques, et la meilleure
+  /// variante est retenue. [curveStyleFor] précise le style de liens qui
+  /// accompagnera chaque algorithme (par défaut celui de [basePlan]).
+  /// [measureScene] mesure la scène entière, liens entre boîtes imbriquées
+  /// compris ; sans lui, seuls les liens entre [children] comptent.
+  static List<PlanAlgorithmBenchmark> benchmarkAlgorithms({
+    required List<PlanLayoutChildSpec> children,
+    required List<PlanEdge> edges,
+    PlanLayoutPlan? basePlan,
+    bool hasPivotScope = false,
+    PlanEdgeCurveStyle Function(PlanLayoutAlgorithm algorithm)? curveStyleFor,
+    PlanLayoutMetrics Function(PlanLayoutPlan plan)? measureScene,
+  }) {
+    final seed =
+        (basePlan ??
+                PlanLayoutPlan(orientation: PlanLayoutOrientation.leftToRight))
+            .withoutManualAdjustments();
+    final density = children.length > 1 ? edges.length / children.length : 0.0;
+
+    PlanAlgorithmBenchmark run(PlanLayoutAlgorithm algo, bool autoRails) {
+      final plan = seed.copyWith(
+        algorithm: algo,
+        autoDetectHubRail: autoRails,
+        edgeCurveStyle: curveStyleFor?.call(algo),
+      );
+      final laid = layoutWithPlan(children: children, edges: edges, plan: plan);
+      final metrics = measureScene?.call(plan) ?? laid.metrics;
+      return PlanAlgorithmBenchmark(
+        algorithm: algo,
         crossingCount: metrics.crossings,
         boxOverlapCount: metrics.boxOverlaps,
-        laneBackdrops: framed.backdrops,
-        crossingPairs: metrics.crossingPairs,
-        boxOverlapDetails: metrics.boxOverlapDetails,
-        hubRailNodeIds: <String>{
-          for (final idx in hubRailIndices) children[idx].node.id,
-        },
-        hubRailSidesByNodeId: <String, PlanHubRailSide>{
-          for (final idx in hubRailIndices)
-            children[idx].node.id: hubSideByIdx[idx] ?? PlanHubRailSide.bottom,
-        },
-        childSizeOverrides: framed.sizeOverrides,
         totalEdgeLength: metrics.totalLength,
-      );
-      return _applyManualOffsets(
-        base: baseAlt,
-        children: children,
-        edges: edges,
-        manualOffsets: plan.manualOffsets,
-        padLeft: padLeft,
-        headerHeight: headerHeight,
+        contentSize: laid.contentSize,
+        autoDetectHubRail: autoRails,
+        cardArea: children.fold(
+          0.0,
+          (a, c) => a + c.size.width * c.size.height,
+        ),
+        topologyBonus: switch (algo) {
+          // Autour d'un pivot, des anneaux aérés valent deux croisements
+          PlanLayoutAlgorithm.radial =>
+            hasPivotScope ? -2 * PlanLayoutMetrics.crossingCost : 0.0,
+          PlanLayoutAlgorithm.bentoPos => density < 0.75 ? -2500.0 : 0.0,
+          PlanLayoutAlgorithm.forceOrganic => density >= 2.2 ? -1800.0 : 0.0,
+          PlanLayoutAlgorithm.orthogonalPlanar =>
+            (density >= 1.3 && density < 2.4) ? -1200.0 : 0.0,
+          PlanLayoutAlgorithm.elkTala =>
+            (!hasPivotScope && density >= 0.6 && density < 2.2) ? -1500.0 : 0.0,
+        },
       );
     }
 
+    final results = <PlanAlgorithmBenchmark>[];
+    for (final algo in PlanLayoutAlgorithm.values) {
+      var best = run(algo, seed.autoDetectHubRail);
+      if (algo == PlanLayoutAlgorithm.elkTala &&
+          seed.allHubRailEntityKeys.isEmpty) {
+        final other = run(algo, !seed.autoDetectHubRail);
+        if (other.compositeScore < best.compositeScore) best = other;
+      }
+      results.add(best);
+    }
+    results.sort((a, b) => a.compositeScore.compareTo(b.compositeScore));
+    return results;
+  }
+
+  /// Encadre [interior] par les Rails Hubs sur les 4 bords et retourne leurs
+  /// dimensions.
+  static Map<int, Size> _frameWithHubRails({
+    required _Interior interior,
+    required Map<int, PlanHubRailSide> hubSides,
+    required double padLeft,
+    required double headerHeight,
+  }) {
+    if (hubSides.isEmpty) return const <int, Size>{};
+    const hRailHeight = 58.0;
+    const vRailWidth = 68.0;
+    const railGap = 16.0;
+    const railMargin = 50.0;
+
+    final ordered = hubSides.keys.toList()..sort();
+    List<int> on(PlanHubRailSide side) => [
+      for (final idx in ordered)
+        if (hubSides[idx] == side) idx,
+    ];
+    double thickness(int count, double each) =>
+        count == 0 ? 0.0 : count * each + (count - 1) * railGap + railMargin;
+
+    final delta = Offset(
+      thickness(on(PlanHubRailSide.left).length, vRailWidth),
+      thickness(on(PlanHubRailSide.top).length, hRailHeight),
+    );
+    final main =
+        (Offset(padLeft, headerHeight) + delta) &
+        Size(
+          math.max(520.0, interior.maxRight - padLeft),
+          math.max(220.0, interior.maxBottom - headerHeight),
+        );
+
+    if (delta != Offset.zero) {
+      for (final idx in interior.centers.keys.toList()) {
+        interior.offsets[idx] += delta;
+        interior.centers[idx] = interior.centers[idx]! + delta;
+      }
+      for (var b = 0; b < interior.backdrops.length; b++) {
+        interior.backdrops[b] = PlanLaneBackdrop(
+          title: interior.backdrops[b].title,
+          rect: interior.backdrops[b].rect.shift(delta),
+        );
+      }
+      interior.waypoints.updateAll(
+        (_, pts) => [for (final p in pts) p + delta],
+      );
+    }
+    interior.maxRight = main.right;
+    interior.maxBottom = main.bottom;
+
+    final overrides = <int, Size>{};
+    void place(int idx, Rect rect) {
+      overrides[idx] = rect.size;
+      interior.offsets[idx] = rect.topLeft;
+      interior.centers[idx] = rect.center;
+      interior.maxRight = math.max(interior.maxRight, rect.right);
+      interior.maxBottom = math.max(interior.maxBottom, rect.bottom);
+    }
+
+    for (final (k, idx) in on(PlanHubRailSide.top).indexed) {
+      final y = headerHeight + k * (hRailHeight + railGap);
+      place(idx, Rect.fromLTWH(main.left, y, main.width, hRailHeight));
+    }
+    for (final (k, idx) in on(PlanHubRailSide.bottom).indexed) {
+      final y = main.bottom + railMargin + k * (hRailHeight + railGap);
+      place(idx, Rect.fromLTWH(main.left, y, main.width, hRailHeight));
+    }
+    for (final (k, idx) in on(PlanHubRailSide.left).indexed) {
+      final x = padLeft + k * (vRailWidth + railGap);
+      place(idx, Rect.fromLTWH(x, main.top, vRailWidth, main.height));
+    }
+    for (final (k, idx) in on(PlanHubRailSide.right).indexed) {
+      final x = main.right + railMargin + k * (vRailWidth + railGap);
+      place(idx, Rect.fromLTWH(x, main.top, vRailWidth, main.height));
+    }
+    return overrides;
+  }
+
+  /// Écarte les boîtes qui se chevauchent. Si la relaxation ne converge pas,
+  /// chaque boîte encore en conflit descend jusqu'à un emplacement libre.
+  static void _separate({
+    required Map<int, Offset> centers,
+    required List<PlanLayoutChildSpec> children,
+    required double gap,
+  }) {
+    final ids = centers.keys.toList()..sort();
+    for (var iter = 0; iter < 120; iter++) {
+      var moved = false;
+      for (var a = 0; a < ids.length; a++) {
+        final ia = ids[a];
+        final szA = children[ia].size;
+        for (var b = a + 1; b < ids.length; b++) {
+          final ib = ids[b];
+          final szB = children[ib].size;
+          final reqX = (szA.width + szB.width) * 0.5 + gap;
+          final reqY = (szA.height + szB.height) * 0.5 + gap;
+          final d = centers[ib]! - centers[ia]!;
+          if (d.dx.abs() >= reqX || d.dy.abs() >= reqY) continue;
+          final penX = reqX - d.dx.abs();
+          final penY = reqY - d.dy.abs();
+          final push = penX / reqX <= penY / reqY
+              ? Offset((penX * 0.5 + 0.5) * (d.dx >= 0 ? 1.0 : -1.0), 0.0)
+              : Offset(0.0, (penY * 0.5 + 0.5) * (d.dy >= 0 ? 1.0 : -1.0));
+          centers[ia] = centers[ia]! - push;
+          centers[ib] = centers[ib]! + push;
+          moved = true;
+        }
+      }
+      if (!moved) return;
+    }
+
+    ids.sort((a, b) {
+      final cmp = centers[a]!.dy.compareTo(centers[b]!.dy);
+      return cmp != 0 ? cmp : a.compareTo(b);
+    });
+    for (var k = 1; k < ids.length; k++) {
+      final own = children[ids[k]].size;
+      var settled = false;
+      while (!settled) {
+        settled = true;
+        for (var p = 0; p < k; p++) {
+          final other = children[ids[p]].size;
+          final c = centers[ids[k]]!;
+          final o = centers[ids[p]]!;
+          final reqY = (own.height + other.height) * 0.5 + gap;
+          if ((c.dx - o.dx).abs() < (own.width + other.width) * 0.5 + gap &&
+              (c.dy - o.dy).abs() < reqY - 1e-6) {
+            centers[ids[k]] = Offset(c.dx, o.dy + reqY);
+            settled = false;
+          }
+        }
+      }
+    }
+  }
+
+  /// Algorithme 1 : **couches orientées** (Sugiyama) dans les deux sens. Un
+  /// lien sautant des couches y réserve un passage, retourné en `waypoints`.
+  ///
+  /// Le calcul se fait toujours de haut en bas ; Gauche → Droite transpose les
+  /// tailles en entrée et les positions en sortie.
+  static _Interior _layoutLayeredInterior({
+    required List<PlanLayoutChildSpec> children,
+    required List<int> members,
+    required List<PlanLayoutLink> links,
+    required _Projection projection,
+    required Map<int, PlanHubRailSide> hubSides,
+    required PlanLayoutPlan plan,
+    required double padLeft,
+    required double headerHeight,
+    required Map<String, Offset>? previous,
+    required int maxNodesPerLayer,
+  }) {
+    final directed = projection.directed;
+    final n = children.length;
+    final flip = plan.orientation == PlanLayoutOrientation.leftToRight;
+
+    final memberSet = members.toSet();
+    final inWeight = List<double>.filled(n, 0.0);
+    final outWeight = List<double>.filled(n, 0.0);
+    for (final u in members) {
+      directed[u]!.forEach((v, w) {
+        if (!memberSet.contains(v)) return;
+        outWeight[u] += w;
+        inWeight[v] += w;
+      });
+    }
+    final assigned = _assignLayers(
+      connected: members,
+      children: children,
+      directedWeights: directed,
+      inWeight: inWeight,
+      outWeight: outWeight,
+      maxNodesPerLayer: maxNodesPerLayer,
+    );
+    final cardSizes = <Size>[
+      for (final c in children) flip ? c.size.flipped : c.size,
+    ];
+    final graph = _LayeredGraph(assigned, links, cardSizes, inWeight);
+    // Le meilleur ordre théorique n'est pas toujours le plus lisible une fois
+    // les courbes tracées : les finalistes sont départagés sur leur dessin.
+    _Interior? best;
+    var bestScore = double.infinity;
+    final finalists = _placeLayeredGraph(
+      graph: graph,
+      children: children,
+      previous: previous,
+      vertical: flip,
+      colGap: plan.colGap ?? _smartColGap,
+      rowGap: plan.rowGap ?? _smartRowGap,
+    );
+    for (final placed in finalists) {
+      final interior = _layeredInterior(
+        graph: graph,
+        placed: placed,
+        members: members,
+        children: children,
+        flip: flip,
+        padLeft: padLeft,
+        headerHeight: headerHeight,
+      );
+      if (finalists.length == 1) return interior;
+      final score =
+          _drawnCost(
+            interior: interior,
+            children: children,
+            projection: projection,
+            plan: plan,
+            hubSides: hubSides,
+          ) -
+          (placed.isWarm ? PlanLayoutMetrics.crossingCost : 0.0);
+      if (score + 1.0 < bestScore) {
+        best = interior;
+        bestScore = score;
+      }
+    }
+    return best!;
+  }
+
+  /// Coût d'un placement partiel, mesuré sur les tracés dessinés une fois les
+  /// Rails Hubs ajoutés autour. [interior] n'est pas modifié.
+  static double _drawnCost({
+    required _Interior interior,
+    required List<PlanLayoutChildSpec> children,
+    required _Projection projection,
+    required PlanLayoutPlan plan,
+    required Map<int, PlanHubRailSide> hubSides,
+  }) {
+    final framed = _Interior(
+      offsets: List<Offset>.of(interior.offsets),
+      centers: Map<int, Offset>.of(interior.centers),
+      waypoints: Map<String, List<Offset>>.of(interior.waypoints),
+      maxRight: interior.maxRight,
+      maxBottom: interior.maxBottom,
+    );
+    final overrides = _frameWithHubRails(
+      interior: framed,
+      hubSides: hubSides,
+      padLeft: 0.0,
+      headerHeight: 0.0,
+    );
+    final placed = framed.centers.keys.toList();
+    final local = <int, int>{for (final (k, i) in placed.indexed) i: k};
+    final rects = [
+      for (final i in placed)
+        framed.offsets[i] & (overrides[i] ?? children[i].size),
+    ];
+    final links = [
+      for (final l in projection.drawnLinks)
+        if (local.containsKey(l.u) && local.containsKey(l.v))
+          PlanLayoutLink(u: local[l.u]!, v: local[l.v]!),
+    ];
+    return PlanEdgeGeometry.measure(
+      titles: [for (final i in placed) children[i].node.title],
+      rects: rects,
+      links: links,
+      polylines: PlanEdgeGeometry.polylinesFor(
+        ids: [for (final i in placed) children[i].node.id],
+        rects: rects,
+        links: links,
+        plan: plan,
+        hubSidesById: {
+          for (final e in hubSides.entries) children[e.key].node.id: e.value,
+        },
+        waypointsByPair: framed.waypoints,
+      ),
+    ).cost;
+  }
+
+  /// Tend chaque lien long comme un fil : dans chaque couche, ses abscisses
+  /// d'entrée et de sortie glissent vers la droite qui joint les points voisins,
+  /// sans quitter le passage libre entre les cartes ni doubler un autre lien.
+  /// Sans cela, le lien oscille d'une couche à l'autre.
+  static Map<int, (double, double)> _straightPassages(
+    _LayeredGraph graph,
+    _PlacedLayers placed,
+  ) {
+    const cardGap = 18.0;
+    const linkGap = 12.0;
+    final centers = placed.centers;
+    final isDummy = <int>{for (final (_, chain) in graph.chains) ...chain};
+    final x = <int, List<double>>{
+      for (final d in isDummy) d: [centers[d]!.dx, centers[d]!.dx],
+    };
+    final before = <int, int>{};
+    final after = <int, int>{};
+    for (final layer in graph.layers) {
+      final row = [
+        for (final i in layer)
+          if (centers.containsKey(i)) i,
+      ]..sort((a, b) => centers[a]!.dx.compareTo(centers[b]!.dx));
+      for (var k = 1; k < row.length; k++) {
+        before[row[k]] = row[k - 1];
+        after[row[k - 1]] = row[k];
+      }
+    }
+    // Position limite imposée par le voisin de gauche (-1) ou de droite (+1)
+    double limit(int? neighbor, int side, int sign) {
+      if (neighbor == null) return sign * double.infinity;
+      final own = x[neighbor];
+      if (own != null) return own[side] - sign * linkGap;
+      return centers[neighbor]!.dx -
+          sign * (graph.sizes[neighbor].width * 0.5 + cardGap);
+    }
+
+    for (var pass = 0; pass < 80; pass++) {
+      var moved = 0.0;
+      for (final (link, chain) in graph.chains) {
+        final down = graph.layerOf[link.v]! > graph.layerOf[link.u]!;
+        final first = down ? 0 : 1;
+        // Points du lien dans l'ordre de parcours : (passage, côté)
+        final stops = [
+          for (final d in chain) ...[(d, first), (d, 1 - first)],
+        ];
+        Offset at(int k, double near) {
+          if (k < 0 || k >= stops.length) {
+            final box = k < 0 ? link.u : link.v;
+            final c = centers[box]!;
+            final size = graph.sizes[box];
+            final towardsBottom = (k < 0) == down;
+            // Le lien peut partir d'un peu n'importe où sur le bord
+            return Offset(
+              near.clamp(c.dx - size.width * 0.3, c.dx + size.width * 0.3),
+              c.dy + size.height * (towardsBottom ? 0.5 : -0.5),
+            );
+          }
+          final (d, side) = stops[k];
+          final l = graph.layerOf[d]!;
+          return Offset(
+            x[d]![side],
+            placed.tops[l] + (side == 0 ? 0.0 : placed.heights[l]),
+          );
+        }
+
+        for (var k = 0; k < stops.length; k++) {
+          final (d, side) = stops[k];
+          final here = at(k, 0.0);
+          final a = at(k - 1, here.dx);
+          final b = at(k + 1, here.dx);
+          final span = b.dy - a.dy;
+          final t = span.abs() < 0.1 ? 0.5 : (here.dy - a.dy) / span;
+          final target = a.dx + (b.dx - a.dx) * t;
+          final low = limit(before[d], side, -1);
+          final high = limit(after[d], side, 1);
+          // Passage trop étroit pour les marges : on n'y touche pas
+          if (low > high) continue;
+          final next = target.clamp(low, high).toDouble();
+          moved = math.max(moved, (next - here.dx).abs());
+          x[d]![side] = next;
+        }
+      }
+      if (moved < 0.5) break;
+    }
+    return {for (final e in x.entries) e.key: (e.value[0], e.value[1])};
+  }
+
+  /// Convertit un graphe en couches placé en positions du conteneur.
+  static _Interior _layeredInterior({
+    required _LayeredGraph graph,
+    required _PlacedLayers placed,
+    required List<int> members,
+    required List<PlanLayoutChildSpec> children,
+    required bool flip,
+    required double padLeft,
+    required double headerHeight,
+  }) {
+    final (:centers, tops: layerTops, heights: layerHeights, isWarm: _) =
+        placed;
+    final layerOf = graph.layerOf;
+    final chains = graph.chains;
+
+    Offset oriented(Offset p) => flip ? Offset(p.dy, p.dx) : p;
+    final raw = <int, Offset>{
+      for (final idx in members) idx: oriented(centers[idx]!),
+    };
+    final interior = _interiorFromCenters(
+      raw: raw,
+      children: children,
+      padLeft: padLeft,
+      headerHeight: headerHeight,
+    );
+    final shift = interior.centers[members.first]! - raw[members.first]!;
+    Rect boxOf(int i) => interior.offsets[i] & children[i].size;
+    final passages = _straightPassages(graph, placed);
+    for (final (link, chain) in chains) {
+      final down = layerOf[link.v]! > layerOf[link.u]!;
+      final pts = <Offset>[];
+      for (final dummy in chain) {
+        final l = layerOf[dummy]!;
+        final (entry, exit) = passages[dummy]!;
+        final top = Offset(entry, layerTops[l]);
+        final bottom = Offset(exit, layerTops[l] + layerHeights[l]);
+        pts.addAll(down ? [top, bottom] : [bottom, top]);
+      }
+      final kept = PlanEdgeGeometry.simplifyWaypoints(
+        src: boxOf(link.u),
+        dst: boxOf(link.v),
+        waypoints: [for (final p in pts) oriented(p) + shift],
+        obstacles: [
+          for (final i in members)
+            if (i != link.u && i != link.v) boxOf(i).inflate(8.0),
+        ],
+      );
+      if (kept.isEmpty) continue;
+      _addWaypoints(
+        interior.waypoints,
+        children[link.u].node,
+        children[link.v].node,
+        kept,
+      );
+      for (final q in kept) {
+        interior.maxRight = math.max(interior.maxRight, q.dx + 12.0);
+        interior.maxBottom = math.max(interior.maxBottom, q.dy);
+      }
+    }
+    _shiftIntoFrame(interior, padLeft, headerHeight);
+    return interior;
+  }
+
+  /// Ordonne les couches de [graph] depuis plusieurs départs et place les
+  /// quelques meilleurs ordres distincts.
+  static List<_PlacedLayers> _placeLayeredGraph({
+    required _LayeredGraph graph,
+    required List<PlanLayoutChildSpec> children,
+    required Map<String, Offset>? previous,
+    required bool vertical,
+    required double colGap,
+    required double rowGap,
+  }) {
+    final layers = graph.layers;
+    final layerOf = graph.layerOf;
+    final sizes = graph.sizes;
+    final segments = graph.segments;
+    final chains = graph.chains;
+    final adj = graph.adj;
+    final orderCost = graph.orderCost;
+
+    List<List<int>> optimized(List<List<int>> start, bool fromBottom) =>
+        _optimizeLayerOrders(
+          initialLayers: start,
+          layerOf: layerOf,
+          adj: adj,
+          cost: orderCost,
+          linkCount: segments.length,
+          startFromBottom: fromBottom,
+        );
+    final orders = <({List<List<int>> layers, double cost, bool isWarm})>[];
+    void consider(List<List<int>> start, bool fromBottom, {bool warm = false}) {
+      final layers = optimized(start, fromBottom);
+      orders.add((layers: layers, cost: orderCost.of(layers), isWarm: warm));
+    }
+
+    for (final reverse in const [false, true]) {
+      consider(
+        _initialClusteredOrder(
+          baseLayers: layers,
+          adj: adj,
+          inWeight: graph.inWeight,
+          reverseBfs: reverse,
+        ),
+        reverse,
+      );
+    }
+    // La recherche locale dépend beaucoup de son départ : on en essaie d'autres,
+    // mélangés de façon reproductible, tant que le graphe reste modeste
+    final isModest = segments.length <= 90;
+    if (isModest) {
+      for (var seed = 1; seed <= 12; seed++) {
+        final random = math.Random(seed);
+        consider([
+          for (final layer in layers) List<int>.of(layer)..shuffle(random),
+        ], seed.isOdd);
+      }
+    }
+    final warm = _orderFromPrevious(
+      layers: layers,
+      chains: chains,
+      children: children,
+      previous: previous,
+      vertical: vertical,
+    );
+    if (warm != null) consider(warm, false, warm: true);
+    // À coût égal, l'ordre déjà affiché passe devant
+    orders.sort((a, b) {
+      final cmp = a.cost.compareTo(b.cost);
+      return cmp != 0 ? cmp : (a.isWarm ? 0 : 1).compareTo(b.isWarm ? 0 : 1);
+    });
+    final finalists = <({List<List<int>> layers, double cost, bool isWarm})>[];
+    for (final o in orders) {
+      final isKnown = finalists.any(
+        (f) =>
+            Iterable<int>.generate(f.layers.length)
+                .every((l) => listEquals(f.layers[l], o.layers[l])),
+      );
+      if (!isKnown && (o.isWarm || finalists.length < (isModest ? 5 : 1))) {
+        finalists.add(o);
+      }
+    }
+
+    final layerTops = <double>[];
+    final layerHeights = <double>[];
+    var y = 0.0;
+    for (final layer in layers) {
+      final h = layer.fold<double>(
+        0.0,
+        (m, idx) => math.max(m, sizes[idx].height),
+      );
+      layerTops.add(y);
+      layerHeights.add(h);
+      y += h + rowGap;
+    }
+
+    _PlacedLayers finish(List<List<int>> order, bool isWarm) {
+      Map<int, Offset> place() => _assignVariableHorizontalCoordinates(
+        layers: order,
+        sizes: sizes,
+        adj: adj,
+        layerOf: layerOf,
+        layerTops: layerTops,
+        layerHeights: layerHeights,
+        gap: colGap,
+      );
+      var centers = place();
+
+      // Raffinement sur la géométrie réelle, réservé aux graphes de taille modérée
+      if (sizes.length <= 120 && segments.length <= 160) {
+        double score(Map<int, Offset> c) => PlanLayoutOptimizer.straightCost(
+          centers: c,
+          sizes: sizes,
+          links: segments,
+        );
+        var bestScore = score(centers);
+        for (var pass = 0; pass < 3; pass++) {
+          var improved = false;
+          for (final layer in order) {
+            for (var j = 0; j < layer.length - 1; j++) {
+              final tmp = layer[j];
+              layer[j] = layer[j + 1];
+              layer[j + 1] = tmp;
+              final candidate = place();
+              final s = score(candidate);
+              if (s + 1.0 < bestScore) {
+                bestScore = s;
+                centers = candidate;
+                improved = true;
+              } else {
+                layer[j + 1] = layer[j];
+                layer[j] = tmp;
+              }
+            }
+          }
+          if (!improved) break;
+        }
+      }
+      return (
+        centers: centers,
+        tops: layerTops,
+        heights: layerHeights,
+        isWarm: isWarm,
+      );
+    }
+
+    return [for (final f in finalists) finish(f.layers, f.isWarm)];
+  }
+
+  /// Décale le contenu si un point de passage déborde à gauche ou en haut.
+  static void _shiftIntoFrame(
+    _Interior interior,
+    double padLeft,
+    double headerHeight,
+  ) {
+    var dx = 0.0;
+    var dy = 0.0;
+    for (final pts in interior.waypoints.values) {
+      for (final p in pts) {
+        dx = math.max(dx, padLeft + 12.0 - p.dx);
+        dy = math.max(dy, headerHeight - p.dy);
+      }
+    }
+    if (dx <= 0 && dy <= 0) return;
+    final delta = Offset(dx.ceilToDouble(), dy.ceilToDouble());
+    for (final idx in interior.centers.keys.toList()) {
+      interior.offsets[idx] += delta;
+      interior.centers[idx] = interior.centers[idx]! + delta;
+    }
+    interior.waypoints.updateAll((_, pts) => [for (final p in pts) p + delta]);
+    interior.maxRight += delta.dx;
+    interior.maxBottom += delta.dy;
+  }
+
+  /// Ordre de couches reprenant les positions précédentes, ou `null` si moins
+  /// de la moitié des boîtes étaient déjà affichées.
+  static List<List<int>>? _orderFromPrevious({
+    required List<List<int>> layers,
+    required List<(PlanLayoutLink, List<int>)> chains,
+    required List<PlanLayoutChildSpec> children,
+    required Map<String, Offset>? previous,
+    required bool vertical,
+  }) {
+    if (previous == null || previous.isEmpty) return null;
+    final at = <int, double>{};
+    var total = 0;
+    for (final layer in layers) {
+      for (final idx in layer) {
+        if (idx >= children.length) continue;
+        total++;
+        final p = previous[children[idx].stableKey];
+        if (p != null) at[idx] = vertical ? p.dy : p.dx;
+      }
+    }
+    if (at.length * 2 < total) return null;
+    for (final (link, chain) in chains) {
+      final a = at[link.u];
+      final b = at[link.v];
+      if (a == null || b == null) continue;
+      for (var k = 0; k < chain.length; k++) {
+        at[chain[k]] = a + (b - a) * (k + 1) / (chain.length + 1);
+      }
+    }
+    final mid = at.values.reduce((a, b) => a + b) / at.length;
+    return [
+      for (final layer in layers)
+        List<int>.of(layer)..sort((a, b) {
+          final cmp = (at[a] ?? mid).compareTo(at[b] ?? mid);
+          return cmp != 0 ? cmp : a.compareTo(b);
+        }),
+    ];
+  }
+
+  /// Algorithme 3 : **Organique / Force-Directed** déterministe. Chaque îlot
+  /// connexe est simulé séparément depuis plusieurs départs, puis les îlots
+  /// sont rangés au format 16:9.
+  static _Interior _layoutForceOrganicInterior({
+    required List<PlanLayoutChildSpec> children,
+    required List<int> regulars,
+    required List<PlanLayoutLink> links,
+    required PlanLayoutPlan plan,
+    required double padLeft,
+    required double headerHeight,
+    required Map<String, Offset>? previous,
+  }) {
+    final adj = <int, Set<int>>{for (final i in regulars) i: <int>{}};
+    for (final l in links) {
+      adj[l.u]!.add(l.v);
+      adj[l.v]!.add(l.u);
+    }
+    final sizes = <Size>[for (final c in children) c.size];
+    final gapX = plan.colGap ?? 90.0;
+    final gapY = plan.rowGap ?? 90.0;
+
+    final seen = <int>{};
+    final blocks = <({Map<int, Offset> centers, Rect bounds})>[];
+    for (final start in regulars) {
+      if (!seen.add(start)) continue;
+      final island = <int>[start];
+      for (var head = 0; head < island.length; head++) {
+        for (final v in adj[island[head]]!) {
+          if (seen.add(v)) island.add(v);
+        }
+      }
+      final centers = _layoutIsland(
+        island: island,
+        adj: adj,
+        links: _linksWithin(links, island),
+        children: children,
+        sizes: sizes,
+        gapX: gapX,
+        gapY: gapY,
+        previous: previous,
+      );
+      blocks.add((centers: centers, bounds: _boundsOf(centers, sizes)));
+    }
+
+    // Étagères du plus haut au plus bas îlot
+    const blockGap = 72.0;
+    blocks.sort((a, b) => b.bounds.height.compareTo(a.bounds.height));
+    var area = 0.0;
+    var widest = 0.0;
+    for (final b in blocks) {
+      area += (b.bounds.width + blockGap) * (b.bounds.height + blockGap);
+      widest = math.max(widest, b.bounds.width);
+    }
+    final shelfWidth = math.max(widest, math.sqrt(area * 16.0 / 9.0) * 1.1);
+    final all = <int, Offset>{};
+    var x = 0.0;
+    var y = 0.0;
+    var shelfH = 0.0;
+    for (final b in blocks) {
+      if (x > 0 && x + b.bounds.width > shelfWidth) {
+        x = 0.0;
+        y += shelfH + blockGap;
+        shelfH = 0.0;
+      }
+      final delta = Offset(x, y) - b.bounds.topLeft;
+      b.centers.forEach((idx, c) => all[idx] = c + delta);
+      x += b.bounds.width + blockGap;
+      shelfH = math.max(shelfH, b.bounds.height);
+    }
+    return _interiorFromCenters(
+      raw: all,
+      children: children,
+      padLeft: padLeft,
+      headerHeight: headerHeight,
+    );
+  }
+
+  static Rect _boundsOf(Map<int, Offset> centers, List<Size> sizes) {
+    Rect? box;
+    centers.forEach((i, c) {
+      final own = Rect.fromCenter(
+        center: c,
+        width: sizes[i].width,
+        height: sizes[i].height,
+      );
+      box = box?.expandToInclude(own) ?? own;
+    });
+    return box ?? Rect.zero;
+  }
+
+  static Map<int, Offset> _layoutIsland({
+    required List<int> island,
+    required Map<int, Set<int>> adj,
+    required List<PlanLayoutLink> links,
+    required List<PlanLayoutChildSpec> children,
+    required List<Size> sizes,
+    required double gapX,
+    required double gapY,
+    required Map<String, Offset>? previous,
+  }) {
+    final m = island.length;
+    var avgW = 0.0;
+    var avgH = 0.0;
+    for (final i in island) {
+      avgW += sizes[i].width / m;
+      avgH += sizes[i].height / m;
+    }
+    // La simulation est isotrope dans un repère où les cartes, plus larges que
+    // hautes, sont ramenées à peu près au carré ; `sx` y convertit les abscisses.
+    final sx = ((avgW + gapX) / (avgH + gapY)).clamp(1.0, 2.0);
+    final ideal = math.max((avgW + gapX) / sx, avgH + gapY);
+
+    Map<int, Offset> settle(
+      Map<int, Offset> pos, {
+      required double heat,
+      double gravity = 0.3,
+    }) {
+      const iterations = 140;
+      for (var it = 0; it < iterations; it++) {
+        final temp = ideal * heat * (1.0 - it / iterations) + 0.5;
+        final force = <int, Offset>{for (final i in island) i: Offset.zero};
+        for (var a = 0; a < m; a++) {
+          final u = island[a];
+          for (var b = a + 1; b < m; b++) {
+            final v = island[b];
+            var d = pos[u]! - pos[v]!;
+            if (d.distance < 0.1) d = Offset(u < v ? -1.0 : 1.0, 0.5);
+            final push = d * (ideal * ideal / d.distanceSquared);
+            force[u] = force[u]! + push;
+            force[v] = force[v]! - push;
+          }
+        }
+        for (final l in links) {
+          final d = pos[l.v]! - pos[l.u]!;
+          final pull = d * (d.distance / ideal);
+          force[l.u] = force[l.u]! + pull;
+          force[l.v] = force[l.v]! - pull;
+        }
+        for (final i in island) {
+          final f = force[i]! - pos[i]! * gravity;
+          final mag = f.distance;
+          if (mag > 0.01) pos[i] = pos[i]! + f * (math.min(mag, temp) / mag);
+        }
+      }
+      // Grand axe de l'îlot à l'horizontale : en diagonale, il laisserait deux
+      // coins vides. Un départ tiède (vue déjà affichée) garde son orientation.
+      if (heat >= 1.0) {
+        final mean = pos.values.reduce((a, b) => a + b) / m.toDouble();
+        var xx = 0.0;
+        var yy = 0.0;
+        var xy = 0.0;
+        for (final p in pos.values) {
+          final d = p - mean;
+          xx += d.dx * d.dx;
+          yy += d.dy * d.dy;
+          xy += d.dx * d.dy;
+        }
+        final angle = 0.5 * math.atan2(2 * xy, xx - yy);
+        final cos = math.cos(angle);
+        final sin = math.sin(angle);
+        pos.updateAll((_, p) {
+          final d = p - mean;
+          return Offset(d.dx * cos + d.dy * sin, d.dy * cos - d.dx * sin);
+        });
+      }
+      final centers = <int, Offset>{
+        for (final i in island) i: Offset(pos[i]!.dx * sx, pos[i]!.dy),
+      };
+      _separate(
+        centers: centers,
+        children: children,
+        gap: math.min(gapX, gapY) * 0.5,
+      );
+      PlanLayoutOptimizer.improve(
+        centers: centers,
+        sizes: sizes,
+        links: links,
+        groups: [island],
+        minGap: 24.0,
+      );
+      return centers;
+    }
+
+    // Lisibilité des liens, mais aussi place perdue : un îlot étiré oblige à
+    // dézoomer jusqu'à rendre les cartes illisibles.
+    final cardArea = island.fold<double>(
+      0.0,
+      (a, i) => a + sizes[i].width * sizes[i].height,
+    );
+    double cost(Map<int, Offset> c) {
+      final box = _boundsOf(c, sizes);
+      return PlanLayoutOptimizer.straightCost(
+            centers: c,
+            sizes: sizes,
+            links: links,
+          ) +
+          PlanLayoutMetrics.emptinessCost(box.size, cardArea) +
+          (box.width / box.height - 16.0 / 9.0).abs() * 3000.0;
+    }
+
+    final byDegree = List<int>.of(island)
+      ..sort((a, b) {
+        final cmp = adj[b]!.length.compareTo(adj[a]!.length);
+        return cmp != 0 ? cmp : a.compareTo(b);
+      });
+    final starts = <Map<int, Offset>>[
+      // Spirale, hubs au centre
+      {
+        for (final (k, i) in byDegree.indexed)
+          i: Offset.fromDirection(
+            k * 2.399963229728653,
+            ideal * 0.8 * math.sqrt(k),
+          ),
+      },
+      // Cercle, dans l'ordre de parcours du voisinage
+      {
+        for (final (k, i) in island.indexed)
+          i: Offset.fromDirection(
+            2 * math.pi * k / m,
+            ideal * m / (2 * math.pi),
+          ),
+      },
+      // Spirale, dans l'ordre de parcours du voisinage
+      {
+        for (final (k, i) in island.indexed)
+          i: Offset.fromDirection(
+            k * 2.399963229728653,
+            ideal * 0.8 * math.sqrt(k),
+          ),
+      },
+    ];
+    var best = <int, Offset>{};
+    var bestCost = double.infinity;
+    for (final (start, gravity) in [
+      (starts[0], 0.3),
+      if (m <= 60) (starts[2], 0.8),
+      if (m <= 30) ...[(starts[1], 0.3), (starts[0], 1.5)],
+    ]) {
+      final candidate = settle(
+        Map<int, Offset>.of(start),
+        heat: 1.2,
+        gravity: gravity,
+      );
+      final c = cost(candidate);
+      if (c + 1.0 < bestCost) {
+        best = candidate;
+        bestCost = c;
+      }
+    }
+
+    // Resserrement progressif, tant qu'il ne coûte pas plus en lisibilité que
+    // ce qu'il rend en place
+    for (var step = 0; step < 16; step++) {
+      var improved = false;
+      for (final (kx, ky) in const [(0.88, 0.88), (0.88, 1.0), (1.0, 0.88)]) {
+        final candidate = <int, Offset>{
+          for (final e in best.entries)
+            e.key: Offset(e.value.dx * kx, e.value.dy * ky),
+        };
+        _separate(
+          centers: candidate,
+          children: children,
+          gap: math.min(gapX, gapY) * 0.5,
+        );
+        final c = cost(candidate);
+        if (c + 1.0 < bestCost) {
+          best = candidate;
+          bestCost = c;
+          improved = true;
+          break;
+        }
+      }
+      if (!improved) break;
+    }
+
+    final known = <int, Offset>{
+      for (final i in island) i: ?previous?[children[i].stableKey],
+    };
+    if (known.length * 2 >= m && known.isNotEmpty) {
+      final origin =
+          known.values.reduce((a, b) => a + b) / known.length.toDouble();
+      final pos = <int, Offset>{
+        for (final e in known.entries)
+          e.key: Offset((e.value.dx - origin.dx) / sx, e.value.dy - origin.dy),
+      };
+      for (final (k, i) in island.indexed) {
+        if (pos.containsKey(i)) continue;
+        // Nouvelle boîte : à côté de ses voisines déjà placées
+        final near = [for (final v in adj[i]!) ?pos[v]];
+        final anchor = near.isEmpty
+            ? Offset.zero
+            : near.reduce((a, b) => a + b) / near.length.toDouble();
+        pos[i] = anchor + Offset.fromDirection(k * 2.4, ideal * 0.6);
+      }
+      final Map<int, Offset> candidate;
+      if (known.length == m) {
+        // Rien de nouveau à placer : les boîtes restent où elles étaient
+        candidate = <int, Offset>{
+          for (final e in known.entries) e.key: e.value - origin,
+        };
+        _separate(centers: candidate, children: children, gap: 24.0);
+      } else {
+        candidate = settle(pos, heat: 0.15);
+      }
+      if (cost(candidate) < bestCost + PlanLayoutMetrics.crossingCost * 2) {
+        return candidate;
+      }
+    }
+    return best;
+  }
+
+  /// Couloirs sémantiques imposés par le plan (IA ou utilisateur), avec
+  /// sous-grilles équilibrées et bandes réservées aux liens longs.
+  static _Interior _layoutLanesInterior({
+    required List<PlanLayoutChildSpec> children,
+    required List<int> regulars,
+    required List<PlanLayoutLink> links,
+    required PlanLayoutPlan plan,
+    required double padLeft,
+    required double headerHeight,
+    required bool polish,
+  }) {
+    final n = children.length;
     // 2. Assigner les enfants réguliers à leurs couloirs (ou auto-couches si lanes vide)
     final idxByCanonical = <String, int>{};
     final idxById = <String, int>{};
@@ -879,77 +2103,31 @@ abstract final class ArchitecturePlanAutoLayout {
       }
     }
 
-    final placed = <int>{...hubRailSet};
+    final hubs = <int>{for (var i = 0; i < n; i++) i}..removeAll(regulars);
+    final placed = <int>{...hubs};
     final laneTitles = <String>[];
     final laneGroups = <List<int>>[];
 
-    if (plan.lanes.isNotEmpty) {
-      for (final lane in plan.lanes) {
-        final group = <int>[];
-        for (final rawKey in lane.entityKeys) {
-          final idx = idxByCanonical[rawKey] ?? idxById[rawKey];
-          if (idx != null && placed.add(idx)) {
-            group.add(idx);
-          }
-        }
-        if (group.isNotEmpty) {
-          laneTitles.add(lane.title.trim());
-          laneGroups.add(group);
+    for (final lane in plan.lanes) {
+      final group = <int>[];
+      for (final rawKey in lane.entityKeys) {
+        final idx = idxByCanonical[rawKey] ?? idxById[rawKey];
+        if (idx != null && placed.add(idx)) {
+          group.add(idx);
         }
       }
-      final leftovers = <int>[
-        for (var i = 0; i < n; i++)
-          if (!placed.contains(i)) i,
-      ];
-      if (leftovers.isNotEmpty) {
-        laneTitles.add('Autres');
-        laneGroups.add(leftovers);
+      if (group.isNotEmpty) {
+        laneTitles.add(lane.title.trim());
+        laneGroups.add(group);
       }
-    } else {
-      // Pas de couloirs explicites mais Rail Hubs actifs : répartir les boîtes restantes
-      // en couches propres selon leur degré entrant/sortant
-      final regulars = <int>[
-        for (var i = 0; i < n; i++)
-          if (!hubRailSet.contains(i)) i,
-      ];
-      final inDeg = <int, int>{for (final i in regulars) i: 0};
-      final outDeg = <int, int>{for (final i in regulars) i: 0};
-      for (final e in siblingEdges) {
-        if (hubRailSet.contains(e.u) || hubRailSet.contains(e.v)) continue;
-        outDeg[e.u] = (outDeg[e.u] ?? 0) + 1;
-        inDeg[e.v] = (inDeg[e.v] ?? 0) + 1;
-      }
-      final actors = <int>[];
-      final sources = <int>[];
-      final middle = <int>[];
-      final sinks = <int>[];
-      for (final i in regulars) {
-        if (children[i].node.kind == PlanNodeKind.actor) {
-          actors.add(i);
-        } else if ((inDeg[i] ?? 0) == 0 && (outDeg[i] ?? 0) > 0) {
-          sources.add(i);
-        } else if ((outDeg[i] ?? 0) == 0 && (inDeg[i] ?? 0) > 0) {
-          sinks.add(i);
-        } else {
-          middle.add(i);
-        }
-      }
-      if (actors.isNotEmpty) {
-        laneTitles.add('Acteurs');
-        laneGroups.add(actors);
-      }
-      if (sources.isNotEmpty) {
-        laneTitles.add('Entrées');
-        laneGroups.add(sources);
-      }
-      if (middle.isNotEmpty) {
-        laneTitles.add('Cœur métier');
-        laneGroups.add(middle);
-      }
-      if (sinks.isNotEmpty) {
-        laneTitles.add('Sorties & Socle');
-        laneGroups.add(sinks);
-      }
+    }
+    final leftovers = <int>[
+      for (final i in regulars)
+        if (!placed.contains(i)) i,
+    ];
+    if (leftovers.isNotEmpty) {
+      laneTitles.add('Autres');
+      laneGroups.add(leftovers);
     }
 
     final itemGap = plan.colGap ?? 36.0;
@@ -965,11 +2143,11 @@ abstract final class ArchitecturePlanAutoLayout {
         laneOfNode[idx] = l;
       }
     }
-    final multiLaneEdges = <_SiblingEdge>[];
+    final multiLaneEdges = <PlanLayoutLink>[];
     final dummyCountPerLane = List<int>.filled(laneGroups.length, 0);
     final dummySlotIndexByEdgeAndLane = <String, int>{};
-    for (var ei = 0; ei < regularEdges.length; ei++) {
-      final e = regularEdges[ei];
+    for (var ei = 0; ei < links.length; ei++) {
+      final e = links[ei];
       final lu = laneOfNode[e.u];
       final lv = laneOfNode[e.v];
       if (lu == null || lv == null || (lu - lv).abs() < 2) continue;
@@ -982,19 +2160,10 @@ abstract final class ArchitecturePlanAutoLayout {
       }
     }
 
-    ({
-      List<Offset> offsets,
-      Map<int, Offset> centers,
-      List<PlanLaneBackdrop> backdrops,
-      Map<int, Size> sizeOverrides,
-      Map<String, List<Offset>> dummyWaypoints,
-      double maxRight,
-      double maxBottom,
-    }) placeLanes(List<List<int>> groups) {
+    _Interior placeLanes(List<List<int>> groups) {
       final offsets = List<Offset>.filled(n, Offset.zero);
       final centers = <int, Offset>{};
       final backdrops = <PlanLaneBackdrop>[];
-      final sizeOverrides = <int, Size>{};
       final dummyWaypoints = <String, List<Offset>>{};
       var maxRight = padLeft;
       var maxBottom = headerHeight;
@@ -1068,14 +2237,10 @@ abstract final class ArchitecturePlanAutoLayout {
           final scWidths = laneSubColW[l];
           final scHeights = laneSubColH[l];
           final contentTopY =
-              laneTopY[l] +
-              dummyBandH[l] +
-              (dummyBandH[l] > 0 ? itemGap : 0.0);
+              laneTopY[l] + dummyBandH[l] + (dummyBandH[l] > 0 ? itemGap : 0.0);
           final availGridH = math.max(
             0.0,
-            tallest -
-                dummyBandH[l] -
-                (dummyBandH[l] > 0 ? itemGap : 0.0),
+            tallest - dummyBandH[l] - (dummyBandH[l] > 0 ? itemGap : 0.0),
           );
 
           var curX = boxX;
@@ -1121,8 +2286,12 @@ abstract final class ArchitecturePlanAutoLayout {
             pts.add(Offset(laneCenterX[l], wy));
           }
           if (pts.isNotEmpty) {
-            dummyWaypoints['${children[e.u].node.id}->${children[e.v].node.id}'] =
-                pts;
+            _addWaypoints(
+              dummyWaypoints,
+              children[e.u].node,
+              children[e.v].node,
+              pts,
+            );
           }
         }
       } else {
@@ -1244,559 +2413,81 @@ abstract final class ArchitecturePlanAutoLayout {
             pts.add(Offset(wx, laneCenterY[l]));
           }
           if (pts.isNotEmpty) {
-            dummyWaypoints['${children[e.u].node.id}->${children[e.v].node.id}'] =
-                pts;
-          }
-        }
-      }
-
-      // 2c. Encadrement par les Rails Hubs Transverses sur les 4 bords (Haut, Bas, Gauche, Droite)
-      if (hubRailIndices.isNotEmpty) {
-        const hRailHeight = 58.0;
-        const vRailWidth = 68.0;
-        const railGap = 16.0;
-        const railMargin = 50.0;
-
-        final leftShift = leftRails.isEmpty
-            ? 0.0
-            : leftRails.length * vRailWidth +
-                  (leftRails.length - 1) * railGap +
-                  railMargin;
-        final topShift = topRails.isEmpty
-            ? 0.0
-            : topRails.length * hRailHeight +
-                  (topRails.length - 1) * railGap +
-                  railMargin;
-
-        final mainW = math.max(520.0, maxRight - padLeft);
-        final mainH = math.max(220.0, maxBottom - headerHeight);
-        final mainLeft = (padLeft + leftShift).roundToDouble();
-        final mainTop = (headerHeight + topShift).roundToDouble();
-
-        if (leftShift > 0 || topShift > 0) {
-          final delta = Offset(leftShift.roundToDouble(), topShift.roundToDouble());
-          for (var i = 0; i < n; i++) {
-            if (hubRailSet.contains(i)) continue;
-            offsets[i] = offsets[i] + delta;
-            if (centers.containsKey(i)) {
-              centers[i] = centers[i]! + delta;
-            }
-          }
-          for (var b = 0; b < backdrops.length; b++) {
-            backdrops[b] = PlanLaneBackdrop(
-              title: backdrops[b].title,
-              rect: backdrops[b].rect.shift(delta),
+            _addWaypoints(
+              dummyWaypoints,
+              children[e.u].node,
+              children[e.v].node,
+              pts,
             );
           }
-          for (final entry in dummyWaypoints.entries.toList()) {
-            dummyWaypoints[entry.key] = [
-              for (final p in entry.value) p + delta,
-            ];
-          }
-        }
-
-        maxRight = math.max(padLeft, mainLeft + mainW);
-        maxBottom = math.max(headerHeight, mainTop + mainH);
-
-        // Rails HAUT (barres horizontales au-dessus de la zone métier)
-        var topY = headerHeight.roundToDouble();
-        for (final idx in topRails) {
-          final sz = Size(mainW, hRailHeight);
-          sizeOverrides[idx] = sz;
-          offsets[idx] = Offset(mainLeft, topY);
-          centers[idx] = Offset(mainLeft + mainW / 2, topY + hRailHeight / 2);
-          maxRight = math.max(maxRight, mainLeft + mainW);
-          maxBottom = math.max(maxBottom, topY + hRailHeight);
-          topY += hRailHeight + railGap;
-        }
-
-        // Rails BAS (barres horizontales sous la zone métier)
-        var bottomY = (mainTop + mainH + railMargin).roundToDouble();
-        for (final idx in bottomRails) {
-          final sz = Size(mainW, hRailHeight);
-          sizeOverrides[idx] = sz;
-          offsets[idx] = Offset(mainLeft, bottomY);
-          centers[idx] = Offset(
-            mainLeft + mainW / 2,
-            bottomY + hRailHeight / 2,
-          );
-          maxRight = math.max(maxRight, mainLeft + mainW);
-          maxBottom = math.max(maxBottom, bottomY + hRailHeight);
-          bottomY += hRailHeight + railGap;
-        }
-
-        // Rails GAUCHE (barres verticales à gauche de la zone métier)
-        var leftX = padLeft.roundToDouble();
-        for (final idx in leftRails) {
-          final sz = Size(vRailWidth, mainH);
-          sizeOverrides[idx] = sz;
-          offsets[idx] = Offset(leftX, mainTop);
-          centers[idx] = Offset(leftX + vRailWidth / 2, mainTop + mainH / 2);
-          maxRight = math.max(maxRight, leftX + vRailWidth);
-          maxBottom = math.max(maxBottom, mainTop + mainH);
-          leftX += vRailWidth + railGap;
-        }
-
-        // Rails DROITE (barres verticales à droite de la zone métier)
-        var rightX = (mainLeft + mainW + railMargin).roundToDouble();
-        for (final idx in rightRails) {
-          final sz = Size(vRailWidth, mainH);
-          sizeOverrides[idx] = sz;
-          offsets[idx] = Offset(rightX, mainTop);
-          centers[idx] = Offset(rightX + vRailWidth / 2, mainTop + mainH / 2);
-          maxRight = math.max(maxRight, rightX + vRailWidth);
-          maxBottom = math.max(maxBottom, mainTop + mainH);
-          rightX += vRailWidth + railGap;
         }
       }
 
-      return (
+      return _Interior(
         offsets: offsets,
         centers: centers,
         backdrops: backdrops,
-        sizeOverrides: sizeOverrides,
-        dummyWaypoints: dummyWaypoints,
+        waypoints: dummyWaypoints,
         maxRight: maxRight,
         maxBottom: maxBottom,
       );
     }
 
-    // 3. Polissage local optionnel par permutations adjacentes intra-couloir
-    // (minimise conjointement les croisements lien/lien, les survols lien/boîte et la longueur)
-    final routedViaDummyPairs = <String>{
-      for (final e in multiLaneEdges) '${e.u}->${e.v}',
-    };
-    final scoredEdges = <_SiblingEdge>[
-      for (final e in regularEdges)
-        if (!routedViaDummyPairs.contains('${e.u}->${e.v}')) e,
+    // Permutations au sein d'un couloir. Les liens passant par une bande
+    // réservée ne traversent aucune boîte : ils n'entrent pas dans le score.
+    final scored = <PlanLayoutLink>[
+      for (final l in links)
+        if (!multiLaneEdges.contains(l)) l,
     ];
+    var best = placeLanes(laneGroups);
+    if (!polish || scored.isEmpty) return best;
 
-    if (polishAdjacentSwaps && scoredEdges.isNotEmpty) {
-      double compositeScore(
-        ({
-          int crossings,
-          int boxOverlaps,
-          List<String> crossingPairs,
-          List<String> boxOverlapDetails,
-          double totalLength,
-        }) m,
-      ) => m.crossings * 10000.0 + m.boxOverlaps * 3500.0 + m.totalLength;
-
-      var bestPlaced = placeLanes(laneGroups);
-      var bestScore = compositeScore(
-        _computeLayoutMetrics(
-          children: children,
-          centers: bestPlaced.centers,
-          edges: scoredEdges,
-        ),
-      );
-      for (var pass = 0; pass < 3; pass++) {
-        var improved = false;
-        for (final g in laneGroups) {
-          for (var i = 0; i < g.length - 1; i++) {
+    final sizes = <Size>[for (final c in children) c.size];
+    double cost(_Interior layout) => PlanLayoutOptimizer.straightCost(
+      centers: layout.centers,
+      sizes: sizes,
+      links: scored,
+    );
+    var bestCost = cost(best);
+    final tryAllPairs = regulars.length <= 40 && scored.length <= 80;
+    for (var pass = 0; pass < 4; pass++) {
+      var improved = false;
+      for (final g in laneGroups) {
+        for (var i = 0; i < g.length - 1; i++) {
+          final last = tryAllPairs ? g.length - 1 : i + 1;
+          for (var j = i + 1; j <= last; j++) {
             final tmp = g[i];
-            g[i] = g[i + 1];
-            g[i + 1] = tmp;
+            g[i] = g[j];
+            g[j] = tmp;
             final candidate = placeLanes(laneGroups);
-            final candScore = compositeScore(
-              _computeLayoutMetrics(
-                children: children,
-                centers: candidate.centers,
-                edges: scoredEdges,
-              ),
-            );
-            if (candScore + 2.0 < bestScore) {
-              bestPlaced = candidate;
-              bestScore = candScore;
+            final c = cost(candidate);
+            if (c + 2.0 < bestCost) {
+              best = candidate;
+              bestCost = c;
               improved = true;
             } else {
-              // Rétablir
-              g[i + 1] = g[i];
+              g[j] = g[i];
               g[i] = tmp;
             }
           }
         }
-        if (!improved) break;
       }
+      if (!improved) break;
     }
-
-    final placedFinal = placeLanes(laneGroups);
-    final metrics = _computeLayoutMetrics(
-      children: children,
-      centers: placedFinal.centers,
-      edges: scoredEdges,
-    );
-
-    final hubRailNodeIds = <String>{
-      for (final idx in hubRailIndices) children[idx].node.id,
-    };
-    final hubRailSidesByNodeId = <String, PlanHubRailSide>{
-      for (final idx in hubRailIndices)
-        children[idx].node.id: hubSideByIdx[idx] ?? PlanHubRailSide.bottom,
-    };
-
-    final baseResult = PlanContainerLayoutResult(
-      childOffsets: placedFinal.offsets,
-      contentSize: Size(
-        math.max(0.0, placedFinal.maxRight - padLeft),
-        math.max(0.0, placedFinal.maxBottom - headerHeight),
-      ),
-      usedSmartLayout: true,
-      crossingCount: metrics.crossings,
-      boxOverlapCount: metrics.boxOverlaps,
-      laneBackdrops: placedFinal.backdrops,
-      crossingPairs: metrics.crossingPairs,
-      boxOverlapDetails: metrics.boxOverlapDetails,
-      hubRailNodeIds: hubRailNodeIds,
-      hubRailSidesByNodeId: hubRailSidesByNodeId,
-      childSizeOverrides: placedFinal.sizeOverrides,
-      dummyWaypointsByPair: placedFinal.dummyWaypoints,
-      totalEdgeLength: metrics.totalLength,
-    );
-
-    return _applyManualOffsets(
-      base: baseResult,
-      children: children,
-      edges: edges,
-      manualOffsets: plan.manualOffsets,
-      padLeft: padLeft,
-      headerHeight: headerHeight,
-    );
-  }
-
-  /// Évalue et compare les 5 [PlanLayoutAlgorithm] sur [children] et [edges],
-  /// triés du meilleur au moins bon score composite (croisements, survols,
-  /// ratio 16:9 et adéquation topologique).
-  static List<PlanAlgorithmBenchmark> benchmarkAlgorithms({
-    required List<PlanLayoutChildSpec> children,
-    required List<PlanEdge> edges,
-    PlanLayoutPlan? basePlan,
-    bool hasPivotScope = false,
-  }) {
-    final seed = basePlan ??
-        PlanLayoutPlan(
-          orientation: PlanLayoutOrientation.leftToRight,
-          autoDetectHubRail: children.length >= 7,
-        );
-    final density = children.length > 1
-        ? edges.length / children.length
-        : 0.0;
-    final results = <PlanAlgorithmBenchmark>[];
-    for (final algo in PlanLayoutAlgorithm.values) {
-      final candidatePlan = seed.copyWith(
-        algorithm: algo,
-        autoDetectHubRail: algo == PlanLayoutAlgorithm.elkTala
-            ? (seed.autoDetectHubRail || children.length >= 8)
-            : seed.autoDetectHubRail,
-      );
-      final laid = layoutWithPlan(
-        children: children,
-        edges: edges,
-        plan: candidatePlan,
-        polishAdjacentSwaps: true,
-      );
-      final double bonus = switch (algo) {
-        PlanLayoutAlgorithm.radial => hasPivotScope ? -4500.0 : 0.0,
-        PlanLayoutAlgorithm.bentoPos => density < 0.75 ? -2500.0 : 0.0,
-        PlanLayoutAlgorithm.forceOrganic => density >= 2.2 ? -1800.0 : 0.0,
-        PlanLayoutAlgorithm.orthogonalPlanar =>
-          (density >= 1.3 && density < 2.4) ? -1200.0 : 0.0,
-        PlanLayoutAlgorithm.elkTala =>
-          (!hasPivotScope && density >= 0.6 && density < 2.2) ? -1500.0 : 0.0,
-      };
-      results.add(
-        PlanAlgorithmBenchmark(
-          algorithm: algo,
-          crossingCount: laid.crossingCount,
-          boxOverlapCount: laid.boxOverlapCount,
-          totalEdgeLength: laid.totalEdgeLength,
-          contentSize: laid.contentSize,
-          topologyBonus: bonus,
-        ),
-      );
-    }
-    results.sort((a, b) => a.compositeScore.compareTo(b.compositeScore));
-    return results;
-  }
-
-  static ({
-    List<Offset> offsets,
-    Map<int, Offset> centers,
-    List<PlanLaneBackdrop> backdrops,
-    Map<int, Size> sizeOverrides,
-    Map<String, List<Offset>> dummyWaypoints,
-    double maxRight,
-    double maxBottom,
-  })
-  _frameInteriorWithHubRails({
-    required int n,
-    required List<Offset> offsets,
-    required Map<int, Offset> centers,
-    required List<PlanLaneBackdrop> backdrops,
-    required Map<String, List<Offset>> dummyWaypoints,
-    required double maxRight,
-    required double maxBottom,
-    required double padLeft,
-    required double headerHeight,
-    required List<int> hubRailIndices,
-    required Set<int> hubRailSet,
-    required List<int> topRails,
-    required List<int> bottomRails,
-    required List<int> leftRails,
-    required List<int> rightRails,
-  }) {
-    final sizeOverrides = <int, Size>{};
-    if (hubRailIndices.isEmpty) {
-      return (
-        offsets: offsets,
-        centers: centers,
-        backdrops: backdrops,
-        sizeOverrides: sizeOverrides,
-        dummyWaypoints: dummyWaypoints,
-        maxRight: maxRight,
-        maxBottom: maxBottom,
-      );
-    }
-
-    const hRailHeight = 58.0;
-    const vRailWidth = 68.0;
-    const railGap = 16.0;
-    const railMargin = 50.0;
-
-    final leftShift = leftRails.isEmpty
-        ? 0.0
-        : leftRails.length * vRailWidth +
-              (leftRails.length - 1) * railGap +
-              railMargin;
-    final topShift = topRails.isEmpty
-        ? 0.0
-        : topRails.length * hRailHeight +
-              (topRails.length - 1) * railGap +
-              railMargin;
-
-    final mainW = math.max(520.0, maxRight - padLeft);
-    final mainH = math.max(220.0, maxBottom - headerHeight);
-    final mainLeft = (padLeft + leftShift).roundToDouble();
-    final mainTop = (headerHeight + topShift).roundToDouble();
-
-    final outOffsets = List<Offset>.from(offsets);
-    final outCenters = Map<int, Offset>.from(centers);
-    final outBackdrops = List<PlanLaneBackdrop>.from(backdrops);
-    final outDummy = <String, List<Offset>>{
-      for (final e in dummyWaypoints.entries) e.key: List<Offset>.from(e.value),
-    };
-
-    if (leftShift > 0 || topShift > 0) {
-      final delta = Offset(
-        leftShift.roundToDouble(),
-        topShift.roundToDouble(),
-      );
-      for (var i = 0; i < n; i++) {
-        if (hubRailSet.contains(i)) continue;
-        outOffsets[i] = outOffsets[i] + delta;
-        if (outCenters.containsKey(i)) {
-          outCenters[i] = outCenters[i]! + delta;
-        }
-      }
-      for (var b = 0; b < outBackdrops.length; b++) {
-        outBackdrops[b] = PlanLaneBackdrop(
-          title: outBackdrops[b].title,
-          rect: outBackdrops[b].rect.shift(delta),
-        );
-      }
-      for (final entry in outDummy.entries.toList()) {
-        outDummy[entry.key] = [for (final p in entry.value) p + delta];
-      }
-    }
-
-    var nextMaxRight = math.max(padLeft, mainLeft + mainW);
-    var nextMaxBottom = math.max(headerHeight, mainTop + mainH);
-
-    var topY = headerHeight.roundToDouble();
-    for (final idx in topRails) {
-      final sz = Size(mainW, hRailHeight);
-      sizeOverrides[idx] = sz;
-      outOffsets[idx] = Offset(mainLeft, topY);
-      outCenters[idx] = Offset(mainLeft + mainW / 2, topY + hRailHeight / 2);
-      nextMaxRight = math.max(nextMaxRight, mainLeft + mainW);
-      nextMaxBottom = math.max(nextMaxBottom, topY + hRailHeight);
-      topY += hRailHeight + railGap;
-    }
-
-    var bottomY = (mainTop + mainH + railMargin).roundToDouble();
-    for (final idx in bottomRails) {
-      final sz = Size(mainW, hRailHeight);
-      sizeOverrides[idx] = sz;
-      outOffsets[idx] = Offset(mainLeft, bottomY);
-      outCenters[idx] = Offset(
-        mainLeft + mainW / 2,
-        bottomY + hRailHeight / 2,
-      );
-      nextMaxRight = math.max(nextMaxRight, mainLeft + mainW);
-      nextMaxBottom = math.max(nextMaxBottom, bottomY + hRailHeight);
-      bottomY += hRailHeight + railGap;
-    }
-
-    var leftX = padLeft.roundToDouble();
-    for (final idx in leftRails) {
-      final sz = Size(vRailWidth, mainH);
-      sizeOverrides[idx] = sz;
-      outOffsets[idx] = Offset(leftX, mainTop);
-      outCenters[idx] = Offset(leftX + vRailWidth / 2, mainTop + mainH / 2);
-      nextMaxRight = math.max(nextMaxRight, leftX + vRailWidth);
-      nextMaxBottom = math.max(nextMaxBottom, mainTop + mainH);
-      leftX += vRailWidth + railGap;
-    }
-
-    var rightX = (mainLeft + mainW + railMargin).roundToDouble();
-    for (final idx in rightRails) {
-      final sz = Size(vRailWidth, mainH);
-      sizeOverrides[idx] = sz;
-      outOffsets[idx] = Offset(rightX, mainTop);
-      outCenters[idx] = Offset(rightX + vRailWidth / 2, mainTop + mainH / 2);
-      nextMaxRight = math.max(nextMaxRight, rightX + vRailWidth);
-      nextMaxBottom = math.max(nextMaxBottom, mainTop + mainH);
-      rightX += vRailWidth + railGap;
-    }
-
-    return (
-      offsets: outOffsets,
-      centers: outCenters,
-      backdrops: outBackdrops,
-      sizeOverrides: sizeOverrides,
-      dummyWaypoints: outDummy,
-      maxRight: nextMaxRight,
-      maxBottom: nextMaxBottom,
-    );
-  }
-
-  /// Séparation déterministe sans collision entre boîtes rectangulaires, puis
-  /// recalage à `(padLeft, headerHeight)`.
-  static ({
-    List<Offset> offsets,
-    Map<int, Offset> centers,
-    double maxRight,
-    double maxBottom,
-  })
-  _finalizeSeparatedCenters({
-    required List<PlanLayoutChildSpec> children,
-    required List<int> regulars,
-    required Map<int, Offset> rawCenters,
-    required double gap,
-    required double padLeft,
-    required double headerHeight,
-  }) {
-    final n = children.length;
-    final offsets = List<Offset>.filled(n, Offset.zero);
-    final centers = <int, Offset>{};
-    if (regulars.isEmpty) {
-      return (
-        offsets: offsets,
-        centers: centers,
-        maxRight: padLeft,
-        maxBottom: headerHeight,
-      );
-    }
-
-    final work = <int, Offset>{
-      for (final idx in regulars) idx: rawCenters[idx] ?? Offset.zero,
-    };
-
-    for (var iter = 0; iter < 50; iter++) {
-      var moved = false;
-      for (var a = 0; a < regulars.length; a++) {
-        final ia = regulars[a];
-        final szA = children[ia].size;
-        for (var b = a + 1; b < regulars.length; b++) {
-          final ib = regulars[b];
-          final szB = children[ib].size;
-          final reqX = (szA.width + szB.width) * 0.5 + gap;
-          final reqY = (szA.height + szB.height) * 0.5 + gap;
-          final ca = work[ia]!;
-          final cb = work[ib]!;
-          final dx = cb.dx - ca.dx;
-          final dy = cb.dy - ca.dy;
-          if (dx.abs() >= reqX || dy.abs() >= reqY) continue;
-
-          final penX = reqX - dx.abs();
-          final penY = reqY - dy.abs();
-          if (penX / reqX <= penY / reqY) {
-            final dir = dx == 0 ? (ia < ib ? 1.0 : -1.0) : (dx > 0 ? 1.0 : -1.0);
-            final push = (penX * 0.5 + 0.5) * dir;
-            work[ia] = Offset(ca.dx - push, ca.dy);
-            work[ib] = Offset(cb.dx + push, cb.dy);
-          } else {
-            final dir = dy == 0 ? (ia < ib ? 1.0 : -1.0) : (dy > 0 ? 1.0 : -1.0);
-            final push = (penY * 0.5 + 0.5) * dir;
-            work[ia] = Offset(ca.dx, ca.dy - push);
-            work[ib] = Offset(cb.dx, cb.dy + push);
-          }
-          moved = true;
-        }
-      }
-      if (!moved) break;
-    }
-
-    var minLeft = double.infinity;
-    var minTop = double.infinity;
-    for (final idx in regulars) {
-      final c = work[idx]!;
-      final sz = children[idx].size;
-      minLeft = math.min(minLeft, c.dx - sz.width * 0.5);
-      minTop = math.min(minTop, c.dy - sz.height * 0.5);
-    }
-
-    final shiftX = padLeft - minLeft;
-    final shiftY = headerHeight - minTop;
-    var maxRight = padLeft;
-    var maxBottom = headerHeight;
-    for (final idx in regulars) {
-      final c = work[idx]!;
-      final sz = children[idx].size;
-      final left = (c.dx - sz.width * 0.5 + shiftX).roundToDouble();
-      final top = (c.dy - sz.height * 0.5 + shiftY).roundToDouble();
-      offsets[idx] = Offset(left, top);
-      centers[idx] = Offset(left + sz.width * 0.5, top + sz.height * 0.5);
-      maxRight = math.max(maxRight, left + sz.width);
-      maxBottom = math.max(maxBottom, top + sz.height);
-    }
-
-    return (
-      offsets: offsets,
-      centers: centers,
-      maxRight: maxRight,
-      maxBottom: maxBottom,
-    );
+    return best;
   }
 
   /// Algorithme 2 : **Radial / Anneaux concentriques** autour des pivots ou du
   /// hub principal, avec tri angulaire barycentrique anti-croisement.
-  static ({
-    List<Offset> offsets,
-    Map<int, Offset> centers,
-    List<PlanLaneBackdrop> backdrops,
-    double maxRight,
-    double maxBottom,
-  })
-  _layoutRadialInterior({
+  static _Interior _layoutRadialInterior({
     required List<PlanLayoutChildSpec> children,
     required List<int> regulars,
-    required List<_SiblingEdge> regularEdges,
-    required List<int> degree,
+    required List<PlanLayoutLink> regularEdges,
+    required _Projection projection,
     required PlanLayoutPlan plan,
     required double padLeft,
     required double headerHeight,
   }) {
-    if (regulars.isEmpty) {
-      return (
-        offsets: List<Offset>.filled(children.length, Offset.zero),
-        centers: <int, Offset>{},
-        backdrops: const <PlanLaneBackdrop>[],
-        maxRight: padLeft,
-        maxBottom: headerHeight,
-      );
-    }
-
     final adj = <int, Set<int>>{for (final i in regulars) i: <int>{}};
     for (final e in regularEdges) {
       if (adj.containsKey(e.u) && adj.containsKey(e.v)) {
@@ -1824,7 +2515,7 @@ abstract final class ArchitecturePlanAutoLayout {
     }
     if (centerNodes.isEmpty) {
       final sortedByDeg = List<int>.from(regulars)
-        ..sort((a, b) => degree[b].compareTo(degree[a]));
+        ..sort((a, b) => projection.degree(b).compareTo(projection.degree(a)));
       centerNodes.add(sortedByDeg.first);
     }
 
@@ -1890,9 +2581,8 @@ abstract final class ArchitecturePlanAutoLayout {
       }
     }
 
-    var prevRy = r0
-            .map((i) => children[i].size.height)
-            .fold<double>(0.0, math.max) *
+    var prevRy =
+        r0.map((i) => children[i].size.height).fold<double>(0.0, math.max) *
         0.5;
 
     for (var r = 1; r < rings.length; r++) {
@@ -1907,13 +2597,21 @@ abstract final class ArchitecturePlanAutoLayout {
         while (rem.isNotEmpty) {
           int next;
           if (ordered.isEmpty) {
-            next = rem.reduce((a, b) => degree[a] >= degree[b] ? a : b);
+            next = rem.reduce(
+              (a, b) => projection.degree(a) >= projection.degree(b) ? a : b,
+            );
           } else {
             final last = ordered.last;
             final connected = rem.where((cand) => adj[last]!.contains(cand));
             next = connected.isNotEmpty
-                ? connected.reduce((a, b) => degree[a] >= degree[b] ? a : b)
-                : rem.reduce((a, b) => degree[a] >= degree[b] ? a : b);
+                ? connected.reduce(
+                    (a, b) =>
+                        projection.degree(a) >= projection.degree(b) ? a : b,
+                  )
+                : rem.reduce(
+                    (a, b) =>
+                        projection.degree(a) >= projection.degree(b) ? a : b,
+                  );
           }
           rem.remove(next);
           ordered.add(next);
@@ -1963,167 +2661,30 @@ abstract final class ArchitecturePlanAutoLayout {
       prevRy = ry + maxH * 0.5;
     }
 
-    final separated = _finalizeSeparatedCenters(
+    final gap = math.max(24.0, itemGap * 0.8);
+    _separate(centers: rawCenters, children: children, gap: gap);
+    PlanLayoutOptimizer.improve(
+      centers: rawCenters,
+      sizes: [for (final c in children) c.size],
+      links: regularEdges,
+      groups: rings,
+      minGap: gap,
+    );
+    return _interiorFromCenters(
+      raw: rawCenters,
       children: children,
-      regulars: regulars,
-      rawCenters: rawCenters,
-      gap: math.max(24.0, itemGap * 0.8),
       padLeft: padLeft,
       headerHeight: headerHeight,
-    );
-    return (
-      offsets: separated.offsets,
-      centers: separated.centers,
-      backdrops: const <PlanLaneBackdrop>[],
-      maxRight: separated.maxRight,
-      maxBottom: separated.maxBottom,
-    );
-  }
-
-  /// Algorithme 3 : **Organique / Force-Directed** déterministe avec répulsion
-  /// anisotrope adaptée à la largeur des cartes et séparation stricte 0 collision.
-  static ({
-    List<Offset> offsets,
-    Map<int, Offset> centers,
-    List<PlanLaneBackdrop> backdrops,
-    double maxRight,
-    double maxBottom,
-  })
-  _layoutForceOrganicInterior({
-    required List<PlanLayoutChildSpec> children,
-    required List<int> regulars,
-    required List<_SiblingEdge> regularEdges,
-    required List<int> degree,
-    required PlanLayoutPlan plan,
-    required double padLeft,
-    required double headerHeight,
-  }) {
-    if (regulars.isEmpty) {
-      return (
-        offsets: List<Offset>.filled(children.length, Offset.zero),
-        centers: <int, Offset>{},
-        backdrops: const <PlanLaneBackdrop>[],
-        maxRight: padLeft,
-        maxBottom: headerHeight,
-      );
-    }
-
-    final itemGap = plan.colGap ?? 36.0;
-    final avgW =
-        regulars.fold<double>(0.0, (s, i) => s + children[i].size.width) /
-        regulars.length;
-    final avgH =
-        regulars.fold<double>(0.0, (s, i) => s + children[i].size.height) /
-        regulars.length;
-    final idealLen = math.max(260.0, avgW * 1.15 + itemGap);
-
-    // Initialisation déterministe en spirale d'or (hubs au centre, sans Random)
-    final sorted = List<int>.from(regulars)
-      ..sort((a, b) {
-        final cmp = degree[b].compareTo(degree[a]);
-        return cmp != 0 ? cmp : a.compareTo(b);
-      });
-    final pos = <int, Offset>{};
-    const goldenAngle = 2.399963229728653;
-    for (var k = 0; k < sorted.length; k++) {
-      final r = k == 0 ? 0.0 : idealLen * 0.68 * math.sqrt(k);
-      final theta = k * goldenAngle;
-      pos[sorted[k]] = Offset(
-        r * 1.35 * math.cos(theta),
-        r * math.sin(theta),
-      );
-    }
-
-    final regSet = regulars.toSet();
-    final activeEdges = <_SiblingEdge>[
-      for (final e in regularEdges)
-        if (regSet.contains(e.u) && regSet.contains(e.v)) e,
-    ];
-
-    const iterations = 72;
-    final initTemp = idealLen * 1.6;
-    for (var it = 0; it < iterations; it++) {
-      final disp = <int, Offset>{for (final i in regulars) i: Offset.zero};
-      final temp = initTemp * (1.0 - it / iterations) * (1.0 - it / (iterations * 1.25));
-
-      // Répulsion anisotrope tenant compte du ratio largeur/hauteur des boîtes
-      for (var a = 0; a < regulars.length; a++) {
-        final u = regulars[a];
-        final pu = pos[u]!;
-        for (var b = a + 1; b < regulars.length; b++) {
-          final v = regulars[b];
-          final pv = pos[v]!;
-          var dx = pu.dx - pv.dx;
-          var dy = pu.dy - pv.dy;
-          if (dx.abs() < 0.1 && dy.abs() < 0.1) {
-            dx = (u < v ? -1.0 : 1.0);
-            dy = 0.5;
-          }
-          final normDx = dx / (avgW / math.max(1.0, avgH));
-          final dist = math.max(12.0, math.sqrt(normDx * normDx + dy * dy));
-          final force = (idealLen * idealLen) / dist;
-          final fx = (dx / dist) * force * 1.18;
-          final fy = (dy / dist) * force;
-          disp[u] = disp[u]! + Offset(fx, fy);
-          disp[v] = disp[v]! - Offset(fx, fy);
-        }
-      }
-
-      // Attraction sur les arêtes
-      for (final e in activeEdges) {
-        final pu = pos[e.u]!;
-        final pv = pos[e.v]!;
-        final delta = pv - pu;
-        final dist = math.max(8.0, delta.distance);
-        final force = (dist * dist) / idealLen * (0.75 + 0.25 * e.weight);
-        final step = (delta / dist) * force;
-        disp[e.u] = disp[e.u]! + step;
-        disp[e.v] = disp[e.v]! - step;
-      }
-
-      // Gravité douce vers l'origine pour garder les îlots déconnectés cohésifs
-      for (final u in regulars) {
-        final pu = pos[u]!;
-        final d = disp[u]! - Offset(pu.dx * 0.045, pu.dy * 0.065);
-        final mag = d.distance;
-        if (mag > 0.1) {
-          final limited = d * (math.min(mag, temp) / mag);
-          pos[u] = pu + limited;
-        }
-      }
-    }
-
-    final separated = _finalizeSeparatedCenters(
-      children: children,
-      regulars: regulars,
-      rawCenters: pos,
-      gap: math.max(28.0, itemGap * 0.85),
-      padLeft: padLeft,
-      headerHeight: headerHeight,
-    );
-    return (
-      offsets: separated.offsets,
-      centers: separated.centers,
-      backdrops: const <PlanLaneBackdrop>[],
-      maxRight: separated.maxRight,
-      maxBottom: separated.maxBottom,
     );
   }
 
   /// Algorithme 4 : **Bento / POS 16:9** (inspiré de `Graphviz osage`) :
   /// regroupe les blocs par affinité en tuiles nommées compactes mises en page
   /// au ratio d'écran 16:9.
-  static ({
-    List<Offset> offsets,
-    Map<int, Offset> centers,
-    List<PlanLaneBackdrop> backdrops,
-    double maxRight,
-    double maxBottom,
-  })
-  _layoutBentoPosInterior({
+  static _Interior _layoutBentoPosInterior({
     required List<PlanLayoutChildSpec> children,
     required List<int> regulars,
-    required List<_SiblingEdge> regularEdges,
+    required List<PlanLayoutLink> regularEdges,
     required List<int> inDegAll,
     required List<int> outDegAll,
     required PlanLayoutPlan plan,
@@ -2131,19 +2692,6 @@ abstract final class ArchitecturePlanAutoLayout {
     required double headerHeight,
   }) {
     final n = children.length;
-    final offsets = List<Offset>.filled(n, Offset.zero);
-    final centers = <int, Offset>{};
-    final backdrops = <PlanLaneBackdrop>[];
-    if (regulars.isEmpty) {
-      return (
-        offsets: offsets,
-        centers: centers,
-        backdrops: backdrops,
-        maxRight: padLeft,
-        maxBottom: headerHeight,
-      );
-    }
-
     final idxByCanonical = <String, int>{};
     final idxById = <String, int>{};
     for (final idx in regulars) {
@@ -2292,10 +2840,7 @@ abstract final class ArchitecturePlanAutoLayout {
       final innerH =
           rowH.fold<double>(0.0, (a, b) => a + b) +
           math.max(0, rows - 1) * itemGap;
-      final sz = Size(
-        innerW + tilePad * 2,
-        tileTitleH + innerH + tilePad * 2,
-      );
+      final sz = Size(innerW + tilePad * 2, tileTitleH + innerH + tilePad * 2);
       tileSizes.add(sz);
       tileLocalOffsets.add(locals);
       maxTileW = math.max(maxTileW, sz.width);
@@ -2303,87 +2848,124 @@ abstract final class ArchitecturePlanAutoLayout {
     }
 
     // Shelf-packing ciblant un ratio global 16:9
-    final targetWidth = math.max(
-      maxTileW,
-      math.sqrt(totalArea * (16.0 / 9.0)),
-    );
-    var curX = padLeft;
-    var curY = headerHeight;
-    var shelfH = 0.0;
-    var maxRight = padLeft;
-    var maxBottom = headerHeight;
+    final targetWidth = math.max(maxTileW, math.sqrt(totalArea * (16.0 / 9.0)));
+    final tileRects = List<Rect>.filled(tileGroups.length, Rect.zero);
+    _Interior packTiles(List<int> order) {
+      final offsets = List<Offset>.filled(n, Offset.zero);
+      final centers = <int, Offset>{};
+      final backdrops = <PlanLaneBackdrop>[];
+      var curX = padLeft;
+      var curY = headerHeight;
+      var shelfH = 0.0;
+      var maxRight = padLeft;
+      var maxBottom = headerHeight;
 
-    for (var t = 0; t < tileGroups.length; t++) {
-      final tSz = tileSizes[t];
-      if (curX > padLeft && curX - padLeft + tSz.width > targetWidth * 1.12) {
-        curX = padLeft;
-        curY += shelfH + tileGap;
-        shelfH = 0.0;
+      for (final t in order) {
+        final tSz = tileSizes[t];
+        if (curX > padLeft && curX - padLeft + tSz.width > targetWidth * 1.12) {
+          curX = padLeft;
+          curY += shelfH + tileGap;
+          shelfH = 0.0;
+        }
+        final tileOrigin = Offset(curX.roundToDouble(), curY.roundToDouble());
+        final tileRect = tileOrigin & tSz;
+        tileRects[t] = tileRect;
+        if (tileTitles[t].isNotEmpty) {
+          backdrops.add(PlanLaneBackdrop(title: tileTitles[t], rect: tileRect));
+        }
+        final g = tileGroups[t];
+        final locals = tileLocalOffsets[t];
+        for (var k = 0; k < g.length; k++) {
+          final idx = g[k];
+          final sz = children[idx].size;
+          final pos = Offset(
+            (tileOrigin.dx + locals[k].dx).roundToDouble(),
+            (tileOrigin.dy + locals[k].dy).roundToDouble(),
+          );
+          offsets[idx] = pos;
+          centers[idx] = Offset(
+            pos.dx + sz.width * 0.5,
+            pos.dy + sz.height * 0.5,
+          );
+        }
+        shelfH = math.max(shelfH, tSz.height);
+        curX += tSz.width + tileGap;
+        maxRight = math.max(maxRight, tileRect.right);
+        maxBottom = math.max(maxBottom, tileRect.bottom);
       }
-      final tileOrigin = Offset(curX.roundToDouble(), curY.roundToDouble());
-      final tileRect = tileOrigin & tSz;
-      if (tileTitles[t].isNotEmpty) {
-        backdrops.add(PlanLaneBackdrop(title: tileTitles[t], rect: tileRect));
-      }
-      final g = tileGroups[t];
-      final locals = tileLocalOffsets[t];
-      for (var k = 0; k < g.length; k++) {
-        final idx = g[k];
-        final sz = children[idx].size;
-        final pos = Offset(
-          (tileOrigin.dx + locals[k].dx).roundToDouble(),
-          (tileOrigin.dy + locals[k].dy).roundToDouble(),
-        );
-        offsets[idx] = pos;
-        centers[idx] = Offset(pos.dx + sz.width * 0.5, pos.dy + sz.height * 0.5);
-      }
-      shelfH = math.max(shelfH, tSz.height);
-      curX += tSz.width + tileGap;
-      maxRight = math.max(maxRight, tileRect.right);
-      maxBottom = math.max(maxBottom, tileRect.bottom);
+
+      return _Interior(
+        offsets: offsets,
+        centers: centers,
+        backdrops: backdrops,
+        maxRight: maxRight,
+        maxBottom: maxBottom,
+      );
     }
 
-    return (
-      offsets: offsets,
-      centers: centers,
-      backdrops: backdrops,
-      maxRight: maxRight,
-      maxBottom: maxBottom,
+    // Ordre des tuiles, puis des cartes au sein de chaque tuile
+    final order = [for (var t = 0; t < tileGroups.length; t++) t];
+    var best = packTiles(order);
+    if (regularEdges.isEmpty) return best;
+    final sizes = <Size>[for (final c in children) c.size];
+    double cost(_Interior layout) => PlanLayoutOptimizer.straightCost(
+      centers: layout.centers,
+      sizes: sizes,
+      links: regularEdges,
     );
+    if (order.length <= 14 && regularEdges.length <= 160) {
+      var bestCost = cost(best);
+      for (var pass = 0; pass < 4; pass++) {
+        var improved = false;
+        for (var a = 0; a < order.length; a++) {
+          for (var b = a + 1; b < order.length; b++) {
+            final tmp = order[a];
+            order[a] = order[b];
+            order[b] = tmp;
+            final candidate = packTiles(order);
+            final c = cost(candidate);
+            if (c + 1.0 < bestCost) {
+              best = candidate;
+              bestCost = c;
+              improved = true;
+            } else {
+              order[b] = order[a];
+              order[a] = tmp;
+            }
+          }
+        }
+        if (!improved) break;
+      }
+      packTiles(order);
+    }
+    PlanLayoutOptimizer.improve(
+      centers: best.centers,
+      sizes: sizes,
+      links: regularEdges,
+      groups: tileGroups,
+      bounds: tileRects,
+      minGap: math.min(itemGap, 16.0) * 0.5,
+    );
+    best.centers.forEach((idx, c) {
+      best.offsets[idx] =
+          c - Offset(sizes[idx].width * 0.5, sizes[idx].height * 0.5);
+    });
+    return best;
   }
 
   /// Algorithme 5 : **Grille Planaire Orthogonale (Manhattan)** :
   /// place librement les blocs sur une grille 2D aérée en minimisant les
   /// distances de Manhattan, les blocages colinéaires et les croisements.
-  static ({
-    List<Offset> offsets,
-    Map<int, Offset> centers,
-    List<PlanLaneBackdrop> backdrops,
-    double maxRight,
-    double maxBottom,
-  })
-  _layoutOrthogonalPlanarInterior({
+  static _Interior _layoutOrthogonalPlanarInterior({
     required List<PlanLayoutChildSpec> children,
     required List<int> regulars,
-    required List<_SiblingEdge> regularEdges,
-    required List<int> degree,
+    required List<PlanLayoutLink> regularEdges,
+    required _Projection projection,
     required PlanLayoutPlan plan,
     required double padLeft,
     required double headerHeight,
   }) {
-    final n = children.length;
-    final offsets = List<Offset>.filled(n, Offset.zero);
     final centers = <int, Offset>{};
-    if (regulars.isEmpty) {
-      return (
-        offsets: offsets,
-        centers: centers,
-        backdrops: const <PlanLaneBackdrop>[],
-        maxRight: padLeft,
-        maxBottom: headerHeight,
-      );
-    }
-
     final m = regulars.length;
     final cols = math.max(2, math.sqrt(m * 1.45).ceil());
     final rows = math.max(2, ((m + math.max(1, m ~/ 4)) / cols).ceil());
@@ -2404,7 +2986,9 @@ abstract final class ArchitecturePlanAutoLayout {
     while (unplaced.isNotEmpty) {
       int best;
       if (order.isEmpty) {
-        best = unplaced.reduce((a, b) => degree[a] >= degree[b] ? a : b);
+        best = unplaced.reduce(
+          (a, b) => projection.degree(a) >= projection.degree(b) ? a : b,
+        );
       } else {
         best = unplaced.first;
         var bestScore = -1.0;
@@ -2413,7 +2997,7 @@ abstract final class ArchitecturePlanAutoLayout {
           for (final placed in order) {
             conn += adjWeight[cand]![placed] ?? 0.0;
           }
-          final sc = conn * 100.0 + degree[cand];
+          final sc = conn * 100.0 + projection.degree(cand);
           if (sc > bestScore) {
             bestScore = sc;
             best = cand;
@@ -2526,11 +3110,46 @@ abstract final class ArchitecturePlanAutoLayout {
       if (!improved) break;
     }
 
+    final colGap = plan.colGap ?? 54.0;
+    final rowGap = plan.rowGap ?? 62.0;
+
+    // Échanges anti-croisement sur une grille à pas constant, cellules vides
+    // comprises ; colonnes et rangées sont ensuite ajustées à leur contenu.
+    final pitchX =
+        regulars.fold<double>(
+          0,
+          (m, i) => math.max(m, children[i].size.width),
+        ) +
+        colGap;
+    final pitchY =
+        regulars.fold<double>(
+          0,
+          (m, i) => math.max(m, children[i].size.height),
+        ) +
+        rowGap;
+    Offset cellCenter((int, int) c) => Offset(c.$1 * pitchX, c.$2 * pitchY);
+    final gridCenters = <int, Offset>{
+      for (final i in regulars) i: cellCenter(cellOfNode[i]!),
+    };
+    PlanLayoutOptimizer.improve(
+      centers: gridCenters,
+      sizes: [for (final c in children) c.size],
+      links: regularEdges,
+      groups: [regulars],
+      freeSlots: [
+        for (var gy = 0; gy < rows; gy++)
+          for (var gx = 0; gx < cols; gx++)
+            if (!occupied.containsKey((gx, gy))) cellCenter((gx, gy)),
+      ],
+      minGap: 0.0,
+    );
+    gridCenters.forEach((i, c) {
+      cellOfNode[i] = ((c.dx / pitchX).round(), (c.dy / pitchY).round());
+    });
+
     // Compactage des colonnes/lignes entièrement vides
-    final usedCols =
-        {for (final c in cellOfNode.values) c.$1}.toList()..sort();
-    final usedRows =
-        {for (final c in cellOfNode.values) c.$2}.toList()..sort();
+    final usedCols = {for (final c in cellOfNode.values) c.$1}.toList()..sort();
+    final usedRows = {for (final c in cellOfNode.values) c.$2}.toList()..sort();
     final colRemap = <int, int>{
       for (var i = 0; i < usedCols.length; i++) usedCols[i]: i,
     };
@@ -2549,8 +3168,6 @@ abstract final class ArchitecturePlanAutoLayout {
       rowH[ri] = math.max(rowH[ri], sz.height);
     }
 
-    final colGap = plan.colGap ?? 54.0;
-    final rowGap = plan.rowGap ?? 62.0;
     final colX = List<double>.filled(usedCols.length, padLeft);
     for (var c = 1; c < usedCols.length; c++) {
       colX[c] = colX[c - 1] + colW[c - 1] + colGap;
@@ -2560,103 +3177,67 @@ abstract final class ArchitecturePlanAutoLayout {
       rowY[r] = rowY[r - 1] + rowH[r - 1] + rowGap;
     }
 
-    var maxRight = padLeft;
-    var maxBottom = headerHeight;
     for (final idx in regulars) {
-      final cell = cellOfNode[idx]!;
-      final ci = colRemap[cell.$1]!;
-      final ri = rowRemap[cell.$2]!;
-      final sz = children[idx].size;
-      final left = (colX[ci] + (colW[ci] - sz.width) * 0.5).roundToDouble();
-      final top = (rowY[ri] + (rowH[ri] - sz.height) * 0.5).roundToDouble();
-      offsets[idx] = Offset(left, top);
-      centers[idx] = Offset(left + sz.width * 0.5, top + sz.height * 0.5);
-      maxRight = math.max(maxRight, left + sz.width);
-      maxBottom = math.max(maxBottom, top + sz.height);
+      final ci = colRemap[cellOfNode[idx]!.$1]!;
+      final ri = rowRemap[cellOfNode[idx]!.$2]!;
+      centers[idx] = Offset(
+        colX[ci] + colW[ci] * 0.5,
+        rowY[ri] + rowH[ri] * 0.5,
+      );
     }
-
-    return (
-      offsets: offsets,
-      centers: centers,
-      backdrops: const <PlanLaneBackdrop>[],
-      maxRight: maxRight,
-      maxBottom: maxBottom,
+    return _interiorFromCenters(
+      raw: centers,
+      children: children,
+      padLeft: padLeft,
+      headerHeight: headerHeight,
     );
   }
 
   static PlanContainerLayoutResult _applyManualOffsets({
     required PlanContainerLayoutResult base,
     required List<PlanLayoutChildSpec> children,
-    required List<PlanEdge> edges,
-    required Map<String, PlanLayoutOffset> manualOffsets,
+    required _Projection projection,
+    required PlanLayoutPlan plan,
     required double padLeft,
     required double headerHeight,
   }) {
-    if (manualOffsets.isEmpty || children.isEmpty) return base;
-    var anyApplied = false;
-    final adjusted = List<Offset>.from(base.childOffsets);
+    if (plan.manualOffsets.isEmpty) return base;
+    final adjusted = List<Offset>.of(base.childOffsets);
+    final movedIds = <String>{};
     var minX = double.infinity;
     var minY = double.infinity;
-
     for (var i = 0; i < children.length; i++) {
-      final cKey = children[i].node.canonicalEntityKey;
+      final node = children[i].node;
       final delta =
-          (cKey != null ? manualOffsets[cKey] : null) ??
-          manualOffsets[children[i].node.id];
+          plan.manualOffsets[node.canonicalEntityKey] ??
+          plan.manualOffsets[node.id];
       if (delta != null && (delta.dx != 0 || delta.dy != 0)) {
-        adjusted[i] = adjusted[i] + Offset(delta.dx, delta.dy);
-        anyApplied = true;
+        adjusted[i] += Offset(delta.dx, delta.dy);
+        movedIds.add(node.id);
       }
       minX = math.min(minX, adjusted[i].dx);
       minY = math.min(minY, adjusted[i].dy);
     }
-    if (!anyApplied) return base;
+    if (movedIds.isEmpty) return base;
 
-    final shiftX = minX < padLeft ? (padLeft - minX) : 0.0;
-    final shiftY = minY < headerHeight ? (headerHeight - minY) : 0.0;
+    final shift = Offset(
+      math.max(0.0, padLeft - minX),
+      math.max(0.0, headerHeight - minY),
+    );
     var maxRight = padLeft;
     var maxBottom = headerHeight;
-    final centers = <int, Offset>{};
     for (var i = 0; i < children.length; i++) {
-      adjusted[i] = adjusted[i] + Offset(shiftX, shiftY);
+      adjusted[i] += shift;
       final sz = base.childSizeOverrides[i] ?? children[i].size;
-      centers[i] = Offset(
-        adjusted[i].dx + sz.width / 2,
-        adjusted[i].dy + sz.height / 2,
-      );
       maxRight = math.max(maxRight, adjusted[i].dx + sz.width);
       maxBottom = math.max(maxBottom, adjusted[i].dy + sz.height);
     }
-    final shiftedBackdrops = <PlanLaneBackdrop>[
-      for (final b in base.laneBackdrops)
-        PlanLaneBackdrop(
-          title: b.title,
-          rect: b.rect.shift(Offset(shiftX, shiftY)),
-        ),
-    ];
-
-    final nodeToChild = <String, int>{};
-    for (var i = 0; i < children.length; i++) {
-      _indexSubtree(children[i].node, i, nodeToChild);
-    }
-    final edgeMap = <String, _SiblingEdge>{};
-    for (final e in edges) {
-      final u = nodeToChild[e.sourceNodeId];
-      final v = nodeToChild[e.targetNodeId];
-      if (u == null || v == null || u == v) continue;
-      final key = '$u->$v';
-      final existing = edgeMap[key];
-      if (existing == null) {
-        edgeMap[key] = _SiblingEdge(u: u, v: v, weight: 1.0, multiplicity: 1);
-      } else {
-        existing.multiplicity += 1;
-      }
-    }
-    final metrics = _computeLayoutMetrics(
-      children: children,
-      centers: centers,
-      edges: edgeMap.values.toList(),
-    );
+    // Le passage réservé à un lien ne vaut plus si l'une de ses boîtes a bougé
+    final waypoints = <String, List<Offset>>{
+      for (final e in base.dummyWaypointsByPair.entries)
+        if (!e.key.split('->').any(movedIds.contains))
+          e.key: [for (final p in e.value) p + shift],
+    };
 
     return PlanContainerLayoutResult(
       childOffsets: adjusted,
@@ -2665,155 +3246,65 @@ abstract final class ArchitecturePlanAutoLayout {
         math.max(0.0, maxBottom - headerHeight),
       ),
       usedSmartLayout: base.usedSmartLayout,
-      crossingCount: metrics.crossings,
-      boxOverlapCount: metrics.boxOverlaps,
-      laneBackdrops: shiftedBackdrops,
-      crossingPairs: metrics.crossingPairs,
-      boxOverlapDetails: metrics.boxOverlapDetails,
+      measure: () => _measureDrawn(
+        children: children,
+        offsets: adjusted,
+        overrides: base.childSizeOverrides,
+        projection: projection,
+        plan: plan,
+        hubSidesById: base.hubRailSidesByNodeId,
+        waypoints: waypoints,
+      ),
+      laneBackdrops: [
+        for (final b in base.laneBackdrops)
+          PlanLaneBackdrop(title: b.title, rect: b.rect.shift(shift)),
+      ],
       hubRailNodeIds: base.hubRailNodeIds,
       hubRailSidesByNodeId: base.hubRailSidesByNodeId,
       childSizeOverrides: base.childSizeOverrides,
-      dummyWaypointsByPair: {
-        for (final e in base.dummyWaypointsByPair.entries)
-          e.key: [for (final p in e.value) p + Offset(shiftX, shiftY)],
-      },
-      totalEdgeLength: metrics.totalLength,
+      dummyWaypointsByPair: waypoints,
+      baseCentersByKey: base.baseCentersByKey,
     );
   }
 
-  static ({
-    int crossings,
-    int boxOverlaps,
-    List<String> crossingPairs,
-    List<String> boxOverlapDetails,
-    double totalLength,
-  })
-  _computeLayoutMetrics({
+  static _Interior _layoutCompactGrid({
     required List<PlanLayoutChildSpec> children,
-    required Map<int, Offset> centers,
-    required List<_SiblingEdge> edges,
-  }) {
-    var totalCrossings = 0;
-    var totalBoxOverlaps = 0;
-    var totalLength = 0.0;
-    final pairs = <String>[];
-    final overlapDetails = <String>[];
-
-    for (final e in edges) {
-      final a = centers[e.u];
-      final b = centers[e.v];
-      if (a == null || b == null) continue;
-      totalLength += (b - a).distance * e.multiplicity;
-      for (final entry in centers.entries) {
-        final w = entry.key;
-        if (w == e.u || w == e.v) continue;
-        final sz = children[w].size;
-        if (_segmentIntersectsBox(
-          a,
-          b,
-          entry.value,
-          sz.width * 0.46,
-          sz.height * 0.46,
-        )) {
-          totalBoxOverlaps += e.multiplicity;
-          if (overlapDetails.length < 8) {
-            overlapDetails.add(
-              '${children[e.u].node.title} → ${children[e.v].node.title} '
-              'survole ${children[w].node.title}',
-            );
-          }
-        }
-      }
-    }
-
-    for (var i = 0; i < edges.length; i++) {
-      final e1 = edges[i];
-      final a = centers[e1.u];
-      final b = centers[e1.v];
-      if (a == null || b == null) continue;
-      for (var j = i + 1; j < edges.length; j++) {
-        final e2 = edges[j];
-        if (e1.u == e2.u || e1.u == e2.v || e1.v == e2.u || e1.v == e2.v) {
-          continue;
-        }
-        final c = centers[e2.u];
-        final d = centers[e2.v];
-        if (c == null || d == null) continue;
-        if (_segmentsProperlyIntersect(a, b, c, d)) {
-          totalCrossings += e1.multiplicity * e2.multiplicity;
-          if (pairs.length < 8) {
-            pairs.add(
-              '${children[e1.u].node.title} → ${children[e1.v].node.title} '
-              'croise ${children[e2.u].node.title} → ${children[e2.v].node.title}',
-            );
-          }
-        }
-      }
-    }
-
-    return (
-      crossings: totalCrossings,
-      boxOverlaps: totalBoxOverlaps,
-      crossingPairs: pairs,
-      boxOverlapDetails: overlapDetails,
-      totalLength: totalLength,
-    );
-  }
-
-  static void _indexSubtree(
-    PlanNode node,
-    int childIdx,
-    Map<String, int> out,
-  ) {
-    out[node.id] = childIdx;
-    for (final child in node.children) {
-      _indexSubtree(child, childIdx, out);
-    }
-  }
-
-  static PlanContainerLayoutResult _layoutCompactGrid({
-    required List<PlanLayoutChildSpec> children,
+    required List<int> members,
     required double padLeft,
     required double headerHeight,
   }) {
-    final count = children.length;
+    final count = members.length;
     final cols = count <= 1 ? 1 : (count <= 4 ? 2 : (count <= 9 ? 3 : 4));
-    final rows = (count / cols).ceil();
-    final colWidths = List<double>.filled(cols, 0.0);
-    final rowHeights = List<double>.filled(rows, 0.0);
-
-    for (var i = 0; i < count; i++) {
-      final c = i % cols;
-      final r = i ~/ cols;
-      colWidths[c] = math.max(colWidths[c], children[i].size.width);
-      rowHeights[r] = math.max(rowHeights[r], children[i].size.height);
-    }
-
-    final colXs = List<double>.filled(cols, padLeft);
-    for (var c = 1; c < cols; c++) {
-      colXs[c] = colXs[c - 1] + colWidths[c - 1] + _compactGap;
-    }
-    final rowYs = List<double>.filled(rows, headerHeight);
-    for (var r = 1; r < rows; r++) {
-      rowYs[r] = rowYs[r - 1] + rowHeights[r - 1] + _compactGap;
-    }
-
-    final offsets = <Offset>[
-      for (var i = 0; i < count; i++) Offset(colXs[i % cols], rowYs[i ~/ cols]),
-    ];
-    final contentWidth =
-        colWidths.fold<double>(0.0, (s, w) => s + w) +
-        (cols - 1) * _compactGap;
-    final contentHeight =
-        rowHeights.fold<double>(0.0, (s, h) => s + h) +
-        (rows - 1) * _compactGap;
-
-    return PlanContainerLayoutResult(
-      childOffsets: offsets,
-      contentSize: Size(contentWidth, contentHeight),
-      usedSmartLayout: false,
-      crossingCount: 0,
+    final result = _Interior(
+      offsets: List<Offset>.filled(children.length, Offset.zero),
+      centers: <int, Offset>{},
+      maxRight: padLeft,
+      maxBottom: headerHeight,
     );
+    final colWidths = List<double>.filled(cols, 0.0);
+    for (var k = 0; k < count; k++) {
+      colWidths[k % cols] = math.max(
+        colWidths[k % cols],
+        children[members[k]].size.width,
+      );
+    }
+    var y = headerHeight;
+    for (var start = 0; start < count; start += cols) {
+      var x = padLeft;
+      var rowH = 0.0;
+      for (var k = start; k < math.min(count, start + cols); k++) {
+        final idx = members[k];
+        final sz = children[idx].size;
+        result.offsets[idx] = Offset(x, y);
+        result.centers[idx] = Offset(x + sz.width / 2, y + sz.height / 2);
+        result.maxRight = math.max(result.maxRight, x + sz.width);
+        result.maxBottom = math.max(result.maxBottom, y + sz.height);
+        x += colWidths[k - start] + _compactGap;
+        rowH = math.max(rowH, sz.height);
+      }
+      y += rowH + _compactGap;
+    }
+    return result;
   }
 
   static bool _isExternalSink(PlanNode node) =>
@@ -3073,7 +3564,9 @@ abstract final class ArchitecturePlanAutoLayout {
     required Map<int, Map<int, double>> directedWeights,
     required Set<int> targetLayerSet,
   }) {
-    if (bucket.length <= maxPerLayer) return <List<int>>[List<int>.from(bucket)];
+    if (bucket.length <= maxPerLayer) {
+      return <List<int>>[List<int>.from(bucket)];
+    }
     final subRowCount = (bucket.length / maxPerLayer).ceil();
     final perRow = (bucket.length / subRowCount).ceil();
 
@@ -3185,14 +3678,13 @@ abstract final class ArchitecturePlanAutoLayout {
     required List<List<int>> initialLayers,
     required Map<int, int> layerOf,
     required Map<int, Map<int, double>> adj,
-    required List<_SiblingEdge> edges,
+    required _LayerOrderCost cost,
+    required int linkCount,
     required bool startFromBottom,
   }) {
     final layers = _cloneLayers(initialLayers);
-    if (edges.isEmpty) return layers;
-
     var best = _cloneLayers(layers);
-    var bestCost = _layerOrderCost(best, layerOf, edges);
+    var bestCost = cost.of(best);
 
     // Phase A : Balayages barycentriques avant / arrière
     final totalNodes = layers.fold<int>(0, (s, l) => s + l.length);
@@ -3220,7 +3712,7 @@ abstract final class ArchitecturePlanAutoLayout {
           );
         }
       }
-      final c = _layerOrderCost(layers, layerOf, edges);
+      final c = cost.of(layers);
       if (c + 1e-6 < bestCost) {
         bestCost = c;
         best = _cloneLayers(layers);
@@ -3228,10 +3720,10 @@ abstract final class ArchitecturePlanAutoLayout {
     }
 
     // Phase B : Recherche locale bornée selon la taille du graphe
-    if (totalNodes > 60 || edges.length > 140) {
+    if (totalNodes > 160 || linkCount > 320) {
       return best;
     }
-    final allowQuadraticSearch = totalNodes <= 36 && edges.length <= 70;
+    final allowQuadraticSearch = totalNodes <= 70 && linkCount <= 120;
     final maxLocalIters = allowQuadraticSearch ? 10 : 2;
     final working = _cloneLayers(best);
     var currentCost = bestCost;
@@ -3245,7 +3737,7 @@ abstract final class ArchitecturePlanAutoLayout {
           final tmp = layer[j];
           layer[j] = layer[j + 1];
           layer[j + 1] = tmp;
-          final c = _layerOrderCost(working, layerOf, edges);
+          final c = cost.of(working);
           if (c + 1e-6 < currentCost) {
             currentCost = c;
             improved = true;
@@ -3265,7 +3757,7 @@ abstract final class ArchitecturePlanAutoLayout {
               final tmp = layer[a];
               layer[a] = layer[b];
               layer[b] = tmp;
-              final c = _layerOrderCost(working, layerOf, edges);
+              final c = cost.of(working);
               if (c + 1e-6 < currentCost) {
                 currentCost = c;
                 improved = true;
@@ -3287,7 +3779,7 @@ abstract final class ArchitecturePlanAutoLayout {
             for (var pos = 0; pos <= layer.length; pos++) {
               if (pos == idx) continue;
               layer.insert(pos, item);
-              final c = _layerOrderCost(working, layerOf, edges);
+              final c = cost.of(working);
               if (c + 1e-6 < bestLocal) {
                 bestLocal = c;
                 bestPos = pos;
@@ -3363,102 +3855,24 @@ abstract final class ArchitecturePlanAutoLayout {
     });
   }
 
-  static double _layerOrderCost(
-    List<List<int>> layers,
-    Map<int, int> layerOf,
-    List<_SiblingEdge> edges,
-  ) {
-    final normX = <int, double>{};
-    final rankInLayer = <int, int>{};
-    for (var l = 0; l < layers.length; l++) {
-      final len = layers[l].length;
-      for (var i = 0; i < len; i++) {
-        final idx = layers[l][i];
-        normX[idx] = (i + 0.5) / len;
-        rankInLayer[idx] = i;
-      }
-    }
-
-    final pts = <int, Offset>{
-      for (final entry in normX.entries)
-        entry.key: Offset(entry.value, layerOf[entry.key]!.toDouble()),
-    };
-
-    var cost = 0.0;
-    for (var i = 0; i < edges.length; i++) {
-      final e1 = edges[i];
-      final a = pts[e1.u];
-      final b = pts[e1.v];
-      if (a == null || b == null) continue;
-      for (var j = i + 1; j < edges.length; j++) {
-        final e2 = edges[j];
-        if (e1.u == e2.u || e1.u == e2.v || e1.v == e2.u || e1.v == e2.v) {
-          continue;
-        }
-        final c = pts[e2.u];
-        final d = pts[e2.v];
-        if (c == null || d == null) continue;
-        if (_segmentsProperlyIntersect(a, b, c, d)) {
-          cost += 1000.0 * e1.multiplicity * e2.multiplicity;
-        }
-      }
-    }
-
-    for (final e in edges) {
-      final lu = layerOf[e.u];
-      final lv = layerOf[e.v];
-      if (lu == null || lv == null) continue;
-      final xu = normX[e.u]!;
-      final xv = normX[e.v]!;
-      cost += 15.0 * (xu - xv).abs() * e.weight;
-
-      if (lu == lv) {
-        final span = (rankInLayer[e.u]! - rankInLayer[e.v]!).abs();
-        if (span > 1) {
-          cost += 250.0 * (span - 1) * e.weight;
-        }
-      } else {
-        final lowL = math.min(lu, lv);
-        final highL = math.max(lu, lv);
-        if (highL - lowL >= 2) {
-          final xLow = lu < lv ? xu : xv;
-          final xHigh = lu < lv ? xv : xu;
-          for (var midL = lowL + 1; midL < highL; midL++) {
-            final t = (midL - lowL) / (highL - lowL);
-            final xAtMid = xLow + (xHigh - xLow) * t;
-            final midLayer = layers[midL];
-            final halfW = 0.42 / math.max(1, midLayer.length);
-            for (final w in midLayer) {
-              if ((xAtMid - normX[w]!).abs() < halfW) {
-                cost += 400.0 * e.multiplicity;
-              }
-            }
-          }
-        }
-      }
-    }
-
-    return cost;
-  }
-
   /// Aligne horizontalement les boîtes de largeurs potentiellement hétérogènes
   /// via balayages barycentriques et projection PAVA à espacements variables.
   static Map<int, Offset> _assignVariableHorizontalCoordinates({
     required List<List<int>> layers,
-    required List<PlanLayoutChildSpec> children,
+    required List<Size> sizes,
     required Map<int, Map<int, double>> adj,
     required Map<int, int> layerOf,
     required List<double> layerTops,
     required List<double> layerHeights,
-    required double padLeft,
+    required double gap,
   }) {
     double layerWidth(List<int> layer) {
       if (layer.isEmpty) return 0.0;
       var w = 0.0;
       for (final idx in layer) {
-        w += children[idx].size.width;
+        w += sizes[idx].width;
       }
-      return w + (layer.length - 1) * _smartColGap;
+      return w + (layer.length - 1) * gap;
     }
 
     var maxWidth = 0.0;
@@ -3471,13 +3885,13 @@ abstract final class ArchitecturePlanAutoLayout {
     for (var l = 0; l < layers.length; l++) {
       final layer = layers[l];
       final w = layerWidth(layer);
-      var cursorX = padLeft + (maxWidth - w) / 2;
+      var cursorX = (maxWidth - w) / 2;
       final cy = layerTops[l] + layerHeights[l] / 2;
       for (final idx in layer) {
-        final nodeW = children[idx].size.width;
+        final nodeW = sizes[idx].width;
         centerX[idx] = cursorX + nodeW / 2;
         centerY[idx] = cy;
-        cursorX += nodeW + _smartColGap;
+        cursorX += nodeW + gap;
       }
     }
 
@@ -3512,9 +3926,9 @@ abstract final class ArchitecturePlanAutoLayout {
         for (var i = 0; i < layer.length; i++) {
           final idx = layer[i];
           if (i > 0) {
-            final prevW = children[layer[i - 1]].size.width;
-            final currW = children[idx].size.width;
-            shifts[i] = shifts[i - 1] + prevW / 2 + _smartColGap + currW / 2;
+            final prevW = sizes[layer[i - 1]].width;
+            final currW = sizes[idx].width;
+            shifts[i] = shifts[i - 1] + prevW / 2 + gap + currW / 2;
           }
           var sumX = 0.0;
           var sumW = 0.0;
@@ -3588,126 +4002,6 @@ abstract final class ArchitecturePlanAutoLayout {
       }
     }
     return result;
-  }
-
-  static double _geometricScore({
-    required Map<int, Offset> centers,
-    required List<_SiblingEdge> edges,
-    required Map<int, int> layerOf,
-    required List<PlanLayoutChildSpec> children,
-  }) {
-    final crossings = _countGeometricCrossings(centers: centers, edges: edges);
-    var score = crossings * 10000.0;
-
-    for (final e in edges) {
-      final a = centers[e.u];
-      final b = centers[e.v];
-      if (a == null || b == null) continue;
-      final dx = (a.dx - b.dx).abs();
-      final dy = (a.dy - b.dy).abs();
-      score += math.sqrt(dx * dx + dy * dy) * 0.25 * e.weight;
-
-      final lu = layerOf[e.u]!;
-      final lv = layerOf[e.v]!;
-      if (lu == lv || (lu - lv).abs() >= 2) {
-        for (final entry in centers.entries) {
-          final idx = entry.key;
-          if (idx == e.u || idx == e.v) continue;
-          final sz = children[idx].size;
-          if (_segmentIntersectsBox(
-            a,
-            b,
-            entry.value,
-            sz.width * 0.44,
-            sz.height * 0.44,
-          )) {
-            score += 3500.0 * e.multiplicity;
-          }
-        }
-      }
-    }
-    return score;
-  }
-
-  static int _countGeometricCrossings({
-    required Map<int, Offset> centers,
-    required List<_SiblingEdge> edges,
-  }) {
-    var total = 0;
-    for (var i = 0; i < edges.length; i++) {
-      final e1 = edges[i];
-      final a = centers[e1.u];
-      final b = centers[e1.v];
-      if (a == null || b == null) continue;
-      for (var j = i + 1; j < edges.length; j++) {
-        final e2 = edges[j];
-        if (e1.u == e2.u || e1.u == e2.v || e1.v == e2.u || e1.v == e2.v) {
-          continue;
-        }
-        final c = centers[e2.u];
-        final d = centers[e2.v];
-        if (c == null || d == null) continue;
-        if (_segmentsProperlyIntersect(a, b, c, d)) {
-          total += e1.multiplicity * e2.multiplicity;
-        }
-      }
-    }
-    return total;
-  }
-
-  static bool _segmentsProperlyIntersect(
-    Offset a,
-    Offset b,
-    Offset c,
-    Offset d,
-  ) {
-    const eps = 1e-6;
-    final d1 = _cross(c, d, a);
-    final d2 = _cross(c, d, b);
-    final d3 = _cross(a, b, c);
-    final d4 = _cross(a, b, d);
-    return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
-        ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
-  }
-
-  static double _cross(Offset o, Offset p, Offset q) =>
-      (p.dx - o.dx) * (q.dy - o.dy) - (p.dy - o.dy) * (q.dx - o.dx);
-
-  static bool _segmentIntersectsBox(
-    Offset a,
-    Offset b,
-    Offset center,
-    double halfW,
-    double halfH,
-  ) {
-    final minX = center.dx - halfW;
-    final maxX = center.dx + halfW;
-    final minY = center.dy - halfH;
-    final maxY = center.dy + halfH;
-
-    final dx = b.dx - a.dx;
-    final dy = b.dy - a.dy;
-    var t0 = 0.0;
-    var t1 = 1.0;
-
-    bool clip(double p, double q) {
-      if (p.abs() < 1e-9) return q >= 0;
-      final r = q / p;
-      if (p < 0) {
-        if (r > t1) return false;
-        if (r > t0) t0 = r;
-      } else {
-        if (r < t0) return false;
-        if (r < t1) t1 = r;
-      }
-      return true;
-    }
-
-    return clip(-dx, a.dx - minX) &&
-        clip(dx, maxX - a.dx) &&
-        clip(-dy, a.dy - minY) &&
-        clip(dy, maxY - a.dy) &&
-        t0 <= t1;
   }
 
   static List<List<int>> _cloneLayers(List<List<int>> layers) => [

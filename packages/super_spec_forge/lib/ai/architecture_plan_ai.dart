@@ -13,7 +13,7 @@
 library;
 
 import 'dart:convert';
-import 'dart:ui' show Size;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:super_container_layout/super_container_layout.dart';
@@ -26,6 +26,9 @@ import '../models/spec_forge_stage.dart';
 import '../models/system_capability.dart';
 import '../services/architecture_plan_auto_layout.dart';
 import '../services/architecture_plan_builder.dart';
+import '../services/plan_card_metrics.dart';
+import '../services/plan_edge_geometry.dart';
+import '../services/plan_scene.dart';
 import 'design_architecture_tools.dart';
 import 'spec_ai_service.dart';
 import 'spec_stream_parser.dart';
@@ -225,12 +228,13 @@ abstract final class ArchitecturePlanAiTools {
             'type': 'string',
             'enum': <String>[
               'byCapability',
+              'byCapabilityApps',
               'byProduct',
               'byDomain',
               'byApplication',
             ],
             'description':
-                'Mode de regroupement (`byApplication` = vue à plat sans doublon, idéale pour centrer sur une app ou analyser les flux).',
+                'Mode de regroupement (`byCapabilityApps` = une boîte par capability L1 contenant ses applications, doublons compris, à afficher en `L3` ; `byApplication` = vue à plat sans doublon, idéale pour centrer sur une app ou analyser les flux).',
           },
           'zoomDepth': <String, Object?>{
             'type': 'string',
@@ -564,6 +568,11 @@ abstract final class ArchitecturePlanAiTools {
                 },
               },
             },
+          },
+          'keepHubRails': <String, Object?>{
+            'type': 'boolean',
+            'description':
+                '`true` UNIQUEMENT si l’utilisateur a demandé lui-même des rails. Sinon, des rails qui ajoutent des croisements sont retirés automatiquement (`droppedHubRails` en retour).',
           },
           'autoDetectHubRail': <String, Object?>{
             'type': 'boolean',
@@ -1510,6 +1519,9 @@ abstract final class ArchitecturePlanAiTools {
                   pivotKeys.isNotEmpty ||
                   pathSrcKey != null
               ? PlanZoomDepth.l3Applications
+              : groupingMode == PlanGroupingMode.byCapabilityApps &&
+                    currentZoomDepth.depth < 3
+              ? PlanZoomDepth.l3Applications
               : currentZoomDepth);
 
     final dedupMode = args['deduplicate'] is bool
@@ -1520,6 +1532,8 @@ abstract final class ArchitecturePlanAiTools {
                   pathSrcKey != null ||
                   groupingMode == PlanGroupingMode.byApplication
               ? PlanDeduplicationMode.uniqueCanonical
+              : groupingMode == PlanGroupingMode.byCapabilityApps
+              ? PlanDeduplicationMode.allowDuplicates
               : baseFilter.deduplicationMode);
 
     final nextFilter = baseFilter.copyWith(
@@ -1751,6 +1765,110 @@ abstract final class ArchitecturePlanAiTools {
     );
   }
 
+  /// Boîtes de premier niveau aux dimensions affichées. Au-delà de 250 boîtes
+  /// dépliées, le canvas replie des conteneurs : on s'en tient aux cartes.
+  /// Les boîtes les moins reliées sont regroupées comme dans le canvas.
+  static List<PlanLayoutChildSpec> _displayedSpecs(
+    ArchitecturePlanGraph graph, {
+    required PlanZoomDepth zoomDepth,
+    required ArchitecturePlanFilter filter,
+    required PlanLayoutPlan? plan,
+  }) {
+    final profile = PlanCardProfile.from(
+      zoomDepth: zoomDepth,
+      focusDepth: graph.root.depth,
+      cardSizeMode: filter.cardSizeMode,
+      nodeCardSizes:
+          plan?.nodeCardSizes ?? const <String, PlanCardSizeMode>{},
+    );
+    final canExpand = profile.visibleCount(graph.root) <= 250;
+    final degree = <String, int>{};
+    for (final e in graph.edges) {
+      degree[e.sourceNodeId] = (degree[e.sourceNodeId] ?? 0) + 1;
+      degree[e.targetNodeId] = (degree[e.targetNodeId] ?? 0) + 1;
+    }
+    final (:kept, :hidden) = PlanCardProfile.splitByPriority(
+      graph.root.children,
+      max: PlanCardProfile.defaultMaxDirectChildren,
+      score: (n) => degree[n.id] ?? 0,
+    );
+    final overflow = PlanNode(
+      id: '__plan_overflow__${graph.root.id}',
+      kind: PlanNodeKind.application,
+      title: '+${hidden.length} autres',
+      depth: graph.root.depth + 1,
+      isVirtual: true,
+    );
+    return <PlanLayoutChildSpec>[
+      for (final child in kept)
+        PlanLayoutChildSpec(
+          node: child,
+          size: canExpand
+              ? profile.measureNode(child, graph.edges)
+              : profile.leafSizeFor(child),
+        ),
+      if (hidden.isNotEmpty)
+        PlanLayoutChildSpec(node: overflow, size: profile.leafSizeFor(overflow)),
+    ];
+  }
+
+  /// Compare [plan] à lui-même sans Rails Hubs. Les rails sont jugés nuisibles
+  /// au-delà de deux croisements supplémentaires.
+  static ({bool isHarmful, Map<String, Object?> summary}) _compareHubRails(
+    PlanLayoutMetrics Function(PlanLayoutPlan plan) measure,
+    PlanLayoutPlan plan,
+  ) {
+    final withRails = measure(plan);
+    final without = measure(
+      plan.copyWith(
+        hubRailEntityKeys: const {},
+        hubRailSides: const {},
+        autoDetectHubRail: false,
+      ),
+    );
+    return (
+      isHarmful:
+          withRails.cost > without.cost + PlanLayoutMetrics.crossingCost * 2,
+      summary: <String, Object?>{
+        'crossingsWithRails': withRails.crossings,
+        'crossingsWithoutRails': without.crossings,
+        'boxOverlapsWithRails': withRails.boxOverlaps,
+        'boxOverlapsWithoutRails': without.boxOverlaps,
+      },
+    );
+  }
+
+  /// Mesure la scène que le canvas dessine avec [plan] : décalages manuels,
+  /// conteneurs dépliés et liens entre boîtes imbriquées compris.
+  static PlanLayoutMetrics _measureScene(
+    ArchitecturePlanGraph graph, {
+    required PlanZoomDepth zoomDepth,
+    required ArchitecturePlanFilter filter,
+    required PlanLayoutPlan? plan,
+  }) {
+    final effective = plan ?? PlanLayoutPlan.empty;
+    final profile = PlanCardProfile.from(
+      zoomDepth: zoomDepth,
+      focusDepth: graph.root.depth,
+      cardSizeMode: filter.cardSizeMode,
+      nodeCardSizes: effective.nodeCardSizes,
+    );
+    return PlanSceneBuilder.compute(
+      root: graph.root,
+      maxDisplayDepth: profile.maxDisplayDepth,
+      profile: profile,
+      edges: graph.edges,
+      layoutPlan: effective,
+      maxVisibleNodes: PlanCardProfile.defaultMaxVisibleNodes,
+      maxDirectChildren: PlanCardProfile.defaultMaxDirectChildren,
+    ).measure(
+      graph: graph,
+      focusId: graph.root.id,
+      plan: effective,
+      rollup: filter.edgeRollupLevel,
+    );
+  }
+
   static VibeToolResult _executeAuditPlanReadability({
     required VibeToolCall call,
     required DomainCatalog catalog,
@@ -1782,24 +1900,25 @@ abstract final class ArchitecturePlanAiTools {
     );
 
     final topChildren = graph.root.children;
-    final childSpecs = <PlanLayoutChildSpec>[
-      for (final child in topChildren)
-        PlanLayoutChildSpec(
-          node: child,
-          size: Size(filter.cardSizeMode.baseWidth, 108.0),
-        ),
-    ];
-    final baseline = ArchitecturePlanAutoLayout.layoutChildren(
-      children: childSpecs,
-      edges: graph.edges,
-      padLeft: 16.0,
-      headerHeight: 56.0,
+    final childSpecs = _displayedSpecs(
+      graph,
+      zoomDepth: prev?.zoomDepth ?? currentZoomDepth,
+      filter: filter,
+      plan: layoutPlan,
     );
+    PlanLayoutMetrics measure(PlanLayoutPlan? plan) => _measureScene(
+      graph,
+      zoomDepth: prev?.zoomDepth ?? currentZoomDepth,
+      filter: filter,
+      plan: plan,
+    );
+    final displayed = measure(layoutPlan);
 
     final benchmarks = ArchitecturePlanAutoLayout.benchmarkAlgorithms(
       children: childSpecs,
       edges: graph.edges,
-      basePlan: layoutPlan,
+      basePlan: layoutPlan ?? PlanLayoutPlan.empty,
+      measureScene: measure,
       hasPivotScope: filter.hasPivotScope,
     );
     onBenchmarks?.call(benchmarks);
@@ -1878,17 +1997,56 @@ abstract final class ArchitecturePlanAiTools {
       });
     }
 
+    // Un rail allonge et croise souvent plus de liens qu'il n'en range : il
+    // n'est recommandé que s'il améliore réellement la meilleure disposition
+    Map<String, Object?>? hubRailsImpact;
+    if (recommendedHubRails.isNotEmpty) {
+      final railFree = (layoutPlan ?? PlanLayoutPlan.empty)
+          .withoutManualAdjustments()
+          .copyWith(
+            algorithm: bestBench?.algorithm,
+            hubRailEntityKeys: const {},
+            hubRailSides: const {},
+            autoDetectHubRail: false,
+          );
+      final impact = _compareHubRails(
+        measure,
+        railFree.copyWith(
+          hubRailSides: {
+            for (final r in recommendedHubRails)
+              r['canonicalKey']! as String: PlanHubRailSide.tryFromJson(
+                r['recommendedSide'],
+              )!,
+          },
+        ),
+      );
+      hubRailsImpact = impact.summary;
+      if (impact.isHarmful) recommendedHubRails.clear();
+    }
+
     return VibeToolResult(
       callId: call.id,
       name: call.name,
       data: <String, Object?>{
         'groupingMode': groupingMode.name,
         'topNodeCount': topChildren.length,
+        'displayedBoxCount': math.min(
+          topChildren.length,
+          PlanCardProfile.defaultMaxDirectChildren,
+        ),
+        'hiddenBoxCount': math.max(
+          0,
+          topChildren.length - PlanCardProfile.defaultMaxDirectChildren,
+        ),
+        'hubRailsImpact': ?hubRailsImpact,
         'edgeCount': graph.edges.length,
-        'crossingCount': baseline.crossingCount,
-        'boxOverlapCount': baseline.boxOverlapCount,
-        'crossingPairs': baseline.crossingPairs,
-        'boxOverlapDetails': baseline.boxOverlapDetails,
+        'crossingCount': displayed.crossings,
+        'boxOverlapCount': displayed.boxOverlaps,
+        'crossingPairs': displayed.crossingPairs,
+        'boxOverlapDetails': displayed.boxOverlapDetails,
+        'currentAlgorithm':
+            (layoutPlan?.algorithm ?? PlanLayoutAlgorithm.elkTala).name,
+        'manuallyMovedBoxCount': layoutPlan?.manualOffsets.length ?? 0,
         'recommendedAlgorithm':
             bestBench?.algorithm.name ?? PlanLayoutAlgorithm.elkTala.name,
         'recommendedAlgorithmLabel':
@@ -2104,7 +2262,7 @@ abstract final class ArchitecturePlanAiTools {
               currentLayoutPlan?.algorithm ??
               PlanLayoutAlgorithm.elkTala);
 
-    final autoDetectHubRail = args['autoDetectHubRail'] == true;
+    var autoDetectHubRail = args['autoDetectHubRail'] == true;
     final trunkBundling = args['trunkBundling'] != false;
     // Sur un graphe dense (> 12 liens), active par défaut le mode Épuré (pastilles au survol)
     // sauf demande contraire explicite.
@@ -2122,37 +2280,17 @@ abstract final class ArchitecturePlanAiTools {
     final polishSwaps = args['polishAdjacentSwaps'] != false;
 
     // Mesure exacte des croisements avant (baseline) vs après (layout IA)
-    final topChildren = simulated.root.children;
-    final childSpecs = <PlanLayoutChildSpec>[
-      for (final child in topChildren)
-        () {
-          final ck = child.canonicalEntityKey;
-          final szMode =
-              (ck != null ? nodeCardSizes[ck] : null) ?? filter.cardSizeMode;
-          return PlanLayoutChildSpec(
-            node: child,
-            size: Size(szMode.baseWidth, 108.0),
-          );
-        }(),
-    ];
-
-    if (isAutoBest) {
-      final bench = ArchitecturePlanAutoLayout.benchmarkAlgorithms(
-        children: childSpecs,
-        edges: simulated.edges,
-        hasPivotScope: filter.hasPivotScope,
-      );
-      if (bench.isNotEmpty) {
-        chosenAlgorithm = bench.first.algorithm;
-      }
-    }
-
-    // Style de courbe adapté par défaut à l'algorithme choisi
-    final edgeCurveStyle = args['edgeCurveStyle'] is String
+    final childSpecs = _displayedSpecs(
+      simulated,
+      zoomDepth: zoomDepth,
+      filter: filter,
+      plan: PlanLayoutPlan(nodeCardSizes: nodeCardSizes),
+    );
+    PlanEdgeCurveStyle curveStyleFor(PlanLayoutAlgorithm algorithm) =>
+        args['edgeCurveStyle'] is String
         ? PlanEdgeCurveStyle.fromJson(args['edgeCurveStyle'])
-        : switch (chosenAlgorithm) {
-            PlanLayoutAlgorithm.radial ||
-            PlanLayoutAlgorithm.forceOrganic =>
+        : switch (algorithm) {
+            PlanLayoutAlgorithm.radial || PlanLayoutAlgorithm.forceOrganic =>
               (hubRailKeys.isNotEmpty || autoDetectHubRail)
                   ? PlanEdgeCurveStyle.orthogonal
                   : PlanEdgeCurveStyle.cubic,
@@ -2161,6 +2299,69 @@ abstract final class ArchitecturePlanAiTools {
             PlanLayoutAlgorithm.orthogonalPlanar =>
               PlanEdgeCurveStyle.orthogonal,
           };
+
+    PlanLayoutMetrics measure(PlanLayoutPlan? plan) => _measureScene(
+      simulated,
+      zoomDepth: zoomDepth,
+      filter: filter,
+      plan: plan,
+    );
+
+    if (isAutoBest) {
+      final bench = ArchitecturePlanAutoLayout.benchmarkAlgorithms(
+        children: childSpecs,
+        edges: simulated.edges,
+        basePlan: PlanLayoutPlan(
+          orientation: orientation,
+          lanes: lanes,
+          hubRailEntityKeys: hubRailKeys,
+          hubRailSides: hubRailSides,
+          radialCenterEntityKeys: radialCenters,
+          autoDetectHubRail: autoDetectHubRail,
+          trunkBundling: trunkBundling,
+          colGap: colGap,
+          rowGap: rowGap,
+          avoidBoxCrossings: avoidBoxCrossings,
+        ),
+        hasPivotScope: filter.hasPivotScope,
+        curveStyleFor: curveStyleFor,
+        measureScene: measure,
+      );
+      if (bench.isNotEmpty) {
+        chosenAlgorithm = bench.first.algorithm;
+        autoDetectHubRail = bench.first.autoDetectHubRail;
+      }
+    }
+
+    // Sans demande explicite de l'utilisateur, des rails nuisibles sont retirés
+    Map<String, Object?>? droppedHubRails;
+    if (args['keepHubRails'] != true &&
+        (hubRailKeys.isNotEmpty || autoDetectHubRail)) {
+      final impact = _compareHubRails(
+        measure,
+        PlanLayoutPlan(
+          algorithm: chosenAlgorithm,
+          orientation: orientation,
+          lanes: lanes,
+          hubRailEntityKeys: hubRailKeys,
+          hubRailSides: hubRailSides,
+          radialCenterEntityKeys: radialCenters,
+          autoDetectHubRail: autoDetectHubRail,
+          edgeCurveStyle: curveStyleFor(chosenAlgorithm),
+          colGap: colGap,
+          rowGap: rowGap,
+        ),
+      );
+      if (impact.isHarmful) {
+        droppedHubRails = impact.summary;
+        hubRailKeys.clear();
+        hubRailSides.clear();
+        autoDetectHubRail = false;
+      }
+    }
+
+    // Style de courbe adapté par défaut à l'algorithme choisi
+    final edgeCurveStyle = curveStyleFor(chosenAlgorithm);
 
     final plan = PlanLayoutPlan(
       algorithm: chosenAlgorithm,
@@ -2179,12 +2380,7 @@ abstract final class ArchitecturePlanAiTools {
       avoidBoxCrossings: avoidBoxCrossings,
     );
 
-    final baseline = ArchitecturePlanAutoLayout.layoutChildren(
-      children: childSpecs,
-      edges: simulated.edges,
-      padLeft: 16.0,
-      headerHeight: 56.0,
-    );
+    final baseline = measure(prev?.layoutPlan ?? currentLayoutPlan);
     final proposed = ArchitecturePlanAutoLayout.layoutWithPlan(
       children: childSpecs,
       edges: simulated.edges,
@@ -2194,10 +2390,11 @@ abstract final class ArchitecturePlanAiTools {
       polishAdjacentSwaps: polishSwaps,
     );
 
-    final before = baseline.crossingCount;
-    final after = proposed.crossingCount;
-    final beforeOverlaps = baseline.boxOverlapCount;
-    final afterOverlaps = proposed.boxOverlapCount;
+    final drawn = measure(plan);
+    final before = baseline.crossings;
+    final after = drawn.crossings;
+    final beforeOverlaps = baseline.boxOverlaps;
+    final afterOverlaps = drawn.boxOverlaps;
     final reductionPct = before > 0
         ? (((before - after) / before) * 100).round()
         : 0;
@@ -2260,11 +2457,12 @@ abstract final class ArchitecturePlanAiTools {
         'edgeCurveStyle': edgeCurveStyle.name,
         'laneCount': lanes.length,
         'hubRailCount': proposed.hubRailNodeIds.length,
+        'droppedHubRails': ?droppedHubRails,
         'hubRailSides': <String, String>{
           for (final e in proposed.hubRailSidesByNodeId.entries)
             e.key: e.value.name,
         },
-        'dummyCorridorCount': proposed.dummyWaypointsByPair.length,
+        'dummyCorridorCount': proposed.dummyWaypointsByPair.length ~/ 2,
         'trunkBundling': trunkBundling,
         'edgeLabelsOnHoverOnly': edgeLabelsOnHoverOnly,
         'sizedNodeCount': nodeCardSizes.length,
@@ -2273,9 +2471,9 @@ abstract final class ArchitecturePlanAiTools {
         'baselineBoxOverlaps': beforeOverlaps,
         'proposedBoxOverlaps': afterOverlaps,
         'reductionPercent': reductionPct,
-        'totalEdgeLength': proposed.totalEdgeLength.round(),
-        'crossingPairs': proposed.crossingPairs,
-        'boxOverlapDetails': proposed.boxOverlapDetails,
+        'totalEdgeLength': drawn.totalLength.round(),
+        'crossingPairs': drawn.crossingPairs,
+        'boxOverlapDetails': drawn.boxOverlapDetails,
       },
     );
   }
@@ -2366,13 +2564,14 @@ CATALOGUE DES 5 ALGORITHMES DE MISE EN PAGE (`propose_plan_layout.algorithm`) :
 - `autoBest` : teste automatiquement les 5 algorithmes et retient le meilleur score mesuré.
 
 WORKFLOW OBLIGATOIRE :
-1. Commence TOUJOURS par appeler `audit_plan_readability` pour obtenir les boîtes visibles, les croisements/survols actuels, les `recommendedHubRails` et le benchmark réel des 5 algorithmes (`algorithmBenchmarks`, `recommendedAlgorithm`).
+1. Commence TOUJOURS par appeler `audit_plan_readability` pour obtenir les boîtes visibles, les croisements/survols de la vue affichée (`currentAlgorithm`, décalages manuels compris : `manuallyMovedBoxCount`), les `recommendedHubRails` et le benchmark réel des 5 algorithmes (`algorithmBenchmarks`, `recommendedAlgorithm` ; mesuré sans décalage manuel, `autoDetectHubRail` indique si les Rails Hubs automatiques sont inclus).
 2. Si l’outil `ask_layout_questions` est disponible et pertinent (mode questionnement actif et l’utilisateur n’a pas déjà tout tranché) :
    - Appelle `ask_layout_questions` APRÈS `audit_plan_readability` en citant les vrais chiffres/hubs trouvés dans `message`, et propose des questions courtes avec la meilleure option pré-sélectionnée (`defaultOption` / `defaultOptions`) : choix d’algorithme parmi ceux benchmarkés, traitement des vrais hubs détectés (Rails Haut/Bas/Gauche/Droite, garder en boîte ou masquer), objectif/filtrage éventuel et style de liens.
    - N’appelle PAS `propose_plan_layout` dans le même tour que `ask_layout_questions` : attends la validation du questionnaire.
 3. Pour une génération directe (ou après réception des réponses au questionnaire) :
    - Appelle `apply_architecture_plan_view` si le périmètre/filtres doivent changer, puis `propose_plan_layout` avec l’`algorithm` optimal :
-     - Promeus en **`hubRailPlacements`** les 1 à 3 hubs transverses les plus bruyants sur les **4 bords** (`bottom`, `top`, `left`, `right`).
+     - N’utilise **`hubRailPlacements`** que si `recommendedHubRails` n’est pas vide ou si l’utilisateur le demande (`keepHubRails: true`) : un rail ajoute souvent plus de croisements qu’il n’en évite (`hubRailsImpact`). Ne propose pas de question sur les rails quand `recommendedHubRails` est vide. Si `droppedHubRails` est renvoyé, dis que les rails ont été écartés, chiffres à l’appui.
+     - Annonce `displayedBoxCount` boîtes affichées, et `hiddenBoxCount` regroupées dans « +N autres » le cas échéant.
      - Fournis des `lanes` métier propres pour `elkTala` ou `bentoPos`, ou `radialCenters` pour `radial`.
      - Active `edgeLabelsOnHoverOnly: true` dès qu’il y a > 10 liens.
 4. Conclus par une réponse JSON valide (sans Markdown englobant) en français :

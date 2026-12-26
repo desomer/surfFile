@@ -1059,7 +1059,10 @@ abstract final class DesignArchitectureToolExecutor {
         ? focusOverrideRaw
         : baseFocusNodeId;
     final focusNode = graph.nodeById(targetFocusId) ?? graph.root;
-    final minDepth = (focusNode.depth + 1).clamp(1, PlanZoomDepth.values.length);
+    final minDepth = focusNode.minZoomDepthInside.clamp(
+      1,
+      PlanZoomDepth.values.length,
+    );
     final effectiveZoomDepth = PlanZoomDepth.fromDepth(
       requestedZoomDepth.depth < minDepth ? minDepth : requestedZoomDepth.depth,
     );
@@ -1094,10 +1097,8 @@ abstract final class DesignArchitectureToolExecutor {
 
     int countVisibleSubtree(PlanNode node) {
       var total = 1;
-      if (node.depth < maxVisibleDepth) {
-        for (final child in node.children) {
-          total += countVisibleSubtree(child);
-        }
+      for (final child in node.childrenAt(maxVisibleDepth)) {
+        total += countVisibleSubtree(child);
       }
       return total;
     }
@@ -1116,11 +1117,11 @@ abstract final class DesignArchitectureToolExecutor {
 
       final isCollapsed =
           !includeAllDescendants &&
-          node.depth >= maxVisibleDepth &&
-          node.children.isNotEmpty;
+          node.children.isNotEmpty &&
+          !node.isExpandedAt(maxVisibleDepth);
       final serializedChildren = <Map<String, Object?>>[];
-      if (!isCollapsed && node.children.isNotEmpty) {
-        for (final child in node.children) {
+      if (!isCollapsed) {
+        for (final child in node.childrenAt(maxVisibleDepth)) {
           final entry = serializeNode(child);
           if (entry != null) {
             serializedChildren.add(entry);
