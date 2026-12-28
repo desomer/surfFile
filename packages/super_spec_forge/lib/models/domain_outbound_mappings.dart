@@ -13,6 +13,7 @@ import 'package:yaml/yaml.dart';
 import 'business_object_spec.dart';
 import 'domain_contracts.dart';
 import 'domain_inbound_endpoints.dart';
+import 'schema_type_index.dart';
 import 'spec_stage_chat.dart';
 
 /// Origine de la valeur côté aller (`Domaine → API externe`) ou côté retour.
@@ -1535,21 +1536,310 @@ class DomainOutboundMappings {
     }
   }
 
-  /// Collecte les chemins feuilles d'un schéma DSL externe (`body.amount_cents`, `200.id`…).
+  static void _walkExternalAttributes(
+    List<BusinessAttribute> attrs,
+    String prefix, {
+    required List<({String path, String name, String type, bool required})>
+    leaves,
+    required SchemaTypeIndex? typeIndex,
+    required bool parentRequired,
+    required Set<String> visitedKeys,
+    required int depth,
+    required int maxExpansionDepth,
+  }) {
+    for (final attr in attrs) {
+      final currentPath = prefix.isEmpty ? attr.name : '$prefix.${attr.name}';
+      final effectiveRequired = parentRequired && attr.required;
+      ResolvedContractModel? targetContract;
+      var targetVo = attr.type == BusinessAttributeType.valueObject
+          ? typeIndex?.valueObjectFor(attr.valueObjectId)
+          : null;
+      JsonNode? targetShared;
+      late final String typeLabel;
+
+      switch (attr.type) {
+        case BusinessAttributeType.reference:
+          targetContract = typeIndex?.contractFor(attr.referenceObjectId);
+          targetVo ??= typeIndex?.valueObjectFor(attr.referenceObjectId);
+          if (targetContract == null && targetVo == null) {
+            targetShared = typeIndex?.sharedSchemaTypeFor(
+              attr.referenceObjectId,
+            );
+          }
+          typeLabel =
+              targetContract?.technicalName ??
+              targetVo?.technicalName ??
+              targetShared?.name ??
+              (attr.referenceObjectId.trim().isNotEmpty
+                  ? attr.referenceObjectId.trim()
+                  : 'ref');
+        case BusinessAttributeType.valueObject:
+          typeLabel =
+              targetVo?.technicalName ??
+              (attr.valueObjectId.trim().isNotEmpty
+                  ? attr.valueObjectId.trim()
+                  : 'vo');
+        case BusinessAttributeType.object:
+        case BusinessAttributeType.enumeration:
+        case BusinessAttributeType.string:
+        case BusinessAttributeType.integer:
+        case BusinessAttributeType.number:
+        case BusinessAttributeType.boolean:
+        case BusinessAttributeType.date:
+        case BusinessAttributeType.datetime:
+        case BusinessAttributeType.uuid:
+        case BusinessAttributeType.email:
+        case BusinessAttributeType.url:
+        case BusinessAttributeType.json:
+          typeLabel = attr.type.dslKeyword;
+      }
+
+      if (targetContract != null &&
+          targetContract.object.attributes.isNotEmpty) {
+        if (!visitedKeys.contains(targetContract.canonicalKey) &&
+            depth < maxExpansionDepth) {
+          _walkExternalAttributes(
+            targetContract.object.attributes,
+            currentPath,
+            leaves: leaves,
+            typeIndex: typeIndex,
+            parentRequired: effectiveRequired,
+            visitedKeys: <String>{...visitedKeys, targetContract.canonicalKey},
+            depth: depth + 1,
+            maxExpansionDepth: maxExpansionDepth,
+          );
+          continue;
+        }
+      } else if (targetVo != null &&
+          targetVo.isComposite &&
+          targetVo.fields.isNotEmpty) {
+        final voKey = 'vo:${targetVo.id}';
+        if (!visitedKeys.contains(voKey) && depth < maxExpansionDepth) {
+          _walkExternalAttributes(
+            targetVo.fields,
+            currentPath,
+            leaves: leaves,
+            typeIndex: typeIndex,
+            parentRequired: effectiveRequired,
+            visitedKeys: <String>{...visitedKeys, voKey},
+            depth: depth + 1,
+            maxExpansionDepth: maxExpansionDepth,
+          );
+          continue;
+        }
+      } else if (targetShared != null && targetShared.children.isNotEmpty) {
+        final sdlKey = 'sdl:${targetShared.name.toLowerCase()}';
+        if (!visitedKeys.contains(sdlKey) && depth < maxExpansionDepth) {
+          for (final child in targetShared.children) {
+            _walkExternalSharedNode(
+              child,
+              currentPath,
+              leaves: leaves,
+              typeIndex: typeIndex,
+              parentRequired: effectiveRequired,
+              visitedKeys: <String>{...visitedKeys, sdlKey},
+              depth: depth + 1,
+              maxExpansionDepth: maxExpansionDepth,
+            );
+          }
+          continue;
+        }
+      } else if (attr.children.isNotEmpty && depth < maxExpansionDepth) {
+        _walkExternalAttributes(
+          attr.children,
+          currentPath,
+          leaves: leaves,
+          typeIndex: typeIndex,
+          parentRequired: effectiveRequired,
+          visitedKeys: visitedKeys,
+          depth: depth + 1,
+          maxExpansionDepth: maxExpansionDepth,
+        );
+        continue;
+      }
+
+      leaves.add((
+        path: currentPath,
+        name: attr.name,
+        type: typeLabel,
+        required: effectiveRequired,
+      ));
+    }
+  }
+
+  static void _walkExternalSharedNode(
+    JsonNode node,
+    String prefix, {
+    required List<({String path, String name, String type, bool required})>
+    leaves,
+    required SchemaTypeIndex? typeIndex,
+    required bool parentRequired,
+    required Set<String> visitedKeys,
+    required int depth,
+    required int maxExpansionDepth,
+  }) {
+    final currentPath = prefix.isEmpty ? node.name : '$prefix.${node.name}';
+    final effectiveRequired =
+        parentRequired && node.properties['required'] == true;
+    if (node.children.isNotEmpty) {
+      if (depth < maxExpansionDepth) {
+        for (final child in node.children) {
+          _walkExternalSharedNode(
+            child,
+            currentPath,
+            leaves: leaves,
+            typeIndex: typeIndex,
+            parentRequired: effectiveRequired,
+            visitedKeys: visitedKeys,
+            depth: depth + 1,
+            maxExpansionDepth: maxExpansionDepth,
+          );
+        }
+        return;
+      }
+    } else if (typeIndex != null &&
+        SchemaTypeIndex.isExternalReferenceType(node.type)) {
+      final contract = typeIndex.contractFor(node.type);
+      if (contract != null && contract.object.attributes.isNotEmpty) {
+        if (!visitedKeys.contains(contract.canonicalKey) &&
+            depth < maxExpansionDepth) {
+          _walkExternalAttributes(
+            contract.object.attributes,
+            currentPath,
+            leaves: leaves,
+            typeIndex: typeIndex,
+            parentRequired: effectiveRequired,
+            visitedKeys: <String>{...visitedKeys, contract.canonicalKey},
+            depth: depth + 1,
+            maxExpansionDepth: maxExpansionDepth,
+          );
+          return;
+        }
+      } else {
+        final vo = typeIndex.valueObjectFor(node.type);
+        if (vo != null && vo.isComposite && vo.fields.isNotEmpty) {
+          final voKey = 'vo:${vo.id}';
+          if (!visitedKeys.contains(voKey) && depth < maxExpansionDepth) {
+            _walkExternalAttributes(
+              vo.fields,
+              currentPath,
+              leaves: leaves,
+              typeIndex: typeIndex,
+              parentRequired: effectiveRequired,
+              visitedKeys: <String>{...visitedKeys, voKey},
+              depth: depth + 1,
+              maxExpansionDepth: maxExpansionDepth,
+            );
+            return;
+          }
+        } else {
+          final shared = typeIndex.sharedSchemaTypeFor(node.type);
+          if (shared != null && shared.children.isNotEmpty) {
+            final sdlKey = 'sdl:${shared.name.toLowerCase()}';
+            if (!visitedKeys.contains(sdlKey) && depth < maxExpansionDepth) {
+              for (final child in shared.children) {
+                _walkExternalSharedNode(
+                  child,
+                  currentPath,
+                  leaves: leaves,
+                  typeIndex: typeIndex,
+                  parentRequired: effectiveRequired,
+                  visitedKeys: <String>{...visitedKeys, sdlKey},
+                  depth: depth + 1,
+                  maxExpansionDepth: maxExpansionDepth,
+                );
+              }
+              return;
+            }
+          }
+        }
+      }
+    }
+    if (node.type != 'null' && node.type != Yaml2JsonSchemasParser.objectType) {
+      leaves.add((
+        path: currentPath,
+        name: node.name,
+        type: node.type,
+        required: effectiveRequired,
+      ));
+    }
+  }
+
+  /// Collecte les chemins feuilles d'un schéma DSL externe (`body.amount_cents`,
+  /// `arguments.data.customerId`, `200.id`…).
+  ///
+  /// Lorsque [typeIndex] est fourni, déplie récursivement les types référencés
+  /// (modèles de contrats, Value Objects composites et types SDL partagés) avec
+  /// protection contre les cycles et plafond de profondeur.
   static List<({String path, String name, String type, bool required})>
-  collectExternalLeafFields(List<JsonNode> sections) {
+  collectExternalLeafFields(
+    List<JsonNode> sections, {
+    SchemaTypeIndex? typeIndex,
+    int maxExpansionDepth = SchemaTreeBuilder.defaultMaxExpansionDepth,
+  }) {
     final leaves = <({String path, String name, String type, bool required})>[];
+
     void walk(JsonNode node, {required bool inPathSection}) {
       if (node.children.isEmpty) {
-        if (node.type != 'null' &&
-            node.type != Yaml2JsonSchemasParser.objectType) {
-          leaves.add((
-            path: node.path,
-            name: node.name,
-            type: node.type,
-            required: inPathSection || node.properties['required'] == true,
-          ));
+        if (node.type == 'null' ||
+            node.type == Yaml2JsonSchemasParser.objectType) {
+          return;
         }
+        final nodeReq = inPathSection || node.properties['required'] == true;
+        if (typeIndex != null &&
+            SchemaTypeIndex.isExternalReferenceType(node.type)) {
+          final contract = typeIndex.contractFor(node.type);
+          if (contract != null && contract.object.attributes.isNotEmpty) {
+            _walkExternalAttributes(
+              contract.object.attributes,
+              node.path,
+              leaves: leaves,
+              typeIndex: typeIndex,
+              parentRequired: nodeReq,
+              visitedKeys: <String>{contract.canonicalKey},
+              depth: 1,
+              maxExpansionDepth: maxExpansionDepth,
+            );
+            return;
+          }
+          final vo = typeIndex.valueObjectFor(node.type);
+          if (vo != null && vo.isComposite && vo.fields.isNotEmpty) {
+            _walkExternalAttributes(
+              vo.fields,
+              node.path,
+              leaves: leaves,
+              typeIndex: typeIndex,
+              parentRequired: nodeReq,
+              visitedKeys: <String>{'vo:${vo.id}'},
+              depth: 1,
+              maxExpansionDepth: maxExpansionDepth,
+            );
+            return;
+          }
+          final shared = typeIndex.sharedSchemaTypeFor(node.type);
+          if (shared != null && shared.children.isNotEmpty) {
+            final sdlKey = 'sdl:${shared.name.toLowerCase()}';
+            for (final child in shared.children) {
+              _walkExternalSharedNode(
+                child,
+                node.path,
+                leaves: leaves,
+                typeIndex: typeIndex,
+                parentRequired: nodeReq,
+                visitedKeys: <String>{sdlKey},
+                depth: 1,
+                maxExpansionDepth: maxExpansionDepth,
+              );
+            }
+            return;
+          }
+        }
+        leaves.add((
+          path: node.path,
+          name: node.name,
+          type: node.type,
+          required: nodeReq,
+        ));
         return;
       }
       for (final child in node.children) {
@@ -1573,29 +1863,130 @@ class DomainOutboundMappings {
     return leaves;
   }
 
-  /// Collecte les chemins feuilles d'un [BusinessObjectSpec] (`id`, `address.zipCode`…).
+  /// Collecte les chemins feuilles d'un [BusinessObjectSpec] (`id`,
+  /// `identifiers.orderId`, `address.zipCode`…).
+  ///
+  /// Lorsque [typeIndex] est fourni, déplie récursivement les références
+  /// (`referenceObjectId`), Value Objects composites et types SDL partagés.
   static List<({String path, String name, String type, bool required})>
-  collectDomainObjectLeafFields(BusinessObjectSpec object) {
+  collectDomainObjectLeafFields(
+    BusinessObjectSpec object, {
+    SchemaTypeIndex? typeIndex,
+    String? rootCanonicalKey,
+    int maxExpansionDepth = SchemaTreeBuilder.defaultMaxExpansionDepth,
+  }) {
     final leaves = <({String path, String name, String type, bool required})>[];
-    void walk(List<BusinessAttribute> attrs, String prefix) {
+    final initialVisited = <String>{
+      if (rootCanonicalKey != null && rootCanonicalKey.isNotEmpty)
+        rootCanonicalKey,
+    };
+
+    void walk(
+      List<BusinessAttribute> attrs,
+      String prefix, {
+      required Set<String> visitedKeys,
+      required int depth,
+    }) {
       for (final attr in attrs) {
         final currentPath = prefix.isEmpty ? attr.name : '$prefix.${attr.name}';
+        if (typeIndex != null) {
+          if (attr.type == BusinessAttributeType.reference) {
+            final targetContract = typeIndex.contractFor(attr.referenceObjectId);
+            if (targetContract != null &&
+                targetContract.object.attributes.isNotEmpty &&
+                !visitedKeys.contains(targetContract.canonicalKey) &&
+                depth < maxExpansionDepth) {
+              walk(
+                targetContract.object.attributes,
+                currentPath,
+                visitedKeys: <String>{
+                  ...visitedKeys,
+                  targetContract.canonicalKey,
+                },
+                depth: depth + 1,
+              );
+              continue;
+            }
+            final targetVo = targetContract == null
+                ? typeIndex.valueObjectFor(attr.referenceObjectId)
+                : null;
+            if (targetVo != null &&
+                targetVo.isComposite &&
+                targetVo.fields.isNotEmpty &&
+                !visitedKeys.contains('vo:${targetVo.id}') &&
+                depth < maxExpansionDepth) {
+              walk(
+                targetVo.fields,
+                currentPath,
+                visitedKeys: <String>{...visitedKeys, 'vo:${targetVo.id}'},
+                depth: depth + 1,
+              );
+              continue;
+            }
+            leaves.add((
+              path: currentPath,
+              name: attr.name,
+              type:
+                  targetContract?.technicalName ??
+                  targetVo?.technicalName ??
+                  (attr.referenceObjectId.trim().isNotEmpty
+                      ? attr.referenceObjectId.trim()
+                      : 'ref'),
+              required: attr.required,
+            ));
+            continue;
+          }
+          if (attr.type == BusinessAttributeType.valueObject) {
+            final targetVo = typeIndex.valueObjectFor(attr.valueObjectId);
+            if (targetVo != null &&
+                targetVo.isComposite &&
+                targetVo.fields.isNotEmpty &&
+                !visitedKeys.contains('vo:${targetVo.id}') &&
+                depth < maxExpansionDepth) {
+              walk(
+                targetVo.fields,
+                currentPath,
+                visitedKeys: <String>{...visitedKeys, 'vo:${targetVo.id}'},
+                depth: depth + 1,
+              );
+              continue;
+            }
+            leaves.add((
+              path: currentPath,
+              name: attr.name,
+              type:
+                  targetVo?.technicalName ??
+                  (attr.valueObjectId.trim().isNotEmpty
+                      ? attr.valueObjectId.trim()
+                      : 'vo'),
+              required: attr.required,
+            ));
+            continue;
+          }
+        }
         if (attr.children.isEmpty) {
           leaves.add((
             path: currentPath,
             name: attr.name,
             type: attr.valueObjectId.isNotEmpty
                 ? attr.valueObjectId
-                : attr.type.dslKeyword,
+                : (attr.referenceObjectId.isNotEmpty
+                      ? attr.referenceObjectId
+                      : attr.type.dslKeyword),
             required: attr.required,
           ));
-        } else {
-          walk(attr.children, currentPath);
+        } else if (depth < maxExpansionDepth) {
+          walk(
+            attr.children,
+            currentPath,
+            visitedKeys: visitedKeys,
+            depth: depth + 1,
+          );
         }
       }
     }
 
-    walk(object.attributes, '');
+    walk(object.attributes, '', visitedKeys: initialVisited, depth: 0);
     return leaves;
   }
 
@@ -1606,12 +1997,21 @@ class DomainOutboundMappings {
     required List<JsonNode> externalSections,
     required List<OutboundFieldMappingRule> existingRules,
     required bool isRequestDirection,
+    SchemaTypeIndex? typeIndex,
+    String? rootCanonicalKey,
   }) {
     String norm(String raw) =>
         raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
-    final domainLeaves = collectDomainObjectLeafFields(domainObject);
-    final externalLeaves = collectExternalLeafFields(externalSections);
+    final domainLeaves = collectDomainObjectLeafFields(
+      domainObject,
+      typeIndex: typeIndex,
+      rootCanonicalKey: rootCanonicalKey,
+    );
+    final externalLeaves = collectExternalLeafFields(
+      externalSections,
+      typeIndex: typeIndex,
+    );
     if (domainLeaves.isEmpty || externalLeaves.isEmpty) {
       return existingRules;
     }

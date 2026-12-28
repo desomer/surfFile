@@ -562,6 +562,7 @@ abstract final class FeatureObjectSyncEngine {
           technicalName: designObj.technicalName,
           description: designObj.description,
           aggregateRoot: effectiveAggregateRoot,
+          valueObject: designObj.valueObject,
           attributes: projectedAttrs,
           relations: projectedRelations,
           lifecycleStates: designObj.lifecycleStates,
@@ -1585,10 +1586,6 @@ abstract final class FeatureObjectSyncEngine {
       }
 
       unresolvedCount++;
-      if (rewiredAttributes.length >=
-          BusinessObjectSpec.maxAttributesPerObject) {
-        continue;
-      }
       final attrName = _uniqueAttributeName(rel.name, usedAttrNamesLower);
       usedAttrNamesLower.add(attrName.toLowerCase());
       final isArray =
@@ -1628,6 +1625,7 @@ abstract final class FeatureObjectSyncEngine {
       technicalName: targetTechnicalName,
       description: rawObj.description,
       aggregateRoot: rawObj.aggregateRoot,
+      valueObject: rawObj.valueObject,
       attributes: rewiredAttributes,
       relations: rewiredRelations,
       lifecycleStates: rawObj.lifecycleStates,
@@ -2191,6 +2189,7 @@ abstract final class FeatureObjectSyncEngine {
       technicalName: merged.technicalName,
       description: merged.description,
       aggregateRoot: reconciledAggregateRoot,
+      valueObject: merged.valueObject,
       attributes: reconciledAttributes,
       relations: merged.relations,
       lifecycleStates: reconciledStates,

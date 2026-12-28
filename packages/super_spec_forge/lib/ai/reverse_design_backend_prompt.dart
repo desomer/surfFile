@@ -7,6 +7,8 @@ library;
 
 import 'dart:convert';
 
+import 'reverse_constraints_guide.dart';
+
 /// Dossier relatif par défaut dans lequel l'IA crée les fichiers JSON d'audit
 /// Reverse Design Backend.
 const String defaultReverseDesignBackendOutputDirectory =
@@ -146,7 +148,7 @@ Si des `existingValueObjects` ou `existingSystems` sont fournis, réutilise exac
 - **Seule écriture autorisée** : créer ou mettre à jour les 6 fichiers JSON uniquement dans `$normalizedOutputDir/`. Si ton environnement interdit l'écriture sur disque, signale-le dans `audit.summary` et restitue un unique bloc JSON regroupant `audit`, `manifest`, `valueObjects`, `contracts`, `outboundCalls`, `orchestration`, `inboundEndpoints`, `openQuestions`, `evidence` (format monolithique accepté par l'importeur).
 - **Scripts de contrôle** : les scripts de contrôle sont autorisés dans un dossier temporaire hors du dépôt ; ils n'exécutent jamais le code audité.
 - **Aucun secret** : ne lis ni ne restitue aucun `.env`, mot de passe, clé privée, jeton API ou donnée personnelle réelle. Pour les secrets utilisés en sortie (`resilience.secretConfigKey`), ne donne que le NOM de la variable d'environnement en `UPPER_SNAKE_CASE` (ex. `STRIPE_API_KEY`).
-- **Preuves & niveau de certitude (`assessment`)** : chaque élément majeur doit s'appuyer sur du code réel (fichiers/symboles cités dans `evidence` ou `evidenceRefs`) et renseigner `"assessment": "observed|inferred|documentedOnly"` (`observed` = prouvé par le code inspecté, `inferred` = déduit/incomplet à confirmer, `documentedOnly` = trouvé uniquement en doc/spec OpenAPI non confirmé par le code). Ne fabrique jamais d'endpoints, de sagas ni de champs fictifs ; consigne toute incertitude dans `openQuestions`.
+- **Preuves & niveau de certitude (`assessment`)** : chaque élément majeur doit s'appuyer sur du code réel (fichiers/symboles cités dans `evidence` ou `evidenceRefs`, au format `chemin/fichier.ext:début-fin (Symbole)` ; SpecForge vérifie chaque preuve dans le code) et renseigner `"assessment": "observed|inferred|documentedOnly"` (`observed` = prouvé par le code inspecté, `inferred` = déduit/incomplet à confirmer, `documentedOnly` = trouvé uniquement en doc/spec OpenAPI non confirmé par le code). Ne fabrique jamais d'endpoints, de sagas ni de champs fictifs ; consigne toute incertitude dans `openQuestions`.
 
 ## Méthode d'investigation (ordre recommandé)
 1. **Cadrage technique** : identifie le langage, framework (NestJS, Spring Boot, .NET, FastAPI, Go, Express, Quarkus, Symfony, Rails…), architecture réelle (Hexagonale, Clean, Layered, Modular Monolith, Microservice), points d'entrée HTTP/messaging, clients HTTP/SDK tiers, ORM/repositories et conventions de nommage.
@@ -176,7 +178,7 @@ Si des `existingValueObjects` ou `existingSystems` sont fournis, réutilise exac
    - **Exclusions explicites** : ignore les contrôleurs de test, debug ou sandbox (ex. `PubSubTestsController`, routes `/test` ou `/debug` non exposées en production) et mentionne leur exclusion dans `coverage`.
    - **STRICTEMENT ENTRANT** : utilise uniquement `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS` pour REST, `QUERY` / `MUTATION` / `SUBSCRIPTION` pour GraphQL et `SUBSCRIBE` / `RECEIVE` pour AsyncAPI (JAMAIS `PUBLISH` ni `SEND`).
    - Écris les schémas `requestSource` et `responsesSource` en **YAML DSL (`yaml2jsonSchemas`)** valide, en référençant uniquement des types primitifs reconnus ou des noms techniques présents dans `models-contracts.json` / `value-objects.json` (et **sans utiliser `json`** pour `body`/`payload` dès qu'un DTO ou schéma typé existe).
-7. **Vérification croisée** : contrôle la validité JSON des 6 fichiers, l'exactitude des noms techniques ASCII, la couverture 1:1 de tous les types nommés référencés dans `inbound-endpoints.json` et `outbound-mapping.json`, la cohérence des références (`valueObject`, `referenceObject`, `requestDomainModel`, `responseDomainModel`, types DSL), l'absence de `json` abusif, l'absence de verbes interdits et les compteurs du `manifest`.
+7. **Vérification croisée** : contrôle la validité JSON des 6 fichiers, l'exactitude des noms techniques ASCII, la couverture 1:1 de tous les types nommés référencés dans `inbound-endpoints.json` et `outbound-mapping.json`, la cohérence des références (`valueObject`, `referenceObject`, `requestDomainModel`, `responseDomainModel`, types DSL), l'absence de `json` abusif, l'absence de verbes interdits, la présence d'une `description` sur chaque champ (compte et corrige ceux qui n'en ont pas) et les compteurs du `manifest`.
 
 ## Organisation en sous-agents (si disponible)
 Travaille idéalement en équipe d'agents parallèles après cadrage :
@@ -192,7 +194,8 @@ Si ton environnement ne supporte pas les sous-agents, exécute ces rôles séque
 - **Identifiants techniques (`technicalName`, noms d'attributs, `group`)** : **en anglais uniquement** (noms réels des classes, entités, DTOs et champs observés dans le code — jamais traduits en français ni concaténés avec un libellé français), ASCII strict `^[A-Za-z_][A-Za-z0-9_-]*\$` (aucun accent, aucun espace, aucun `.` ni `[]`). Utilise `PascalCase` pour `technicalName` (ex. `Order`, `Sale`, `CreateOrderDto`, `EmailAddress`) et `camelCase` ou `snake_case` pour les champs. Place le libellé métier français dans `"title"` / `"name"`.
 - **Versions** : toujours au format SemVer strict `x.y.z` (ex. `"1.0.0"` ou `"0.0.1"`).
 - **Types d'attributs (`BusinessAttributeType`)** : UNIQUEMENT parmi `"string"`, `"int"`, `"number"`, `"bool"`, `"date"`, `"datetime"`, `"uuid"`, `"email"`, `"url"`, `"enum"`, `"ref"`, `"vo"`, `"object"`, `"json"`.
-- **Contraintes & booléen tableau sur `attributes[]` / `fields[]`** : utilise `"isArray"` (`true|false`, pas `"array"`), `"schemaConstraints": { ... }` pour les contraintes structurées JSON Schema (`minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `format`), `"defaultValue"` (chaîne) pour la valeur par défaut et `"constraints"` UNIQUEMENT comme chaîne de texte libre (JAMAIS un objet JSON `{...}`).
+- **Contraintes & booléen tableau sur `attributes[]` / `fields[]`** : utilise `"isArray"` (`true|false`, pas `"array"`), `"schemaConstraints": { ... }` pour les contraintes structurées JSON Schema (liste complète ci-dessous), `"defaultValue"` (chaîne) pour la valeur par défaut et `"constraints"` UNIQUEMENT comme chaîne de texte libre (JAMAIS un objet JSON `{...}`).
+- **Description obligatoire de chaque champ** : tout élément de `attributes[]`, `fields[]` et `children[]` porte une `"description"` métier en une phrase. Cherche-la dans cet ordre : décorateur ou schéma (`@ApiProperty({ description, example })`, Zod, OpenAPI), JSDoc ou commentaire, DTO homologue de la même classe, libellé ou message d'erreur, puis usage dans le code. Une description déduite de l'usage commence par `[Inféré]`. Ne paraphrase pas le nom du champ : si le sens reste inconnu, laisse `""` et ouvre une question. Reprends les exemples du code dans `"schemaConstraints": {"examples": [...]}`.
 - **Interdiction du type fourre-tout `json`** : n'utilise **`json`** (en `BusinessAttributeType` comme dans `requestSource`/`responsesSource`) que pour les payloads véritablement dynamiques et non typés (`Record<string, unknown>`, `Map<String, dynamic>`, `Schema.Types.Mixed`, `JsonNode`). Tout objet typé par une classe/interface dans le code DOIT être déplié via **`ref`** (`referenceObject` vers un `part`/`component`) ou **`object`** avec **`children`** — jamais résumé en `json` pour compacter le fichier.
 - **Complétude 1:1 des types référencés** : tout type nommé référencé dans `inbound-endpoints.json` ou `outbound-mapping.json` (`requestSource`, `responsesSource`, `requestDomainModel`, `responseDomainModel`) DOIT exister dans `models-contracts.json` (ou `value-objects.json`) avec tous ses champs typés, propres ou hérités via `extends`, et aucune route REST/GraphQL/AsyncAPI ne doit utiliser `json` pour son `body`/`payload` si un DTO ou schéma existe dans le code.
 - **Types de contrats (`contractType`)** : UNIQUEMENT parmi `"model"`, `"part"`, `"component"`, `"createxdto"`, `"updatexdto"`, `"xresponsedto"`, `"xlistitemdto"`, `"xquerydto"`, `"eventxpayloaddto"`, `"eventxenvelopedto"`, `"flatfile"`.
@@ -208,6 +211,13 @@ Si ton environnement ne supporte pas les sous-agents, exécute ces rôles séque
   - AsyncAPI Inbound `responsesSource` utilise `reply:`, `dlq:`.
   - AsyncAPI Outbound `responsesSource` utilise `ack:`, `dlq:`.
 
+### Contraintes d'attributs
+
+$reverseSchemaConstraintsGuide
+Ces contraintes s'appliquent à `attributes[]`, `fields[]`, `children[]` et aux Value
+Objects. Une contrainte portée par un Value Object n'est pas répétée sur les champs
+qui le référencent.
+
 ### Règles d'unicité et de fidélité (bloquantes)
 
 STRUCTURE
@@ -217,6 +227,11 @@ STRUCTURE
   `isArray` si liste). Ne crée PAS de relation équivalente.
 - `relations` = uniquement les références logiques par identifiant, sans attribut `ref`.
   Toujours `required: false`. Jamais de relation d'héritage : `extends` suffit.
+- Cycle de vie : `lifecycleStates` en objets et `lifecycleTransitions` (`fromState` et `toState`
+  citent un `name` de `lifecycleStates`), d'après chaque écriture du statut dans le code.
+  `isTerminal: true` seulement si une garde ou une exception interdit d'en sortir ; cherche-la dans
+  les méthodes de vérification du modèle (`checkIsStillUpdatable`, `assertCanChange`…). Vérifie que
+  toute valeur de l'énumération qui est un vrai état figure dans la liste.
 - Héritage : avec `extends`, ne déclare que les champs ajoutés ou redéfinis, jamais les champs
   hérités. `attributes: []` est valide si la sous-classe n'ajoute rien. `targetAttributes`,
   `relatedAttributes`, `payloadFields` et `discriminator.propertyName` peuvent citer un champ hérité.
@@ -389,7 +404,15 @@ Règles pour `value-objects.json` :
       "version": "1.0.0",
       "description": "Agrégat racine représentant une commande client.",
       "isAggregateRoot": true,
-      "lifecycleStates": ["draft", "confirmed", "paid", "shipped", "canceled"],
+      "lifecycleStates": [
+        {"name": "draft", "label": "Brouillon", "description": "En cours de saisie.", "isInitial": true, "isTerminal": false},
+        {"name": "confirmed", "label": "Confirmée", "description": "Validée par le client.", "isInitial": false, "isTerminal": false},
+        {"name": "canceled", "label": "Annulée", "description": "Plus aucune modification possible.", "isInitial": false, "isTerminal": true}
+      ],
+      "lifecycleTransitions": [
+        {"fromState": "draft", "toState": "confirmed", "trigger": "Confirmer la commande", "guardSummary": "Au moins une ligne"},
+        {"fromState": "confirmed", "toState": "canceled", "trigger": "Annuler la commande", "guardSummary": "Commande non expédiée"}
+      ],
       "extends": "BaseOrder (optionnel si sous-type d'un modèle polymorphe)",
       "discriminatorValue": "STANDARD (optionnel si sous-type discriminé)",
       "discriminator": {

@@ -264,7 +264,6 @@ abstract final class SpecDesignMergeEngine {
       decisions: decisions,
       warnings: warnings,
       onPreservedVo: recordPreservedVo,
-      maxTotalAttributes: BusinessObjectSpec.maxAttributesPerObject,
     );
 
     final effectiveSpecBaseDesc = baseSpec?.description.trim() ?? '';
@@ -326,12 +325,20 @@ abstract final class SpecDesignMergeEngine {
       technicalName: currentDesign.technicalName,
       description: mergedDescription,
       aggregateRoot: mergedAggregateRoot,
+      valueObject: currentDesign.valueObject,
       attributes: mergedAttributes,
       relations: mergedRelations,
       lifecycleStates: mergedStates,
       lifecycleTransitions: mergedTransitions,
     );
     mergedObject.validate();
+    if (mergedObject.exceedsMaxAttributes) {
+      warnings.add(
+        'L’objet métier « ${mergedObject.name} » totalise ${mergedObject.totalAttributeCount} attributs '
+        '(seuil recommandé : ${BusinessObjectSpec.maxAttributesPerObject}). '
+        'Envisagez de le scinder en plusieurs objets métiers.',
+      );
+    }
 
     return ObjectMergeResult(
       mergedObject: mergedObject,
@@ -527,7 +534,6 @@ abstract final class SpecDesignMergeEngine {
     required List<AttributeMergeDecision> decisions,
     required List<String> warnings,
     required void Function(String voId) onPreservedVo,
-    required int maxTotalAttributes,
   }) {
     // Appariement nextAttrs <-> designAttrs (1. par ID exact, 2. par nom insensible à la casse).
     final nextToDesignIndex = <int, int>{};
@@ -591,9 +597,6 @@ abstract final class SpecDesignMergeEngine {
       }
     }
 
-    int currentTotalAttrs() =>
-        result.fold<int>(0, (sum, a) => sum + a.totalAttributeCount);
-
     // 1. Parcours dans l'ordre canonique de la Spec entrante (ajouts + fusions).
     for (var ni = 0; ni < nextAttrs.length; ni++) {
       final nextAttr = nextAttrs[ni];
@@ -601,10 +604,6 @@ abstract final class SpecDesignMergeEngine {
       final di = nextToDesignIndex[ni];
 
       if (di == null) {
-        if (currentTotalAttrs() + nextAttr.totalAttributeCount >
-            maxTotalAttributes) {
-          break;
-        }
         final uniqueName = ensureUniqueSiblingName(nextAttr.name);
         final added = uniqueName == nextAttr.name
             ? nextAttr
@@ -637,7 +636,6 @@ abstract final class SpecDesignMergeEngine {
         warnings: warnings,
         onPreservedVo: onPreservedVo,
         ensureUniqueName: ensureUniqueSiblingName,
-        maxRemainingAttributes: maxTotalAttributes - currentTotalAttrs(),
       );
       result.add(mergedAttr);
     }
@@ -652,10 +650,6 @@ abstract final class SpecDesignMergeEngine {
       if (baseAttr == null) {
         // Attribut absent de baseSpec et de nextSpec (ou re-promotion legacy sans baseline) :
         // il s'agit d'un enrichissement Design à préserver intégralement.
-        if (currentTotalAttrs() + designAttr.totalAttributeCount >
-            maxTotalAttributes) {
-          continue;
-        }
         final uniqueName = ensureUniqueSiblingName(designAttr.name);
         final kept = uniqueName == designAttr.name
             ? designAttr
@@ -683,10 +677,6 @@ abstract final class SpecDesignMergeEngine {
 
       // L'attribut était présent dans baseSpec et a été supprimé dans nextSpec.
       if (_isSpecializedInDesign(designAttr, baseAttr)) {
-        if (currentTotalAttrs() + designAttr.totalAttributeCount >
-            maxTotalAttributes) {
-          continue;
-        }
         final uniqueName = ensureUniqueSiblingName(designAttr.name);
         final kept = uniqueName == designAttr.name
             ? designAttr
@@ -741,7 +731,6 @@ abstract final class SpecDesignMergeEngine {
     required List<String> warnings,
     required void Function(String voId) onPreservedVo,
     required String Function(String desired) ensureUniqueName,
-    required int maxRemainingAttributes,
   }) {
     final specNext = rawNextAttr ?? nextAttr;
     final hasBase = baseAttr != null;
@@ -942,10 +931,6 @@ abstract final class SpecDesignMergeEngine {
         decisions: decisions,
         warnings: warnings,
         onPreservedVo: onPreservedVo,
-        maxTotalAttributes: (maxRemainingAttributes - 1).clamp(
-          0,
-          BusinessObjectSpec.maxAttributesPerObject,
-        ),
       );
     }
 

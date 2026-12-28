@@ -16,10 +16,14 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 import '../../models/business_object_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
+import '../../models/domain_inbound_endpoints.dart' show EndpointPropertyMeta;
 import '../../models/domain_outbound_mappings.dart';
+import '../../models/schema_type_index.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
+import 'domain_inbound_endpoints_editor.dart' show httpStatusCodeColor;
+import 'schema_type_pill.dart';
 
 /// Mode actif dans l'atelier de mapping Modèle ↔ API.
 enum OutboundMappingSubMode {
@@ -33,22 +37,6 @@ enum OutboundMappingSubMode {
   errors,
 }
 
-class _DomainFieldRow {
-  const _DomainFieldRow({
-    required this.fieldPath,
-    required this.name,
-    required this.type,
-    required this.required,
-    required this.isLeaf,
-  });
-
-  final String fieldPath;
-  final String name;
-  final String type;
-  final bool required;
-  final bool isLeaf;
-}
-
 /// Atelier visuel à 3 colonnes permettant de relier les attributs d'un modèle
 /// du domaine et les propriétés d'un contrat d'API externe.
 class OutboundDualTreeMapper extends StatefulWidget {
@@ -60,6 +48,7 @@ class OutboundDualTreeMapper extends StatefulWidget {
     required this.requestSections,
     required this.responseSections,
     required this.onSaveDetails,
+    this.sharedSchemaTypes = const <JsonNode>[],
     super.key,
   });
 
@@ -77,6 +66,9 @@ class OutboundDualTreeMapper extends StatefulWidget {
 
   /// Sections parsées du contrat externe Retour (`200`, `201`, `ack`…).
   final List<JsonNode> responseSections;
+
+  /// Types SDL partagés (`input`, `type`, `interface`) déclarés au niveau du document.
+  final List<JsonNode> sharedSchemaTypes;
 
   /// Persiste une mise à jour de [OutboundCallDetails].
   final Future<void> Function(OutboundCallDetails) onSaveDetails;
@@ -96,13 +88,17 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
   final _store = JsonRepositoryStore(Directory.systemTemp);
   final _domainTreeCtrl = SuperTreeViewController();
   final _externalTreeCtrl = SuperTreeViewController();
-  final _domainByNodePath = <String, _DomainFieldRow>{};
-  final _externalByNodePath = <String, JsonNode>{};
+  final _domainSearchCtrl = TextEditingController();
+  final _externalSearchCtrl = TextEditingController();
+  final _domainByNodePath = <String, SchemaTreeItem>{};
+  final _externalByNodePath = <String, SchemaTreeItem>{};
   final _splitRowKey = GlobalKey();
 
   OutboundMappingSubMode _subMode = OutboundMappingSubMode.request;
   String? _selectedDomainFieldPath;
   String? _selectedExternalFieldPath;
+  bool _domainSingleExpand = false;
+  bool _externalSingleExpand = false;
   double _domainFraction = _defaultDomainFraction;
   double _externalFraction = _defaultExternalFraction;
   double _leftDragOffset = SpecSplitHandle.width / 2;
@@ -114,12 +110,60 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
       ? widget.details.requestDomainEntryId
       : widget.details.responseDomainEntryId;
 
+  String? get _activeRootCanonicalKey {
+    final entryId = _activeDomainEntryId;
+    if (entryId == null || entryId.isEmpty) return null;
+    if (entryId.startsWith('vo:')) return entryId;
+    return 'contract:$entryId';
+  }
+
   List<JsonNode> get _activeExternalSections =>
       _isRequestMode ? widget.requestSections : widget.responseSections;
+
+  Map<String, EndpointPropertyMeta> get _activeExternalPropertyMeta =>
+      _isRequestMode
+      ? widget.details.requestPropertyMeta
+      : widget.details.responsePropertyMeta;
 
   List<OutboundFieldMappingRule> get _activeRules => _isRequestMode
       ? widget.details.requestMappings
       : widget.details.responseMappings;
+
+  SchemaTypeIndex _buildTypeIndex() => SchemaTypeIndex(
+    contracts: widget.domain.contracts,
+    fallbackContracts: [
+      for (final other in widget.catalog.domains)
+        if (other.id != widget.domain.id && other.contracts != null)
+          other.contracts!,
+    ],
+    valueObjects: [
+      for (final resolved in widget.catalog.resolvedValueObjectsForDomain(
+        widget.domain.id,
+      ))
+        resolved.spec,
+    ],
+    sharedSchemaTypes: widget.sharedSchemaTypes,
+  );
+
+  static bool _isPathCovered(String leafPath, Set<String> mappedPaths) {
+    if (mappedPaths.contains(leafPath)) return true;
+    var dot = leafPath.lastIndexOf('.');
+    while (dot > 0) {
+      final prefix = leafPath.substring(0, dot);
+      if (mappedPaths.contains(prefix)) return true;
+      dot = prefix.lastIndexOf('.');
+    }
+    return false;
+  }
+
+  static bool _isExternalItemLeaf(SchemaTreeItem item) {
+    final node = item.dslNode;
+    final isRoot = node != null && node.parent == null;
+    return !isRoot &&
+        !item.hasChildren &&
+        item.rawType != 'null' &&
+        item.rawType != Yaml2JsonSchemasParser.objectType;
+  }
 
   List<({String id, String label})> get _domainModelOptions {
     final items = <({String id, String label})>[];
@@ -160,25 +204,18 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
             id: vo.id,
             name: vo.name,
             technicalName: vo.technicalName,
-            attributes: [
-              if (vo.fields.isEmpty)
-                BusinessAttribute(
-                  id: '${vo.id}_value',
-                  name: 'value',
-                  type: BusinessAttributeType.fromJson(
-                    vo.primitiveType.dslKeyword,
-                  ),
-                  required: true,
-                )
-              else
-                for (final f in vo.fields)
-                  BusinessAttribute(
-                    id: '${vo.id}_${f.name}',
-                    name: f.name,
-                    type: BusinessAttributeType.fromJson(f.type.dslKeyword),
-                    required: true,
-                  ),
-            ],
+            attributes: vo.fields.isEmpty
+                ? [
+                    BusinessAttribute(
+                      id: '${vo.id}_value',
+                      name: 'value',
+                      type: BusinessAttributeType.fromJson(
+                        vo.primitiveType.dslKeyword,
+                      ),
+                      required: true,
+                    ),
+                  ]
+                : vo.fields,
           );
         }
       }
@@ -190,75 +227,55 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
     return contracts.effectiveObjectFor(entry);
   }
 
-  List<Map<String, Object?>> _buildDomainTreeRows() {
-    _domainByNodePath.clear();
+  List<Map<String, Object?>> _buildDomainTreeRows([SchemaTypeIndex? index]) {
     final obj = _resolveSelectedBusinessObject();
-    if (obj == null) return const [];
-
-    Map<String, Object?> attrRow(
-      BusinessAttribute attr,
-      String fieldPrefix,
-      String nodePath,
-    ) {
-      final fieldPath = fieldPrefix.isEmpty
-          ? attr.name
-          : '$fieldPrefix.${attr.name}';
-      final typeLabel = attr.valueObjectId.isNotEmpty
-          ? attr.valueObjectId
-          : attr.type.dslKeyword;
-      _domainByNodePath[nodePath] = _DomainFieldRow(
-        fieldPath: fieldPath,
-        name: attr.name,
-        type: '$typeLabel${attr.isArray ? '[]' : ''}',
-        required: attr.required,
-        isLeaf: attr.children.isEmpty,
-      );
-      return {
-        'name': attr.name,
-        'type': typeLabel,
-        'children': [
-          for (final (i, child) in attr.children.indexed)
-            attrRow(child, fieldPath, '$nodePath.children[$i]'),
-        ],
-      };
+    if (obj == null) {
+      _domainByNodePath.clear();
+      return const [];
     }
-
-    return [
-      for (final (i, attr) in obj.attributes.indexed)
-        attrRow(attr, '', 'nodes[$i]'),
-    ];
+    return SchemaTreeBuilder.buildBusinessObjectRows(
+      object: obj,
+      typeIndex: index ?? _buildTypeIndex(),
+      byNodePath: _domainByNodePath,
+      rootCanonicalKey: _activeRootCanonicalKey,
+      query: _domainSearchCtrl.text,
+    );
   }
 
-  List<Map<String, Object?>> _buildExternalTreeRows() {
-    _externalByNodePath.clear();
-    Map<String, Object?> extRow(JsonNode node, String nodePath) {
-      _externalByNodePath[nodePath] = node;
-      return {
-        'name': node.name,
-        'type': node.type,
-        'children': [
-          for (final (i, child) in node.children.indexed)
-            extRow(child, '$nodePath.children[$i]'),
-        ],
-      };
-    }
-
-    return [
-      for (final (i, section) in _activeExternalSections.indexed)
-        extRow(section, 'nodes[$i]'),
-    ];
+  List<Map<String, Object?>> _buildExternalTreeRows([SchemaTypeIndex? index]) {
+    final query = _externalSearchCtrl.text.trim().toLowerCase();
+    final metaMap = _activeExternalPropertyMeta;
+    return SchemaTreeBuilder.buildDslSectionRows(
+      sections: _activeExternalSections,
+      typeIndex: index ?? _buildTypeIndex(),
+      byNodePath: _externalByNodePath,
+      query: query,
+      extraMatcher: query.isEmpty
+          ? null
+          : (item) {
+              final dsl = item.dslNode;
+              if (dsl == null) return false;
+              final meta = metaMap[dsl.path] ?? EndpointPropertyMeta.empty;
+              return meta.description.toLowerCase().contains(query) ||
+                  meta.example.toLowerCase().contains(query);
+            },
+    );
   }
 
   @override
   void initState() {
     super.initState();
+    final typeIndex = _buildTypeIndex();
     _store.registerRepository(
-      RepositoryImpl(id: _domainRepo, json: {'nodes': _buildDomainTreeRows()}),
+      RepositoryImpl(
+        id: _domainRepo,
+        json: {'nodes': _buildDomainTreeRows(typeIndex)},
+      ),
     );
     _store.registerRepository(
       RepositoryImpl(
         id: _externalRepo,
-        json: {'nodes': _buildExternalTreeRows()},
+        json: {'nodes': _buildExternalTreeRows(typeIndex)},
       ),
     );
   }
@@ -270,14 +287,41 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
   }
 
   void _syncTrees() {
-    unawaited(_store.replaceArray(_domainRepo, 'nodes', _buildDomainTreeRows()));
+    final typeIndex = _buildTypeIndex();
+    unawaited(
+      _store.replaceArray(
+        _domainRepo,
+        'nodes',
+        _buildDomainTreeRows(typeIndex),
+      ),
+    );
+    unawaited(
+      _store.replaceArray(
+        _externalRepo,
+        'nodes',
+        _buildExternalTreeRows(typeIndex),
+      ),
+    );
+  }
+
+  void _applyDomainFilter() {
+    unawaited(
+      _store.replaceArray(_domainRepo, 'nodes', _buildDomainTreeRows()),
+    );
+    if (mounted) setState(() {});
+  }
+
+  void _applyExternalFilter() {
     unawaited(
       _store.replaceArray(_externalRepo, 'nodes', _buildExternalTreeRows()),
     );
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _domainSearchCtrl.dispose();
+    _externalSearchCtrl.dispose();
     _store.dispose();
     super.dispose();
   }
@@ -345,6 +389,8 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
       externalSections: _activeExternalSections,
       existingRules: _activeRules,
       isRequestDirection: _isRequestMode,
+      typeIndex: _buildTypeIndex(),
+      rootCanonicalKey: _activeRootCanonicalKey,
     );
     await _saveActiveRules(nextRules);
   }
@@ -412,15 +458,20 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
+    final typeIndex = _buildTypeIndex();
     final reqLeaves = DomainOutboundMappings.collectExternalLeafFields(
       widget.requestSections,
+      typeIndex: typeIndex,
     );
     final requiredExtLeaves = reqLeaves.where((f) => f.required).toList();
+    final requiredExtLeafPaths = <String>{
+      for (final f in requiredExtLeaves) f.path,
+    };
     final mappedReqTargets = <String>{
       for (final r in widget.details.requestMappings) r.targetPath,
     };
     final coveredRequired = requiredExtLeaves
-        .where((f) => mappedReqTargets.contains(f.path))
+        .where((f) => _isPathCovered(f.path, mappedReqTargets))
         .length;
 
     return JsonRepositoryScope(
@@ -493,7 +544,10 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                             onPressed: () {
                               final missing = requiredExtLeaves
                                   .where(
-                                    (f) => !mappedReqTargets.contains(f.path),
+                                    (f) => !_isPathCovered(
+                                      f.path,
+                                      mappedReqTargets,
+                                    ),
                                   )
                                   .toList();
                               showSpecAnomalyDialog(
@@ -584,17 +638,132 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
           Expanded(
             child: _subMode == OutboundMappingSubMode.errors
                 ? _buildErrorMappingsPane(theme, colors)
-                : _buildDualTreeColumns(theme, colors),
+                : _buildDualTreeColumns(
+                    theme,
+                    colors,
+                    requiredExtLeafPaths: requiredExtLeafPaths,
+                  ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildDualTreeColumns(ThemeData theme, ColorScheme colors) {
+  Widget _buildTreeSearchBar(
+    ThemeData theme,
+    ColorScheme colors, {
+    required Key fieldKey,
+    required TextEditingController controller,
+    required VoidCallback onChanged,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: SizedBox(
+        height: 26,
+        child: TextField(
+          key: fieldKey,
+          controller: controller,
+          onChanged: (_) => onChanged(),
+          style: theme.textTheme.bodySmall,
+          decoration: InputDecoration(
+            hintText: 'Filtrer…',
+            hintStyle: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+            prefixIcon: const Icon(Icons.search, size: 14),
+            prefixIconConstraints: const BoxConstraints(minWidth: 26),
+            suffixIcon: controller.text.isEmpty
+                ? null
+                : InkWell(
+                    onTap: () {
+                      controller.clear();
+                      onChanged();
+                    },
+                    child: const Icon(Icons.close, size: 13),
+                  ),
+            suffixIconConstraints: const BoxConstraints(minWidth: 22),
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 6,
+              vertical: 5,
+            ),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildItemMetaDataRow(
+    ThemeData theme,
+    ColorScheme colors,
+    SchemaTreeItem item, {
+    required bool mapped,
+    bool showMissingRequiredWarning = false,
+    EndpointPropertyMeta? dslMeta,
+  }) {
+    final badges = <String>[
+      if (item.defaultValue != null && item.defaultValue!.trim().isNotEmpty)
+        '= ${item.defaultValue!.trim()}',
+      if (item.enumValues.isNotEmpty) 'enum(${item.enumValues.join(', ')})',
+      if (item.constraints.trim().isNotEmpty) item.constraints.trim(),
+      if (dslMeta != null && dslMeta.format.isNotEmpty)
+        'format:${dslMeta.format}',
+      if (dslMeta != null && dslMeta.example.isNotEmpty)
+        'ex:${dslMeta.example}',
+    ];
+    final effectiveDesc = (dslMeta != null && dslMeta.description.isNotEmpty)
+        ? dslMeta.description
+        : item.description;
+    final fallbackHint = item.isRecursiveRef
+        ? 'Référence récursive vers ${item.recursiveTargetName ?? item.rawType}'
+        : (item.isDepthCapped
+              ? 'Profondeur maximale atteinte'
+              : (badges.isNotEmpty ? badges.join(' · ') : ''));
+
+    return Row(
+      spacing: 6,
+      children: [
+        Expanded(
+          child: Text(
+            effectiveDesc.isNotEmpty ? effectiveDesc : fallbackHint,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: effectiveDesc.isNotEmpty
+                  ? colors.onSurface.withValues(alpha: 0.80)
+                  : colors.onSurfaceVariant,
+              fontStyle: item.isRecursiveRef ? FontStyle.italic : null,
+            ),
+          ),
+        ),
+        if (mapped)
+          Icon(Icons.check_circle, size: 13, color: Colors.green.shade700)
+        else if (showMissingRequiredWarning)
+          Tooltip(
+            message: 'Champ externe obligatoire non encore mappé',
+            child: Icon(
+              Icons.error_outline,
+              size: 14,
+              color: Colors.orange.shade800,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildDualTreeColumns(
+    ThemeData theme,
+    ColorScheme colors, {
+    required Set<String> requiredExtLeafPaths,
+  }) {
     final options = _domainModelOptions;
     final activeEntryId = _activeDomainEntryId;
     final hasValidSelection = options.any((o) => o.id == activeEntryId);
+    final activeMeta = _activeExternalPropertyMeta;
 
     final mappedDomainPaths = <String>{
       for (final r in _activeRules)
@@ -620,7 +789,7 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Row(
-            spacing: 6,
+            spacing: 4,
             children: [
               Icon(Icons.data_object_rounded, size: 15, color: colors.primary),
               Expanded(
@@ -665,7 +834,13 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                onPressed: _domainTreeCtrl.expandAll,
+                onPressed: () {
+                  if (_domainSingleExpand) {
+                    setState(() => _domainSingleExpand = false);
+                    _domainTreeCtrl.setSingleExpand(false);
+                  }
+                  _domainTreeCtrl.expandAll();
+                },
               ),
               IconButton(
                 tooltip: 'Tout fermer',
@@ -675,103 +850,199 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                 constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                 onPressed: _domainTreeCtrl.collapseAll,
               ),
+              Tooltip(
+                message: 'Ouvrir un seul à la fois (accordéon)',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(4),
+                  onTap: () {
+                    final next = !_domainSingleExpand;
+                    setState(() => _domainSingleExpand = next);
+                    _domainTreeCtrl.setSingleExpand(next);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: _domainSingleExpand
+                          ? colors.primaryContainer
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Icon(
+                      Icons.view_agenda_outlined,
+                      size: 14,
+                      color: _domainSingleExpand
+                          ? colors.onPrimaryContainer
+                          : colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
+        _buildTreeSearchBar(
+          theme,
+          colors,
+          fieldKey: const ValueKey('outbound-dual-domain-search'),
+          controller: _domainSearchCtrl,
+          onChanged: _applyDomainFilter,
+        ),
         Expanded(
-          child: SuperTreeView(
-            id: 'outbound-dual-domain-tree-view',
-            treeController: _domainTreeCtrl,
-            onNodeSelected: (nodePath) {
-              final row = _domainByNodePath[nodePath];
-              if (row != null && row.isLeaf) {
-                setState(() => _selectedDomainFieldPath = row.fieldPath);
-              }
-            },
-            config: SuperTreeViewConfig(
-              binding: JsonTextBinding(
-                repositoryId: _domainRepo,
-                path: 'nodes',
-              ),
-              headerSize: 190,
-              rowHeight: 28,
-              emptyText: options.isEmpty
-                  ? 'Aucun modèle dans Modèles & Contrats.'
-                  : 'Sélectionnez un modèle du domaine ci-dessus.',
-              placements: const {
-                'header': ['header'],
-                'data': ['data'],
-              },
-            ),
-            header: Builder(
-              builder: (ctx) {
-                final row =
-                    _domainByNodePath[JsonListScope.maybeOf(ctx)?.nodePath];
-                if (row == null) return const SizedBox.shrink();
-                final isSel = _selectedDomainFieldPath == row.fieldPath;
-                return InkWell(
-                  key: ValueKey('domain-leaf-${row.fieldPath}'),
-                  onTap: row.isLeaf
-                      ? () =>
-                            setState(() => _selectedDomainFieldPath = row.fieldPath)
-                      : null,
-                  child: Row(
-                    spacing: 5,
-                    children: [
-                      Icon(
-                        row.isLeaf
-                            ? (isSel
-                                  ? Icons.radio_button_checked
-                                  : Icons.label_outline_rounded)
-                            : Icons.folder_outlined,
-                        size: 13,
-                        color: isSel ? colors.primary : colors.onSurfaceVariant,
-                      ),
-                      Expanded(
-                        child: Text(
-                          row.required ? '${row.name}*' : row.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontFamily: 'monospace',
-                            fontWeight: isSel || row.required
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: isSel ? colors.primary : colors.onSurface,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-            data: Builder(
-              builder: (ctx) {
-                final row =
-                    _domainByNodePath[JsonListScope.maybeOf(ctx)?.nodePath];
-                if (row == null) return const SizedBox.shrink();
-                final mapped = mappedDomainPaths.contains(row.fieldPath);
-                return Row(
-                  spacing: 6,
-                  children: [
-                    Text(
-                      row.type,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontFamily: 'monospace',
-                        color: colors.primary,
-                      ),
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final treeWidth = math.max(360.0, bounds.maxWidth);
+              final headerWidth = (treeWidth * 0.68)
+                  .clamp(230.0, 440.0)
+                  .toDouble();
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: treeWidth,
+                  child: SuperTreeView(
+                    id: 'outbound-dual-domain-tree-view',
+                    treeController: _domainTreeCtrl,
+                    renderToken: Object.hash(
+                      _selectedDomainFieldPath,
+                      _activeRules,
+                      _subMode,
                     ),
-                    const Spacer(),
-                    if (mapped)
-                      Icon(
-                        Icons.check_circle,
-                        size: 13,
-                        color: Colors.green.shade700,
+                    onNodeSelected: (nodePath) {
+                      final item = _domainByNodePath[nodePath];
+                      if (item != null && !item.hasChildren) {
+                        setState(
+                          () => _selectedDomainFieldPath = item.fieldPath,
+                        );
+                      }
+                    },
+                    config: SuperTreeViewConfig(
+                      binding: JsonTextBinding(
+                        repositoryId: _domainRepo,
+                        path: 'nodes',
                       ),
-                  ],
-                );
-              },
-            ),
+                      headerSize: headerWidth,
+                      rowHeight: 28,
+                      emptyText: options.isEmpty
+                          ? 'Aucun modèle dans Modèles & Contrats.'
+                          : 'Sélectionnez un modèle du domaine ci-dessus.',
+                      placements: const {
+                        'header': ['header'],
+                        'data': ['data'],
+                      },
+                    ),
+                    header: Builder(
+                      builder: (ctx) {
+                        final item =
+                            _domainByNodePath[JsonListScope.maybeOf(
+                              ctx,
+                            )?.nodePath];
+                        if (item == null) return const SizedBox.shrink();
+                        final isLeaf = !item.hasChildren;
+                        final isSel =
+                            _selectedDomainFieldPath == item.fieldPath;
+                        final leadingIcon = isLeaf && isSel
+                            ? Icons.radio_button_checked
+                            : (item.isRecursiveRef
+                                  ? Icons.loop_rounded
+                                  : (item.hasChildren
+                                        ? Icons.data_object_rounded
+                                        : (item.isExpandedMember
+                                              ? Icons
+                                                    .subdirectory_arrow_right_rounded
+                                              : Icons.label_outline_rounded)));
+                        final leadingColor = isLeaf && isSel
+                            ? colors.primary
+                            : (item.isRecursiveRef
+                                  ? Colors.amber.shade700
+                                  : (item.hasChildren && item.isRef
+                                        ? Colors.teal
+                                        : colors.onSurfaceVariant));
+                        return InkWell(
+                          key: ValueKey('domain-leaf-${item.fieldPath}'),
+                          onTap: isLeaf
+                              ? () => setState(
+                                  () =>
+                                      _selectedDomainFieldPath = item.fieldPath,
+                                )
+                              : null,
+                          child: Row(
+                            spacing: 6,
+                            children: [
+                              Icon(leadingIcon, size: 14, color: leadingColor),
+                              Flexible(
+                                flex: 3,
+                                child: Text(
+                                  item.required ? '${item.name}*' : item.name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontWeight: isSel || item.required
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: isSel
+                                        ? colors.primary
+                                        : (item.isExpandedMember
+                                              ? colors.onSurface.withValues(
+                                                  alpha: 0.88,
+                                                )
+                                              : colors.onSurface),
+                                  ),
+                                ),
+                              ),
+                              Flexible(
+                                flex: 4,
+                                child: SchemaTypePill(
+                                  label: item.displayType,
+                                  color: item.isRef
+                                      ? Colors.teal
+                                      : colors.primary,
+                                  tooltip: item.displayType,
+                                ),
+                              ),
+                              if (item.isRecursiveRef)
+                                Tooltip(
+                                  message:
+                                      'Référence récursive vers ${item.recursiveTargetName ?? item.rawType} (développement interrompu pour éviter une boucle infinie)',
+                                  child: const SchemaTypePill(
+                                    label: '↻ récursif',
+                                    color: Colors.amber,
+                                  ),
+                                )
+                              else if (item.isDepthCapped)
+                                const Tooltip(
+                                  message:
+                                      'Profondeur maximale d’affichage atteinte pour ce sous-objet',
+                                  child: SchemaTypePill(
+                                    label: '… prof. max',
+                                    color: Colors.blueGrey,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    data: Builder(
+                      builder: (ctx) {
+                        final item =
+                            _domainByNodePath[JsonListScope.maybeOf(
+                              ctx,
+                            )?.nodePath];
+                        if (item == null) return const SizedBox.shrink();
+                        final mapped = !item.hasChildren
+                            ? _isPathCovered(item.fieldPath, mappedDomainPaths)
+                            : mappedDomainPaths.contains(item.fieldPath);
+                        return _buildItemMetaDataRow(
+                          theme,
+                          colors,
+                          item,
+                          mapped: mapped,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ],
@@ -975,13 +1246,13 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Row(
-            spacing: 6,
+            spacing: 4,
             children: [
               Icon(Icons.public_rounded, size: 15, color: Colors.teal.shade700),
               Expanded(
@@ -1001,7 +1272,13 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                onPressed: _externalTreeCtrl.expandAll,
+                onPressed: () {
+                  if (_externalSingleExpand) {
+                    setState(() => _externalSingleExpand = false);
+                    _externalTreeCtrl.setSingleExpand(false);
+                  }
+                  _externalTreeCtrl.expandAll();
+                },
               ),
               IconButton(
                 tooltip: 'Tout fermer',
@@ -1011,139 +1288,322 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                 constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                 onPressed: _externalTreeCtrl.collapseAll,
               ),
+              Tooltip(
+                message: 'Ouvrir un seul à la fois (accordéon)',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(4),
+                  onTap: () {
+                    final next = !_externalSingleExpand;
+                    setState(() => _externalSingleExpand = next);
+                    _externalTreeCtrl.setSingleExpand(next);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: _externalSingleExpand
+                          ? colors.primaryContainer
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Icon(
+                      Icons.view_agenda_outlined,
+                      size: 14,
+                      color: _externalSingleExpand
+                          ? colors.onPrimaryContainer
+                          : colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
+        _buildTreeSearchBar(
+          theme,
+          colors,
+          fieldKey: const ValueKey('outbound-dual-external-search'),
+          controller: _externalSearchCtrl,
+          onChanged: _applyExternalFilter,
+        ),
         Expanded(
-          child: SuperTreeView(
-            id: 'outbound-dual-external-tree-view',
-            treeController: _externalTreeCtrl,
-            onNodeSelected: (nodePath) {
-              final node = _externalByNodePath[nodePath];
-              if (node != null &&
-                  node.parent != null &&
-                  node.children.isEmpty) {
-                setState(() => _selectedExternalFieldPath = node.path);
-              }
-            },
-            config: SuperTreeViewConfig(
-              binding: JsonTextBinding(
-                repositoryId: _externalRepo,
-                path: 'nodes',
-              ),
-              headerSize: 190,
-              rowHeight: 28,
-              emptyText:
-                  'Définissez les champs externes dans l’onglet « Contrat externe ».',
-              placements: const {
-                'header': ['header'],
-                'data': ['data'],
-              },
-            ),
-            header: Builder(
-              builder: (ctx) {
-                final node =
-                    _externalByNodePath[JsonListScope.maybeOf(ctx)?.nodePath];
-                if (node == null) return const SizedBox.shrink();
-                final isLeaf =
-                    node.parent != null &&
-                    node.children.isEmpty &&
-                    node.type != 'null' &&
-                    node.type != Yaml2JsonSchemasParser.objectType;
-                final isSel = _selectedExternalFieldPath == node.path;
-                final req =
-                    node.properties['required'] == true ||
-                    node.parent?.name == 'path' ||
-                    node.parent?.name == 'parameters';
-                return InkWell(
-                  key: ValueKey('external-leaf-${node.path}'),
-                  onTap: isLeaf
-                      ? () =>
-                            setState(() => _selectedExternalFieldPath = node.path)
-                      : null,
-                  child: Row(
-                    spacing: 5,
-                    children: [
-                      Icon(
-                        isLeaf
-                            ? (isSel
-                                  ? Icons.radio_button_checked
-                                  : Icons.label_outline_rounded)
-                            : Icons.folder_outlined,
-                        size: 13,
-                        color: isSel ? colors.primary : colors.onSurfaceVariant,
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final treeWidth = math.max(360.0, bounds.maxWidth);
+              final headerWidth = (treeWidth * 0.68)
+                  .clamp(230.0, 440.0)
+                  .toDouble();
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: treeWidth,
+                  child: SuperTreeView(
+                    id: 'outbound-dual-external-tree-view',
+                    treeController: _externalTreeCtrl,
+                    renderToken: Object.hash(
+                      _selectedExternalFieldPath,
+                      _activeRules,
+                      _subMode,
+                    ),
+                    onNodeSelected: (nodePath) {
+                      final item = _externalByNodePath[nodePath];
+                      if (item != null && _isExternalItemLeaf(item)) {
+                        setState(
+                          () => _selectedExternalFieldPath = item.fieldPath,
+                        );
+                      }
+                    },
+                    config: SuperTreeViewConfig(
+                      binding: JsonTextBinding(
+                        repositoryId: _externalRepo,
+                        path: 'nodes',
                       ),
-                      Expanded(
-                        child: Text(
-                          isLeaf && req ? '${node.name}*' : node.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontFamily: 'monospace',
-                            fontWeight: isSel || !isLeaf || req
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: isSel ? colors.primary : colors.onSurface,
+                      headerSize: headerWidth,
+                      rowHeight: 28,
+                      emptyText:
+                          'Définissez les champs externes dans l’onglet « Contrat externe ».',
+                      placements: const {
+                        'header': ['header'],
+                        'data': ['data'],
+                      },
+                    ),
+                    header: Builder(
+                      builder: (ctx) {
+                        final item =
+                            _externalByNodePath[JsonListScope.maybeOf(
+                              ctx,
+                            )?.nodePath];
+                        if (item == null) return const SizedBox.shrink();
+                        final node = item.dslNode;
+                        final isRoot = node != null && node.parent == null;
+                        if (isRoot && !_isRequestMode) {
+                          final statusColor = httpStatusCodeColor(node.name);
+                          return Row(
+                            spacing: 6,
+                            children: [
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: statusColor.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: statusColor.withValues(alpha: 0.55),
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1,
+                                  ),
+                                  child: Text(
+                                    node.name,
+                                    style: TextStyle(
+                                      color: statusColor,
+                                      fontFamily: 'monospace',
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (node.type != 'null' &&
+                                  node.type !=
+                                      Yaml2JsonSchemasParser.objectType)
+                                Flexible(
+                                  child: SchemaTypePill(
+                                    label: item.displayType,
+                                    color: item.isRef
+                                        ? Colors.teal
+                                        : colors.primary,
+                                    tooltip: item.displayType,
+                                  ),
+                                ),
+                            ],
+                          );
+                        }
+                        if (isRoot && _isRequestMode) {
+                          final icon = switch (node.name.toLowerCase()) {
+                            'path' ||
+                            'params' ||
+                            'parameters' => Icons.link_rounded,
+                            'query' => Icons.help_outline_rounded,
+                            'header' || 'headers' => Icons.http_rounded,
+                            'cookie' => Icons.cookie_outlined,
+                            'body' ||
+                            'payload' ||
+                            'arguments' => Icons.data_object_rounded,
+                            _ => Icons.folder_outlined,
+                          };
+                          return Row(
+                            spacing: 6,
+                            children: [
+                              Icon(icon, size: 15, color: colors.primary),
+                              Flexible(
+                                flex: 3,
+                                child: Text(
+                                  node.name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (node.type != 'null' &&
+                                  node.type !=
+                                      Yaml2JsonSchemasParser.objectType)
+                                Flexible(
+                                  flex: 4,
+                                  child: SchemaTypePill(
+                                    label: item.displayType,
+                                    color: item.isRef
+                                        ? Colors.teal
+                                        : colors.primary,
+                                    tooltip: item.displayType,
+                                  ),
+                                ),
+                            ],
+                          );
+                        }
+
+                        final isLeaf = _isExternalItemLeaf(item);
+                        final isSel =
+                            _selectedExternalFieldPath == item.fieldPath;
+                        final showStar =
+                            item.required ||
+                            node?.parent?.name == 'path' ||
+                            node?.parent?.name == 'parameters';
+                        final leadingIcon = isLeaf && isSel
+                            ? Icons.radio_button_checked
+                            : (item.isRecursiveRef
+                                  ? Icons.loop_rounded
+                                  : (item.hasChildren
+                                        ? Icons.data_object_rounded
+                                        : (item.isExpandedMember
+                                              ? Icons
+                                                    .subdirectory_arrow_right_rounded
+                                              : Icons.label_outline_rounded)));
+                        final leadingColor = isLeaf && isSel
+                            ? colors.primary
+                            : (item.isRecursiveRef
+                                  ? Colors.amber.shade700
+                                  : (item.hasChildren && item.isRef
+                                        ? Colors.teal
+                                        : colors.onSurfaceVariant));
+                        return InkWell(
+                          key: ValueKey('external-leaf-${item.fieldPath}'),
+                          onTap: isLeaf
+                              ? () => setState(
+                                  () => _selectedExternalFieldPath =
+                                      item.fieldPath,
+                                )
+                              : null,
+                          child: Row(
+                            spacing: 6,
+                            children: [
+                              Icon(leadingIcon, size: 14, color: leadingColor),
+                              Flexible(
+                                flex: 3,
+                                child: Text(
+                                  showStar ? '${item.name}*' : item.name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontWeight: isSel || !isLeaf || showStar
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: isSel
+                                        ? colors.primary
+                                        : (item.isExpandedMember
+                                              ? colors.onSurface.withValues(
+                                                  alpha: 0.88,
+                                                )
+                                              : colors.onSurface),
+                                  ),
+                                ),
+                              ),
+                              Flexible(
+                                flex: 4,
+                                child: SchemaTypePill(
+                                  label: item.displayType,
+                                  color: item.isRef
+                                      ? Colors.teal
+                                      : colors.primary,
+                                  tooltip: item.displayType,
+                                ),
+                              ),
+                              if (item.isRecursiveRef)
+                                Tooltip(
+                                  message:
+                                      'Référence récursive vers ${item.recursiveTargetName ?? item.rawType} (développement interrompu pour éviter une boucle infinie)',
+                                  child: const SchemaTypePill(
+                                    label: '↻ récursif',
+                                    color: Colors.amber,
+                                  ),
+                                )
+                              else if (item.isDepthCapped)
+                                const Tooltip(
+                                  message:
+                                      'Profondeur maximale d’affichage atteinte pour ce sous-objet',
+                                  child: SchemaTypePill(
+                                    label: '… prof. max',
+                                    color: Colors.blueGrey,
+                                  ),
+                                ),
+                            ],
                           ),
-                        ),
-                      ),
-                    ],
+                        );
+                      },
+                    ),
+                    data: Builder(
+                      builder: (ctx) {
+                        final item =
+                            _externalByNodePath[JsonListScope.maybeOf(
+                              ctx,
+                            )?.nodePath];
+                        if (item == null) return const SizedBox.shrink();
+                        final node = item.dslNode;
+                        final isRoot = node != null && node.parent == null;
+                        if (isRoot &&
+                            (node.type == 'null' ||
+                                node.type ==
+                                    Yaml2JsonSchemasParser.objectType)) {
+                          return Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '${item.childCount} champ(s)',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          );
+                        }
+                        final isLeaf = _isExternalItemLeaf(item);
+                        final mapped = isLeaf
+                            ? _isPathCovered(
+                                item.fieldPath,
+                                mappedExternalPaths,
+                              )
+                            : mappedExternalPaths.contains(item.fieldPath);
+                        final isMissingReq =
+                            _isRequestMode &&
+                            isLeaf &&
+                            requiredExtLeafPaths.contains(item.fieldPath);
+                        final dslMeta = node == null
+                            ? null
+                            : activeMeta[node.path];
+                        return _buildItemMetaDataRow(
+                          theme,
+                          colors,
+                          item,
+                          mapped: mapped,
+                          showMissingRequiredWarning: isMissingReq,
+                          dslMeta: dslMeta,
+                        );
+                      },
+                    ),
                   ),
-                );
-              },
-            ),
-            data: Builder(
-              builder: (ctx) {
-                final node =
-                    _externalByNodePath[JsonListScope.maybeOf(ctx)?.nodePath];
-                if (node == null) return const SizedBox.shrink();
-                final isLeaf =
-                    node.parent != null &&
-                    node.children.isEmpty &&
-                    node.type != 'null' &&
-                    node.type != Yaml2JsonSchemasParser.objectType;
-                if (!isLeaf) {
-                  return Text(
-                    '${node.children.length} champ(s)',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  );
-                }
-                final mapped = mappedExternalPaths.contains(node.path);
-                final req =
-                    node.properties['required'] == true ||
-                    node.parent?.name == 'path' ||
-                    node.parent?.name == 'parameters';
-                return Row(
-                  spacing: 6,
-                  children: [
-                    Text(
-                      node.type,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontFamily: 'monospace',
-                        color: Colors.teal.shade700,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (mapped)
-                      Icon(
-                        Icons.check_circle,
-                        size: 13,
-                        color: Colors.green.shade700,
-                      )
-                    else if (_isRequestMode && req)
-                      Tooltip(
-                        message: 'Champ externe obligatoire non encore mappé',
-                        child: Icon(
-                          Icons.error_outline,
-                          size: 14,
-                          color: Colors.orange.shade800,
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         ),
       ],

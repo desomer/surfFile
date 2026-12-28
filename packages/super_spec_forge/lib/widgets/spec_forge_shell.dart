@@ -2917,6 +2917,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           'design-reverse-backend-api-view-${_initialModelsDomainId ?? ''}-${_initialReverseDesignReverseSpecDir ?? ''}',
         ),
         controller: widget.controller,
+        mcpController: _effectiveMcpServerController,
+        onOpenMcpSettings: () => _selectRail(_railMcp),
         pickDirectory: widget.pickDirectory,
         pickAttachments: widget.pickAttachments,
         initialDomainId: _initialModelsDomainId,
@@ -3233,6 +3235,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       return ReverseEngineeringView(
         key: const ValueKey('spec-reverse-spec-view'),
         controller: widget.controller,
+        mcpController: _effectiveMcpServerController,
+        onOpenMcpSettings: () => _selectRail(_railMcp),
         pickDirectory: widget.pickDirectory,
         pickAttachments: widget.pickAttachments,
         onLaunchReverseDesignBackend:

@@ -28,8 +28,10 @@ import '../../services/reverse_design_backend_bundle_loader.dart';
 import '../../services/reverse_design_backend_importer.dart';
 import '../../services/reverse_import_history_store.dart';
 import '../../services/spec_forge_controller.dart';
+import '../../services/spec_mcp_server.dart';
 import '../spec_wizard_stepper.dart' show WizardStepBadge;
 import 'reverse_mcp_prompt_dialog.dart';
+import 'reverse_mcp_workspace_panel.dart';
 
 /// Callback invoquée lorsqu'un import Reverse Design Backend a réussi.
 typedef ReverseDesignBackendImportCallback =
@@ -250,12 +252,16 @@ enum ReverseDesignBackendStep {
   final IconData icon;
 }
 
-/// Page dédiée du wizard **Reverse Design — API Backend** pré-remplissant
-/// les 5 assistants backend de l'espace Design.
+/// Page dédiée de l'atelier **Reverse Design — API Backend** : pilotage IA
+/// MCP par défaut (audit backend, validation stricte, import dans les 5
+/// assistants, rejeu, CRUD incrémental et modération) avec bascule secondaire
+/// vers le mode manuel en 3 étapes (Prompt autonome → Import JSON → Domaine).
 class ReverseDesignBackendView extends StatefulWidget {
   /// Crée la vue Reverse Design — API Backend.
   const ReverseDesignBackendView({
     this.controller,
+    this.mcpController,
+    this.onOpenMcpSettings,
     this.pickDirectory,
     this.pickAttachments,
     this.onImported,
@@ -265,11 +271,18 @@ class ReverseDesignBackendView extends StatefulWidget {
     this.initialServiceId,
     this.initialIncludedPaths,
     this.initialReverseSpecDirectory,
+    this.initialMode,
     super.key,
   });
 
   /// Contrôleur principal (requis pour lire le catalogue et persister l'import).
   final SpecForgeController? controller;
+
+  /// Contrôleur du serveur MCP local pour afficher l'état et les actions live.
+  final SpecMcpServerController? mcpController;
+
+  /// Callback ouvrant l'onglet MCP du shell.
+  final VoidCallback? onOpenMcpSettings;
 
   /// Sélecteur natif de dossier (injectable en test).
   final DirectoryPickerCallback? pickDirectory;
@@ -298,17 +311,25 @@ class ReverseDesignBackendView extends StatefulWidget {
   /// Dossier `reverse-spec/` de référence pré-rempli.
   final String? initialReverseSpecDirectory;
 
+  /// Mode d'ouverture explicite (`mcp` par défaut, ou `manual` si un bundle
+  /// pré-chargé est fourni).
+  final ReverseWorkflowMode? initialMode;
+
   @override
   State<ReverseDesignBackendView> createState() =>
       _ReverseDesignBackendViewState();
 }
 
 class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
-  // Navigation stepper
+  // Mode principal (MCP recommandé par défaut, sauf bundle pré-chargé)
+  late ReverseWorkflowMode _workflowMode;
+
+  // Navigation stepper (mode manuel)
   ReverseDesignBackendStep _currentStep = ReverseDesignBackendStep.prompt;
 
-  // Étape 1 : Prompt IA
+  // Étape 1 : Prompt IA & périmètre partagé
   final _formKey = GlobalKey<FormState>();
+  final _mcpScopeFormKey = GlobalKey<FormState>();
   final _outputDirectory = TextEditingController(
     text: defaultReverseDesignBackendOutputDirectory,
   );
@@ -359,6 +380,11 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
   @override
   void initState() {
     super.initState();
+    _workflowMode =
+        widget.initialMode ??
+        (widget.initialBundle != null
+            ? ReverseWorkflowMode.manual
+            : ReverseWorkflowMode.mcp);
     final catalog = widget.controller?.domainCatalog;
     final requestedDomainId = widget.initialDomainId?.trim();
     final activeDomainId =
@@ -932,41 +958,326 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
     }
   }
 
+  static int _countNonEmptyLines(String raw) => raw
+      .split(RegExp(r'\r?\n'))
+      .map((line) => line.trim())
+      .where((line) => line.isNotEmpty)
+      .length;
+
+  List<String> _buildScopeSummaryPills() {
+    final includedCount = _countNonEmptyLines(_includedPaths.text);
+    final excludedCount = _countNonEmptyLines(_excludedPaths.text);
+    final refSpec = _reverseSpecDirectory.text.trim();
+    return <String>[
+      'Dossier : $_normalizedOutputDirectory',
+      if (refSpec.isNotEmpty) 'Ref. Spec : $refSpec',
+      includedCount == 0
+          ? 'Périmètre : tout le dépôt'
+          : 'Inclus : $includedCount chemin(s)',
+      'Exclus : $excludedCount',
+      if (_instructions.text.trim().isNotEmpty) 'Consignes personnalisées',
+    ];
+  }
+
+  void _setWorkflowMode(
+    ReverseWorkflowMode target, {
+    ReverseDesignBackendStep? manualStep,
+  }) {
+    setState(() {
+      _workflowMode = target;
+      if (manualStep != null) {
+        _currentStep = manualStep;
+      }
+      _feedback = null;
+      _feedbackIsError = false;
+    });
+  }
+
+  Widget _buildDomainAndServiceSelectors({required bool compact}) {
+    final domains = _catalog.domains;
+    if (domains.isEmpty) return const SizedBox.shrink();
+
+    final domainDropdown = DropdownButtonFormField<String?>(
+      key: const ValueKey('reverse-design-backend-context-domain'),
+      initialValue: _promptContextDomainId,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Domaine applicatif cible (optionnel)',
+        helperText: compact
+            ? 'Transmis automatiquement au prompt MCP (`domainIdOrCode`).'
+            : 'Injecte le nom du domaine, les Bounded Contexts, les contrats, les Value Objects et les applicatifs existants dans le prompt.',
+      ),
+      items: <DropdownMenuItem<String?>>[
+        const DropdownMenuItem<String?>(
+          value: null,
+          child: Text('Auto-détection (aucun domaine pré-sélectionné)'),
+        ),
+        for (final domain in domains)
+          DropdownMenuItem<String?>(
+            value: domain.id,
+            child: Text('${domain.name} (${domain.domainCode})'),
+          ),
+      ],
+      onChanged: (value) => setState(() {
+        _promptContextDomainId = value;
+        _promptContextServiceId = null;
+        if (value != null) {
+          _targetDomainId = value;
+          _targetServiceId = null;
+          _createNewDomain = false;
+        }
+      }),
+    );
+
+    final services = _promptDomainBackendServices;
+    if (services.isEmpty) {
+      return domainDropdown;
+    }
+
+    final serviceDropdown = DropdownButtonFormField<String?>(
+      key: const ValueKey('reverse-design-backend-context-service'),
+      initialValue: services.any((s) => s.id == _promptContextServiceId)
+          ? _promptContextServiceId
+          : null,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Service backend ciblé (optionnel)',
+        helperText: compact
+            ? 'Cible un service précis (`serviceIdOrCode`) pour les gros dépôts.'
+            : 'Concentre l’audit sur ce service et pré-sélectionne sa portée à l’étape 3.',
+      ),
+      items: <DropdownMenuItem<String?>>[
+        const DropdownMenuItem<String?>(
+          value: null,
+          child: Text('Tout le domaine (aucun service spécifique)'),
+        ),
+        for (final svc in services)
+          DropdownMenuItem<String?>(
+            value: svc.id,
+            child: Text('${svc.name} (${svc.serviceCode})'),
+          ),
+      ],
+      onChanged: (value) => setState(() {
+        _promptContextServiceId = value;
+        _targetServiceId = value;
+      }),
+    );
+
+    if (!compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [domainDropdown, serviceDropdown],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 720) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: domainDropdown),
+              const SizedBox(width: 16),
+              Expanded(child: serviceDropdown),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [domainDropdown, serviceDropdown],
+        );
+      },
+    );
+  }
+
+  Widget _buildMcpContent(ThemeData theme, ColorScheme colors) {
+    final ctxDomain = _promptContextDomain;
+    final ctxService = _promptContextService;
+    final savedEntries =
+        widget.controller?.reverseImportHistory.entriesForKind(
+          ReverseImportKind.reverseDesignBackend,
+        ) ??
+        const <SavedReverseImportEntry>[];
+
+    return Column(
+      key: const ValueKey('reverse-design-backend-mcp-view'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        ReverseMcpStatusBanner(
+          mode: ReverseMcpPromptMode.reverseDesignBackend,
+          mcpController: widget.mcpController,
+          onOpenMcpSettings: widget.onOpenMcpSettings,
+        ),
+        if (_catalog.domains.isNotEmpty)
+          _buildDomainAndServiceSelectors(compact: true),
+        Form(
+          key: _mcpScopeFormKey,
+          onChanged: () => setState(() => _feedback = null),
+          child: ReverseScopeSummaryTile(
+            tileKey: const ValueKey('reverse-design-backend-mcp-scope-tile'),
+            summaryPills: _buildScopeSummaryPills(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 14,
+              children: [
+                TextFormField(
+                  key: const ValueKey('reverse-design-backend-reverse-spec-dir'),
+                  controller: _reverseSpecDirectory,
+                  validator: _validateOutputDirectory,
+                  decoration: const InputDecoration(
+                    labelText: 'Dossier Reverse Spec existant (optionnel)',
+                    hintText: 'reverse-spec',
+                    helperText:
+                        'Permet à l’IA de consulter reverse-spec/ comme grille de vocabulaire tout en gardant le code comme vérité.',
+                  ),
+                ),
+                TextFormField(
+                  key: const ValueKey(
+                    'reverse-design-backend-output-directory',
+                  ),
+                  controller: _outputDirectory,
+                  validator: _validateOutputDirectory,
+                  decoration: const InputDecoration(
+                    labelText: 'Dossier de sortie des JSON',
+                    helperText:
+                        'Chemin relatif créé par l’IA (défaut : reverse-design-backend). Le reste du dépôt reste en lecture seule.',
+                  ),
+                ),
+                TextFormField(
+                  key: const ValueKey('reverse-design-backend-included-paths'),
+                  controller: _includedPaths,
+                  minLines: 1,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText:
+                        'Chemins backend inclus (optionnel, un par ligne)',
+                    helperText:
+                        'Ex. src/modules/orders, services/billing-api. Vide = tout le dépôt hors exclusions.',
+                  ),
+                ),
+                TextFormField(
+                  key: const ValueKey('reverse-design-backend-excluded-paths'),
+                  controller: _excludedPaths,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Chemins exclus (un par ligne)',
+                    helperText:
+                        'Les tests et specs OpenAPI/AsyncAPI restent inclus comme preuves.',
+                  ),
+                ),
+                TextFormField(
+                  key: const ValueKey('reverse-design-backend-instructions'),
+                  controller: _instructions,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Contexte technique et consignes complémentaires',
+                    hintText:
+                        'Framework (NestJS, Spring, .NET…), préfixe d’API, conventions DTO, services externes prioritaires…',
+                  ),
+                ),
+                Text(
+                  'En mode MCP, l’outil `prepare_reverse_design_backend_audit` injecte automatiquement le catalogue Design, les Value Objects, les contrats et le contexte Spec actif.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        ReverseMcpWorkspacePanel(
+          fullAuditPrompt: _prompt,
+          mode: ReverseMcpPromptMode.reverseDesignBackend,
+          outputDirectory: _normalizedOutputDirectory,
+          includedPaths: _includedPaths.text,
+          excludedPaths: _excludedPaths.text,
+          instructions: _instructions.text,
+          domainName: ctxDomain?.name ?? '',
+          domainCode: ctxDomain?.domainCode ?? '',
+          serviceName: ctxService?.name ?? '',
+          serviceCode: ctxService?.serviceCode ?? '',
+          reverseSpecDirectory: _reverseSpecDirectory.text,
+          savedEntries: savedEntries,
+          validateBeforeCopy: () =>
+              _mcpScopeFormKey.currentState?.validate() ?? true,
+          onPromptCopied: (tpl) {
+            if (!mounted) return;
+            setState(() {
+              _promptCopied = true;
+              _feedbackIsError = false;
+              _feedback = 'Prompt MCP « ${tpl.title} » copié.';
+            });
+          },
+          onSwitchToManualMode: () =>
+              _setWorkflowMode(ReverseWorkflowMode.manual),
+          onOpenSavedEntryInManual: (entry) {
+            _importPathController.text = entry.effectiveDirectoryPath;
+            _setWorkflowMode(
+              ReverseWorkflowMode.manual,
+              manualStep: ReverseDesignBackendStep.importPreview,
+            );
+            _loadBundleFromPath();
+          },
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final busy = _copying || _loadingBundle || _importing;
+    final isMcpMode = _workflowMode == ReverseWorkflowMode.mcp;
 
-    final Widget stepContent = switch (_currentStep) {
-      ReverseDesignBackendStep.prompt => _buildPromptStep(theme, colors),
-      ReverseDesignBackendStep.importPreview => _buildImportPreviewStep(
-        theme,
-        colors,
-      ),
-      ReverseDesignBackendStep.targetImport => _buildTargetImportStep(
-        theme,
-        colors,
-      ),
-    };
+    final Widget stepContent = isMcpMode
+        ? _buildMcpContent(theme, colors)
+        : switch (_currentStep) {
+            ReverseDesignBackendStep.prompt => _buildPromptStep(theme, colors),
+            ReverseDesignBackendStep.importPreview => _buildImportPreviewStep(
+              theme,
+              colors,
+            ),
+            ReverseDesignBackendStep.targetImport => _buildTargetImportStep(
+              theme,
+              colors,
+            ),
+          };
+    final footerActions = isMcpMode
+        ? const <Widget>[]
+        : _buildFooterActions(busy);
 
     return Column(
       key: const ValueKey('reverse-design-backend-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ReverseDesignBackendStepper(
-          currentStep: _currentStep,
-          onSelectStep: _selectStep,
-          itemCountForStep: _itemCountForStep,
+        ReverseWorkflowModeBar(
+          mode: _workflowMode,
+          onModeChanged: (next) => _setWorkflowMode(next),
+          keyPrefix: 'reverse-design-backend',
           disabled: busy,
+          mcpController: widget.mcpController,
+          onOpenMcpSettings: widget.onOpenMcpSettings,
         ),
+        if (!isMcpMode)
+          _ReverseDesignBackendStepper(
+            currentStep: _currentStep,
+            onSelectStep: _selectStep,
+            itemCountForStep: _itemCountForStep,
+            disabled: busy,
+          ),
         Expanded(
           child: Align(
             alignment: Alignment.topCenter,
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1040),
+                constraints: const BoxConstraints(maxWidth: 1120),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -980,7 +1291,9 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Icon(
-                            Icons.manage_search_rounded,
+                            isMcpMode
+                                ? Icons.hub_rounded
+                                : Icons.manage_search_rounded,
                             color: colors.onPrimaryContainer,
                             size: 26,
                           ),
@@ -991,13 +1304,17 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Reverse Design · Reverse API Backend',
+                                isMcpMode
+                                    ? 'Reverse API Backend · Pilotage MCP'
+                                    : 'Reverse Design · Reverse API Backend',
                                 style: theme.textTheme.headlineSmall?.copyWith(
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
                               Text(
-                                'Auditer un dépôt backend existant et pré-remplir les 5 assistants de conception backend',
+                                isMcpMode
+                                    ? 'Automatisez l’audit technique backend, la validation stricte et le pré-remplissage des 5 assistants via le serveur MCP'
+                                    : 'Flux manuel : copier le prompt d’audit puis importer les 6 fichiers JSON dans les 5 assistants backend',
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   color: colors.onSurfaceVariant,
                                 ),
@@ -1020,29 +1337,32 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             stepContent,
-                            const SizedBox(height: 20),
-                            Wrap(
-                              alignment: WrapAlignment.end,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 12,
-                              runSpacing: 8,
-                              children: [
-                                if (_feedback != null)
-                                  Text(
-                                    _feedback!,
-                                    key: const ValueKey(
-                                      'reverse-design-backend-feedback',
+                            if (_feedback != null ||
+                                footerActions.isNotEmpty) ...[
+                              const SizedBox(height: 20),
+                              Wrap(
+                                alignment: WrapAlignment.end,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 12,
+                                runSpacing: 8,
+                                children: [
+                                  if (_feedback != null)
+                                    Text(
+                                      _feedback!,
+                                      key: const ValueKey(
+                                        'reverse-design-backend-feedback',
+                                      ),
+                                      style: TextStyle(
+                                        color: _feedbackIsError
+                                            ? colors.error
+                                            : colors.primary,
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                     ),
-                                    style: TextStyle(
-                                      color: _feedbackIsError
-                                          ? colors.error
-                                          : colors.primary,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ..._buildFooterActions(busy),
-                              ],
-                            ),
+                                  ...footerActions,
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -1068,6 +1388,41 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
         children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors.primaryContainer.withValues(alpha: 0.28),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.hub_rounded, size: 18, color: colors.primary),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Mode manuel (sans MCP) : préférez le Pilotage MCP pour automatiser la préparation, la validation stricte et l’import dans les 5 assistants.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+                TextButton.icon(
+                  key: const ValueKey('reverse-design-backend-return-to-mcp'),
+                  onPressed: () => _setWorkflowMode(ReverseWorkflowMode.mcp),
+                  icon: const Icon(Icons.hub_outlined, size: 16),
+                  label: const Text('Passer en mode MCP'),
+                ),
+              ],
+            ),
+          ),
           const Text(
             'Ce prompt guide une IA (Claude Code, Copilot, Cursor…) en lecture seule '
             'sur un dépôt backend pour extraire fidèlement l’implémentation réelle et '

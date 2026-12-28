@@ -993,7 +993,15 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.text('Reverse Design · Reverse API Backend'),
+          find.text('Reverse API Backend · Pilotage MCP'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reverse-design-backend-mcp-view')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reverse-mcp-status-banner')),
           findsOneWidget,
         );
       },
@@ -1955,7 +1963,12 @@ void main() {
         );
         expect(find.textContaining('Avertissement détaillé numéro 12'), findsNothing);
 
-        await tester.tap(find.byKey(const ValueKey('rev-be-toggle-warnings')));
+        final toggleWarnings = find.byKey(
+          const ValueKey('rev-be-toggle-warnings'),
+        );
+        await tester.ensureVisible(toggleWarnings);
+        await tester.pumpAndSettle();
+        await tester.tap(toggleWarnings);
         await tester.pumpAndSettle();
 
         expect(

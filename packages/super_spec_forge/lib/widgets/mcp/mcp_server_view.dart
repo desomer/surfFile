@@ -508,6 +508,24 @@ class _McpServerViewState extends State<McpServerView> {
                       unawaited(mcp.setAllowReverseAutomationTools(v)),
                 ),
                 SwitchListTile(
+                  key: const ValueKey('mcp-confirm-reverse-imports-switch'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Confirmer les imports Reverse Spec'),
+                  subtitle: Text(
+                    config.confirmReverseImports
+                        ? 'SpecForge affiche le contrôle et attend votre accord avant d’enregistrer.'
+                        : 'L’IA importe sans vous demander : à réserver aux imports sans surveillance.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  value: config.confirmReverseImports,
+                  onChanged: config.allowReverseAutomationTools
+                      ? (v) => unawaited(mcp.setConfirmReverseImports(v))
+                      : null,
+                ),
+                SwitchListTile(
                   key: const ValueKey('mcp-autostart-switch'),
                   contentPadding: EdgeInsets.zero,
                   dense: true,

@@ -3,6 +3,8 @@ library;
 
 import 'dart:convert';
 
+import 'reverse_constraints_guide.dart';
+
 /// Dossier relatif par défaut dans lequel l'IA crée les fichiers JSON d'audit.
 const String defaultReverseEngineeringOutputDirectory = 'reverse-spec';
 
@@ -219,6 +221,26 @@ $existingContextGuidance
    les objets métier nommés, avec leurs alias techniques. Les DTO, tables et
    entités techniques ne sont pas automatiquement des objets métier distincts ;
    explique les regroupements.
+   **Objet nommé ou sous-objet** : crée un objet distinct (`entity` ou
+   `valueObject`) relié à son parent seulement si au moins un critère est rempli :
+   - il a une identité ou un cycle de vie propre ;
+   - il porte une règle de gestion ou un invariant ;
+   - il est utilisé à au moins deux endroits (deux objets, ou deux attributs du
+     même objet). Les variantes d'un même parent (`CreateSaleData`, `SaleData`)
+     ne comptent qu'une fois.
+   Avoir une classe dans le code ou un nom parlant ne suffit **pas** (ex. deux
+   références client utilisées par la seule vente). Sinon, décris la structure
+   dans son parent par un attribut `type: "object"` avec **tous** ses champs
+   détaillés dans `children` : aucun champ ne doit disparaître. Si le métier
+   manipule vraiment cette notion seule, garde l'objet et explique pourquoi dans
+   `standaloneReason` ; sans cela, SpecForge l'intègre à son parent à l'import.
+   Restent exclus : DTO, enveloppes, objets de pagination ou de transport, et
+   structures purement techniques. N'applique aucun quota : seuls ces critères
+   décident. Décris aussi les liens vers des objets d'autres Bounded Contexts
+   (`relations[].targetObjectId` accepte tout `obj-*` du dépôt).
+   **Attributs** : décris chaque attribut par un objet, jamais par un simple
+   nom : type réel, description métier, obligation, valeurs possibles,
+   contraintes et exemples (voir « Attributs détaillés » ci-dessous).
 7. Recense les RG macro (politiques/invariants transverses) ET micro (validations,
    calculs, arrondis, seuils et bornes inclusives/exclusives, transitions d'état,
    habilitations, déclencheurs, exceptions, erreurs et effets de bord).
@@ -366,7 +388,7 @@ environnement le permet.
      features** (aucun mapping 1:1 endpoint = feature, pas de paires symétriques
      scindées, pas de features squelettiques ≤ 2 RG et 0 événement sans
      justification), **le respect strict des types et l'absence des clés
-     interdites listées ci-dessous** (y compris `attributes` pur, préfixe
+     interdites listées ci-dessous** (y compris `attributes` détaillés, préfixe
      `targetAttributes` dans `technicalNames`, `systems[].code`, `featureIds`
      des règles macro multi-contextes et couverture BDD de chaque règle micro),
      l'absence de détails UI dans le BDD, ainsi que **les preuves, règles et
@@ -385,7 +407,7 @@ environnement le permet.
 - **Règles de typage strictes & clés interdites (impératives pour TOUS les sous-agents)** :
   - `eventStormings[].flows[].steps[]` : **INTERDICTION absolue** du format « 1 post-it par étape » (`kind`, `type`, `label`, `order`, `refId`, `roleId`, `aggregateId`, `eventIds`, `ruleIds`, `domainEventId`). Chaque step est TOUJOURS un objet complet `{step (entier >= 1), command: {name, inputFields}, actor: {type, id} | null, aggregateObjectId, externalSystemId, triggeredByEventIds, emittedEventIds, businessRuleIds, noEventReason, openQuestionIds, assessment, evidenceIds}`. Ne mets jamais `command` ni `actor` sous forme de chaîne simple.
   - `domainEvents[].data` : **TOUJOURS un tableau `string[]`** de noms d'attributs métier (JAMAIS une phrase `string` ; place le texte explicatif dans `description`).
-  - `businessObjects[]` : utilise UNIQUEMENT `kind` (`"aggregateRoot"`, `"entity"` ou `"valueObject"`), `attributes` (`string[]`), `lifecycleStates` (`string[]`), `relations` (`[{targetObjectId, type, description}]`) et `invariants` (`string[]`). **Clés interdites** : `dddType`, `objectType`, `keyAttributes`, `states`, `relationships`. **Format strict de `attributes`** : uniquement le nom technique brut de chaque attribut (ex. `"type"`, `"identity.email"`, `"orderId"` — **JAMAIS** de type, d'énumération ou de texte explicatif comme `"type : INDIVIDUAL ou ORGANISATION"` ; place les valeurs possibles et contraintes dans `description` ou `invariants`). **Nommage obligatoire** : renseigne TOUJOURS `technicalNames` (`string[]`) avec les **vrais noms techniques anglais** des classes, entités, schémas ou tables observés dans le code en `PascalCase` (ex. `["Sale"]`, `["EnhancementOrder"]`, `["AfterSalesOfOrder"]`, **JAMAIS** traduits en français) ; mets uniquement le libellé métier français propre dans `name` (**JAMAIS** de libellé hybride avec le nom anglais entre parenthèses comme `"Vente / Commande (Sale)"`).
+  - `businessObjects[]` : utilise UNIQUEMENT `kind` (`"aggregateRoot"`, `"entity"` ou `"valueObject"`), `attributes` (`object[]`, voir « Attributs détaillés »), `lifecycleStates` et `lifecycleTransitions` (`object[]`, voir « Cycle de vie détaillé »), `relations` (`[{targetObjectId, name, cardinality, required, description, attribute}]`, où `cardinality` vaut `"0:1"`, `"1:1"`, `"1:N"`, `"N:1"` ou `"N:M"` d'après le type réel (tableau, clé étrangère, optionnel), et où `attribute` est le nom exact de l'attribut du parent qui porte le lien, présent dans son `attributes`, ou `null`) et `invariants` (`string[]`). **Clés interdites** : `dddType`, `objectType`, `keyAttributes`, `states`, `relationships`. **Format strict de `attributes`** : un objet par attribut, conforme à « Attributs détaillés » (un nom seul n'est toléré que si rien d'autre n'est connu). `name` est le nom technique brut, **sans point** : un champ de sous-objet se déclare sur le sous-objet (`EnhancementData.enhancementDone`), **jamais** sous la forme `enhancement.enhancementDone`. **Nommage obligatoire** : renseigne TOUJOURS `technicalNames` (`string[]`) avec les **vrais noms techniques anglais** des classes, entités, schémas ou tables observés dans le code en `PascalCase` (ex. `["Sale"]`, `["EnhancementOrder"]`, `["AfterSalesOfOrder"]`, **JAMAIS** traduits en français) ; mets uniquement le libellé métier français propre dans `name` (**JAMAIS** de libellé hybride avec le nom anglais entre parenthèses comme `"Vente / Commande (Sale)"`).
   - `businessRules[]` et `macroBusinessRules[]` : `"title"` est **OBLIGATOIRE** sur chaque règle et doit être un titre métier lisible en français de **6 à 20 mots** résumant clairement la règle (**JAMAIS** vide, **JAMAIS** égal à `id` ou `code`, ni un slug technique comme `rg-fab-08`). `code` est **unique dans tout le dépôt** : `RG-M-NNN` pour les règles macro, `RG-<CONTEXTE>-NNN` pour les règles micro (ex. `RG-M-001`, `RG-ORD-001`) ; ne renumérote jamais par feature et reprends les codes déjà fournis dans `existingBusinessRules` lorsqu'une règle existe déjà. Pour une règle macro présente dans plusieurs contextes, utilise exactement les mêmes `id`, `code` et `title` partout, et ne liste dans `featureIds` de chaque `bounded-contexts/<slug-bc>.json` que les features du contexte réellement concernées. `targetObjectIds` doit être non vide (sinon consigne la règle candidate dans `openQuestions`) et `targetAttributes` utilise strictement le format `Objet.attribut`, où `Objet` figure dans les `technicalNames` d'un objet présent dans `targetObjectIds`.
   - `openQuestions[]` : renseigne `question`, `impact`, `context`, `relatedIds` et `evidenceIds`.
 - Un sous-agent ne modifie jamais le code source du dépôt, n'invente aucune
@@ -440,8 +462,11 @@ français ; conserve les noms techniques exacts du code.
 - `evidence.kind` vaut `"implementation"`, `"test"`, `"documentation"` ou
   `"configuration"`. Chaque preuve cite un chemin relatif au dépôt, un symbole
   si disponible et des lignes `startLine`/`endLine` entières positives
-  (`endLine >= startLine`). Pas d'extraits volumineux ni de secrets. Une preuve
+  (`endLine >= startLine`), relevées dans le fichier et non estimées : SpecForge
+  vérifie chaque preuve dans le code. Pas d'extraits volumineux ni de secrets. Une preuve
   de test n'affirme pas que le test passe.
+- `generatedAt`, à la racine de `index.json`, est l'heure réelle du début de
+  l'analyse : elle sert à retrouver le code modifié depuis.
 - `audit.status` vaut `"complete"`, `"partial"` ou `"blocked"`. `"complete"`
   signifie couverture du périmètre demandé, pas absence de questions.
   `audit.executionMode` vaut `"multiAgent"` ou `"sequential"`.
@@ -469,6 +494,9 @@ Format : `super_spec_forge.reverse_engineering.index`, `schemaVersion: 2`.
   Context (objets métier détaillés, RG micro, Event Storming détaillé, preuves
   locales, scénarios BDD) : ces données vivent dans `bounded-contexts/<slug-bc>.json`
   et `bdd/<slug-bc>.bdd.json`.
+- `businessObjectExclusions` (optionnel, `[{technicalName, reason}]`) liste les
+  modèles du code volontairement écartés des objets métier, avec une raison
+  métier : le contrôle d'écart Spec ↔ Backend ne les signale plus.
 - `manifest.boundedContextFiles` contient exactement une entrée par Bounded
   Context découvert, avec `path` (`bounded-contexts/<slug-bc>.json`), `bddPath`
   (`bdd/<slug-bc>.bdd.json`), `status` et des compteurs `stats` cohérents avec
@@ -512,8 +540,9 @@ Format : `super_spec_forge.reverse_engineering.context`, `schemaVersion: 2`.
   `capabilities[]` dans ce fichier**, elles vivent uniquement dans `index.json`),
   `businessObjects` (`id`, `name` [libellé métier français propre, sans suffixe technique entre parenthèses], `technicalNames` [obligatoire : vrais noms techniques anglais des classes/entités/schémas du code en `PascalCase`, ex. `["Order"]`], `kind` parmi
   `"aggregateRoot"`, `"entity"`, `"valueObject"`, `description`, `domainIds`,
-  `attributes` (`string[]`), `lifecycleStates` (`string[]`), `relations`
-  (`[{targetObjectId, type ("belongsTo"|"hasMany"|"oneToOne"|"manyToMany"), description}]`),
+  `attributes` (`object[]`, voir « Attributs détaillés »), `lifecycleStates` et `lifecycleTransitions` (`object[]`, voir « Cycle de vie détaillé »), `relations`
+  (`[{targetObjectId, name (nom du lien vu de l'objet source, ex. `client`), cardinality ("0:1"|"1:1"|"1:N"|"N:1"|"N:M", vue de l'objet source), required (`true` seulement si le code impose le lien), description, attribute (attribut du parent qui porte le lien, ou `null`)}]`),
+  `standaloneReason` (`null`, sauf objet gardé nommé sans remplir de critère),
   `invariants` (`string[]`), `assessment`, `evidenceIds`),
   `businessRules` (`level`: `"macro"` ou `"micro"`,
   `category`: `"validation"`, `"calculation"`, `"stateTransition"`,
@@ -522,6 +551,57 @@ Format : `super_spec_forge.reverse_engineering.context`, `schemaVersion: 2`.
   métier utiles strictement en `string[]` dans `data`), `eventStormings`,
   `evidence`, `openQuestions` (`id`, `question`, `impact`, `context`,
   `relatedIds`, `evidenceIds`), `coverage` et `crossContextReferences`.
+- **Attributs détaillés** — chaque élément de `businessObjects[].attributes` est
+  un objet :
+  - `name` : nom exact du champ dans le code, sans point ;
+  - `type` : `string`, `int`, `number`, `bool`, `date`, `datetime`, `uuid`,
+    `email`, `url`, `enum`, `ref`, `object` ou `json`, d'après le type déclaré dans
+    le code et **jamais** déduit du nom (`directMail` n'est pas un `email`) ;
+  - `description` : sens métier en une phrase, **obligatoire**. Cherche-la dans
+    cet ordre : décorateur ou schéma (`@ApiProperty`, Zod, OpenAPI), JSDoc ou
+    commentaire, DTO homologue (`CreateSaleDto` pour `SaleData`), libellé ou message
+    d'erreur, puis usage dans le code. Si elle est déduite de l'usage, commence par
+    `[Inféré]`. Ne paraphrase pas le nom : si le sens reste inconnu, laisse
+    `null` et ouvre une `openQuestion` ;
+  - `required`, `nullable`, `unique`, `isArray` (booléens), `defaultValue` ;
+  - `enumValues` : toutes les valeurs réelles si `type` vaut `enum` ;
+  - `referenceObject` : `id` (`obj-*`) ou nom technique de l'objet cible si `type`
+    vaut `ref`. Tout champ typé par un objet métier décrit ici est un `ref`, avec
+    `isArray: true` pour une liste ;
+  - `children` : attributs de même format si `type` vaut `object`, pour toute
+    structure qui ne remplit aucun critère d'objet nommé (étape 6) ;
+  - `constraints` : règle de saisie en texte libre ;
+  - `schemaConstraints` : mots-clés JSON Schema et extensions `x-*` prouvés par
+    le code (voir « Contraintes structurées » en fin de section).
+  - `estimatedMaxRows` : pour un tableau (`isArray: true`), nombre maximal
+    d'éléments si le code le limite (validateur, constante, pagination imposée,
+    taille de lot) ; absent sinon, **jamais estimé**. Au-delà de 200, décris un
+    objet dédié relié par `relations`.
+  Si `reverse-design-backend/` existe à côté de ce dossier, SpecForge complète
+  lui-même types et contraintes depuis les contrats de même `technicalNames` :
+  concentre alors ton effort sur les descriptions métier.
+- **Cycle de vie détaillé** — pour chaque objet doté d'un statut :
+  - `lifecycleStates` : `[{name, label, description, isInitial, isTerminal}]`.
+    `name` est la valeur exacte du code (enum, constante), `label` son libellé
+    métier français. Garde le `name` des états déjà fournis.
+  - Parcours toute l'énumération du statut : chaque valeur qui est un vrai état
+    figure dans la liste ; les simples marqueurs en sont exclus.
+  - `isInitial: true` : valeur posée à la création (valeur par défaut, fabrique,
+    constructeur). `isTerminal: true` : seulement si le code **interdit** d'en
+    sortir (garde, liste des transitions autorisées, exception). Cherche-la dans
+    les méthodes de vérification du modèle (`checkIsStillUpdatable`,
+    `assertCanChange`…), pas seulement là où le statut est écrit. N'avoir trouvé
+    aucune sortie n'est pas une preuve : laisse `false` et ouvre une
+    `openQuestion`. La position dans la liste ne prouve rien.
+  - `lifecycleTransitions` : `[{fromState, toState, trigger, guardSummary}]`, une
+    entrée par couple d'états, citant des `name` de `lifecycleStates`. `trigger`
+    est l'action métier ou l'événement, `guardSummary` la condition vérifiée.
+    Cherche chaque écriture du statut : méthodes d'agrégat, services, handlers,
+    consommateurs, tâches planifiées, tables de transitions, requêtes
+    `updateOne` / `findOneAndUpdate` filtrées sur l'ancien statut.
+  - Si le code écrit un statut sans vérifier l'état de départ, ne crée pas une
+    transition depuis chaque état : ouvre une `openQuestion`. Relie les
+    transitions gardées à leurs RG `stateTransition`.
 - `eventStormings` contient le parcours léger du Bounded Context (`id`,
   `boundedContextId`, `flows`). Chaque step porte `step`, `command`
   (`{name, inputFields}`), `actor` (`{type, id}` avec `type` parmi `persona`,
@@ -536,6 +616,7 @@ Format : `super_spec_forge.reverse_engineering.context`, `schemaVersion: 2`.
 - N'omets jamais un contexte à cause d'un budget partiel : crée son fichier avec
   `audit.status: "partial"` et ses limites.
 
+$reverseSchemaConstraintsGuide
 Exemple de forme pour `$normalizedOutputDir/bounded-contexts/gestion-commandes.json` :
 <!-- EXAMPLE:bounded-context.json -->
 $_contextOutputExample
@@ -601,8 +682,8 @@ $_bddContextExample
    et que `bdd/glossary.json` + `bdd/step-catalog.json` existent et sont cohérents.
 3. Vérifie l'unicité et la résolution de tous les identifiants (`*Id`, `*Ids`,
    `stepCatalogId`, `glossaryTermIds`), l'unicité globale des codes `RG-M-NNN` /
-   `RG-<CONTEXTE>-NNN`, la cohérence de `systems[].code`, `attributes` (noms
-   techniques purs), `targetAttributes` (`Objet.attribut` présent dans
+   `RG-<CONTEXTE>-NNN`, la cohérence de `systems[].code`, `attributes` (objets
+   détaillés, noms sans point, `description` renseignée ou question ouverte), `targetAttributes` (`Objet.attribut` présent dans
    `technicalNames`) et l'exactitude des compteurs `manifest`.
 4. Vérifie que les exigences et scénarios BDD ne contiennent **aucun détail UI**
    (bouton, menu, écran, couleur), aucun jugement vague (« correctement »), une
@@ -776,7 +857,17 @@ const _contextOutputExample = r'''{
     }
   ],
   "businessObjects": [
-    {"id":"obj-order","name":"Commande","technicalNames":["Order"],"kind":"aggregateRoot","description":"Objet métier et regroupements justifiés","domainIds":["dom-orders"],"attributes":["orderId","ownerId","status","submittedAt"],"lifecycleStates":["brouillon","soumise"],"relations":[],"invariants":["Une commande soumise ne peut plus être modifiée."],"assessment":"observed","evidenceIds":["ev-order-submit"]}
+    {"id":"obj-order","name":"Commande","technicalNames":["Order"],"kind":"aggregateRoot","description":"Objet métier et regroupements justifiés","domainIds":["dom-orders"],"attributes":[
+      {"name":"orderId","type":"string","required":true,"unique":true,"description":"Référence de la commande communiquée à l'acheteur.","schemaConstraints":{"pattern":"^CMD-\\d{4}-\\d{3}$","examples":["CMD-2024-001"],"x-mask":"CMD-####-###"}},
+      {"name":"ownerId","type":"uuid","required":true,"description":"Acheteur propriétaire de la commande, seul autorisé à la soumettre."},
+      {"name":"status","type":"enum","required":true,"enumValues":["draft","submitted"],"defaultValue":"draft","description":"Étape de la commande dans son cycle de vie."},
+      {"name":"submittedAt","type":"datetime","required":false,"nullable":true,"description":"Date de soumission, absente tant que la commande est un brouillon."}
+    ],"lifecycleStates":[
+      {"name":"draft","label":"Brouillon","description":"Commande en cours de saisie, modifiable par l'acheteur.","isInitial":true,"isTerminal":false},
+      {"name":"submitted","label":"Soumise","description":"Commande transmise, figée pour l'acheteur.","isInitial":false,"isTerminal":true}
+    ],"lifecycleTransitions":[
+      {"fromState":"draft","toState":"submitted","trigger":"Soumettre la commande","guardSummary":"L'acheteur connecté est le propriétaire de la commande."}
+    ],"relations":[],"invariants":["Une commande soumise ne peut plus être modifiée."],"assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "businessRules": [
     {"id":"rg-order-ownership","code":"RG-M-001","title":"Réserver les actions de commande à leur propriétaire","level":"macro","parentRuleId":null,"category":"permission","description":"Politique reconstruite à confirmer sur les autres parcours","trigger":"Action sur une commande","condition":"L'acteur est propriétaire de la commande","effect":"Autoriser l'action","errorMessage":null,"targetObjectIds":["obj-order"],"targetAttributes":["Order.ownerId"],"featureIds":["feat-order-lifecycle"],"roleIds":["role-buyer"],"examples":[],"assessment":"inferred","evidenceIds":["ev-order-submit"]},

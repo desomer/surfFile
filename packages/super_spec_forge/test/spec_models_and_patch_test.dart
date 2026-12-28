@@ -623,7 +623,8 @@ void main() {
       expect(roundTripped.single.attributes[2].isArray, isTrue);
       expect(roundTripped.single.attributes[2].estimatedMaxRows, 150);
 
-      // Règle 1 : > 200 attributs rejeté
+      // Règle 1 : > 200 attributs ne fait plus planter validate() ni fromJson(),
+      // mais est signalé par exceedsMaxAttributes et l'audit de cohérence COH-OBJ-008.
       final tooMany = BusinessObjectSpec(
         id: 'obj_huge',
         name: 'Geant',
@@ -641,7 +642,19 @@ void main() {
           ),
         ],
       );
-      expect(tooMany.validate, throwsFormatException);
+      expect(tooMany.totalAttributeCount, 202);
+      expect(tooMany.exceedsMaxAttributes, isTrue);
+      expect(tooMany.validate, returnsNormally);
+      expect(BusinessObjectSpec.fromJson(tooMany.toJson()), equals(tooMany));
+      final coherenceIssues = SpecCoherenceAnalyzer.analyze(
+        project.copyWith(businessObjects: [tooMany]),
+      );
+      expect(
+        coherenceIssues.any(
+          (i) => i.code == 'COH-OBJ-008' && i.targetRef == tooMany.id,
+        ),
+        isTrue,
+      );
 
       // Règle 2 : > 200 lignes par tableau imbriqué rejeté
       final tooManyRows = BusinessObjectSpec(

@@ -28,6 +28,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/usecase_orchestration_spec.dart';
 import '../models/value_object_spec.dart';
+import 'reverse_spec_feature_merger.dart';
 import 'reverse_spec_project_importer.dart';
 import 'spec_design_promoter.dart';
 
@@ -2368,14 +2369,10 @@ abstract final class ReverseDesignBackendImporter {
     // Au réimport par technicalName, remplacer les relations par celles du
     // nouveau fichier afin de supprimer les anciennes relations obsolètes.
     final mergedRels = incoming.relations;
-    final existingStates = {
-      for (final s in existing.lifecycleStates) s.name.trim().toLowerCase(),
-    };
-    final mergedStates = <LifecycleState>[
-      ...existing.lifecycleStates,
-      for (final s in incoming.lifecycleStates)
-        if (existingStates.add(s.name.trim().toLowerCase())) s,
-    ];
+    final lifecycle = ReverseSpecFeatureMerger.mergeLifecycle(
+      existing,
+      incoming,
+    );
     return existing.copyWith(
       description: existing.description.trim().isEmpty
           ? incoming.description
@@ -2383,7 +2380,8 @@ abstract final class ReverseDesignBackendImporter {
       extendsObjectId: incoming.extendsObjectId ?? existing.extendsObjectId,
       attributes: mergedAttrs,
       relations: mergedRels,
-      lifecycleStates: mergedStates,
+      lifecycleStates: lifecycle.states,
+      lifecycleTransitions: lifecycle.transitions,
     );
   }
 

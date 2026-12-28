@@ -8,20 +8,30 @@ import 'dart:io';
 
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/business_object_spec.dart';
+import '../models/business_rule_spec.dart';
 import '../models/company_glossary.dart';
 import '../models/domain_catalog.dart';
 import '../models/reverse_design_backend_bundle.dart';
 import '../models/reverse_spec_bundle.dart';
 import '../models/reverse_spec_moderation.dart';
 import '../models/spec_forge_project.dart';
+import '../models/value_object_spec.dart';
 import '../services/reverse_design_backend_bundle_loader.dart';
 import '../services/reverse_design_backend_exporter.dart';
 import '../services/reverse_design_backend_importer.dart';
+import '../services/reverse_change_detector.dart';
+import '../services/reverse_consistency_analyzer.dart';
+import '../services/reverse_evidence_verifier.dart';
+import '../services/reverse_import_approval_controller.dart';
 import '../services/reverse_import_history_store.dart';
+import '../services/reverse_object_gap_analyzer.dart';
+import '../services/reverse_spec_attribute_catalog.dart';
 import '../services/reverse_spec_bundle_loader.dart';
 import '../services/reverse_spec_bundle_validator.dart';
 import '../services/reverse_spec_design_importer.dart';
 import '../services/reverse_spec_disk_sync_service.dart';
+import '../services/reverse_spec_import_preview.dart';
 import '../services/reverse_spec_project_importer.dart';
 import '../services/spec_project_store.dart' show SpecProjectSummary;
 import '../widgets/design/reverse_design_backend_view.dart'
@@ -42,6 +52,8 @@ abstract final class ReverseAutomationToolExecutor {
     'prepare_reverse_design_backend_audit',
     'validate_and_preview_reverse_spec_bundle',
     'validate_and_preview_reverse_design_backend_bundle',
+    'compare_reverse_spec_backend_objects',
+    'list_changes_since_reverse_audit',
     'list_saved_reverse_imports',
     'list_moderation_queue',
   };
@@ -89,6 +101,14 @@ abstract final class ReverseAutomationToolExecutor {
     (
       'import_reverse_design_backend_bundle',
       'valide et importe un bundle `reverse-design-backend/` dans les 5 assistants Design d’un domaine (avec stratégie de conflit et liens Spec), en mémorisant le chemin disque.',
+    ),
+    (
+      'compare_reverse_spec_backend_objects',
+      'compare les objets métier d’un dossier `reverse-spec/` aux modèles métier d’un dossier `reverse-design-backend/` et liste ceux à créer en Spec ou à écarter avec une raison (DTO et messages exclus).',
+    ),
+    (
+      'list_changes_since_reverse_audit',
+      'liste les fichiers de code modifiés ou supprimés depuis un audit `reverse-spec/` ou `reverse-design-backend/` et les constats à revoir, pour ne pas tout réanalyser.',
     ),
     (
       'list_saved_reverse_imports',
@@ -250,9 +270,17 @@ abstract final class ReverseAutomationToolExecutor {
             'items': <String, Object?>{'type': 'string'},
             'description': 'Sous-ensemble d’IDs ou slugs de Bounded Contexts à prévisualiser (tous par défaut ; erreur si inconnu).',
           },
+          'backendDirectory': <String, Object?>{
+            'type': 'string',
+            'description': 'Dossier reverse-design-backend/ utilisé pour compléter types, descriptions, contraintes et sous-champs des attributs Spec (par défaut : le dossier voisin de reverse-spec/ s’il existe).',
+          },
+          'repositoryDirectory': <String, Object?>{
+            'type': 'string',
+            'description': 'Chemin absolu du code source audité, pour vérifier que les preuves citées existent (par défaut : recherché dans les dossiers parents de l’audit).',
+          },
           'targetProjectIdOrName': <String, Object?>{
             'type': 'string',
-            'description': 'Projet existant visé par l’import : ajoute `mergePreview` (features fusionnées ou ajoutées, règles divergentes).',
+            'description': 'Projet existant visé par l’import : ajoute `mergePreview` (features fusionnées ou ajoutées, règles divergentes et `objectChanges` : objets, attributs et relations ajoutés).',
           },
         },
       },
@@ -271,6 +299,10 @@ abstract final class ReverseAutomationToolExecutor {
           'files': <String, Object?>{
             'type': 'object',
             'description': 'Map {cheminRelatif: contenuJson} pour validation en mémoire (contenu : objet JSON ou texte JSON).',
+          },
+          'repositoryDirectory': <String, Object?>{
+            'type': 'string',
+            'description': 'Chemin absolu du code source audité, pour vérifier que les preuves citées existent (par défaut : recherché dans les dossiers parents de l’audit).',
           },
           'targetDomainIdOrCode': <String, Object?>{
             'type': 'string',
@@ -297,6 +329,10 @@ abstract final class ReverseAutomationToolExecutor {
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
+          'approvalId': <String, Object?>{
+            'type': 'string',
+            'description': 'Reprend une demande en attente (`approvalStatus: "awaitingUserApproval"`) au lieu d’en créer une : à passer seul.',
+          },
           'directoryOrIndexPath': <String, Object?>{
             'type': 'string',
             'description': 'Chemin absolu vers le dossier reverse-spec/ ou index.json.',
@@ -321,6 +357,10 @@ abstract final class ReverseAutomationToolExecutor {
           'projectName': <String, Object?>{
             'type': 'string',
             'description': 'Nom personnalisé du projet importé (optionnel).',
+          },
+          'backendDirectory': <String, Object?>{
+            'type': 'string',
+            'description': 'Dossier reverse-design-backend/ utilisé pour compléter types, descriptions, contraintes et sous-champs des attributs Spec (par défaut : le dossier voisin de reverse-spec/ s’il existe).',
           },
           'strictValidation': <String, Object?>{
             'type': 'boolean',
@@ -402,6 +442,52 @@ abstract final class ReverseAutomationToolExecutor {
       },
     ),
     VibeToolDeclaration(
+      name: 'compare_reverse_spec_backend_objects',
+      description:
+          'Compare sans rien écrire les objets métier Spec aux modèles métier Backend (contrats `model` / `part` et Value Objects composites ; DTO et messages ignorés). Pour chaque modèle sans équivalent, retourne les critères d’objet métier remplis (identity, rules, shared), ses utilisateurs et ses champs. `embedded` liste ceux qui n’en remplissent aucun : ils restent des sous-objets, rien à créer. `inconsistencies` relève les contradictions entre les deux audits (règles, états, énumérations), à départager dans le code. Un modèle écarté se déclare avec sa raison dans `index.json -> businessObjectExclusions`.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'specDirectory': <String, Object?>{
+            'type': 'string',
+            'description': 'Chemin absolu du dossier reverse-spec/.',
+          },
+          'backendDirectory': <String, Object?>{
+            'type': 'string',
+            'description': 'Chemin absolu du dossier reverse-design-backend/.',
+          },
+          'limit': <String, Object?>{
+            'type': 'integer',
+            'description': 'Nombre maximal d’écarts détaillés (100 par défaut, 500 maximum).',
+          },
+          'offset': <String, Object?>{
+            'type': 'integer',
+            'description': 'Nombre d’écarts à ignorer pour lire la page suivante (0 par défaut).',
+          },
+        },
+        'required': <String>['specDirectory', 'backendDirectory'],
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_changes_since_reverse_audit',
+      description:
+          'Compare sans rien écrire le code source à un audit existant (`reverse-spec/` ou `reverse-design-backend/`) : fichiers ajoutés ou modifiés (`changedFiles`), supprimés (`deletedFiles`) et constats dont la preuve est touchée (`impacted`). Compare à la révision Git auditée si elle est connue, sinon aux dates des fichiers.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'directory': <String, Object?>{
+            'type': 'string',
+            'description': 'Chemin absolu du dossier reverse-spec/ ou reverse-design-backend/.',
+          },
+          'repositoryDirectory': <String, Object?>{
+            'type': 'string',
+            'description': 'Chemin absolu du code source (par défaut : recherché dans les dossiers parents de l’audit).',
+          },
+        },
+        'required': <String>['directory'],
+      },
+    ),
+    VibeToolDeclaration(
       name: 'list_saved_reverse_imports',
       description:
           'Liste les chemins sur disque des dossiers reverse-spec/ et reverse-design-backend/ mémorisés dans le workspace (.local/reverse_import_paths.json), avec vérification existsOnDisk, cible projet/domaine et dernières options d’import.',
@@ -462,6 +548,10 @@ abstract final class ReverseAutomationToolExecutor {
           'targetProjectIdOrName': <String, Object?>{
             'type': 'string',
             'description': 'Reverse Spec : surcharge optionnelle du projet existant à mettre à jour.',
+          },
+          'backendDirectory': <String, Object?>{
+            'type': 'string',
+            'description': 'Dossier reverse-design-backend/ utilisé pour compléter types, descriptions, contraintes et sous-champs des attributs Spec (par défaut : le dossier voisin de reverse-spec/ s’il existe).',
           },
           'newDomainName': <String, Object?>{
             'type': 'string',
@@ -643,6 +733,7 @@ abstract final class ReverseAutomationToolExecutor {
     onImportReverseSpecProject,
     Future<DomainCatalog> Function(DomainCatalog updated)?
     onImportReverseSpecDesignCatalog,
+    ReverseImportApprovalController? reverseImportApprovals,
     Future<void> Function(DomainCatalog updated)? onUpdateDomainCatalog,
     String? Function()? readActiveDesignDomainId,
     void Function(String domainId)? onSelectActiveDesignDomain,
@@ -909,6 +1000,11 @@ abstract final class ReverseAutomationToolExecutor {
           name: call.name,
           data: <String, Object?>{
             ..._specValidationJson(validation),
+            'evidenceCheck': (await ReverseEvidenceVerifier.verifySpec(
+              bundle,
+              repositoryDirectory: _str(call.arguments['repositoryDirectory']),
+            )).toJson(maxIssues: _maxIssues),
+            'attributeCoverage': _attributeCoverageJson(bundle),
             'mergePreview': ?mergePreview,
             'sourceLocation': bundle.sourceLocation,
             'audit': <String, Object?>{
@@ -1012,7 +1108,11 @@ abstract final class ReverseAutomationToolExecutor {
           data: <String, Object?>{
             'sourceLocation': bundle.sourceLocation,
             'loaderWarnings': bundle.warnings,
-            ..._backendPreviewJson(validation, preview),
+            'evidenceCheck': (await ReverseEvidenceVerifier.verifyBackend(
+              bundle,
+              repositoryDirectory: _str(call.arguments['repositoryDirectory']),
+            )).toJson(maxIssues: _maxIssues),
+            ..._backendPreviewJson(bundle, validation, preview),
           },
         );
       } on Object catch (error) {
@@ -1034,6 +1134,21 @@ abstract final class ReverseAutomationToolExecutor {
         );
       }
       try {
+        final approvalId = _str(call.arguments['approvalId']);
+        if (approvalId.isNotEmpty) {
+          final ticket = reverseImportApprovals?.find(approvalId);
+          if (ticket == null) {
+            throw FormatException(
+              'demande « $approvalId » inconnue ou trop ancienne. Vérifie le projet avant de redemander un import.',
+            );
+          }
+          return await _awaitApproval(
+            reverseImportApprovals!,
+            ticket,
+            callId: call.id,
+            toolName: call.name,
+          );
+        }
         final bundle = await _loadReverseSpecBundleFromArgs(call.arguments);
         final selectedIds = _resolveSelectedBcIds(
           bundle,
@@ -1065,6 +1180,7 @@ abstract final class ReverseAutomationToolExecutor {
           onImportReverseSpecProject: onImportReverseSpecProject,
           onImportReverseSpecDesignCatalog: onImportReverseSpecDesignCatalog,
           onRecordReverseImport: onRecordReverseImport,
+          approvals: reverseImportApprovals,
         );
       } on Object catch (error) {
         return VibeToolResult.error(
@@ -1136,6 +1252,113 @@ abstract final class ReverseAutomationToolExecutor {
           callId: call.id,
           name: call.name,
           message: 'Import Reverse Design Backend échoué : ${_message(error)}',
+        );
+      }
+    };
+
+    handlers['list_changes_since_reverse_audit'] = (call) async {
+      try {
+        final directory = _str(call.arguments['directory']);
+        final repository = _str(call.arguments['repositoryDirectory']);
+        final sep = Platform.pathSeparator;
+        final isBackend =
+            File('$directory${sep}models-contracts.json').existsSync() ||
+            File('$directory${sep}value-objects.json').existsSync();
+        final ReverseChangeReport report;
+        if (isBackend) {
+          final bundle = await ReverseDesignBackendBundleLoader.loadFromPath(
+            directory,
+          );
+          report = await ReverseChangeDetector.detect(
+            citations: ReverseEvidenceVerifier.backendCitations(bundle),
+            sourceLocation: bundle.sourceLocation,
+            repositoryDirectory: repository,
+            revision: bundle.audit.revision,
+            generatedAt: bundle.audit.generatedAt,
+          );
+        } else {
+          final bundle = await ReverseSpecBundleLoader.loadFromPath(
+            directory,
+            useBackend: false,
+          );
+          report = await ReverseChangeDetector.detect(
+            citations: ReverseEvidenceVerifier.specCitations(bundle),
+            sourceLocation: bundle.sourceLocation,
+            repositoryDirectory: repository,
+            revision: bundle.audit.revision,
+            generatedAt: bundle.audit.generatedAt,
+          );
+        }
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          data: <String, Object?>{
+            'kind': isBackend ? 'reverseDesignBackend' : 'reverseSpec',
+            ...report.toJson(),
+          },
+        );
+      } on Object catch (error) {
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message: 'Recherche des changements impossible : ${_message(error)}',
+        );
+      }
+    };
+
+    handlers['compare_reverse_spec_backend_objects'] = (call) async {
+      try {
+        final spec = await ReverseSpecBundleLoader.loadFromPath(
+          _str(call.arguments['specDirectory']),
+          useBackend: false,
+        );
+        final backend = await ReverseDesignBackendBundleLoader.loadFromPath(
+          _str(call.arguments['backendDirectory']),
+        );
+        final report = ReverseObjectGapAnalyzer.compare(spec, backend);
+        final inconsistencies = ReverseConsistencyAnalyzer.compare(
+          spec,
+          backend,
+        );
+        final limit = _int(
+          call.arguments['limit'],
+          fallback: 100,
+        ).clamp(1, 500);
+        final offset = _int(call.arguments['offset'], fallback: 0);
+        final page = report.gaps.skip(offset).take(limit).toList();
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          data: <String, Object?>{
+            'comparedCount': report.comparedCount,
+            'matchedCount': report.matchedCount,
+            'gapsCount': report.gaps.length,
+            'ignoredContractsCount': report.ignoredContractsCount,
+            'gaps': [for (final gap in page) gap.toJson()],
+            if (offset + page.length < report.gaps.length)
+              'nextOffset': offset + page.length,
+            'excluded': [
+              for (final e in report.excluded)
+                <String, Object?>{
+                  'technicalName': e.technicalName,
+                  'reason': e.reason,
+                },
+            ],
+            'specOnly': report.specOnly,
+            'embedded': report.embedded,
+            if (offset == 0) ...{
+              'inconsistenciesCount': inconsistencies.length,
+              'inconsistencies': [
+                for (final i in inconsistencies.take(_maxIssues)) i.toJson(),
+              ],
+            },
+          },
+        );
+      } on Object catch (error) {
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message: 'Comparaison Spec ↔ Backend échouée : ${_message(error)}',
         );
       }
     };
@@ -1230,7 +1453,16 @@ abstract final class ReverseAutomationToolExecutor {
 
       try {
         if (effectiveKind == ReverseImportKind.reverseSpec) {
-          final bundle = await ReverseSpecBundleLoader.loadFromPath(targetPath);
+          // Un dossier mémorisé puis supprimé ne doit pas bloquer le rejeu.
+          final savedBackend = _str(saved?.lastOptions['backendDirectory']);
+          final requestedBackend = _str(call.arguments['backendDirectory']);
+          final replayBackendDirectory = requestedBackend.isNotEmpty
+              ? requestedBackend
+              : (Directory(savedBackend).existsSync() ? savedBackend : '');
+          final bundle = await ReverseSpecBundleLoader.loadFromPath(
+            targetPath,
+            backendDirectory: replayBackendDirectory,
+          );
           final selectedIds = _resolveSelectedBcIds(
             bundle,
             mergedArgs['selectedBoundedContextIds'],
@@ -1276,6 +1508,7 @@ abstract final class ReverseAutomationToolExecutor {
                 'initiativesCount': plan.initiatives.length,
                 'featuresCount': plan.totalFeaturesCount,
                 ..._specValidationJson(validation),
+                'attributeCoverage': _attributeCoverageJson(bundle),
                 if (!options.createNewProject)
                   'mergePreview': _specMergePreview(
                     bundle: bundle,
@@ -1307,6 +1540,7 @@ abstract final class ReverseAutomationToolExecutor {
             onImportReverseSpecProject: onImportReverseSpecProject!,
             onImportReverseSpecDesignCatalog: onImportReverseSpecDesignCatalog,
             onRecordReverseImport: onRecordReverseImport,
+            approvals: reverseImportApprovals,
           );
         } else {
           final bundle = await ReverseDesignBackendBundleLoader.loadFromPath(
@@ -1367,7 +1601,7 @@ abstract final class ReverseAutomationToolExecutor {
                 'sourceLocation': bundle.sourceLocation,
                 'targetDomainCode': ?targetDomain?.domainCode,
                 'conflictStrategy': options.effectiveConflictStrategy.name,
-                ..._backendPreviewJson(validation, preview),
+                ..._backendPreviewJson(bundle, validation, preview),
               },
             );
           }
@@ -1986,6 +2220,7 @@ abstract final class ReverseAutomationToolExecutor {
     Future<DomainCatalog> Function(DomainCatalog updated)?
     onImportReverseSpecDesignCatalog,
     Future<void> Function(SavedReverseImportEntry entry)? onRecordReverseImport,
+    ReverseImportApprovalController? approvals,
   }) async {
     final validation = ReverseSpecBundleValidator.validate(
       bundle,
@@ -2010,7 +2245,7 @@ abstract final class ReverseAutomationToolExecutor {
     if (customProjectName.isNotEmpty) {
       plan = plan.copyWith(projectName: customProjectName);
     }
-    final existingProject = options.createNewProject
+    Future<SpecForgeProject?> resolveTarget() async => options.createNewProject
         ? null
         : await _resolveProject(
             targetProjectIdOrName,
@@ -2018,74 +2253,78 @@ abstract final class ReverseAutomationToolExecutor {
             readWorkspaceProjects: readWorkspaceProjects,
             onLoadWorkspaceProject: onLoadWorkspaceProject,
           );
-    final result = ReverseSpecProjectImporter.buildProject(
-      bundle: bundle,
-      plan: plan,
-      options: options,
-      existingProject: existingProject,
-    );
-    final persisted = await onImportReverseSpecProject(result.project);
 
-    ReverseSpecDesignImportStats? designStats;
-    var effectiveCatalog = readDomainCatalog();
-    if (options.importDesignCatalog && onImportReverseSpecDesignCatalog != null) {
-      final designResult = ReverseSpecDesignImporter.mergeIntoCatalog(
-        existing: effectiveCatalog,
+    Future<Map<String, Object?>> persist(
+      ReverseSpecImportOptions options,
+    ) async {
+      // Relire la cible : elle a pu changer pendant l'attente de la décision.
+      final existingProject = await resolveTarget();
+      final result = ReverseSpecProjectImporter.buildProject(
         bundle: bundle,
-        selectedBoundedContextIds: selectedBcIds,
-        importInboundEndpoints: options.importInboundEndpoints,
+        plan: plan,
+        options: options,
+        existingProject: existingProject,
       );
-      designStats = designResult.stats;
-      if (designResult.hasChanges) {
-        effectiveCatalog = await onImportReverseSpecDesignCatalog(
-          designResult.catalog,
+      final persisted = await onImportReverseSpecProject(result.project);
+
+      ReverseSpecDesignImportStats? designStats;
+      var effectiveCatalog = readDomainCatalog();
+      if (options.importDesignCatalog && onImportReverseSpecDesignCatalog != null) {
+        final designResult = ReverseSpecDesignImporter.mergeIntoCatalog(
+          existing: effectiveCatalog,
+          bundle: bundle,
+          selectedBoundedContextIds: selectedBcIds,
+          importInboundEndpoints: options.importInboundEndpoints,
         );
+        designStats = designResult.stats;
+        if (designResult.hasChanges) {
+          effectiveCatalog = await onImportReverseSpecDesignCatalog(
+            designResult.catalog,
+          );
+        }
       }
-    }
 
-    // Résoudre les domaines Design correspondant aux Bounded Contexts importés
-    final touchedDomainIds = <String>{};
-    for (final bc in bundle.boundedContexts) {
-      if (!selectedBcIds.contains(bc.id)) continue;
-      final matchedBc = effectiveCatalog.boundedContexts
-          .where(
-            (existing) =>
-                existing.id == bc.id ||
-                existing.code.toLowerCase() == bc.slug.toLowerCase() ||
-                existing.name.trim().toLowerCase() ==
-                    bc.name.trim().toLowerCase(),
-          )
-          .firstOrNull;
-      if (matchedBc != null) touchedDomainIds.add(matchedBc.domainId);
-    }
-    final designDomains = <FunctionalDomain>[
-      for (final d in effectiveCatalog.domains)
-        if (touchedDomainIds.contains(d.id)) d,
-    ];
-    final primaryDomainId = designDomains.firstOrNull?.id;
-    final primaryDomainCode = designDomains.firstOrNull?.domainCode;
+      // Résoudre les domaines Design correspondant aux Bounded Contexts importés
+      final touchedDomainIds = <String>{};
+      for (final bc in bundle.boundedContexts) {
+        if (!selectedBcIds.contains(bc.id)) continue;
+        final matchedBc = effectiveCatalog.boundedContexts
+            .where(
+              (existing) =>
+                  existing.id == bc.id ||
+                  existing.code.toLowerCase() == bc.slug.toLowerCase() ||
+                  existing.name.trim().toLowerCase() ==
+                      bc.name.trim().toLowerCase(),
+            )
+            .firstOrNull;
+        if (matchedBc != null) touchedDomainIds.add(matchedBc.domainId);
+      }
+      final designDomains = <FunctionalDomain>[
+        for (final d in effectiveCatalog.domains)
+          if (touchedDomainIds.contains(d.id)) d,
+      ];
+      final primaryDomainId = designDomains.firstOrNull?.id;
+      final primaryDomainCode = designDomains.firstOrNull?.domainCode;
 
-    final savedEntry = SavedReverseImportEntry.tryBuildFromDisk(
-      kind: ReverseImportKind.reverseSpec,
-      sourceLocation: bundle.sourceLocation,
-      label: persisted.name,
-      projectId: persisted.id,
-      projectName: persisted.name,
-      domainId: primaryDomainId,
-      lastOptions: <String, Object?>{
-        'selectedBoundedContextIds': selectedBcIds.toList()..sort(),
-        ...options.toReplayOptions(),
-        'strictValidation': strictValidation,
-      },
-    );
-    if (savedEntry != null && onRecordReverseImport != null) {
-      await onRecordReverseImport(savedEntry);
-    }
+      final savedEntry = SavedReverseImportEntry.tryBuildFromDisk(
+        kind: ReverseImportKind.reverseSpec,
+        sourceLocation: bundle.sourceLocation,
+        label: persisted.name,
+        projectId: persisted.id,
+        projectName: persisted.name,
+        domainId: primaryDomainId,
+        lastOptions: <String, Object?>{
+          'selectedBoundedContextIds': selectedBcIds.toList()..sort(),
+          ...options.toReplayOptions(),
+          'strictValidation': strictValidation,
+          'backendDirectory': ?bundle.backend?.sourceLocation,
+        },
+      );
+      if (savedEntry != null && onRecordReverseImport != null) {
+        await onRecordReverseImport(savedEntry);
+      }
 
-    return VibeToolResult(
-      callId: callId,
-      name: toolName,
-      data: <String, Object?>{
+      return <String, Object?>{
         'projectId': persisted.id,
         'projectName': persisted.name,
         'savedDiskPath': savedEntry?.directoryPath,
@@ -2111,6 +2350,8 @@ abstract final class ReverseAutomationToolExecutor {
         },
         if (result.stats.divergentRuleCodes.isNotEmpty)
           'divergentRuleCodes': result.stats.divergentRuleCodes,
+        ..._objectNotesJson(result.stats),
+        'attributeCoverage': _attributeCoverageJson(bundle),
         if (validation.errors.isNotEmpty || validation.warnings.isNotEmpty)
           'validation': _specValidationJson(validation),
         if (designStats != null)
@@ -2122,8 +2363,124 @@ abstract final class ReverseAutomationToolExecutor {
             'systemsAdded': designStats.systemsAdded,
             'c4ContainersAdded': designStats.c4ContainersAdded,
           },
+      };
+    }
+
+    if (approvals == null) {
+      return VibeToolResult(
+        callId: callId,
+        name: toolName,
+        data: await persist(options),
+      );
+    }
+    final existingProject = await resolveTarget();
+    if (!approvals.hasHost) {
+      throw const FormatException(
+        'aucune fenêtre SpecForge ne peut afficher la demande de confirmation. Ouvrez SpecForge, ou désactivez « Confirmer les imports Reverse Spec » dans la vue MCP.',
+      );
+    }
+    return _awaitApproval(
+      approvals,
+      approvals.submit(
+        bundle: bundle,
+        plan: plan,
+        options: options,
+        existingProject: existingProject,
+        onAccepted: persist,
+      ),
+      callId: callId,
+      toolName: toolName,
+    );
+  }
+
+  /// Attend la décision de l'utilisateur sur [ticket] et la traduit pour l'IA.
+  static Future<VibeToolResult> _awaitApproval(
+    ReverseImportApprovalController approvals,
+    ReverseImportApprovalTicket ticket, {
+    required String callId,
+    required String toolName,
+  }) async {
+    final outcome = await approvals.waitFor(ticket);
+    VibeToolResult refused(String status, String message) => VibeToolResult(
+      callId: callId,
+      name: toolName,
+      isError: true,
+      data: <String, Object?>{
+        'error': message,
+        'imported': false,
+        'approvalStatus': status,
       },
     );
+    if (outcome == null) {
+      final accepted = ticket.status == ReverseImportApprovalStatus.accepted;
+      return VibeToolResult(
+        callId: callId,
+        name: toolName,
+        data: <String, Object?>{
+          'imported': false,
+          'approvalStatus': accepted ? 'importing' : 'awaitingUserApproval',
+          'approvalId': ticket.id,
+          'expiresAt': ticket.expiresAt.toIso8601String(),
+          'instruction': accepted
+              ? 'Import accepté et en cours. Rappelle `import_reverse_spec_bundle` avec seulement `approvalId` pour obtenir le résultat.'
+              : 'L’utilisateur doit accepter ou refuser l’import dans la fenêtre SpecForge. Préviens-le, puis rappelle `import_reverse_spec_bundle` avec seulement `approvalId`. Ne relance pas un nouvel import.',
+        },
+      );
+    }
+    switch (outcome.status) {
+      case ReverseImportApprovalStatus.accepted:
+        if (outcome.error case final error?) {
+          return refused('failed', 'Import accepté, mais échoué : ${_message(error)}');
+        }
+        return VibeToolResult(
+          callId: callId,
+          name: toolName,
+          data: <String, Object?>{
+            'imported': true,
+            'approvalStatus': 'accepted',
+            ...outcome.data,
+          },
+        );
+      case ReverseImportApprovalStatus.rejected:
+        ReverseEvidenceReport? evidence;
+        try {
+          evidence = await ReverseEvidenceVerifier.verifySpec(ticket.bundle);
+        } on Object {
+          // Le refus prime : le rapport se limite alors à la validation.
+        }
+        return VibeToolResult(
+          callId: callId,
+          name: toolName,
+          isError: true,
+          data: <String, Object?>{
+            'error':
+                'Import refusé par l’utilisateur : rien n’a été enregistré. Corrige l’audit selon `userComment` et `correctionReport`, puis redemande l’import. Sans indication, demande-lui ce qu’il attend.',
+            'imported': false,
+            'approvalStatus': 'rejected',
+            if (outcome.comment.isNotEmpty) 'userComment': outcome.comment,
+            'correctionReport': buildReverseSpecCorrectionReport(
+              ticket.bundle,
+              validation: ReverseSpecBundleValidator.validate(
+                ticket.bundle,
+                selectedBoundedContextIds: ticket.plan.selectedBoundedContextIds
+                    .toSet(),
+              ),
+              evidence: evidence,
+            ),
+          },
+        );
+      case ReverseImportApprovalStatus.superseded:
+        return refused(
+          'superseded',
+          'Demande remplacée par un import plus récent du même audit : suis cette nouvelle demande.',
+        );
+      case ReverseImportApprovalStatus.expired:
+      case ReverseImportApprovalStatus.pending:
+        return refused(
+          'expired',
+          'Import annulé : l’utilisateur n’a pas répondu à temps. Rien n’a été enregistré ; demande-lui avant de relancer.',
+        );
+    }
   }
 
   static Future<VibeToolResult> _executeReverseDesignBackendImport({
@@ -2250,7 +2607,13 @@ abstract final class ReverseAutomationToolExecutor {
   ) async {
     final files = _parseFilesMap(args['files']);
     if (files != null && files.isNotEmpty) {
-      return ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+      final backend = await ReverseSpecBundleLoader.loadBackend(
+        _str(args['backendDirectory']),
+      );
+      return ReverseSpecBundleLoader.loadFromInMemoryFiles(
+        files,
+        backend: backend.bundle,
+      );
     }
     final path = _str(args['directoryOrIndexPath']);
     if (path.isEmpty) {
@@ -2258,7 +2621,10 @@ abstract final class ReverseAutomationToolExecutor {
         'Fournissez "directoryOrIndexPath" ou "files".',
       );
     }
-    return ReverseSpecBundleLoader.loadFromPath(path);
+    return ReverseSpecBundleLoader.loadFromPath(
+      path,
+      backendDirectory: _str(args['backendDirectory']),
+    );
   }
 
   static Future<ReverseDesignBackendBundle> _loadReverseDesignBundleFromArgs(
@@ -2369,22 +2735,72 @@ abstract final class ReverseAutomationToolExecutor {
     required ReverseSpecImportOptions options,
     required SpecForgeProject? target,
   }) {
-    final result = ReverseSpecProjectImporter.buildProject(
+    final preview = ReverseSpecImportPreview.simulate(
       bundle: bundle,
       plan: plan,
       options: options,
       existingProject: target,
     );
-    final stats = result.stats;
+    final stats = preview.stats;
     return <String, Object?>{
-      'projectId': result.project.id,
-      'projectName': result.project.name,
+      'projectId': preview.projectId,
+      'projectName': preview.projectName,
       'featuresMerged': stats.mergedFeaturesCount,
       'featuresAdded': stats.featuresCount - stats.mergedFeaturesCount,
       'initiativesAdded': stats.initiativesCount - stats.mergedInitiativesCount,
       'divergentRuleCodes': stats.divergentRuleCodes,
+      ..._objectNotesJson(stats),
+      'objectChanges': [for (final c in preview.objectChanges) c.toJson()],
     };
   }
+
+  /// Part des attributs Spec disposant d'un type vérifié et d'une description.
+  static Map<String, Object?> _attributeCoverageJson(ReverseSpecBundle bundle) {
+    final coverage = ReverseSpecAttributeCatalog(bundle).coverage;
+    return <String, Object?>{
+      'attributes': coverage.total,
+      'typed': coverage.typed,
+      'described': coverage.described,
+      'constrained': coverage.constrained,
+      'withExamples': coverage.withExamples,
+      'masked': coverage.masked,
+      'backendSource': ?bundle.backend?.sourceLocation,
+      if (bundle.backendNote.isNotEmpty) 'backendNote': bundle.backendNote,
+    };
+  }
+
+  static Map<String, Object?> _ruleVersionJson(BusinessRuleSpec rule) =>
+      <String, Object?>{
+        'title': rule.title,
+        'trigger': rule.trigger,
+        'condition': rule.condition,
+        'effect': rule.effect,
+      };
+
+  static Map<String, Object?> _objectNotesJson(ReverseSpecImportStats stats) =>
+      <String, Object?>{
+        if (stats.externalObjectLinksCount > 0)
+          'externalObjectLinksCount': stats.externalObjectLinksCount,
+        if (stats.attachedObjectNames.isNotEmpty)
+          'attachedObjectNames': stats.attachedObjectNames,
+        if (stats.foldedObjects.isNotEmpty)
+          'foldedObjects': stats.foldedObjects,
+        if (stats.keptFoldableObjects.isNotEmpty)
+          'keptFoldableObjects': stats.keptFoldableObjects,
+        if (stats.ruleDivergences.isNotEmpty)
+          'ruleDivergences': [
+            for (final d in stats.ruleDivergences.take(_maxIssues))
+              <String, Object?>{
+                'code': d.current.code,
+                'feature': d.featureName,
+                'kept': d.accepted ? 'audit' : 'project',
+                'project': _ruleVersionJson(d.current),
+                'audit': _ruleVersionJson(d.audited),
+              },
+          ],
+        if (stats.absentFromAudit.isNotEmpty)
+          'absentFromAudit': stats.absentFromAudit,
+      };
 
   static Map<String, Object?> _specValidationJson(
     ReverseSpecValidationReport report,
@@ -2400,7 +2816,57 @@ abstract final class ReverseAutomationToolExecutor {
   /// fourni) afin de borner les tokens consommés par le client IA.
   static const int _maxIssues = 100;
 
+  /// Compte les attributs de contrats et le détail qu'ils portent, y compris
+  /// les contraintes héritées du Value Object référencé.
+  static Map<String, Object?> _documentationOf(
+    ReverseDesignBackendBundle bundle,
+  ) {
+    var total = 0;
+    var described = 0;
+    var constrained = 0;
+    var withExamples = 0;
+    var masked = 0;
+    final valueObjects = <String, ValueObjectSpec>{
+      for (final entry in bundle.valueObjects) ...{
+        entry.spec.id.toLowerCase(): entry.spec,
+        entry.spec.technicalName.toLowerCase(): entry.spec,
+      },
+    };
+    void visit(List<BusinessAttribute> attributes) {
+      for (final attribute in attributes) {
+        total++;
+        if (attribute.description.isNotEmpty) described++;
+        final own = attribute.schemaConstraints;
+        final shared = valueObjects[attribute.valueObjectId.toLowerCase()];
+        final inherited = shared?.schemaConstraints;
+        if (hasValidationConstraint(own) ||
+            (inherited != null && hasValidationConstraint(inherited))) {
+          constrained++;
+        }
+        if (own.examples.isNotEmpty ||
+            (inherited?.examples.isNotEmpty ?? false) ||
+            (shared?.examples.any((e) => e.isValid) ?? false)) {
+          withExamples++;
+        }
+        if (own.xMask != null || inherited?.xMask != null) masked++;
+        visit(attribute.children);
+      }
+    }
+
+    for (final contract in bundle.contracts) {
+      visit(contract.object.attributes);
+    }
+    return <String, Object?>{
+      'attributes': total,
+      'described': described,
+      'constrained': constrained,
+      'withExamples': withExamples,
+      'masked': masked,
+    };
+  }
+
   static Map<String, Object?> _backendPreviewJson(
+    ReverseDesignBackendBundle bundle,
     ReverseDesignValidationReport validation,
     ReverseDesignBackendMergePreview preview,
   ) => <String, Object?>{
@@ -2416,6 +2882,7 @@ abstract final class ReverseAutomationToolExecutor {
           'formatted': err.format(),
         },
     ],
+    'documentation': _documentationOf(bundle),
     'validationWarnings': [
       for (final w in validation.warnings)
         <String, Object?>{

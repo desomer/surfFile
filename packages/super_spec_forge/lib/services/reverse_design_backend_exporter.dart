@@ -240,7 +240,37 @@ abstract final class ReverseDesignBackendExporter {
           if (obj.description.trim().isNotEmpty) 'description': obj.description,
           'isAggregateRoot': obj.aggregateRoot,
           if (obj.lifecycleStates.isNotEmpty)
-            'lifecycleStates': [for (final s in obj.lifecycleStates) s.name],
+            'lifecycleStates': [
+              for (final (i, s) in obj.lifecycleStates.indexed)
+                // Un simple nom suffit tant qu'aucun détail n'est connu.
+                if (obj.lifecycleTransitions.isEmpty &&
+                    obj.lifecycleStates.every(
+                      (s) =>
+                          !s.isTerminal &&
+                          s.description.isEmpty &&
+                          (s.label.isEmpty || s.label == s.name),
+                    ) &&
+                    s.isInitial == (i == 0))
+                  s.name
+                else
+                  <String, Object?>{
+                    'name': s.name,
+                    'label': s.effectiveLabel,
+                    'isInitial': s.isInitial,
+                    'isTerminal': s.isTerminal,
+                    if (s.description.isNotEmpty) 'description': s.description,
+                  },
+            ],
+          if (obj.lifecycleTransitions.isNotEmpty)
+            'lifecycleTransitions': [
+              for (final t in obj.lifecycleTransitions)
+                <String, Object?>{
+                  'fromState': t.fromState,
+                  'toState': t.toState,
+                  if (t.trigger.isNotEmpty) 'trigger': t.trigger,
+                  if (t.guardSummary.isNotEmpty) 'guardSummary': t.guardSummary,
+                },
+            ],
           if (parentNode != null)
             'extends': DomainContracts.technicalNameOf(parentNode)
           else if (obj.extendsObjectId != null &&
@@ -577,7 +607,10 @@ abstract final class ReverseDesignBackendExporter {
     final existingAudit = existingIndex?['audit'] is Map
         ? Map<String, Object?>.from(existingIndex!['audit'] as Map)
         : <String, Object?>{};
-    existingAudit['generatedAt'] = DateTime.now().toUtc().toIso8601String();
+    // `generatedAt` date l'analyse du code : une synchronisation n'en est pas une.
+    final now = DateTime.now().toUtc().toIso8601String();
+    existingAudit.putIfAbsent('generatedAt', () => now);
+    existingAudit['syncedAt'] = now;
     existingAudit.putIfAbsent('status', () => 'complete');
     existingAudit['suggestedDomainName'] = domain.name;
     existingAudit['suggestedDomainCode'] = domain.domainCode;

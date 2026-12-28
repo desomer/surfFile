@@ -1313,6 +1313,24 @@ void main() {
           findsOneWidget,
         );
         expect(
+          find.byKey(const ValueKey('reverse-engineering-mcp-view')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reverse-mcp-status-banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reverse-mcp-prompt-copy-btn')),
+          findsOneWidget,
+        );
+
+        // Bascule vers le mode manuel (Prompt complet & import JSON)
+        await tester.tap(
+          find.byKey(const ValueKey('reverse-engineering-mode-manual')),
+        );
+        await tester.pumpAndSettle();
+        expect(
           find.byKey(const ValueKey('reverse-engineering-included-paths')),
           findsOneWidget,
         );

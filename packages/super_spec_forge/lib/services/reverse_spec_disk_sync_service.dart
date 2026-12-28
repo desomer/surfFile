@@ -15,8 +15,11 @@ import 'package:flutter/foundation.dart';
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
 import '../models/domain_catalog.dart';
+import '../models/reverse_spec_bundle.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_lexicon.dart';
+import 'reverse_spec_attribute_catalog.dart';
+import 'reverse_spec_project_importer.dart';
 
 /// Résultat d'une synchronisation incrémentale sur un dossier `reverse-spec/`.
 @immutable
@@ -278,6 +281,29 @@ abstract final class ReverseSpecDiskSyncService {
     }
 
     final dirtyBcRelPaths = <String>{};
+    final technicalNameById = {
+      for (final o in allProjectObjects) o.id: o.technicalName,
+    };
+    // Identifiant disque de chaque nom : `id`, nom métier ou nom technique.
+    final diskIdByName = <String, String>{};
+    for (final bcMap in bcMapsByRelPath.values) {
+      final objects = bcMap['businessObjects'];
+      if (objects is! List) continue;
+      for (final raw in objects.whereType<Map<Object?, Object?>>()) {
+        final id = _str(raw['id']);
+        for (final name in [
+          id,
+          _str(raw['name']),
+          ..._strList(raw['technicalNames']),
+        ]) {
+          if (name.isNotEmpty) {
+            diskIdByName.putIfAbsent(name.toLowerCase(), () => id);
+          }
+        }
+      }
+    }
+    // Champs des objets que l'import a intégrés à leur parent, par `id` disque.
+    final foldedAttributes = <String, List<BusinessAttribute>>{};
     for (final entry in bcMapsByRelPath.entries) {
       final bcMap = entry.value;
       var bcDirty = false;
@@ -304,7 +330,13 @@ abstract final class ReverseSpecDiskSyncService {
                 (name.isNotEmpty && name == diskName);
           }).firstOrNull;
           if (matchedObj != null) {
-            final nextObj = _mergeObjectIntoReverseJson(objMap, matchedObj);
+            final nextObj = _mergeObjectIntoReverseJson(
+              objMap,
+              matchedObj,
+              technicalNameById: technicalNameById,
+              diskIdByName: diskIdByName,
+              foldedAttributes: foldedAttributes,
+            );
             if (!_jsonEquals(objMap, nextObj)) {
               diskObjectsList[i] = nextObj;
               objectsUpdated++;
@@ -351,6 +383,52 @@ abstract final class ReverseSpecDiskSyncService {
 
       if (bcDirty) {
         dirtyBcRelPaths.add(entry.key);
+      }
+    }
+
+    // Un objet intégré à son parent reste décrit par sa propre entrée du
+    // dossier : y reporter les champs modifiés dans le projet.
+    final writtenFolds = <String>{};
+    while (foldedAttributes.keys.any((id) => !writtenFolds.contains(id))) {
+      final id = foldedAttributes.keys.firstWhere(
+        (id) => !writtenFolds.contains(id),
+      );
+      writtenFolds.add(id);
+      for (final entry in bcMapsByRelPath.entries) {
+        final objects = entry.value['businessObjects'];
+        if (objects is! List) continue;
+        for (var i = 0; i < objects.length; i++) {
+          final raw = objects[i];
+          if (raw is! Map || _str(raw['id']) != id) continue;
+          final names = {
+            _str(raw['name']).toLowerCase(),
+            for (final t in _strList(raw['technicalNames'])) t.toLowerCase(),
+          };
+          // Toujours nommé dans une autre feature : cette version fait foi.
+          if (allProjectObjects.any(
+            (o) =>
+                names.contains(o.technicalName.trim().toLowerCase()) ||
+                names.contains(o.name.trim().toLowerCase()),
+          )) {
+            continue;
+          }
+          final current = Map<String, Object?>.from(
+            raw.map((k, v) => MapEntry(k.toString(), v)),
+          );
+          final next = Map<String, Object?>.from(current)
+            ..['attributes'] = _attributesToReverseJson(
+              foldedAttributes[id]!,
+              technicalNameById: technicalNameById,
+              existing: current['attributes'],
+              refIdOf: _refIdResolver(current, diskIdByName),
+              foldedAttributes: foldedAttributes,
+            );
+          if (!_jsonEquals(current, next)) {
+            objects[i] = next;
+            objectsUpdated++;
+            dirtyBcRelPaths.add(entry.key);
+          }
+        }
       }
     }
 
@@ -592,12 +670,28 @@ abstract final class ReverseSpecDiskSyncService {
               'id': obj.id,
               'name': obj.name,
               'technicalNames': <String>[obj.technicalName],
-              'kind': obj.aggregateRoot ? 'aggregateRoot' : 'entity',
+              'kind': obj.aggregateRoot
+                  ? 'aggregateRoot'
+                  : (obj.valueObject ? 'valueObject' : 'entity'),
               'description': obj.description,
-              'attributes': [for (final a in obj.attributes) a.name],
-              'lifecycleStates': [
-                for (final s in obj.lifecycleStates) s.name,
-              ],
+              'attributes': _attributesToReverseJson(
+                obj.attributes,
+                technicalNameById: {
+                  for (final o in feat.businessObjects) o.id: o.technicalName,
+                },
+              ),
+              ..._lifecycleToReverseJson(obj, const <String, Object?>{}),
+              if (obj.relations.isNotEmpty)
+                'relations': [
+                  for (final r in obj.relations)
+                    <String, Object?>{
+                      'targetObjectId': r.targetObjectId,
+                      'name': r.name,
+                      'cardinality': r.cardinality.name,
+                      'required': r.required,
+                      'description': r.description,
+                    },
+                ],
               'assessment': 'observed',
             },
       ],
@@ -754,21 +848,316 @@ abstract final class ReverseSpecDiskSyncService {
     return out;
   }
 
+  /// Convertit des attributs au format `reverse-spec/`, en conservant les clés
+  /// déjà présentes dans [existing]. Un attribut sans détail reste un nom.
+  static List<Object?> _attributesToReverseJson(
+    List<BusinessAttribute> attributes, {
+    required Map<String, String> technicalNameById,
+    Object? existing,
+    String Function(String attribute, Object? known)? refIdOf,
+    Map<String, List<BusinessAttribute>>? foldedAttributes,
+  }) {
+    final known = <String, Object?>{
+      if (existing is List)
+        for (final item in existing)
+          if (item is String)
+            item: item
+          else if (item is Map)
+            _str(item['name']): item,
+    };
+    // Sous-objet dont le dossier décrit les champs dans un objet à part.
+    String foldedId(BusinessAttribute attribute) =>
+        attribute.type == BusinessAttributeType.object &&
+            foldedAttributes != null
+        ? refIdOf?.call(attribute.name, known[attribute.name]) ?? ''
+        : '';
+    for (final attribute in attributes) {
+      final id = foldedId(attribute);
+      if (id.isNotEmpty) foldedAttributes![id] = attribute.children;
+    }
+    return [
+      for (final attribute in attributes)
+        if (foldedId(attribute).isNotEmpty)
+          if (known[attribute.name] case final Map<Object?, Object?> map)
+            <String, Object?>{
+              for (final entry in map.entries) '${entry.key}': entry.value,
+              if (attribute.description.isNotEmpty)
+                'description': attribute.description,
+              if (attribute.required || map['required'] != null)
+                'required': attribute.required,
+              if (attribute.isArray || map['isArray'] != null)
+                'isArray': attribute.isArray,
+            }
+          else
+            attribute.name
+        else if (ReverseSpecAttributeCatalog.isUndetailed(attribute))
+          known[attribute.name] ?? attribute.name
+        else
+          <String, Object?>{
+            if (known[attribute.name] case final Map<Object?, Object?> map)
+              for (final entry in map.entries) '${entry.key}': entry.value,
+            'name': attribute.name,
+            'type': attribute.type.dslKeyword,
+            if (attribute.description.isNotEmpty)
+              'description': attribute.description,
+            if (attribute.required) 'required': true,
+            if (attribute.nullable) 'nullable': true,
+            if (attribute.unique) 'unique': true,
+            if (attribute.isArray) 'isArray': true,
+            'defaultValue': ?attribute.defaultValue,
+            'estimatedMaxRows': ?attribute.estimatedMaxRows,
+            if (attribute.enumValues.isNotEmpty)
+              'enumValues': attribute.enumValues,
+            if (attribute.referenceObjectId.isNotEmpty)
+              'referenceObject':
+                  technicalNameById[attribute.referenceObjectId] ??
+                  attribute.referenceObjectId,
+            if (attribute.valueObjectId.isNotEmpty)
+              'valueObject': attribute.valueObjectId,
+            if (attribute.constraints.isNotEmpty)
+              'constraints': attribute.constraints,
+            if (attribute.schemaConstraints.isNotEmpty)
+              'schemaConstraints': attribute.schemaConstraints.toJson(),
+            if (attribute.children.isNotEmpty)
+              'children': _attributesToReverseJson(
+                attribute.children,
+                technicalNameById: technicalNameById,
+              ).map((c) => c is String ? <String, Object?>{'name': c} : c).toList(),
+          },
+    ];
+  }
+
+  /// Retrouve l'objet du dossier que désigne un attribut de [object], par sa
+  /// référence ou par la relation qui le nomme.
+  static String Function(String attribute, Object? known) _refIdResolver(
+    Map<String, Object?> object,
+    Map<String, String> diskIdByName,
+  ) => (attribute, known) {
+    if (known is Map) {
+      final reference = _str(
+        known['referenceObject'] ?? known['referenceObjectId'],
+      );
+      final id = diskIdByName[reference.toLowerCase()];
+      if (id != null) return id;
+    }
+    final relations = object['relations'];
+    if (relations is! List) return '';
+    for (final relation in relations.whereType<Map<Object?, Object?>>()) {
+      if (_str(relation['attribute']) == attribute) {
+        return diskIdByName[_str(relation['targetObjectId']).toLowerCase()] ??
+            '';
+      }
+    }
+    return '';
+  };
+
+  /// Reporte les relations de [obj] dans celles du dossier. Aucune relation du
+  /// dossier n'est supprimée : le projet ne répète pas celles qu'un attribut
+  /// porte déjà.
+  static List<Object?> _relationsToReverseJson(
+    BusinessObjectSpec obj, {
+    required Object? existing,
+    required Map<String, String> technicalNameById,
+    required Map<String, String> diskIdByName,
+  }) {
+    final result = <Object?>[if (existing is List) ...existing];
+    final used = <int>{};
+    ReverseSpecObjectRelation parse(Map<Object?, Object?> raw) =>
+        ReverseSpecObjectRelation(
+          targetObjectId: _str(raw['targetObjectId']),
+          type: _str(raw['type']),
+          cardinality: _str(raw['cardinality']),
+        );
+    for (final relation in obj.relations) {
+      final target =
+          diskIdByName[(technicalNameById[relation.targetObjectId] ??
+                  relation.targetObjectId)
+              .toLowerCase()];
+      if (target == null) continue;
+      final candidates = [
+        for (var i = 0; i < result.length; i++)
+          if (!used.contains(i))
+            if (result[i] case final Map<Object?, Object?> raw
+                when _str(raw['targetObjectId']) == target &&
+                    !obj.attributes.any(
+                      (a) => a.name == _str(raw['attribute']),
+                    ))
+              i,
+      ];
+      final index =
+          candidates
+              .where((i) => _str((result[i] as Map)['name']) == relation.name)
+              .firstOrNull ??
+          candidates.firstOrNull;
+      if (index == null) {
+        used.add(result.length);
+        result.add(<String, Object?>{
+          'targetObjectId': target,
+          'name': relation.name,
+          'cardinality': relation.cardinality.name,
+          'required': relation.required,
+          'description': relation.description,
+        });
+        continue;
+      }
+      used.add(index);
+      final raw = result[index] as Map;
+      result[index] = <String, Object?>{
+        for (final entry in raw.entries) '${entry.key}': entry.value,
+        // Un nom absent du dossier a pu être déduit par l'import.
+        if (_str(raw['name']).isNotEmpty) 'name': relation.name,
+        if (parse(raw).resolvedCardinality != relation.cardinality)
+          'cardinality': relation.cardinality.name,
+        if (relation.required || raw['required'] != null)
+          'required': relation.required,
+        if (relation.description.isNotEmpty)
+          'description': relation.description,
+      };
+    }
+    // La multiplicité d'un lien porté par un attribut se lit sur l'attribut.
+    for (var i = 0; i < result.length; i++) {
+      final raw = result[i];
+      if (raw is! Map) continue;
+      final attribute = obj.attributes
+          .where((a) => a.name == _str(raw['attribute']))
+          .firstOrNull;
+      if (attribute == null ||
+          (attribute.type != BusinessAttributeType.reference &&
+              attribute.type != BusinessAttributeType.object)) {
+        continue;
+      }
+      final parsed = parse(raw);
+      result[i] = <String, Object?>{
+        for (final entry in raw.entries) '${entry.key}': entry.value,
+        if (parsed.hasCardinality && parsed.isMany != attribute.isArray)
+          'cardinality': attribute.isArray ? 'oneToMany' : 'oneToOne',
+        if (raw['required'] != null) 'required': attribute.required,
+      };
+    }
+    return result;
+  }
+
   static Map<String, Object?> _mergeObjectIntoReverseJson(
     Map<String, Object?> existing,
-    BusinessObjectSpec obj,
-  ) {
+    BusinessObjectSpec obj, {
+    required Map<String, String> technicalNameById,
+    required Map<String, String> diskIdByName,
+    required Map<String, List<BusinessAttribute>> foldedAttributes,
+  }) {
     final next = Map<String, Object?>.from(existing);
     if (obj.description.trim().isNotEmpty) {
       next['description'] = obj.description.trim();
     }
     if (obj.attributes.isNotEmpty) {
-      next['attributes'] = [for (final a in obj.attributes) a.name];
+      next['attributes'] = _attributesToReverseJson(
+        obj.attributes,
+        technicalNameById: technicalNameById,
+        existing: existing['attributes'],
+        refIdOf: _refIdResolver(existing, diskIdByName),
+        foldedAttributes: foldedAttributes,
+      );
+    }
+    if (obj.relations.isNotEmpty || existing['relations'] is List) {
+      next['relations'] = _relationsToReverseJson(
+        obj,
+        existing: existing['relations'],
+        technicalNameById: technicalNameById,
+        diskIdByName: diskIdByName,
+      );
     }
     if (obj.lifecycleStates.isNotEmpty) {
-      next['lifecycleStates'] = [for (final s in obj.lifecycleStates) s.name];
+      next.addAll(_lifecycleToReverseJson(obj, existing));
     }
     return next;
+  }
+
+  /// États et transitions de [obj] au format `reverse-spec/`. Les noms du code
+  /// et les clés inconnues de [existing] sont conservés ; des états sans détail
+  /// restent de simples noms.
+  static Map<String, Object?> _lifecycleToReverseJson(
+    BusinessObjectSpec obj,
+    Map<String, Object?> existing,
+  ) {
+    String nameOf(Object? raw) => raw is Map
+        ? _str(raw['name'] ?? raw['label'])
+        : (raw is String ? raw.trim() : '');
+    final knownStates = <String, Object?>{
+      if (existing['lifecycleStates'] case final List<Object?> items)
+        for (final item in items)
+          ReverseSpecProjectImporter.lifecycleStateCode(nameOf(item)): item,
+    };
+    final diskNames = <String, String>{
+      for (final s in obj.lifecycleStates)
+        s.name: knownStates.containsKey(s.name)
+            ? nameOf(knownStates[s.name])
+            : s.name,
+    };
+    final plain =
+        obj.lifecycleTransitions.isEmpty &&
+        !knownStates.values.any((raw) => raw is Map) &&
+        obj.lifecycleStates.indexed.every(
+          (e) =>
+              e.$2.description.isEmpty &&
+              !e.$2.isTerminal &&
+              e.$2.isInitial == (e.$1 == 0) &&
+              ReverseSpecProjectImporter.lifecycleStateCode(
+                    e.$2.effectiveLabel,
+                  ) ==
+                  e.$2.name,
+        );
+    final knownTransitions = <Map<Object?, Object?>>[
+      if (existing['lifecycleTransitions'] case final List<Object?> items)
+        ...items.whereType<Map<Object?, Object?>>(),
+    ];
+    Map<Object?, Object?> knownTransition(LifecycleTransition t) {
+      bool same(Object? raw, String state) {
+        final value = _str(raw).toLowerCase();
+        return value == diskNames[state]?.toLowerCase() ||
+            ReverseSpecProjectImporter.lifecycleStateCode(value) == state;
+      }
+
+      final candidates = knownTransitions.where(
+        (raw) =>
+            same(raw['fromState'], t.fromState) &&
+            same(raw['toState'], t.toState),
+      );
+      return candidates
+              .where((raw) => _str(raw['trigger']) == t.trigger)
+              .firstOrNull ??
+          (candidates.length == 1
+              ? candidates.single
+              : const <Object?, Object?>{});
+    }
+
+    return <String, Object?>{
+      'lifecycleStates': [
+        for (final s in obj.lifecycleStates)
+          if (plain)
+            diskNames[s.name] == s.name ? s.effectiveLabel : diskNames[s.name]
+          else
+            <String, Object?>{
+              if (knownStates[s.name] case final Map<Object?, Object?> raw)
+                for (final entry in raw.entries) '${entry.key}': entry.value,
+              'name': diskNames[s.name],
+              'label': s.effectiveLabel,
+              'isInitial': s.isInitial,
+              'isTerminal': s.isTerminal,
+              if (s.description.isNotEmpty) 'description': s.description,
+            },
+      ],
+      if (obj.lifecycleTransitions.isNotEmpty)
+        'lifecycleTransitions': [
+          for (final t in obj.lifecycleTransitions)
+            <String, Object?>{
+              for (final entry in knownTransition(t).entries)
+                '${entry.key}': entry.value,
+              'fromState': diskNames[t.fromState] ?? t.fromState,
+              'toState': diskNames[t.toState] ?? t.toState,
+              if (t.trigger.isNotEmpty) 'trigger': t.trigger,
+              if (t.guardSummary.isNotEmpty) 'guardSummary': t.guardSummary,
+            },
+        ],
+    };
   }
 
   static Map<String, Object?> _mergeGlossaryTermIntoReverseJson(

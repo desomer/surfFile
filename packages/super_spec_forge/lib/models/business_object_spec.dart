@@ -790,6 +790,7 @@ class BusinessObjectSpec {
     String? extendsObjectId,
     this.description = '',
     this.aggregateRoot = true,
+    this.valueObject = false,
     List<BusinessAttribute> attributes = const <BusinessAttribute>[],
     List<BusinessRelation> relations = const <BusinessRelation>[],
     List<LifecycleState> lifecycleStates = const <LifecycleState>[],
@@ -812,7 +813,11 @@ class BusinessObjectSpec {
          lifecycleTransitions,
        );
 
-  /// Plafond strict d'attributs (directs + sous-objets) par objet métier.
+  /// Seuil recommandé d'attributs (directs + sous-objets) par objet métier.
+  ///
+  /// Un dépassement ne provoque pas d'erreur bloquante dans [validate], mais
+  /// est signalé par l'audit de cohérence (`COH-OBJ-008`) et les indicateurs
+  /// visuels de l'atelier.
   static const int maxAttributesPerObject = 200;
 
   /// Plafond strict de lignes pour tout tableau imbriqué dans un objet métier.
@@ -841,6 +846,15 @@ class BusinessObjectSpec {
   /// Indique s'il s'agit d'un agrégat racine (ou d'un sous-objet valeur).
   final bool aggregateRoot;
 
+  /// Vrai si l'objet est un objet valeur, sans identité propre (sans effet si
+  /// [aggregateRoot] est vrai).
+  final bool valueObject;
+
+  /// Nature affichée : `Agrégat`, `Objet valeur` ou `Entité liée`.
+  String get kindLabel => aggregateRoot
+      ? 'Agrégat'
+      : (valueObject ? 'Objet valeur' : 'Entité liée');
+
   /// Attributs typés de l'objet.
   final List<BusinessAttribute> attributes;
 
@@ -857,7 +871,16 @@ class BusinessObjectSpec {
   int get totalAttributeCount =>
       attributes.fold<int>(0, (sum, attr) => sum + attr.totalAttributeCount);
 
-  /// Vérifie les invariants de l'objet métier et les règles de dimensionnement (≤ 200).
+  /// Vrai si le nombre total d'attributs dépasse le seuil recommandé
+  /// ([maxAttributesPerObject]).
+  bool get exceedsMaxAttributes =>
+      totalAttributeCount > maxAttributesPerObject;
+
+  /// Vérifie les invariants structurels de l'objet métier.
+  ///
+  /// Le dépassement du seuil recommandé de [maxAttributesPerObject] attributs
+  /// n'est pas bloquant ici : il est remonté en avertissement/erreur d'audit
+  /// (`COH-OBJ-008`) et via les badges visuels.
   void validate() {
     if (id.trim().isEmpty) {
       throw const FormatException('BusinessObjectSpec.id ne peut pas être vide.');
@@ -877,12 +900,6 @@ class BusinessObjectSpec {
       throw FormatException(
         'Alias de repository invalide sur « $name » : « $repositoryAlias » '
         '(attendu : 1 à $repositoryIdMaxLength caractères parmi a-z, 0-9 et "_").',
-      );
-    }
-    final totalAttrs = totalAttributeCount;
-    if (totalAttrs > maxAttributesPerObject) {
-      throw FormatException(
-        'L’objet métier « $name » contient $totalAttrs attributs, ce qui dépasse la limite de $maxAttributesPerObject attributs. Scindez-le en plusieurs objets métiers.',
       );
     }
     final attrNames = <String>{};
@@ -925,6 +942,7 @@ class BusinessObjectSpec {
     bool clearExtendsObjectId = false,
     String? description,
     bool? aggregateRoot,
+    bool? valueObject,
     List<BusinessAttribute>? attributes,
     List<BusinessRelation>? relations,
     List<LifecycleState>? lifecycleStates,
@@ -941,6 +959,7 @@ class BusinessObjectSpec {
         : (extendsObjectId ?? this.extendsObjectId),
     description: description ?? this.description,
     aggregateRoot: aggregateRoot ?? this.aggregateRoot,
+    valueObject: valueObject ?? this.valueObject,
     attributes: attributes ?? this.attributes,
     relations: relations ?? this.relations,
     lifecycleStates: lifecycleStates ?? this.lifecycleStates,
@@ -1050,6 +1069,7 @@ class BusinessObjectSpec {
     if (extendsObjectId != null) 'extendsObjectId': extendsObjectId,
     'description': description,
     'aggregateRoot': aggregateRoot,
+    if (valueObject) 'valueObject': true,
     'attributes': [for (final a in attributes) a.toJson()],
     'relations': [for (final r in relations) r.toJson()],
     'lifecycleStates': [for (final s in lifecycleStates) s.toJson()],
@@ -1076,6 +1096,7 @@ class BusinessObjectSpec {
       aggregateRoot: raw['aggregateRoot'] is bool
           ? raw['aggregateRoot'] as bool
           : true,
+      valueObject: raw['valueObject'] == true,
       attributes: [
         if (raw['attributes'] is List)
           for (final item in raw['attributes'] as List)
@@ -1112,6 +1133,7 @@ class BusinessObjectSpec {
           other.extendsObjectId == extendsObjectId &&
           other.description == description &&
           other.aggregateRoot == aggregateRoot &&
+          other.valueObject == valueObject &&
           listEquals(other.attributes, attributes) &&
           listEquals(other.relations, relations) &&
           listEquals(other.lifecycleStates, lifecycleStates) &&
@@ -1126,6 +1148,7 @@ class BusinessObjectSpec {
     extendsObjectId,
     description,
     aggregateRoot,
+    valueObject,
     Object.hashAll(attributes),
     Object.hashAll(relations),
     Object.hashAll(lifecycleStates),

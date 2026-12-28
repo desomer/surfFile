@@ -440,4 +440,67 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'ValueObjectsCatalogView affiche le tableau Choix de l’énumération (enum, x-enumNames, x-enumDescriptions) comme les objets métier',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 950);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final enumVo = ValueObjectSpec(
+        id: 'vo_mass_status',
+        technicalName: 'CardMassActionStatusEnum',
+        name: 'Résultat de carte',
+        primitiveType: BusinessAttributeType.enumeration,
+        enumValues: const <String>['SUC', 'ERR', 'REJ'],
+        schemaConstraints: JsonSchemaConstraints(
+          extraKeywords: const <String, Object?>{
+            'x-enumNames': <String>['Succès', 'Erreur', 'Rejeté'],
+            'x-enumDescriptions': <String>[
+              'Traitement réussi',
+              'Erreur technique',
+            ],
+          },
+        ),
+      );
+      final catalog = DomainCatalog(
+        domains: [
+          FunctionalDomain(
+            id: 'dom_cards',
+            domainCode: 'cards',
+            name: 'Cartes cadeaux',
+            valueObjects: [enumVo],
+          ),
+        ],
+      );
+      final controller = await _createController(catalog);
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ValueObjectsCatalogView(
+              controller: controller,
+              initialDomainId: 'dom_cards',
+              onBack: () {},
+              onManageDomains: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Choix de l’énumération (3)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('vo-detail-enum-table')), findsOneWidget);
+      expect(find.text('Valeur (enum)'), findsOneWidget);
+      expect(find.text('Nom (x-enumNames)'), findsOneWidget);
+      expect(find.text('Descriptif (x-enumDescriptions)'), findsOneWidget);
+      expect(find.text('SUC'), findsOneWidget);
+      expect(find.text('Succès'), findsOneWidget);
+      expect(find.text('Traitement réussi'), findsOneWidget);
+      expect(find.text('REJ'), findsOneWidget);
+      expect(find.text('—'), findsOneWidget);
+    },
+  );
 }

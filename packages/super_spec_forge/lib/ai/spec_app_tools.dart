@@ -52,6 +52,7 @@ import '../services/cost_coherence_analyzer.dart';
 import '../services/cost_project_aggregator.dart';
 import '../services/exporters/event_storming_dsl_codec.dart';
 import '../services/feature_object_sync_engine.dart';
+import '../services/reverse_import_approval_controller.dart';
 import '../services/reverse_import_history_store.dart';
 import '../services/spec_coherence_analyzer.dart';
 import '../services/spec_project_store.dart';
@@ -2825,6 +2826,7 @@ abstract final class SpecForgeToolRegistry {
     onImportReverseSpecProject,
     Future<DomainCatalog> Function(DomainCatalog updated)?
     onImportReverseSpecDesignCatalog,
+    ReverseImportApprovalController? reverseImportApprovals,
     void Function(String domainId)? onSelectActiveDesignDomain,
     void Function(String domainId, String? serviceId)?
     onSelectActiveDesignBackendService,
@@ -2928,6 +2930,7 @@ abstract final class SpecForgeToolRegistry {
     onRecordReverseImport: onRecordReverseImport,
     onImportReverseSpecProject: onImportReverseSpecProject,
     onImportReverseSpecDesignCatalog: onImportReverseSpecDesignCatalog,
+    reverseImportApprovals: reverseImportApprovals,
     onSelectActiveDesignDomain: onSelectActiveDesignDomain,
     onSelectActiveDesignBackendService: onSelectActiveDesignBackendService,
     onModerateProjectArtifact: onModerateProjectArtifact,
@@ -3071,6 +3074,7 @@ abstract final class SpecForgeToolRegistry {
     onImportReverseSpecProject,
     Future<DomainCatalog> Function(DomainCatalog updated)?
     onImportReverseSpecDesignCatalog,
+    ReverseImportApprovalController? reverseImportApprovals,
     void Function(String domainId)? onSelectActiveDesignDomain,
     void Function(String domainId, String? serviceId)?
     onSelectActiveDesignBackendService,
@@ -3635,6 +3639,11 @@ abstract final class SpecForgeToolRegistry {
             yaml,
             existing: readProject()?.businessObjects ?? const [],
           );
+          final warnings = <String>[
+            for (final o in objects)
+              if (o.exceedsMaxAttributes)
+                'L’objet « ${o.name} » (${o.technicalName}) totalise ${o.totalAttributeCount} attributs (seuil recommandé : ${BusinessObjectSpec.maxAttributesPerObject}).',
+          ];
           return VibeToolResult(
             callId: call.id,
             name: call.name,
@@ -3642,12 +3651,14 @@ abstract final class SpecForgeToolRegistry {
               'valid': true,
               'rootNodeCount': parsedNodes.length,
               'objectCount': objects.length,
+              if (warnings.isNotEmpty) 'warnings': warnings,
               'objects': [
                 for (final o in objects)
                   <String, Object?>{
                     'technicalName': o.technicalName,
                     'totalAttributeCount': o.totalAttributeCount,
                     'maxAttributes': BusinessObjectSpec.maxAttributesPerObject,
+                    if (o.exceedsMaxAttributes) 'exceedsMaxAttributes': true,
                   },
               ],
             },
@@ -6437,6 +6448,7 @@ abstract final class SpecForgeToolRegistry {
       onRecordReverseImport: onRecordReverseImport,
       onImportReverseSpecProject: onImportReverseSpecProject,
       onImportReverseSpecDesignCatalog: onImportReverseSpecDesignCatalog,
+      reverseImportApprovals: reverseImportApprovals,
       onUpdateDomainCatalog: onUpdateDomainCatalog,
       readActiveDesignDomainId: readActiveDesignDomainId,
       onSelectActiveDesignDomain: onSelectActiveDesignDomain,
@@ -6842,9 +6854,17 @@ abstract final class SpecForgeToolRegistry {
             ? 'Bundle Backend valide'
             : '${(data['errors'] as List?)?.length ?? 0} erreur(s) bloquante(s)';
       case 'import_reverse_spec_bundle':
-        return 'Projet importé : ${data['projectName'] ?? ''}';
+        return data['imported'] == false
+            ? 'En attente de votre accord dans SpecForge'
+            : 'Projet importé : ${data['projectName'] ?? ''}';
       case 'import_reverse_design_backend_bundle':
         return '${data['domainName'] ?? 'Domaine'} : ${data['summary'] ?? 'importé'}';
+      case 'list_changes_since_reverse_audit':
+        return data['upToDate'] == true
+            ? 'Audit à jour'
+            : '${data['changedFilesCount'] ?? 0} fichier(s) modifié(s), ${data['impactedCount'] ?? 0} constat(s) à revoir';
+      case 'compare_reverse_spec_backend_objects':
+        return '${data['gapsCount'] ?? 0} modèle(s) Backend sans objet Spec';
       case 'list_saved_reverse_imports':
         return '${data['count'] ?? 0} dossier(s) mémorisé(s)';
       case 'replay_reverse_import':

@@ -437,9 +437,7 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
                                           obj.description.trim().isNotEmpty) ...[
                                         RepoCardChip(
                                           label: showTechnicalInfo
-                                              ? (obj.aggregateRoot
-                                                    ? 'Agrégat'
-                                                    : 'Entité liée')
+                                              ? obj.kindLabel
                                               : (obj.aggregateRoot
                                                     ? 'Principal'
                                                     : 'Lié'),

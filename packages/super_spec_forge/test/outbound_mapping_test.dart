@@ -938,5 +938,280 @@ external:
         expect(jumpedRg?.ruleId, 'rg_sale_001');
       },
     );
+
+    testWidgets(
+      'résout et déplie les références (modèles, VO composites, types SDL partagés) dans le Double Arbre et l’onglet Contrat externe en stoppant les cycles',
+      (tester) async {
+        tester.view.physicalSize = const Size(1800, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        var contracts = DomainContracts.parse('''
+models:
+  SaleData: model
+  SaleIdentifiers: model
+  SaleStatus: model
+''');
+        final entries = contracts.groups.single.children;
+        final saleDataEntry = entries.firstWhere(
+          (e) => DomainContracts.technicalNameOf(e) == 'SaleData',
+        );
+        final identifiersEntry = entries.firstWhere(
+          (e) => DomainContracts.technicalNameOf(e) == 'SaleIdentifiers',
+        );
+        final statusEntry = entries.firstWhere(
+          (e) => DomainContracts.technicalNameOf(e) == 'SaleStatus',
+        );
+
+        final addressVo = ValueObjectSpec(
+          id: 'vo_postal_address',
+          name: 'Adresse postale',
+          technicalName: 'PostalAddress',
+          kind: ValueObjectKind.composite,
+          fields: [
+            BusinessAttribute(
+              id: 'attr_street',
+              name: 'streetLine',
+              type: BusinessAttributeType.string,
+              required: true,
+              description: 'Libellé de voie',
+            ),
+            BusinessAttribute(
+              id: 'attr_zip',
+              name: 'zipCode',
+              type: BusinessAttributeType.string,
+              required: true,
+            ),
+          ],
+        );
+
+        contracts = contracts.withModel(
+          identifiersEntry.id,
+          object: BusinessObjectSpec(
+            id: identifiersEntry.id,
+            name: 'Identifiants commande',
+            technicalName: 'SaleIdentifiers',
+            attributes: [
+              BusinessAttribute(
+                id: 'id_order',
+                name: 'orderId',
+                type: BusinessAttributeType.string,
+                required: true,
+                description: 'Numéro de commande OMS',
+              ),
+              BusinessAttribute(
+                id: 'id_customer',
+                name: 'customerId',
+                type: BusinessAttributeType.string,
+                required: true,
+              ),
+              BusinessAttribute(
+                id: 'id_addr',
+                name: 'billingAddress',
+                type: BusinessAttributeType.valueObject,
+                valueObjectId: addressVo.id,
+              ),
+            ],
+          ),
+        );
+        contracts = contracts.withModel(
+          statusEntry.id,
+          object: BusinessObjectSpec(
+            id: statusEntry.id,
+            name: 'Statut de vente',
+            technicalName: 'SaleStatus',
+            attributes: [
+              BusinessAttribute(
+                id: 'st_code',
+                name: 'statusCode',
+                type: BusinessAttributeType.string,
+                required: true,
+              ),
+            ],
+          ),
+        );
+        contracts = contracts.withModel(
+          saleDataEntry.id,
+          object: BusinessObjectSpec(
+            id: saleDataEntry.id,
+            name: 'SaleData',
+            technicalName: 'SaleData',
+            attributes: [
+              BusinessAttribute(
+                id: 's_identifiers',
+                name: 'identifiers',
+                type: BusinessAttributeType.reference,
+                referenceObjectId: identifiersEntry.id,
+                required: true,
+              ),
+              BusinessAttribute(
+                id: 's_status',
+                name: 'saleStatus',
+                type: BusinessAttributeType.reference,
+                referenceObjectId: statusEntry.id,
+                required: true,
+                isArray: true,
+              ),
+              BusinessAttribute(
+                id: 's_parent',
+                name: 'parentSale',
+                type: BusinessAttributeType.reference,
+                referenceObjectId: saleDataEntry.id,
+                nullable: true,
+              ),
+            ],
+          ),
+        );
+
+        var outboundDoc = DomainOutboundMappings.parse(
+          '''
+input CreateOrUpdateBillingCustomerRequest:
+  customerId: string!
+  companyName: string!
+  billingAddress: PostalAddress
+
+sage:
+  MUTATION CreateCustomer:
+''',
+          externalTypes: const {
+            'SaleData',
+            'SaleIdentifiers',
+            'SaleStatus',
+            'PostalAddress',
+            'CreateOrUpdateBillingCustomerRequest',
+          },
+        );
+        final call = outboundDoc.calls.single;
+        outboundDoc = outboundDoc.withDetails(
+          call.id,
+          outboundDoc.detailsFor(call.id).copyWith(
+            requestDomainEntryId: saleDataEntry.id,
+            requestSource: '''
+headers:
+  Authorization: string!
+arguments:
+  data: CreateOrUpdateBillingCustomerRequest!
+''',
+            responsesSource: '''
+data:
+  customerId: string!
+''',
+          ),
+        );
+
+        final domain = FunctionalDomain(
+          id: 'dom_orders',
+          domainCode: 'orders',
+          name: 'Gestion des commandes',
+          contracts: contracts,
+          valueObjects: [addressVo],
+          outboundMappings: outboundDoc,
+        );
+        final catalog = DomainCatalog(domains: [domain]);
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(catalog);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OutboundMappingDetailView(
+                controller: controller,
+                domainId: domain.id,
+                document: outboundDoc,
+                call: call,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Aucun libellé brut "ref" / "ref[]" : les vrais noms de types apparaissent en pastille
+        expect(find.text('ref'), findsNothing);
+        expect(find.text('ref[]'), findsNothing);
+        expect(find.text('SaleIdentifiers'), findsOneWidget);
+        expect(find.text('SaleStatus[]'), findsOneWidget);
+        expect(find.text('SaleData?'), findsOneWidget);
+        expect(find.text('↻ récursif'), findsOneWidget);
+
+        // Les sous-attributs du modèle domaine et du VO composite sont dépliés
+        expect(find.text('orderId*'), findsOneWidget);
+        expect(find.text('statusCode*'), findsOneWidget);
+        expect(find.text('Numéro de commande OMS'), findsOneWidget);
+
+        // Côté contrat externe, CreateOrUpdateBillingCustomerRequest est déplié (y compris son VO PostalAddress)
+        expect(
+          find.text('CreateOrUpdateBillingCustomerRequest'),
+          findsOneWidget,
+        );
+        expect(find.text('companyName*'), findsOneWidget);
+        expect(find.text('streetLine*'), findsNWidgets(2));
+
+        // Couverture des champs requis externes : Authorization + customerId + companyName = 3 requis
+        expect(find.text('0/3 requis mappé(s)'), findsOneWidget);
+
+        // Liaison manuelle de deux champs feuilles imbriqués :
+        // identifiers.customerId -> arguments.data.customerId
+        await tester.tap(
+          find.byKey(const ValueKey('domain-leaf-identifiers.customerId')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(
+            const ValueKey('external-leaf-arguments.data.customerId'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('outbound-link-selection-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('1/3 requis mappé(s)'), findsOneWidget);
+        final savedRules = controller
+            .domainCatalog
+            .domains
+            .single
+            .outboundMappings!
+            .detailsFor(call.id)
+            .requestMappings;
+        expect(savedRules, hasLength(1));
+        expect(savedRules.single.sourcePath, 'identifiers.customerId');
+        expect(savedRules.single.targetPath, 'arguments.data.customerId');
+
+        // Auto-mapper détecte aussi les champs imbriqués dans le VO composite (streetLine & zipCode)
+        await tester.tap(find.byKey(const ValueKey('outbound-auto-map-btn')));
+        await tester.pumpAndSettle();
+        final afterAuto = controller
+            .domainCatalog
+            .domains
+            .single
+            .outboundMappings!
+            .detailsFor(call.id)
+            .requestMappings;
+        expect(
+          afterAuto.any(
+            (r) =>
+                r.sourcePath == 'identifiers.billingAddress.streetLine' &&
+                r.targetPath == 'arguments.data.billingAddress.streetLine',
+          ),
+          isTrue,
+        );
+
+        // Vérifie aussi que l'onglet « Contrat externe » déplie CreateOrUpdateBillingCustomerRequest
+        await tester.tap(
+          find.byKey(const ValueKey('outbound-tab-external-contract')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('companyName*'), findsOneWidget);
+        expect(find.text('streetLine*'), findsOneWidget);
+      },
+    );
   });
 }

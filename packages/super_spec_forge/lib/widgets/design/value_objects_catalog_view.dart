@@ -22,6 +22,8 @@ import '../../services/value_object_primitive_detector.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
 import '../workspace/attribute_constraints_editor.dart';
+import '../workspace/business_objects/business_object_inspector_panes.dart'
+    show EnumValuesTable;
 import 'contract_entry_view.dart' show ContractPhaseStatusStrip;
 import 'design_domain_breadcrumb.dart';
 import 'iteration_snapshot_dialogs.dart';
@@ -1342,7 +1344,25 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
                     ],
                   ),
                   if (vo.enumValues.isNotEmpty)
-                    Text('Valeurs autorisées : ${vo.enumValues.join(', ')}'),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 6,
+                      children: [
+                        Text(
+                          'Choix de l’énumération (${vo.enumValues.length})',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        EnumValuesTable(
+                          key: const ValueKey('vo-detail-enum-table'),
+                          values: vo.enumValues,
+                          names: vo.schemaConstraints.enumNames,
+                          descriptions: vo.schemaConstraints.enumDescriptions,
+                        ),
+                      ],
+                    ),
                 ] else ...[
                   for (final f in vo.fields)
                     Row(

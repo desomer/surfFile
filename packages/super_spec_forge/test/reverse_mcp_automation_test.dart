@@ -618,6 +618,7 @@ void main() {
 
         // Activer l'interrupteur dédié SANS activer allowMutatingTools
         await mcpController.setAllowReverseAutomationTools(true);
+        await mcpController.setConfirmReverseImports(false);
         expect(mcpController.config.allowMutatingTools, isFalse);
 
         final listAfter = await _mcpPost(
@@ -644,6 +645,7 @@ void main() {
       () async {
         final backendDir = await _writeSampleBackendDir(repoDir);
         await mcpController.setAllowReverseAutomationTools(true);
+        await mcpController.setConfirmReverseImports(false);
         expect(await mcpController.start(), isTrue);
 
         // 1. Validation & dry-run en lecture seule
@@ -881,6 +883,7 @@ void main() {
       () async {
         final specDir = await _writeSampleReverseSpecDir(repoDir);
         await mcpController.setAllowReverseAutomationTools(true);
+        await mcpController.setConfirmReverseImports(false);
         expect(await mcpController.start(), isTrue);
 
         // 1. Validation dry-run
@@ -1056,53 +1059,103 @@ void main() {
           );
         });
 
-        // 1. ReverseEngineeringView (Spec > Reverse spec)
+        final mcpController = SpecMcpServerController(
+          specController: specController,
+          persist: false,
+          initialConfig: SpecMcpServerConfig(
+            port: 0,
+            allowReverseAutomationTools: false,
+          ),
+        );
+        addTearDown(() async {
+          await mcpController.stop();
+          mcpController.dispose();
+        });
+        var openedMcpSettingsCount = 0;
+
+        // 1. ReverseEngineeringView (Spec > Reverse spec) : MCP par défaut
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: ReverseEngineeringView(controller: specController),
+              body: ReverseEngineeringView(
+                controller: specController,
+                mcpController: mcpController,
+                onOpenMcpSettings: () => openedMcpSettingsCount++,
+              ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        final specMcpBtn = find.byKey(
-          const ValueKey('reverse-engineering-mcp-prompts'),
-        );
-        expect(specMcpBtn, findsOneWidget);
-        await tester.ensureVisible(specMcpBtn);
-        await tester.tap(specMcpBtn);
-        await tester.pumpAndSettle();
-
         expect(
-          find.byKey(const ValueKey('reverse-mcp-prompts-dialog')),
+          find.byKey(const ValueKey('reverse-engineering-mcp-view')),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey('reverse-mcp-status-banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reverse-mcp-start-server-btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reverse-mcp-enable-automation-btn')),
+          findsOneWidget,
+        );
+
+        // Activation en 1 clic de l'automatisation Reverse + lien Configurer MCP
+        await tester.tap(
+          find.byKey(const ValueKey('reverse-mcp-enable-automation-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(mcpController.config.allowReverseAutomationTools, isTrue);
+
+        await tester.tap(
+          find.byKey(const ValueKey('reverse-mcp-open-settings-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(openedMcpSettingsCount, 1);
+
+        // Déplier le périmètre pliable et vérifier la synchronisation dans le prompt MCP
+        await tester.tap(
+          find.byKey(const ValueKey('reverse-engineering-mcp-scope-tile')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('reverse-engineering-output-directory')),
+          'docs/custom-reverse-spec',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('reverse-engineering-included-paths')),
+          'services/orders',
+        );
+        await tester.pumpAndSettle();
+
+        // Scénarios directement intégrés dans la page (sans popup)
         expect(
           find.byKey(const ValueKey('reverse-mcp-prompt-item-full_e2e')),
           findsOneWidget,
         );
-        expect(
-          find.byKey(
-            const ValueKey('reverse-mcp-prompt-item-chained_spec_and_backend'),
-          ),
-          findsOneWidget,
+        final chainedItem = find.byKey(
+          const ValueKey('reverse-mcp-prompt-item-chained_spec_and_backend'),
         );
-        await tester.tap(
-          find.byKey(
-            const ValueKey('reverse-mcp-prompt-item-chained_spec_and_backend'),
-          ),
-        );
+        await tester.ensureVisible(chainedItem);
+        await tester.tap(chainedItem);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('reverse-mcp-prompt-copy-btn')),
+        final copyMcpBtn = find.byKey(
+          const ValueKey('reverse-mcp-prompt-copy-btn'),
         );
+        await tester.ensureVisible(copyMcpBtn);
+        await tester.tap(copyMcpBtn);
         await tester.pumpAndSettle();
         expect(copiedClipboardText, contains('prepare_reverse_spec_audit'));
         expect(
           copiedClipboardText,
           contains('prepare_reverse_design_backend_audit'),
         );
+        expect(copiedClipboardText, contains('docs/custom-reverse-spec'));
+        expect(copiedClipboardText, contains('services/orders'));
         expect(copiedClipboardText, contains('targetDomainIdOrCode'));
         expect(copiedClipboardText, contains('allFeatures: true'));
         expect(copiedClipboardText, contains('createNewProject: false'));
@@ -1110,70 +1163,117 @@ void main() {
         expect(copiedClipboardText, contains('Pause de validation'));
 
         // Basculer le switch de pause humaine
-        await tester.tap(
-          find.byKey(const ValueKey('reverse-mcp-pause-switch')),
+        final pauseSwitch = find.byKey(
+          const ValueKey('reverse-mcp-pause-switch'),
         );
+        await tester.ensureVisible(pauseSwitch);
+        await tester.tap(pauseSwitch);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('reverse-mcp-prompt-copy-btn')),
-        );
+        await tester.ensureVisible(copyMcpBtn);
+        await tester.tap(copyMcpBtn);
         await tester.pumpAndSettle();
         expect(copiedClipboardText, isNot(contains('Pause de validation')));
+
         final dryRunItem = find.byKey(
           const ValueKey('reverse-mcp-prompt-item-dry_run'),
         );
-        await tester.scrollUntilVisible(
-          dryRunItem,
-          120,
-          scrollable: find
-              .descendant(
-                of: find.byKey(const ValueKey('reverse-mcp-prompts-dialog')),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-        );
-        await tester.pumpAndSettle();
+        await tester.ensureVisible(dryRunItem);
         await tester.tap(dryRunItem);
         await tester.pumpAndSettle();
+        await tester.ensureVisible(copyMcpBtn);
+        await tester.tap(copyMcpBtn);
+        await tester.pumpAndSettle();
+        expect(
+          copiedClipboardText,
+          contains('validate_and_preview_reverse_spec_bundle'),
+        );
+
+        // Bascule vers le mode manuel (conserve le stepper et le bouton dialogue MCP)
         await tester.tap(
-          find.byKey(const ValueKey('reverse-mcp-prompt-copy-btn')),
+          find.byKey(const ValueKey('reverse-engineering-mode-manual')),
         );
         await tester.pumpAndSettle();
-        expect(copiedClipboardText, contains('validate_and_preview_reverse_spec_bundle'));
-
-        // Fermer le dialogue
+        expect(
+          find.byKey(const ValueKey('reverse-engineering-wizard-stepper')),
+          findsOneWidget,
+        );
+        final specMcpDialogBtn = find.byKey(
+          const ValueKey('reverse-engineering-mcp-prompts'),
+        );
+        await tester.ensureVisible(specMcpDialogBtn);
+        await tester.tap(specMcpDialogBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('reverse-mcp-prompts-dialog')),
+          findsOneWidget,
+        );
         await tester.tap(find.text('Fermer'));
         await tester.pumpAndSettle();
 
-        // 2. ReverseDesignBackendView (Design > Reverse API Backend)
+        // 2. ReverseDesignBackendView (Design > Reverse API Backend) : MCP par défaut
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: ReverseDesignBackendView(controller: specController),
+              body: ReverseDesignBackendView(
+                controller: specController,
+                mcpController: mcpController,
+                onOpenMcpSettings: () => openedMcpSettingsCount++,
+              ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        final backendMcpBtn = find.byKey(
-          const ValueKey('reverse-design-backend-mcp-prompts'),
-        );
-        expect(backendMcpBtn, findsOneWidget);
-        await tester.ensureVisible(backendMcpBtn);
-        await tester.tap(backendMcpBtn);
-        await tester.pumpAndSettle();
-
         expect(
-          find.byKey(const ValueKey('reverse-mcp-prompts-dialog')),
+          find.byKey(const ValueKey('reverse-design-backend-mcp-view')),
           findsOneWidget,
         );
-        await tester.tap(
-          find.byKey(const ValueKey('reverse-mcp-prompt-copy-btn')),
+        expect(
+          find.byKey(const ValueKey('reverse-mcp-status-banner')),
+          findsOneWidget,
         );
+
+        // Déplier le périmètre et vérifier la propagation de reverseSpecDirectory
+        await tester.tap(
+          find.byKey(const ValueKey('reverse-design-backend-mcp-scope-tile')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('reverse-design-backend-reverse-spec-dir')),
+          'docs/my-reverse-spec',
+        );
+        await tester.pumpAndSettle();
+
+        final backendCopyBtn = find.byKey(
+          const ValueKey('reverse-mcp-prompt-copy-btn'),
+        );
+        await tester.ensureVisible(backendCopyBtn);
+        await tester.tap(backendCopyBtn);
         await tester.pumpAndSettle();
         expect(
           copiedClipboardText,
           contains('prepare_reverse_design_backend_audit'),
+        );
+        expect(copiedClipboardText, contains('docs/my-reverse-spec'));
+
+        // Bascule vers le mode manuel puis retour au mode MCP
+        await tester.tap(
+          find.byKey(const ValueKey('reverse-design-backend-mode-manual')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('reverse-design-backend-stepper')),
+          findsOneWidget,
+        );
+        final returnToMcpBtn = find.byKey(
+          const ValueKey('reverse-design-backend-return-to-mcp'),
+        );
+        await tester.ensureVisible(returnToMcpBtn);
+        await tester.tap(returnToMcpBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('reverse-design-backend-mcp-view')),
+          findsOneWidget,
         );
       },
     );

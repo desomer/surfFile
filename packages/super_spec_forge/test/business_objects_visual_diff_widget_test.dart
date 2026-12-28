@@ -915,4 +915,190 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Liens vers objet référencé dans SuperTreeView et AttributeInspectorPane : ouvrent, sélectionnent et font défiler jusqu’à l’objet cible hors écran',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final now = DateTime.utc(2026, 12, 28, 16, 0);
+      final targetObj = BusinessObjectSpec(
+        id: 'obj_identifier',
+        name: 'Identifiants de vente',
+        technicalName: 'IdentifierData',
+        description: 'Identifiants techniques de vente.',
+        attributes: <BusinessAttribute>[
+          BusinessAttribute(
+            id: 'attr_id_code',
+            name: 'code',
+            type: BusinessAttributeType.string,
+            required: true,
+          ),
+        ],
+      );
+
+      final saleObj = BusinessObjectSpec(
+        id: 'obj_sale',
+        name: 'Vente',
+        technicalName: 'SaleData',
+        description: 'Agrégat principal de vente.',
+        aggregateRoot: true,
+        attributes: <BusinessAttribute>[
+          BusinessAttribute(
+            id: 'attr_identifiers',
+            name: 'identifiers',
+            type: BusinessAttributeType.reference,
+            referenceObjectId: targetObj.id,
+            required: true,
+            description: 'Référence vers les identifiants.',
+          ),
+          BusinessAttribute(
+            id: 'attr_label',
+            name: 'label',
+            type: BusinessAttributeType.string,
+          ),
+        ],
+      );
+
+      final fillerObjects = <BusinessObjectSpec>[
+        for (var i = 1; i <= 20; i++)
+          BusinessObjectSpec(
+            id: 'obj_filler_$i',
+            name: 'Objet intermédiaire $i',
+            technicalName: 'FillerObject$i',
+            attributes: <BusinessAttribute>[
+              BusinessAttribute(
+                id: 'attr_filler_$i',
+                name: 'code$i',
+                type: BusinessAttributeType.string,
+              ),
+            ],
+          ),
+      ];
+
+      final project = SpecForgeProject(
+        id: 'proj_ref_links',
+        name: 'Ventes OMS',
+        initialIdea: 'Navigation entre objets référencés',
+        currentStage: SpecForgeStage.businessObjects,
+        createdAt: now,
+        updatedAt: now,
+        businessObjects: <BusinessObjectSpec>[
+          saleObj,
+          ...fillerObjects,
+          targetObj,
+        ],
+      );
+
+      final controller = await _initController(
+        project: project,
+        catalog: DomainCatalog.empty,
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BusinessObjectsEditorView(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Au départ, SaleData est déplié en haut de liste et IdentifierData est
+      // hors écran en bas de liste.
+      final listViewFinder = find.byKey(
+        const ValueKey('spec-objects-repo-listview'),
+      );
+      final targetTileFinder = find.byKey(
+        ValueKey('spec-objects-repo-tile-${targetObj.id}'),
+      );
+      final targetTreeFinder = find.byKey(
+        ValueKey('spec-objects-tree-${targetObj.id}'),
+      );
+      expect(listViewFinder, findsOneWidget);
+      expect(targetTileFinder, findsNothing);
+
+      // 1. Clic sur le lien « IdentifierData! » dans SuperTreeView : ouvre,
+      //    déplie, sélectionne et fait défiler jusqu'à IdentifierData.
+      final treeRefLink = find.byKey(
+        const ValueKey('spec-tree-open-ref-obj_sale-attr_identifiers'),
+      );
+      expect(treeRefLink, findsOneWidget);
+      await tester.tap(treeRefLink);
+      await tester.pumpAndSettle();
+
+      expect(controller.focusedObjectId, targetObj.id);
+      expect(controller.focusHighlightTargetKey, 'object:${targetObj.id}');
+      expect(targetTileFinder, findsOneWidget);
+      expect(targetTreeFinder, findsOneWidget);
+      expect(
+        find.descendant(of: targetTreeFinder, matching: find.text('code')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('spec-objects-inspector-pane')),
+          matching: find.text('Identifiants de vente (IdentifierData)'),
+        ),
+        findsOneWidget,
+      );
+      final scrollable = tester.widget<CustomScrollView>(listViewFinder);
+      expect(scrollable.controller!.offset, greaterThan(200));
+
+      // 2. Remonte en haut, sélectionne `identifiers` dans SaleData et teste le
+      //    bouton lien dans l'en-tête d'AttributeInspectorPane.
+      scrollable.controller!.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('spec-objects-repo-tile-${saleObj.id}')),
+      );
+      await tester.pumpAndSettle();
+
+      final treePane = find.byKey(const ValueKey('spec-objects-tree-pane'));
+      await tester.tap(
+        find.descendant(of: treePane, matching: find.text('identifiers')),
+      );
+      await tester.pumpAndSettle();
+
+      final headerOpenRefBtn = find.byKey(
+        const ValueKey('spec-attr-inspector-open-ref-btn-attr_identifiers'),
+      );
+      final bodyRefLink = find.byKey(
+        const ValueKey('spec-attr-inspector-ref-link-attr_identifiers'),
+      );
+      expect(headerOpenRefBtn, findsOneWidget);
+      expect(bodyRefLink, findsOneWidget);
+
+      await tester.tap(headerOpenRefBtn);
+      await tester.pumpAndSettle();
+
+      expect(controller.focusedObjectId, targetObj.id);
+      expect(targetTileFinder, findsOneWidget);
+      expect(targetTreeFinder, findsOneWidget);
+      expect(scrollable.controller!.offset, greaterThan(200));
+
+      // 3. Remonte en haut, re-sélectionne `identifiers` et teste le lien
+      //    « Référence vers : » dans le corps d'AttributeInspectorPane.
+      scrollable.controller!.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('spec-objects-repo-tile-${saleObj.id}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: treePane, matching: find.text('identifiers')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(bodyRefLink);
+      await tester.pumpAndSettle();
+
+      expect(controller.focusedObjectId, targetObj.id);
+      expect(targetTileFinder, findsOneWidget);
+      expect(targetTreeFinder, findsOneWidget);
+      expect(scrollable.controller!.offset, greaterThan(200));
+    },
+  );
 }

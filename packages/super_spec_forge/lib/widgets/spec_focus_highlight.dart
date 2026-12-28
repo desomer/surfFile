@@ -22,6 +22,7 @@ class SpecFocusHighlight extends StatefulWidget {
     this.alignment = 0.25,
     this.borderRadius = 12,
     this.pulseCount = 5,
+    this.autoScroll = true,
     super.key,
   });
 
@@ -49,6 +50,9 @@ class SpecFocusHighlight extends StatefulWidget {
 
   /// Nombre de pulsations complètes sur [duration].
   final int pulseCount;
+
+  /// Défile automatiquement jusqu'au widget via `Scrollable.ensureVisible`.
+  final bool autoScroll;
 
   @override
   State<SpecFocusHighlight> createState() => SpecFocusHighlightState();
@@ -92,6 +96,7 @@ class SpecFocusHighlightState extends State<SpecFocusHighlight>
     }
     _handledRevision = widget.revision;
     _controller.forward(from: 0.0);
+    if (!widget.autoScroll) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final scrollable = Scrollable.maybeOf(context);

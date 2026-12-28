@@ -5,10 +5,10 @@ library;
 
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/reverse_import_history_store.dart';
+import 'reverse_mcp_workspace_panel.dart';
 
 /// Mode ciblé par le dialogue de prompts IA MCP.
 enum ReverseMcpPromptMode {
@@ -166,14 +166,18 @@ List<ReverseMcpPromptTemplate> buildReverseMcpPromptTemplates({
       '   - aucun projet correspondant → `createNewProject: true` ;\n'
       '   - doute entre plusieurs projets → demande-moi.\n'
       '   Passe cette même cible à l’audit, à la validation (`targetProjectIdOrName` si projet existant) et à l’import.';
+  const evidenceRule =
+      'traite chaque entrée de `evidenceCheck.issues` en rouvrant le code (fichier, symbole ou lignes à corriger ; constat à retirer ou à passer en `openQuestions` si le code ne le prouve pas) ; si `evidenceCheck.checked` vaut `false`, rappelle l’outil avec `repositoryDirectory` = racine absolue du dépôt audité';
   const correctionRule =
-      'corrige les `errors` retournées jusqu’à `valid: true` (3 cycles de correction maximum), sans inventer de référence';
+      'corrige les `errors` retournées jusqu’à `valid: true` (3 cycles de correction maximum), sans inventer de référence, puis $evidenceRule';
   const summaryStep =
       'Appelle `list_moderation_queue` (`allFeatures: true`, `target: "all"`, `status: "pendingReview"`, `summaryOnly: true`)';
 
   // Les consignes détaillées (méthode, contrats, exemples) sont renvoyées par
   // les outils `prepare_*` : le lanceur impose leur lecture intégrale et ne
   // rappelle que les règles dont l'oubli coûte le plus cher.
+  const approvalRule =
+      'préviens-moi que SpecForge va demander mon accord ; si la réponse contient `approvalStatus: "awaitingUserApproval"`, rappelle l’outil avec seulement `approvalId` jusqu’à ma décision, sans relancer d’import ; si je refuse, corrige selon `userComment` et `correctionReport`';
   const readAllParts =
       'Lis **toutes les parties** des consignes retournées (rappelle l’outil avec `promptId` et `part` jusqu’à `partsCount`) avant d’ouvrir le code : elles contiennent la méthode, les contrats JSON et des exemples, et priment sur ce résumé.';
   const specKeyRules =
@@ -181,12 +185,19 @@ List<ReverseMcpPromptTemplate> buildReverseMcpPromptTemplates({
       '   - **Granularité** : 2 à 6 initiatives pour tout le dépôt, 2 à 6 features par Bounded Context ; jamais 1 endpoint = 1 feature, regroupe CRUD, lectures simples et opérations symétriques.\n'
       '   - **Preuves** : chaque constat porte `assessment` et des `evidenceIds` vers un fichier, un symbole et des lignes réels.\n'
       '   - **Règles de gestion** : `RG-M-NNN` (macro) et `RG-<CONTEXTE>-NNN` (micro), titre français de 6 à 20 mots, `targetObjectIds` non vide ; reprends les codes existants.\n'
-      '   - **Objets métier** : `technicalNames` anglais réels du code, `attributes` = noms techniques seuls ; clés `dddType`, `objectType`, `keyAttributes`, `states` et `relationships` interdites.\n'
+      '   - **Objets métier** : `technicalNames` anglais réels du code ; chaque attribut est un objet avec type réel, description métier et contraintes prouvées, sans nom pointé ; clés `dddType`, `objectType`, `keyAttributes`, `states` et `relationships` interdites.\n'
+      '   - **Sous-objets** : crée un objet nommé seulement s’il a une identité, un cycle de vie, une règle ou au moins deux utilisations ; sinon, attribut `type: "object"` avec tous ses champs dans `children`. Une classe ou un nom parlant ne suffit pas.\n'
+      '   - **Relations** : `name`, `cardinality` (`0:1`, `1:1`, `1:N`, `N:1`, `N:M`), `required` et `attribute` porteur, d’après le code.\n'
+      '   - **Cycle de vie** : états `{name, label, description, isInitial, isTerminal}` et `lifecycleTransitions` `{fromState, toState, trigger, guardSummary}` prouvés par le code ; `isTerminal` seulement si le code interdit d’en sortir, sinon `openQuestion`.\n'
+      '   - **Tableaux** : `estimatedMaxRows` uniquement si le code fixe une limite.\n'
       '   - **BDD** : aucune mention d’interface, un seul fait par étape, chaque règle micro couverte par au moins un scénario.';
   const backendKeyRules =
       '   Points de contrôle (détail dans les consignes) :\n'
       '   - **Preuves** : chaque élément porte `assessment` et s’appuie sur du code réel ; aucun endpoint, champ ou saga supposé.\n'
       '   - **Nommage** : `technicalName` anglais réel du code, libellé français dans `title` / `name` ; réutilise les `serviceCode`, Value Objects et codes `RG-*` existants.\n'
+      '   - **Descriptions** : chaque champ porte une description métier et ses exemples, repris des décorateurs, commentaires ou DTO homologues ; `[Inféré]` si déduite de l’usage.\n'
+      '   - **Contraintes** : reporte dans `schemaConstraints` chaque validateur du code (longueurs, bornes, motifs, listes, conditions, index) ; `x-mask` seulement si un motif ou des exemples le prouvent.\n'
+      '   - **Cycle de vie** : états `{name, label, description, isInitial, isTerminal}` et `lifecycleTransitions` prouvés par le code ; `isTerminal` seulement si une garde interdit d’en sortir.\n'
       '   - **Complétude** : tout type cité par une route ou un appel existe dans `models-contracts.json` ou `value-objects.json` ; `json` réservé aux données réellement non typées.\n'
       '   - **Sens des flux** : jamais `PUBLISH` / `SEND` en entrant, ni `SUBSCRIBE` / `RECEIVE` en sortant.\n'
       '   - **Héritage** : avec `extends`, ne répète pas les champs hérités ; aucun nom en double entre `attributes` et `relations`.';
@@ -222,7 +233,7 @@ ${normalizedIncluded.isNotEmpty ? '   - `includedPaths`: ${jsonEncode(normalized
    Audite ensuite le dépôt en lecture seule et écris les JSON uniquement sous `$cleanSpecDir/`.
 $specKeyRules
 4. Appelle `validate_and_preview_reverse_spec_bundle` sur le chemin absolu de `$cleanSpecDir` et $correctionRule.$phase1PauseLine
-5. Appelle `import_reverse_spec_bundle` avec la cible de l'étape 1 et `importDesignCatalog: true`.
+5. Appelle `import_reverse_spec_bundle` avec la cible de l'étape 1 et `importDesignCatalog: true` ; $approvalRule.
    Note `projectId`, `designDomains` / `primaryDesignDomainCode` et `divergentRuleCodes` (règles existantes conservées bien que l'audit les décrive autrement) retournés.
 
 ### Phase 2 — Reverse API Backend (`$cleanBackendDir/`)
@@ -235,9 +246,62 @@ ${chainedBackendScopeExtras.isNotEmpty ? '$chainedBackendScopeExtras\n' : ''}   
    Génère ensuite les 6 fichiers JSON sous `$cleanBackendDir/` en réutilisant exactement les mêmes `serviceCode`, `technicalName` anglais et codes `RG-*` que `$cleanSpecDir/`.
 $backendKeyRules
 8. $explicitDomainHandling
-   Appelle `validate_and_preview_reverse_design_backend_bundle` sur le chemin absolu de `$cleanBackendDir` (`strictReferences: true`, `targetDomainIdOrCode` renseigné, max 3 cycles de correction).$phase2PauseLine
+   Appelle `validate_and_preview_reverse_design_backend_bundle` sur le chemin absolu de `$cleanBackendDir` (`strictReferences: true`, `targetDomainIdOrCode` renseigné, max 3 cycles de correction), puis $evidenceRule.$phase2PauseLine
    Puis appelle `import_reverse_design_backend_bundle` avec le même `targetDomainIdOrCode` et `conflictStrategy: "smartMerge"`.
-9. $summaryStep et rends un bilan unique consolidé (projet Spec, domaine(s) Design, compteurs des 5 assistants backend, éléments à modérer et règles divergentes à arbitrer).
+9. Complète les objets Spec avec les types, descriptions et contraintes du Backend, sans nouvelle analyse : appelle `replay_reverse_import` avec `importIdOrPath` = chemin absolu de `$cleanSpecDir`, `kind: "reverseSpec"` et `backendDirectory` = chemin absolu de `$cleanBackendDir`. Signale l'`attributeCoverage` obtenue. Appelle aussi `compare_reverse_spec_backend_objects` et départage dans le code chaque entrée de `inconsistencies`, en corrigeant l'audit fautif avant ce rejeu.
+10. $summaryStep et rends un bilan unique consolidé (projet Spec, domaine(s) Design, compteurs des 5 assistants backend, éléments à modérer et règles divergentes à arbitrer).
+'''.trim(),
+  );
+
+  final incrementalAuditTemplate = ReverseMcpPromptTemplate(
+    id: 'incremental_audit',
+    title: 'Mettre à jour l’audit (fichiers modifiés seulement)',
+    badge: 'Incrémental',
+    subtitle:
+        'Relit uniquement le code changé depuis le dernier audit, corrige les constats touchés, puis réimporte.',
+    icon: Icons.update_rounded,
+    promptText: '''
+Utilise le serveur MCP `specforge` pour mettre à jour l'audit existant de `$cleanOutDir/` **sans tout réanalyser** :
+1. Appelle `list_changes_since_reverse_audit` avec `directory` = chemin absolu de `$cleanOutDir`. Si `upToDate` vaut `true`, dis-le-moi et arrête-toi.
+2. Appelle `${mode == ReverseMcpPromptMode.reverseSpec ? 'prepare_reverse_spec_audit' : 'prepare_reverse_design_backend_audit'}` pour obtenir les règles de format, et lis toutes les parties. **N'exécute pas l'audit complet** : seules les étapes suivantes s'appliquent.
+3. Lis les `changedFiles` utiles (ignore documentation, tests et configuration sans effet métier) et, au besoin, les fichiers qui les appellent. Si plus d'un tiers du code a changé, propose-moi plutôt un audit complet.
+4. Reprends chaque entrée de `impacted` : confirme-la, corrige-la avec ses preuves (lignes comprises), ou retire-la si le code ne la porte plus. Ajoute les constats nouveaux. Ne touche pas au reste.
+5. Conserve tous les `id`, `technicalName` et codes `RG-*` existants ; un nouvel élément reçoit un nouvel identifiant. Mets à jour les compteurs du `manifest`, `revision` et la date de l'audit (${mode == ReverseMcpPromptMode.reverseSpec ? '`generatedAt` à la racine de `index.json`' : '`audit.generatedAt`'}) avec l'heure réelle du début de cette analyse.
+6. ${mode == ReverseMcpPromptMode.reverseSpec ? 'Appelle `validate_and_preview_reverse_spec_bundle` (avec `targetProjectIdOrName`) et $correctionRule.' : 'Appelle `validate_and_preview_reverse_design_backend_bundle` (avec `targetDomainIdOrCode`), corrige les erreurs (3 cycles maximum), puis $evidenceRule.'}
+7. Présente-moi ce qui est ajouté, corrigé et retiré${mode == ReverseMcpPromptMode.reverseSpec ? ', dont `mergePreview.absentFromAudit`' : ''}, puis **attends ma confirmation**.
+8. ${mode == ReverseMcpPromptMode.reverseSpec ? 'Appelle `import_reverse_spec_bundle` avec la même cible et `createNewProject: false` ; $approvalRule.' : 'Appelle `import_reverse_design_backend_bundle` avec le même domaine et `conflictStrategy: "smartMerge"`.'}
+'''.trim(),
+  );
+
+  final enrichObjectsTemplate = ReverseMcpPromptTemplate(
+    id: 'enrich_objects',
+    title: 'Enrichir les objets Spec depuis le Backend',
+    badge: 'Enrichissement',
+    subtitle:
+        'Complète les sous-objets et relations manquants à partir des deux dossiers existants, sans refaire l’audit.',
+    icon: Icons.account_tree_outlined,
+    promptText: '''
+Utilise le serveur MCP `specforge` pour compléter les objets métier de `$cleanSpecDir/` à partir de `$cleanBackendDir/`, **sans refaire l'audit** :
+1. Appelle `list_workspace_projects` et identifie le projet à enrichir ; en cas de doute, demande-moi.
+2. Appelle `compare_reverse_spec_backend_objects` avec les chemins absolus de `$cleanSpecDir` (`specDirectory`) et `$cleanBackendDir` (`backendDirectory`), en lisant toutes les pages via `offset` tant que `nextOffset` est retourné.
+3. Décide pour chaque élément de `gaps` :
+   - **à créer** s'il a une identité ou un cycle de vie (`identity`), porte une règle (`rules`), ou est partagé (`shared`), et si ce critère a un sens métier ;
+   - **à écarter** sinon (technique, transport, persistance) : ajoute `{"technicalName", "reason"}` dans `businessObjectExclusions` de `$cleanSpecDir/index.json`.
+   Ne vise aucun nombre d'objets. N'en crée aucun pour les modèles listés dans `embedded` : leurs champs restent des sous-objets de l'attribut parent.
+4. Ouvre uniquement les fichiers source cités par `evidenceRefs` ou nécessaires pour confirmer un objet ou un lien : le code reste la seule source de vérité.
+5. Mets à jour uniquement les `$cleanSpecDir/bounded-contexts/*.json` concernés :
+   - nouvel objet : `id` stable `obj-*`, `name` français, `technicalNames` réels, `kind` (`entity` ou `valueObject`), `attributes` détaillés, `invariants`, `assessment` et `evidenceIds` ;
+   - parent : une entrée `relations` par lien (`targetObjectId`, `name`, `cardinality` parmi `0:1`, `1:1`, `1:N`, `N:1`, `N:M`, `required`, `description`, `attribute` = attribut du parent qui porte le lien) ; complète aussi les relations existantes ;
+   - chaque attribut de `attributes` est un objet `{name, type, description, …}`. Types, contraintes et sous-champs sont complétés automatiquement depuis `$cleanBackendDir/` : rédige surtout les `description` manquantes (décorateur, commentaire, DTO homologue, puis usage avec le préfixe `[Inféré]`) ;
+   - remplace tout attribut pointé (`enhancement.enhancementDone`) par le champ sur le sous-objet concerné ;
+   - objet doté d'un statut : `lifecycleStates` en objets `{name, label, description, isInitial, isTerminal}` (garde les `name` existants) et `lifecycleTransitions` `{fromState, toState, trigger, guardSummary}`, d'après chaque écriture du statut dans le code ; `isTerminal` seulement si le code interdit d'en sortir, `openQuestion` dans le doute ;
+   - tableau : `estimatedMaxRows` uniquement si le code fixe une limite ;
+   - ajoute aussi les liens manquants entre objets existants, y compris d'un Bounded Context à l'autre ;
+   - objet annoncé « intégré à son parent » par les avertissements de validation : laisse-le tel quel, SpecForge replie ses champs à l'import ; renseigne `standaloneReason` seulement si le métier le manipule seul ;
+   - ne renomme et ne supprime aucun `id`, objet, règle ou preuve existant ; mets à jour les compteurs du `manifest`.
+6. Appelle `validate_and_preview_reverse_spec_bundle` avec `targetProjectIdOrName` et `backendDirectory` (chemin absolu de `$cleanBackendDir`), vérifie `attributeCoverage` et $correctionRule. Rappelle `compare_reverse_spec_backend_objects` : `gaps` doit être vide, et chaque entrée de `inconsistencies` doit être départagée dans le code.
+7. Présente-moi `attributeCoverage` et `mergePreview.objectChanges` (objets ajoutés, attributs détaillés, liés ou retirés, relations, états et transitions), `mergePreview.foldedObjects` (objets intégrés à leur parent), `mergePreview.keptFoldableObjects` (laissés nommés, avec la raison) et les modèles écartés avec leur raison, puis **attends ma confirmation**.
+8. Appelle `import_reverse_spec_bundle` avec les mêmes `targetProjectIdOrName` et `backendDirectory`, et `createNewProject: false` ; $approvalRule. Résume ensuite les ajouts.
 '''.trim(),
   );
 
@@ -260,7 +324,7 @@ $scopeLines
    Exécute-les ensuite en lecture seule sur le code source et écris les JSON uniquement dans `$cleanOutDir/` (n'invente rien : tout doute va dans `openQuestions`).
 $specKeyRules
 4. Appelle `validate_and_preview_reverse_spec_bundle` sur le chemin absolu de `$cleanOutDir` et $correctionRule.$phase1PauseLine
-5. Appelle `import_reverse_spec_bundle` avec la cible de l'étape 1.
+5. Appelle `import_reverse_spec_bundle` avec la cible de l'étape 1 ; $approvalRule.
 6. $summaryStep et rends un compte-rendu synthétique, en signalant les `divergentRuleCodes` éventuels (règles existantes conservées bien que l'audit les décrive autrement).
 '''.trim(),
       ),
@@ -300,6 +364,8 @@ Utilise le serveur MCP `specforge` pour rejouer un import Reverse Spec existant 
 4. $summaryStep et résume les statistiques importées ainsi que les `divergentRuleCodes` éventuels.
 '''.trim(),
       ),
+      enrichObjectsTemplate,
+      incrementalAuditTemplate,
       ReverseMcpPromptTemplate(
         id: 'incremental_crud',
         title: 'Mise à jour incrémentale RG + Sync disque',
@@ -352,7 +418,7 @@ $scopeLines
 $backendKeyRules
    *(Si le dépôt est gros ou multi-services, traite service par service avec `serviceIdOrCode`.)*
 3. $domainTargetInstruction
-   Appelle `validate_and_preview_reverse_design_backend_bundle` sur le chemin absolu de `$cleanOutDir` (`strictReferences: true`, `targetDomainIdOrCode` renseigné si existant, 3 cycles de correction maximum).$phase2PauseLine
+   Appelle `validate_and_preview_reverse_design_backend_bundle` sur le chemin absolu de `$cleanOutDir` (`strictReferences: true`, `targetDomainIdOrCode` renseigné si existant, 3 cycles de correction maximum), puis $evidenceRule.$phase2PauseLine
 4. Appelle `import_reverse_design_backend_bundle` sur ce dossier (`conflictStrategy: "smartMerge"` et même `targetDomainIdOrCode` ou `newDomainName`/`newDomainCode`).
 5. Appelle `list_moderation_queue` (`target: "design"`, `status: "pendingReview"`, `summaryOnly: true`) et rends un compte-rendu synthétique.
 '''.trim(),
@@ -373,7 +439,7 @@ $scopeLines
    Audite ensuite le backend en lecture seule et génère les 6 fichiers JSON dans `$cleanOutDir/` (tout élément non prouvé va dans `openQuestions`).
 $backendKeyRules
 3. $domainTargetInstruction
-   Appelle `validate_and_preview_reverse_design_backend_bundle` sur le chemin absolu de `$cleanOutDir` (3 cycles de correction maximum).
+   Appelle `validate_and_preview_reverse_design_backend_bundle` sur le chemin absolu de `$cleanOutDir` (3 cycles de correction maximum), puis $evidenceRule.
 4. Présente-moi l'aperçu des ajouts et conflits sans appeler l'import.
 '''.trim(),
     ),
@@ -391,6 +457,8 @@ Utilise le serveur MCP `specforge` pour rejouer un import Reverse Design Backend
 3. Résume les éléments mis à jour dans les 5 assistants Design.
 '''.trim(),
     ),
+    enrichObjectsTemplate,
+    incrementalAuditTemplate,
     ReverseMcpPromptTemplate(
       id: 'incremental_crud',
       title: 'CRUD ciblé post-modification + Auto-sync disque',
@@ -470,7 +538,7 @@ Future<void> showReverseMcpPromptsDialog(
   );
 }
 
-class _ReverseMcpPromptDialog extends StatefulWidget {
+class _ReverseMcpPromptDialog extends StatelessWidget {
   const _ReverseMcpPromptDialog({
     required this.fullAuditPrompt,
     required this.mode,
@@ -500,62 +568,12 @@ class _ReverseMcpPromptDialog extends StatefulWidget {
   final String? lastSavedDirectoryPath;
 
   @override
-  State<_ReverseMcpPromptDialog> createState() =>
-      _ReverseMcpPromptDialogState();
-}
-
-class _ReverseMcpPromptDialogState extends State<_ReverseMcpPromptDialog> {
-  String _selectedId = 'full_e2e';
-  bool _pauseAfterPreviews = true;
-  String? _copiedId;
-  bool _showFullPrompt = false;
-
-  List<ReverseMcpPromptTemplate> get _templates => buildReverseMcpPromptTemplates(
-    mode: widget.mode,
-    outputDirectory: widget.outputDirectory,
-    includedPaths: widget.includedPaths,
-    excludedPaths: widget.excludedPaths,
-    instructions: widget.instructions,
-    domainName: widget.domainName,
-    domainCode: widget.domainCode,
-    serviceName: widget.serviceName,
-    serviceCode: widget.serviceCode,
-    reverseSpecDirectory: widget.reverseSpecDirectory,
-    lastSavedDirectoryPath: widget.lastSavedDirectoryPath,
-    pauseAfterPreviews: _pauseAfterPreviews,
-  );
-
-  Future<void> _copyTemplate(ReverseMcpPromptTemplate tpl) async {
-    await Clipboard.setData(ClipboardData(text: tpl.promptText));
-    if (!mounted) return;
-    setState(() => _copiedId = tpl.id);
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('Prompt MCP « ${tpl.title} » copié.'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
-  }
-
-  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final modeLabel = widget.mode == ReverseMcpPromptMode.reverseSpec
+    final modeLabel = mode == ReverseMcpPromptMode.reverseSpec
         ? 'Reverse Spec'
         : 'Reverse API Backend';
-    final templates = _templates;
-    final selected =
-        templates.where((t) => t.id == _selectedId).firstOrNull ??
-        templates.first;
-    final prepareTool = widget.mode == ReverseMcpPromptMode.reverseSpec
-        ? 'prepare_reverse_spec_audit'
-        : 'prepare_reverse_design_backend_audit';
-    final usesFullPrompt = selected.promptText.contains(prepareTool);
-    final showFullPrompt = usesFullPrompt && _showFullPrompt;
 
     return Dialog(
       key: const ValueKey('reverse-mcp-prompts-dialog'),
@@ -610,250 +628,21 @@ class _ReverseMcpPromptDialogState extends State<_ReverseMcpPromptDialog> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: SwitchListTile(
-                key: const ValueKey('reverse-mcp-pause-switch'),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 0,
-                ),
-                dense: true,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
-                tileColor: colors.surfaceContainerLow,
-                title: const Text(
-                  'Pause de validation humaine après chaque prévisualisation (recommandé au 1er passage)',
-                ),
-                subtitle: Text(
-                  _pauseAfterPreviews
-                      ? 'L’IA s’arrête après validate_and_preview_* pour confirmer le découpage avant import.'
-                      : 'L’IA enchaîne directement validation et import sans pause intermédiaire.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                value: _pauseAfterPreviews,
-                onChanged: (v) => setState(() => _pauseAfterPreviews = v),
-              ),
-            ),
-            const Divider(height: 1),
             Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: 340,
-                    child: ListView.separated(
-                      padding: const EdgeInsets.all(12),
-                      itemCount: templates.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 6),
-                      itemBuilder: (context, index) {
-                        final tpl = templates[index];
-                        final isSelected = tpl.id == selected.id;
-                        final isCopied = _copiedId == tpl.id;
-                        return InkWell(
-                          key: ValueKey('reverse-mcp-prompt-item-${tpl.id}'),
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => setState(() => _selectedId = tpl.id),
-                          child: Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? colors.primaryContainer.withValues(
-                                      alpha: 0.55,
-                                    )
-                                  : colors.surfaceContainerLow,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isSelected
-                                    ? colors.primary
-                                    : colors.outlineVariant,
-                                width: isSelected ? 1.5 : 1,
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 6,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      tpl.icon,
-                                      size: 16,
-                                      color: isSelected
-                                          ? colors.primary
-                                          : colors.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        tpl.title,
-                                        style: theme.textTheme.labelLarge
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colors.secondaryContainer,
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        tpl.badge,
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                              color:
-                                                  colors.onSecondaryContainer,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
-                                    ),
-                                    if (isCopied) ...[
-                                      const SizedBox(width: 6),
-                                      Icon(
-                                        Icons.check_circle_rounded,
-                                        size: 14,
-                                        color: colors.primary,
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        'Copié',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(color: colors.primary),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                Text(
-                                  tpl.subtitle,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  selected.title,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              FilledButton.icon(
-                                key: const ValueKey(
-                                  'reverse-mcp-prompt-copy-btn',
-                                ),
-                                onPressed: () => _copyTemplate(selected),
-                                icon: Icon(
-                                  _copiedId == selected.id
-                                      ? Icons.check_rounded
-                                      : Icons.copy_rounded,
-                                  size: 18,
-                                ),
-                                label: Text(
-                                  _copiedId == selected.id
-                                      ? 'Copié !'
-                                      : 'Copier ce prompt',
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (usesFullPrompt) ...[
-                            const SizedBox(height: 10),
-                            SegmentedButton<bool>(
-                              key: const ValueKey('reverse-mcp-prompt-view'),
-                              showSelectedIcon: false,
-                              segments: const [
-                                ButtonSegment(
-                                  value: false,
-                                  label: Text('Prompt à coller'),
-                                ),
-                                ButtonSegment(
-                                  value: true,
-                                  label: Text('Consignes complètes'),
-                                ),
-                              ],
-                              selected: {showFullPrompt},
-                              onSelectionChanged: (value) => setState(
-                                () => _showFullPrompt = value.first,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              showFullPrompt
-                                  ? 'Rien à coller ici : l’outil `$prepareTool` renvoie ces consignes à l’IA, en plusieurs parties, avec le référentiel à jour du projet cible.'
-                                  : 'Prompt court volontairement : l’IA reçoit les consignes complètes via l’outil `$prepareTool`.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 12),
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceContainerHighest.withValues(
-                                  alpha: 0.45,
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: colors.outlineVariant,
-                                ),
-                              ),
-                              child: SingleChildScrollView(
-                                key: ValueKey(
-                                  '${selected.id}-$showFullPrompt',
-                                ),
-                                child: SelectableText(
-                                  showFullPrompt
-                                      ? widget.fullAuditPrompt
-                                      : selected.promptText,
-                                  key: const ValueKey(
-                                    'reverse-mcp-prompt-preview',
-                                  ),
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontFamily: 'monospace',
-                                    height: 1.45,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+              child: ReverseMcpWorkspacePanel(
+                fullAuditPrompt: fullAuditPrompt,
+                mode: mode,
+                outputDirectory: outputDirectory,
+                includedPaths: includedPaths,
+                excludedPaths: excludedPaths,
+                instructions: instructions,
+                domainName: domainName,
+                domainCode: domainCode,
+                serviceName: serviceName,
+                serviceCode: serviceCode,
+                reverseSpecDirectory: reverseSpecDirectory,
+                lastSavedDirectoryPath: lastSavedDirectoryPath,
+                embedded: false,
               ),
             ),
             const Divider(height: 1),

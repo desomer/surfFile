@@ -699,5 +699,115 @@ void main() {
         reportV2.driftSignature,
       );
     });
+
+    test(
+      'ne plante pas lors de la promotion, de la fusion ou de l’analyse de dérive d’un objet dépassant 200 attributs',
+      () {
+        final client = BusinessObjectSpec(
+          id: 'obj_client',
+          name: 'Client',
+          technicalName: 'Client',
+          attributes: [
+            BusinessAttribute(
+              id: 'attr_client_id',
+              name: 'id',
+              type: BusinessAttributeType.uuid,
+              required: true,
+            ),
+          ],
+        );
+        // 195 attributs directs + 1 sous-objet (1 + 4 = 5) = 200 attributs
+        // + 1 relation convertie en attribut = 201 attributs au total côté Design.
+        final vente = BusinessObjectSpec(
+          id: 'obj_vente',
+          name: 'Vente',
+          technicalName: 'Vente',
+          attributes: [
+            for (var i = 0; i < 195; i++)
+              BusinessAttribute(id: 'a_$i', name: 'champ_$i'),
+            BusinessAttribute(
+              id: 'a_bloc',
+              name: 'bloc',
+              type: BusinessAttributeType.object,
+              children: [
+                for (var j = 0; j < 4; j++)
+                  BusinessAttribute(id: 's_$j', name: 'sous_$j'),
+              ],
+            ),
+          ],
+          relations: const [
+            BusinessRelation(
+              id: 'rel_client',
+              name: 'client',
+              targetObjectId: 'obj_client',
+              cardinality: BusinessRelationCardinality.oneToOne,
+            ),
+          ],
+        );
+        final project = SpecForgeProject.fromIdea(
+          id: 'proj_vente_201',
+          name: 'Ventes',
+          idea: 'Gestion des ventes',
+        ).copyWith(businessObjects: [vente, client]);
+
+        final domain = FunctionalDomain(
+          id: 'dom_ventes',
+          domainCode: 'vnt',
+          name: 'Ventes',
+        );
+        final catalog = DomainCatalog(domains: [domain]);
+        final promoted = SpecDesignPromoter.promote(
+          project: project,
+          catalog: catalog,
+          choices: const [
+            ObjectPromotionChoice(
+              objectId: 'obj_vente',
+              domainId: 'dom_ventes',
+              contractType: 'model',
+            ),
+            ObjectPromotionChoice(
+              objectId: 'obj_client',
+              domainId: 'dom_ventes',
+              contractType: 'model',
+            ),
+          ],
+        );
+
+        final updatedDomain = promoted.updatedCatalog.domains.single;
+        final venteEntry = SpecDesignPromoter.findExistingEntry(
+          updatedDomain.contracts!,
+          vente.technicalName,
+        )!;
+        final designVente = updatedDomain.contracts!.objectFor(venteEntry);
+        expect(designVente.totalAttributeCount, 201);
+        expect(designVente.exceedsMaxAttributes, isTrue);
+
+        // L'analyse de dérive et la fusion 3-voies ne doivent ni planter ni tronquer.
+        final venteV2 = vente.copyWith(
+          attributes: [
+            ...vente.attributes,
+            BusinessAttribute(id: 'a_extra', name: 'champ_extra'),
+          ],
+        );
+        final projectV2 = project.copyWith(businessObjects: [venteV2, client]);
+        final drift = SpecDesignDriftAnalyzer.analyzeDomain(
+          project: projectV2,
+          domain: updatedDomain,
+          catalog: promoted.updatedCatalog,
+        );
+        final venteDrift = drift.driftForSpecObject('obj_vente')!;
+        expect(venteDrift.status, ContractSpecDriftStatus.specModified);
+        expect(
+          venteDrift.previewMergeResult!.mergedObject.totalAttributeCount,
+          202,
+        );
+        expect(
+          venteDrift.previewMergeResult!.warnings.any(
+            (w) => w.contains('202 attributs'),
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }

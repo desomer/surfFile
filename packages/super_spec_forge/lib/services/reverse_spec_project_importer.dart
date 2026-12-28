@@ -26,7 +26,9 @@ import '../models/spec_initiative.dart';
 import '../models/spec_lexicon.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/spec_vision.dart';
+import 'reverse_spec_attribute_catalog.dart';
 import 'reverse_spec_feature_merger.dart';
+import 'reverse_spec_object_folding.dart';
 import 'spec_coherence_analyzer.dart';
 
 /// Statistiques consolidées des artefacts importés dans un projet.
@@ -51,6 +53,12 @@ class ReverseSpecImportStats {
     this.mergedInitiativesCount = 0,
     this.mergedFeaturesCount = 0,
     this.divergentRuleCodes = const <String>[],
+    this.externalObjectLinksCount = 0,
+    this.attachedObjectNames = const <String>[],
+    this.foldedObjects = const <String, String>{},
+    this.keptFoldableObjects = const <String, String>{},
+    this.ruleDivergences = const <ReverseSpecRuleDivergence>[],
+    this.absentFromAudit = const <String, List<String>>{},
   });
 
   /// Nombre d'initiatives importées.
@@ -103,6 +111,29 @@ class ReverseSpecImportStats {
 
   /// Règles existantes conservées alors que l'audit les décrit différemment.
   final List<String> divergentRuleCodes;
+
+  /// Liens vers un objet d'une autre feature, conservés sous forme
+  /// d'identifiants (`invoiceId`).
+  final int externalObjectLinksCount;
+
+  /// Objets cités par aucune règle, aucun flux ni aucune relation, rattachés
+  /// par défaut à une feature de leur contexte.
+  final List<String> attachedObjectNames;
+
+  /// Objets sans raison d'être nommés, intégrés à leur parent : nom de l'objet
+  /// → attribut qui porte désormais ses champs (`Vente.customerReference`).
+  final Map<String, String> foldedObjects;
+
+  /// Objets déjà présents dans le projet qui auraient pu être intégrés à leur
+  /// parent, mais laissés tels quels : nom de l'objet → raison.
+  final Map<String, String> keptFoldableObjects;
+
+  /// Règles décrites autrement par l'audit, à arbitrer.
+  final List<ReverseSpecRuleDivergence> ruleDivergences;
+
+  /// Éléments issus d'un import précédent que cet audit ne retrouve plus, par
+  /// nature (`features`, `objects`, `rules`). Rien n'est supprimé.
+  final Map<String, List<String>> absentFromAudit;
 }
 
 /// Résultat complet d'un import Reverse Spec prêt à être persisté.
@@ -529,6 +560,24 @@ abstract final class ReverseSpecProjectImporter {
     // les fichiers bounded-contexts/*.json (et index.json s'il en déclare).
     final explicitMacroFeatureIdsByRuleId =
         _collectExplicitMacroFeatureIds(bundle);
+    final attributeCatalog = ReverseSpecAttributeCatalog(bundle);
+    final folded = options.importBusinessObjects
+        ? ReverseSpecObjectFolding.analyze(
+            bundle,
+            contextIds: plan.selectedBoundedContextIds.toSet(),
+            catalog: attributeCatalog,
+          )
+        : const <String, ReverseSpecFoldedObject>{};
+    final foldedObjects = <String, String>{};
+    final keptFoldableObjects = <String, String>{};
+    final ruleDivergences = <ReverseSpecRuleDivergence>[];
+    final isolatedObjects = _assignIsolatedObjects(
+      bundle,
+      plan,
+      attributeCatalog,
+      folded.keys.toSet(),
+    );
+    var externalObjectLinksCount = 0;
 
     final mergedFeaturesById = <String, SpecFeatureSpec>{
       if (isMerge)
@@ -565,8 +614,20 @@ abstract final class ReverseSpecProjectImporter {
           allocateRuleCode: allocateGlobalRuleCode,
           globalRuleCodeByReverseId: globalRuleCodeByReverseId,
           explicitMacroFeatureIdsByRuleId: explicitMacroFeatureIdsByRuleId,
+          isolatedObjectIds:
+              isolatedObjects.idsByPlan[featPlan] ?? const <String>{},
+          attributeCatalog: attributeCatalog,
+          folded: folded,
         );
         featuresCount++;
+        for (final object in built.foldedObjects) {
+          final fold = folded.values.firstWhere(
+            (f) => _safeId('obj', f.object.id) == object.id,
+          );
+          foldedObjects[object.name] =
+              '${fold.parent.name}.${fold.attributePath}';
+        }
+        externalObjectLinksCount += built.externalObjectLinksCount;
         totalPersonas += built.personasCount;
         totalRequirements += built.requirementsCount;
         totalUseCases += built.useCasesCount;
@@ -584,7 +645,11 @@ abstract final class ReverseSpecProjectImporter {
           final outcome = ReverseSpecFeatureMerger.merge(
             existing: matched,
             imported: built.feature,
+            foldedObjects: built.foldedObjects,
+            acceptedRuleKeys: options.acceptedAuditRuleKeys,
           );
+          keptFoldableObjects.addAll(outcome.keptFoldableObjects);
+          ruleDivergences.addAll(outcome.ruleDivergences);
           mergedFeaturesById[matched.id] = outcome.feature;
           divergentRuleCodes.addAll(outcome.divergentRuleCodes);
           mergedFeaturesCount++;
@@ -725,6 +790,26 @@ abstract final class ReverseSpecProjectImporter {
         mergedInitiativesCount: mergedInitiativesCount,
         mergedFeaturesCount: mergedFeaturesCount,
         divergentRuleCodes: divergentRuleCodes.toList(growable: false),
+        externalObjectLinksCount: externalObjectLinksCount,
+        foldedObjects: {
+          for (final entry in foldedObjects.entries)
+            if (!keptFoldableObjects.containsKey(entry.key))
+              entry.key: entry.value,
+        },
+        keptFoldableObjects: keptFoldableObjects,
+        ruleDivergences: ruleDivergences,
+        absentFromAudit: isMerge
+            ? _absentFromAudit(
+                existingProject,
+                bundle,
+                plan,
+                options,
+                matchedFeatureIds: existingFeatureIdByPlan.values.toSet(),
+              )
+            : const <String, List<String>>{},
+        attachedObjectNames: options.importBusinessObjects
+            ? isolatedObjects.names
+            : const <String>[],
         lexiconTermsCount: importedLexicon.terms.length,
         personasCount: totalPersonas,
         requirementsCount: totalRequirements,
@@ -745,6 +830,83 @@ abstract final class ReverseSpecProjectImporter {
             : totalPendingModeration,
       ),
     );
+  }
+
+  /// Éléments importés auparavant et absents de [bundle].
+  ///
+  /// Un audit partiel ne prouve aucune disparition. Une saisie manuelle n'est
+  /// jamais signalée : seuls comptent les éléments suivis en modération ou
+  /// portant un identifiant d'audit.
+  static Map<String, List<String>> _absentFromAudit(
+    SpecForgeProject existing,
+    ReverseSpecBundle bundle,
+    ReverseSpecImportPlan plan,
+    ReverseSpecImportOptions options, {
+    required Set<String> matchedFeatureIds,
+  }) {
+    if (bundle.audit.status != 'complete') return const <String, List<String>>{};
+    String key(String raw) => raw.trim().toLowerCase();
+    final contexts = bundle.contextFilesByBcId.values;
+    final objects = {
+      for (final ctx in contexts)
+        for (final o in ctx.businessObjects) ...{
+          _safeId('obj', o.id),
+          key(o.name),
+          ...o.technicalNames.map(key),
+        },
+    };
+    final rules = {
+      for (final r in [
+        ...bundle.macroBusinessRules,
+        for (final ctx in contexts) ...ctx.businessRules,
+      ]) ...{_safeId('rg', r.id), key(r.code), key(r.title)},
+    };
+    final contextNames = {
+      for (final bc in bundle.boundedContexts)
+        if (plan.selectedBoundedContextIds.contains(bc.id)) bc.name,
+    };
+    final absentFeatures = <String>[];
+    final absentObjects = <String>{};
+    final absentRules = <String>{};
+    for (final feature in existing.allFeatures) {
+      final registry = feature.reverseSpecModeration;
+      if (!matchedFeatureIds.contains(feature.id)) {
+        // Une feature d'un autre contexte ou dépôt n'est pas concernée.
+        if (registry.entries.values.any(
+          (e) => contextNames.contains(e.sourceContext),
+        )) {
+          absentFeatures.add(feature.name);
+        }
+        continue;
+      }
+      bool imported(ReverseSpecArtifactKind kind, String id, String prefix) =>
+          id.startsWith(prefix) || registry.entryFor(kind, id) != null;
+      if (options.importBusinessObjects) {
+        for (final o in feature.businessObjects) {
+          if (imported(ReverseSpecArtifactKind.businessObject, o.id, 'obj-') &&
+              !objects.contains(o.id) &&
+              !objects.contains(key(o.technicalName)) &&
+              !objects.contains(key(o.name))) {
+            absentObjects.add('${o.name} (${o.technicalName})');
+          }
+        }
+      }
+      if (options.importBusinessRules) {
+        for (final r in feature.businessRules) {
+          if (imported(ReverseSpecArtifactKind.businessRule, r.id, 'rg-') &&
+              !rules.contains(r.id) &&
+              !rules.contains(key(r.code)) &&
+              !rules.contains(key(r.title))) {
+            absentRules.add('${r.code} : ${r.title}');
+          }
+        }
+      }
+    }
+    return <String, List<String>>{
+      if (absentFeatures.isNotEmpty) 'features': absentFeatures,
+      if (absentObjects.isNotEmpty) 'objects': absentObjects.toList(),
+      if (absentRules.isNotEmpty) 'rules': absentRules.toList(),
+    };
   }
 
   /// Associe chaque feature de [plan] à la feature de [existingProject] issue
@@ -996,6 +1158,8 @@ abstract final class ReverseSpecProjectImporter {
     int openQuestionsCount,
     int qaFixturesCount,
     int gherkinScenariosCount,
+    int externalObjectLinksCount,
+    List<BusinessObjectSpec> foldedObjects,
   })
   _buildFeatureSpec({
     required ReverseSpecBundle bundle,
@@ -1006,7 +1170,13 @@ abstract final class ReverseSpecProjectImporter {
     required String Function(ReverseSpecBusinessRule rule) allocateRuleCode,
     required Map<String, String> globalRuleCodeByReverseId,
     required Map<String, Set<String>> explicitMacroFeatureIdsByRuleId,
+    Set<String> isolatedObjectIds = const <String>{},
+    required ReverseSpecAttributeCatalog attributeCatalog,
+    Map<String, ReverseSpecFoldedObject> folded =
+        const <String, ReverseSpecFoldedObject>{},
   }) {
+    var externalObjectLinksCount = 0;
+    final foldedObjects = <BusinessObjectSpec>[];
     final bcIds = featPlan.boundedContextIds.isNotEmpty
         ? featPlan.boundedContextIds
         : plan.selectedBoundedContextIds.toList(growable: false);
@@ -1222,6 +1392,7 @@ abstract final class ReverseSpecProjectImporter {
       final attrsByObjId = <String, Set<String>>{};
       final sourceObjects = <({String bcName, ReverseSpecBusinessObject obj})>[];
       final seenObjIds = <String>{};
+      final foldedHere = <String, ReverseSpecBusinessObject>{};
 
       for (final ctx in ctxFiles) {
         final bcName =
@@ -1238,14 +1409,15 @@ abstract final class ReverseSpecProjectImporter {
           scopedBddReqs:
               scopedBddReqsByBcId[ctx.boundedContextId] ??
               const <ReverseSpecBddRequirement>[],
+          extraObjectIds: isolatedObjectIds,
+          linkedObjectIds: attributeCatalog.linkedObjectIds,
         );
         for (final obj in scopedObjs) {
-          scopedSourceObjIds.add(obj.id);
-          if (obj.attributes.isNotEmpty) {
-            attrsByObjId
-                .putIfAbsent(obj.id, () => <String>{})
-                .addAll(obj.attributes);
+          if (folded.containsKey(obj.id)) {
+            foldedHere[obj.id] = obj;
+            continue;
           }
+          scopedSourceObjIds.add(obj.id);
           if (seenObjIds.add(obj.id)) {
             final specId = _safeId('obj', obj.id);
             reverseObjIdToSpecId[obj.id] = specId;
@@ -1254,9 +1426,21 @@ abstract final class ReverseSpecProjectImporter {
         }
         for (final rule in ctx.businessRules) {
           for (final rawAttr in rule.targetAttributes) {
+            // `Order.status` ne concerne que l'objet nommé `Order`, même si la
+            // règle vise aussi d'autres objets. Un chemin plus long décrit un
+            // sous-objet, jamais un attribut du parent.
             final parts = rawAttr.split('.');
-            if (parts.length == 2) {
-              for (final objId in rule.targetObjectIds) {
+            if (parts.length != 2) continue;
+            final owner = parts.first.trim().toLowerCase();
+            for (final objId in rule.targetObjectIds) {
+              final target = _findObject(bundle, objId)?.obj;
+              final named =
+                  target != null &&
+                  [
+                    target.name,
+                    ...target.technicalNames,
+                  ].any((name) => name.trim().toLowerCase() == owner);
+              if (named || rule.targetObjectIds.length == 1) {
                 attrsByObjId
                     .putIfAbsent(objId, () => <String>{})
                     .add(parts.last.trim());
@@ -1266,6 +1450,12 @@ abstract final class ReverseSpecProjectImporter {
         }
         for (final evt in ctx.domainEvents) {
           for (final objId in evt.businessObjectIds) {
+            // Les données d'un événement ne décrivent un objet qu'à défaut
+            // d'attributs observés sur celui-ci.
+            if (_findObject(bundle, objId)?.obj.attributes.isNotEmpty ??
+                false) {
+              continue;
+            }
             attrsByObjId
                 .putIfAbsent(objId, () => <String>{})
                 .addAll(evt.data);
@@ -1276,58 +1466,155 @@ abstract final class ReverseSpecProjectImporter {
       for (final entry in sourceObjects) {
         final obj = entry.obj;
         final specId = reverseObjIdToSpecId[obj.id]!;
-        final rawAttrs = attrsByObjId[obj.id] ?? const <String>{};
+        // Un attribut qui désigne un sous-objet importé devient une référence
+        // vers lui : la relation équivalente serait redondante.
+        final linkedRelations = Set<ReverseSpecObjectRelation>.identity();
         final builtAttrs = <BusinessAttribute>[];
         final seenAttrNames = <String>{};
+        final known = attributeCatalog.attributesOf(obj);
+        final knownNames = {for (final a in known) a.name.toLowerCase()};
+        final details = <BusinessAttribute>[
+          ...known,
+          for (final name in attrsByObjId[obj.id] ?? const <String>{})
+            if (!name.contains('.') && !knownNames.contains(name.toLowerCase()))
+              BusinessAttribute(
+                id: 'attr',
+                name: name,
+                type: ReverseSpecAttributeCatalog.guessAttributeType(name),
+              ),
+        ];
         var attrIdx = 1;
-        for (final rawAttr in rawAttrs) {
-          if (builtAttrs.length >= BusinessObjectSpec.maxAttributesPerObject) {
-            break;
-          }
-          final attrName = _toDslIdentifier(rawAttr, fallback: 'champ_$attrIdx');
-          if (!seenAttrNames.add(attrName)) continue;
-          builtAttrs.add(
-            BusinessAttribute(
-              id: '${specId}_attr_$attrIdx',
-              name: attrName,
-              type: _guessAttributeType(attrName),
-              description: 'Attribut extrait de l’audit ($rawAttr).',
-            ),
+        var budget = BusinessObjectSpec.maxAttributesPerObject;
+        for (final detail in details) {
+          if (budget <= 0) break;
+          final attrName = _toDslIdentifier(
+            detail.name,
+            fallback: 'champ_$attrIdx',
           );
+          if (seenAttrNames.any(
+            (name) => name.toLowerCase() == attrName.toLowerCase(),
+          )) {
+            continue;
+          }
+          seenAttrNames.add(attrName);
+          final link = obj.relations
+              .where(
+                (rel) =>
+                    !linkedRelations.contains(rel) &&
+                    reverseObjIdToSpecId.containsKey(rel.targetObjectId) &&
+                    (detail.type == BusinessAttributeType.reference
+                        ? rel.targetObjectId == detail.referenceObjectId &&
+                              (rel.attribute.isEmpty ||
+                                  rel.attribute == detail.name)
+                        : _attributeCarriesRelation(
+                            bundle,
+                            obj,
+                            detail.name,
+                            rel,
+                          )),
+              )
+              .firstOrNull;
+          if (link != null) linkedRelations.add(link);
+          var resolved = detail;
+          if (link != null && detail.type != BusinessAttributeType.reference) {
+            resolved = detail.copyWith(
+              type: BusinessAttributeType.reference,
+              referenceObjectId: link.targetObjectId,
+              isArray: link.hasCardinality ? link.isMany : detail.isArray,
+              children: const <BusinessAttribute>[],
+            );
+          }
+          if (link != null && link.required && !resolved.required) {
+            resolved = resolved.copyWith(required: true);
+          }
+          if (link != null && resolved.description.isEmpty) {
+            resolved = resolved.copyWith(description: link.description);
+          }
+          var built = _projectAttribute(
+            bundle,
+            attributeCatalog,
+            resolved.copyWith(name: attrName),
+            id: '${specId}_attr_$attrIdx',
+            specIdByObjectId: reverseObjIdToSpecId,
+            owners: {obj.id},
+          );
+          if (built.totalAttributeCount > budget) {
+            built = built.copyWith(
+              type: BusinessAttributeType.json,
+              children: const <BusinessAttribute>[],
+            );
+          }
+          budget -= built.totalAttributeCount;
+          if (resolved.type == BusinessAttributeType.reference &&
+              built.type != BusinessAttributeType.reference) {
+            if (!folded.containsKey(resolved.referenceObjectId)) {
+              externalObjectLinksCount++;
+            }
+            // Le lien est porté par cet attribut : pas d'identifiant en double.
+            linkedRelations.addAll(
+              obj.relations.where(
+                (rel) =>
+                    rel.targetObjectId == resolved.referenceObjectId &&
+                    (rel.attribute.isEmpty || rel.attribute == detail.name),
+              ),
+            );
+          }
+          builtAttrs.add(built);
           attrIdx++;
         }
 
-        final lifecycleStates = <LifecycleState>[];
-        final seenStateNames = <String>{};
-        for (var i = 0; i < obj.lifecycleStates.length; i++) {
-          final label = obj.lifecycleStates[i];
-          final code = _toDslIdentifier(label, fallback: 'etat_${i + 1}')
-              .toLowerCase();
-          if (!seenStateNames.add(code)) continue;
-          lifecycleStates.add(
-            LifecycleState(
-              name: code,
-              label: label,
-              isInitial: i == 0,
-              isTerminal: i == obj.lifecycleStates.length - 1 &&
-                  obj.lifecycleStates.length > 1,
-            ),
-          );
-        }
+        final (:lifecycleStates, :lifecycleTransitions) = _buildLifecycle(
+          obj,
+          attributeCatalog.backendObjectOf(obj),
+        );
 
         final relations = <BusinessRelation>[];
         final seenRelNames = <String>{};
         var relIdx = 1;
         for (final rel in obj.relations) {
+          if (linkedRelations.contains(rel)) continue;
           final targetSpecId = reverseObjIdToSpecId[rel.targetObjectId];
-          if (targetSpecId == null || targetSpecId == specId) continue;
+          if (targetSpecId == null) {
+            // Objet d'une autre feature : une relation y serait orpheline, le
+            // lien est donc conservé comme identifiant.
+            final external = _findObject(bundle, rel.targetObjectId);
+            if (external == null) continue;
+            final many = rel.isMany;
+            final attrName = _externalLinkName(external.obj, many: many);
+            externalObjectLinksCount++;
+            if (budget <= 0 || !seenAttrNames.add(attrName)) continue;
+            budget--;
+            builtAttrs.add(
+              BusinessAttribute(
+                id: '${specId}_attr_${attrIdx++}',
+                name: attrName,
+                type: BusinessAttributeType.string,
+                isArray: many,
+                required: rel.required,
+                description: [
+                  'Référence vers l’objet « ${external.obj.name} » (${external.contextName}).',
+                  if (rel.description.isNotEmpty) rel.description,
+                ].join(' '),
+              ),
+            );
+            continue;
+          }
+          if (targetSpecId == specId) continue;
           final targetObj = sourceObjects
               .where((e) => e.obj.id == rel.targetObjectId)
               .firstOrNull;
           var relName = _toDslIdentifier(
-            targetObj?.obj.name ?? 'lien_$relIdx',
+            rel.name.isNotEmpty
+                ? rel.name
+                : (targetObj?.obj.name ?? 'lien_$relIdx'),
             fallback: 'lien_$relIdx',
           );
+          // Un attribut et une relation ne peuvent pas porter le même nom.
+          if (seenAttrNames.any(
+            (name) => name.toLowerCase() == relName.toLowerCase(),
+          )) {
+            relName = '${relName}_lien';
+          }
           if (!seenRelNames.add(relName)) {
             relName = '${relName}_$relIdx';
             seenRelNames.add(relName);
@@ -1337,8 +1624,9 @@ abstract final class ReverseSpecProjectImporter {
               id: '${specId}_rel_$relIdx',
               name: relName,
               targetObjectId: targetSpecId,
-              cardinality: _mapRelationCardinality(rel.type),
+              cardinality: rel.resolvedCardinality,
               description: rel.description,
+              required: rel.required,
             ),
           );
           relIdx++;
@@ -1378,10 +1666,12 @@ abstract final class ReverseSpecProjectImporter {
             name: obj.name,
             technicalName: techName,
             aggregateRoot: obj.isAggregateRoot,
+            valueObject: obj.isValueObject,
             description: descParts.join('\n'),
             attributes: builtAttrs,
             relations: relations,
             lifecycleStates: lifecycleStates,
+            lifecycleTransitions: lifecycleTransitions,
           ),
         );
         trackModeration(
@@ -1390,6 +1680,47 @@ abstract final class ReverseSpecProjectImporter {
           assessment: obj.assessment,
           sourceContext: entry.bcName,
           evidenceIds: obj.evidenceIds,
+        );
+      }
+
+      // Forme qu'auraient les objets repliés s'ils restaient nommés : elle
+      // permet à la fusion de reconnaître ceux que l'utilisateur a modifiés.
+      final namedIds = <String, String>{
+        ...reverseObjIdToSpecId,
+        for (final id in foldedHere.keys) id: _safeId('obj', id),
+      };
+      for (final obj in foldedHere.values) {
+        final specId = namedIds[obj.id]!;
+        final names = <String>{};
+        foldedObjects.add(
+          BusinessObjectSpec(
+            id: specId,
+            name: obj.name,
+            aggregateRoot: false,
+            valueObject: true,
+            attributes: [
+              for (final attribute in attributeCatalog.attributesOf(obj))
+                if (names.add(
+                  _toDslIdentifier(
+                    attribute.name,
+                    fallback: 'champ_${names.length + 1}',
+                  ).toLowerCase(),
+                ))
+                  _projectAttribute(
+                    bundle,
+                    attributeCatalog,
+                    attribute.copyWith(
+                      name: _toDslIdentifier(
+                        attribute.name,
+                        fallback: 'champ_${names.length}',
+                      ),
+                    ),
+                    id: '${specId}_attr_${names.length}',
+                    specIdByObjectId: namedIds,
+                    owners: {obj.id},
+                  ),
+            ],
+          ),
         );
       }
     }
@@ -2004,6 +2335,8 @@ abstract final class ReverseSpecProjectImporter {
       openQuestionsCount: openQuestionsCount,
       qaFixturesCount: qaFixtures.length,
       gherkinScenariosCount: qaSpec.totalScenarioCount,
+      externalObjectLinksCount: externalObjectLinksCount,
+      foldedObjects: foldedObjects,
     );
   }
 
@@ -2943,19 +3276,6 @@ abstract final class ReverseSpecProjectImporter {
     return buf.toString().trimRight();
   }
 
-  static BusinessRelationCardinality _mapRelationCardinality(String raw) {
-    final norm = raw.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
-    if (norm.contains('belongsto') ||
-        norm.contains('onetoone') ||
-        norm == '1:1') {
-      return BusinessRelationCardinality.oneToOne;
-    }
-    if (norm.contains('manytomany') || norm == 'n:m') {
-      return BusinessRelationCardinality.manyToMany;
-    }
-    return BusinessRelationCardinality.oneToMany;
-  }
-
   static SpecLexicon _buildLexicon(
     ReverseSpecBundle bundle,
     Set<String> selectedBcIds, {
@@ -3203,6 +3523,8 @@ abstract final class ReverseSpecProjectImporter {
     required List<ReverseSpecBusinessRule> scopedRules,
     required List<ReverseSpecEventStormFlow> scopedFlows,
     required List<ReverseSpecBddRequirement> scopedBddReqs,
+    Set<String> extraObjectIds = const <String>{},
+    Set<String> Function(ReverseSpecBusinessObject object)? linkedObjectIds,
   }) {
     if (sourceFeatIds.isEmpty || ctx.businessObjects.length <= 1) {
       return ctx.businessObjects;
@@ -3237,23 +3559,186 @@ abstract final class ReverseSpecProjectImporter {
       }
     }
     if (referencedIds.isEmpty) return ctx.businessObjects;
+    referencedIds.addAll(extraObjectIds);
 
-    // Inclure les cibles de relations directes pour préserver la cohérence
-    // référentielle des BusinessRelation internes à la feature.
+    // Suivre les relations sur toute leur profondeur pour garder les
+    // sous-objets imbriqués, sans traverser un autre agrégat racine : la
+    // feature embarquerait sinon tout le contexte.
+    final objectsById = {for (final o in ctx.businessObjects) o.id: o};
     final expandedIds = Set<String>.from(referencedIds);
-    for (final obj in ctx.businessObjects) {
-      if (referencedIds.contains(obj.id)) {
-        for (final rel in obj.relations) {
-          if (rel.targetObjectId.isNotEmpty) {
-            expandedIds.add(rel.targetObjectId);
-          }
-        }
+    final toExpand = referencedIds.toList();
+    while (toExpand.isNotEmpty) {
+      final obj = objectsById[toExpand.removeLast()];
+      if (obj == null) continue;
+      final links =
+          linkedObjectIds?.call(obj) ??
+          obj.relations.map((rel) => rel.targetObjectId).toSet();
+      for (final targetId in links) {
+        final target = objectsById[targetId];
+        if (target == null || !expandedIds.add(target.id)) continue;
+        if (!target.isAggregateRoot) toExpand.add(target.id);
       }
     }
     final filtered = ctx.businessObjects
         .where((o) => expandedIds.contains(o.id))
         .toList(growable: false);
     return filtered.isNotEmpty ? filtered : ctx.businessObjects;
+  }
+
+  /// Rattache à une feature les objets que son périmètre n'atteint pas, pour
+  /// qu'aucun objet de l'audit ne soit perdu.
+  ///
+  /// Un objet isolé rejoint la feature qui contient un objet auquel il est
+  /// relié, à défaut la première feature de son Bounded Context.
+  static ({
+    Map<ReverseSpecFeaturePlan, Set<String>> idsByPlan,
+    List<String> names,
+  })
+  _assignIsolatedObjects(
+    ReverseSpecBundle bundle,
+    ReverseSpecImportPlan plan,
+    ReverseSpecAttributeCatalog attributeCatalog,
+    Set<String> foldedIds,
+  ) {
+    final idsByPlan = Map<ReverseSpecFeaturePlan, Set<String>>.identity();
+    final names = <String>[];
+    for (final bcId in plan.selectedBoundedContextIds) {
+      final ctx = bundle.contextFilesByBcId[bcId];
+      if (ctx == null) continue;
+      final scopes = [
+        for (final initPlan in plan.initiatives)
+          for (final featPlan in initPlan.features)
+            if (featPlan.boundedContextIds.isEmpty ||
+                featPlan.boundedContextIds.contains(bcId))
+              (
+                plan: featPlan,
+                ids: _objectIdsInScope(
+                  bundle,
+                  ctx,
+                  featPlan.sourceFeatureIds.toSet(),
+                  attributeCatalog,
+                ),
+              ),
+      ];
+      if (scopes.isEmpty) continue;
+      final covered = {for (final scope in scopes) ...scope.ids};
+      for (final obj in ctx.businessObjects) {
+        if (covered.contains(obj.id) || foldedIds.contains(obj.id)) continue;
+        final linkedIds = attributeCatalog.linkedObjectIds(obj);
+        final host =
+            scopes
+                .where((scope) => scope.ids.any(linkedIds.contains))
+                .firstOrNull ??
+            scopes.first;
+        idsByPlan.putIfAbsent(host.plan, () => <String>{}).add(obj.id);
+        names.add(obj.name);
+      }
+    }
+    return (idsByPlan: idsByPlan, names: names);
+  }
+
+  static Set<String> _objectIdsInScope(
+    ReverseSpecBundle bundle,
+    ReverseSpecContextFile ctx,
+    Set<String> sourceFeatIds,
+    ReverseSpecAttributeCatalog attributeCatalog,
+  ) {
+    final bdd = bundle.bddFilesByBcId[ctx.boundedContextId];
+    return {
+      for (final obj in _scopedBusinessObjectsForFeature(
+        ctx: ctx,
+        sourceFeatIds: sourceFeatIds,
+        scopedRules: _filterByFeatureScope(
+          ctx.businessRules,
+          (r) => r.featureIds,
+          sourceFeatIds,
+        ),
+        scopedFlows: _filterByFeatureScope(
+          ctx.eventStormFlows,
+          (f) => f.featureIds,
+          sourceFeatIds,
+        ),
+        scopedBddReqs: [
+          if (bdd != null)
+            for (final cap in bdd.capabilities)
+              ..._scopedBddRequirementsForCapability(bdd, cap, sourceFeatIds),
+        ],
+        linkedObjectIds: attributeCatalog.linkedObjectIds,
+      ))
+        obj.id,
+    };
+  }
+
+  static ({ReverseSpecBusinessObject obj, String contextName})? _findObject(
+    ReverseSpecBundle bundle,
+    String objectId,
+  ) {
+    for (final ctx in bundle.contextFilesByBcId.values) {
+      for (final obj in ctx.businessObjects) {
+        if (obj.id != objectId) continue;
+        return (
+          obj: obj,
+          contextName:
+              bundle.boundedContextById(ctx.boundedContextId)?.name ??
+              ctx.slug,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// Vrai si [rawAttr] de [source] porte la relation [rel], dont l'audit n'a pas
+  /// précisé l'attribut : nom identique à celui du sous-objet (`billing` → `Billing`
+  /// ou `OrderBilling`).
+  static bool _attributeCarriesRelation(
+    ReverseSpecBundle bundle,
+    ReverseSpecBusinessObject source,
+    String rawAttr,
+    ReverseSpecObjectRelation rel,
+  ) {
+    // Un lien déclaré est déjà résolu par le catalogue d'attributs.
+    if (rel.attribute.isNotEmpty) return false;
+    final target = _findObject(bundle, rel.targetObjectId)?.obj;
+    if (target == null) return false;
+    String norm(String raw) => _stripAccents(
+      raw,
+    ).toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    final attr = norm(rawAttr);
+    if (attr.isEmpty) return false;
+    final forms = {
+      attr,
+      if (rel.isMany && attr.endsWith('ies'))
+        '${attr.substring(0, attr.length - 3)}y',
+      if (rel.isMany && attr.endsWith('s'))
+        attr.substring(0, attr.length - 1),
+    };
+    // `billing` désigne aussi bien `Billing` que `BillingData`.
+    String bare(String name) {
+      final key = norm(name);
+      return key.length > 4 && key.endsWith('data')
+          ? key.substring(0, key.length - 4)
+          : key;
+    }
+
+    final owners = {'', for (final name in source.technicalNames) bare(name)};
+    final targetNames = {
+      for (final name in [target.name, ...target.technicalNames]) bare(name),
+    };
+    return forms.any(
+      (form) => owners.any((owner) => targetNames.contains('$owner$form')),
+    );
+  }
+
+  /// Nom de l'attribut identifiant un objet externe (ex. `invoiceId`).
+  static String _externalLinkName(
+    ReverseSpecBusinessObject target, {
+    required bool many,
+  }) {
+    final base = _toPascalIdentifier(
+      target.technicalNames.firstOrNull ?? target.name,
+    );
+    final safe = base.isEmpty ? 'External' : base;
+    return '${safe[0].toLowerCase()}${safe.substring(1)}${many ? 'Ids' : 'Id'}';
   }
 
   static bool _matchesQuestionScope(
@@ -3376,33 +3861,221 @@ abstract final class ReverseSpecProjectImporter {
     return cleaned.isEmpty ? '$prefix-01' : '$prefix-$cleaned';
   }
 
-  static BusinessAttributeType _guessAttributeType(String name) {
-    final lower = name.toLowerCase();
-    if (lower.endsWith('at') || lower.contains('timestamp')) {
-      return BusinessAttributeType.datetime;
+  /// Un tableau imbriqué est limité à
+  /// [BusinessObjectSpec.maxEmbeddedArrayRows] lignes : une taille supérieure
+  /// rendrait le projet invalide, elle est donc conservée en toutes lettres.
+  static BusinessAttribute _boundedArray(BusinessAttribute source) {
+    const limit = BusinessObjectSpec.maxEmbeddedArrayRows;
+    final maxItems = source.schemaConstraints.maxItems;
+    final rows = source.estimatedMaxRows ?? maxItems;
+    if (!source.isArray || rows == null || rows <= limit) return source;
+    final note = 'Jusqu’à $rows éléments';
+    return source.copyWith(
+      clearEstimatedMaxRows: true,
+      schemaConstraints: maxItems != null && maxItems > limit
+          ? source.schemaConstraints.copyWith(clearMaxItems: true)
+          : source.schemaConstraints,
+      constraints: source.constraints.contains(note)
+          ? source.constraints
+          : [
+              if (source.constraints.isNotEmpty) source.constraints,
+              note,
+            ].join(' · '),
+    );
+  }
+
+  /// Code technique d'un état à partir du nom ou du libellé de l'audit.
+  static String lifecycleStateCode(String raw, {String fallback = 'etat'}) =>
+      _toDslIdentifier(raw, fallback: fallback).toLowerCase();
+
+  /// Convertit le cycle de vie audité. Sans détail, seul le premier état est
+  /// présumé initial et aucun n'est déclaré final. Une transition vers un état
+  /// inconnu est écartée (la validation la signale).
+  ///
+  /// [backend] complète ce que l'audit Spec ne précise pas.
+  static ({
+    List<LifecycleState> lifecycleStates,
+    List<LifecycleTransition> lifecycleTransitions,
+  })
+  _buildLifecycle(
+    ReverseSpecBusinessObject obj, [
+    BusinessObjectSpec? backend,
+  ]) {
+    final states = <LifecycleState>[];
+    final codeByName = <String, String>{};
+    for (var i = 0; i < obj.lifecycleStates.length; i++) {
+      final name = obj.lifecycleStates[i];
+      final detail = obj.stateDetails[name];
+      final code = lifecycleStateCode(name, fallback: 'etat_${i + 1}');
+      codeByName.putIfAbsent(name.toLowerCase(), () => code);
+      codeByName.putIfAbsent(code, () => code);
+      if (detail != null && detail.label.isNotEmpty) {
+        codeByName.putIfAbsent(detail.label.toLowerCase(), () => code);
+      }
+      if (states.any((s) => s.name == code)) continue;
+      states.add(
+        LifecycleState(
+          name: code,
+          label: detail == null || detail.label.isEmpty ? name : detail.label,
+          isInitial: obj.stateDetails.isEmpty
+              ? i == 0
+              : detail?.isInitial ?? false,
+          isTerminal: detail?.isTerminal ?? false,
+          description: detail?.description ?? '',
+        ),
+      );
     }
-    if (lower.contains('date')) return BusinessAttributeType.date;
-    if (lower.contains('email') || lower.contains('mail')) {
-      return BusinessAttributeType.email;
+    final transitions = <LifecycleTransition>[];
+    final ids = <String>{};
+    for (final source in obj.lifecycleTransitions) {
+      final from = codeByName[source.fromState.toLowerCase()];
+      final to = codeByName[source.toState.toLowerCase()];
+      if (from == null || to == null) continue;
+      if (transitions.any(
+        (t) =>
+            t.fromState == from &&
+            t.toState == to &&
+            t.trigger == source.trigger &&
+            t.guardSummary == source.guardSummary,
+      )) {
+        continue;
+      }
+      var id = 'tr_${from}_$to';
+      for (var i = 2; !ids.add(id); i++) {
+        id = 'tr_${from}_${to}_$i';
+      }
+      transitions.add(source.copyWith(id: id, fromState: from, toState: to));
     }
-    if (lower.contains('amount') ||
-        lower.contains('montant') ||
-        lower.contains('total') ||
-        lower.contains('price') ||
-        lower.contains('prix') ||
-        lower.contains('rate') ||
-        lower.contains('taux')) {
-      return BusinessAttributeType.number;
+    if (backend == null) {
+      return (lifecycleStates: states, lifecycleTransitions: transitions);
     }
-    if (lower.contains('count') ||
-        lower.contains('quantity') ||
-        lower.contains('qty')) {
-      return BusinessAttributeType.integer;
+    final described = {
+      for (final s in backend.lifecycleStates) lifecycleStateCode(s.name): s,
+    };
+    final proven =
+        backend.lifecycleTransitions.isNotEmpty ||
+        backend.lifecycleStates.any((s) => s.isTerminal);
+    final completed = <LifecycleState>[
+      if (states.isEmpty)
+        for (final entry in described.entries)
+          entry.value.copyWith(
+            name: entry.key,
+            label: entry.value.effectiveLabel,
+          )
+      else
+        for (final state in states)
+          if (described[state.name] case final other?)
+            state.copyWith(
+              label:
+                  lifecycleStateCode(state.label) == state.name &&
+                      other.label.isNotEmpty
+                  ? other.label
+                  : null,
+              description: state.description.isEmpty ? other.description : null,
+              // Le détail du Spec prime ; sinon, seul un Backend détaillé
+              // renseigne la nature des états.
+              isInitial: obj.stateDetails.isEmpty && proven
+                  ? other.isInitial
+                  : null,
+              isTerminal: state.isTerminal || other.isTerminal,
+            )
+          else
+            state,
+    ];
+    final codes = {for (final s in completed) s.name};
+    return (
+      lifecycleStates: completed,
+      lifecycleTransitions: transitions.isNotEmpty
+          ? transitions
+          : [
+              for (final t in backend.lifecycleTransitions)
+                if (codes.contains(lifecycleStateCode(t.fromState)) &&
+                    codes.contains(lifecycleStateCode(t.toState)))
+                  t.copyWith(
+                    fromState: lifecycleStateCode(t.fromState),
+                    toState: lifecycleStateCode(t.toState),
+                  ),
+            ],
+    );
+  }
+
+  /// Convertit un attribut du catalogue vers le projet.
+  ///
+  /// Une référence hors de la feature serait orpheline : un sous-objet est
+  /// alors déplié sur place, un autre agrégat devient un identifiant décrit.
+  static BusinessAttribute _projectAttribute(
+    ReverseSpecBundle bundle,
+    ReverseSpecAttributeCatalog catalog,
+    BusinessAttribute source, {
+    required String id,
+    required Map<String, String> specIdByObjectId,
+    required Set<String> owners,
+  }) {
+    source = _boundedArray(source);
+    List<BusinessAttribute> project(
+      List<BusinessAttribute> children,
+      Set<String> nextOwners,
+    ) {
+      final names = <String>{};
+      final result = <BusinessAttribute>[];
+      for (final child in children) {
+        final name = _toDslIdentifier(
+          child.name,
+          fallback: 'champ_${result.length + 1}',
+        );
+        if (!names.add(name.toLowerCase())) continue;
+        result.add(
+          _projectAttribute(
+            bundle,
+            catalog,
+            child.copyWith(name: name),
+            id: '${id}_${result.length + 1}',
+            specIdByObjectId: specIdByObjectId,
+            owners: nextOwners,
+          ),
+        );
+      }
+      return result;
     }
-    if (lower.startsWith('is') || lower.startsWith('has')) {
-      return BusinessAttributeType.boolean;
+
+    if (source.type != BusinessAttributeType.reference) {
+      return source.copyWith(id: id, children: project(source.children, owners));
     }
-    return BusinessAttributeType.string;
+    final specId = specIdByObjectId[source.referenceObjectId];
+    if (specId != null) {
+      return source.copyWith(
+        id: id,
+        referenceObjectId: specId,
+        children: const <BusinessAttribute>[],
+      );
+    }
+    final external = _findObject(bundle, source.referenceObjectId);
+    final target = external?.obj;
+    if (target != null &&
+        !target.isAggregateRoot &&
+        !owners.contains(target.id) &&
+        owners.length < 4) {
+      return source.copyWith(
+        id: id,
+        type: BusinessAttributeType.object,
+        referenceObjectId: '',
+        description: source.description.isEmpty
+            ? target.description
+            : source.description,
+        children: project(catalog.attributesOf(target), {...owners, target.id}),
+      );
+    }
+    return source.copyWith(
+      id: id,
+      type: BusinessAttributeType.string,
+      referenceObjectId: '',
+      children: const <BusinessAttribute>[],
+      description: [
+        if (external != null)
+          'Référence vers l’objet « ${external.obj.name} » (${external.contextName}).',
+        if (source.description.isNotEmpty) source.description,
+      ].join(' '),
+    );
   }
 
   static String _stripAccents(String input) => input

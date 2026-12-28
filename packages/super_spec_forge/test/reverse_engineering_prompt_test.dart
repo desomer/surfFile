@@ -349,6 +349,11 @@ void main() {
       ),
     );
     await _openDialog(tester);
+    // Basculer vers le mode manuel (Prompt & JSON) pour tester le formulaire complet
+    await tester.tap(
+      find.byKey(const ValueKey('reverse-engineering-mode-manual')),
+    );
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('reverse-engineering-repository')),
       findsNothing,
@@ -452,6 +457,10 @@ void main() {
       ),
     );
     await _openDialog(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('reverse-engineering-mode-manual')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('reverse-engineering-copy')));
     await tester.pumpAndSettle();
     expect(
@@ -509,6 +518,15 @@ void main() {
         find.byKey(const ValueKey('reverse-engineering-dialog')),
         findsNothing,
       );
+      // Ouverture par défaut en mode MCP, puis bascule vers le mode manuel
+      expect(
+        find.text('Reverse spec · Pilotage MCP'),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('reverse-engineering-mode-manual')),
+      );
+      await tester.pumpAndSettle();
       expect(
         find.text('Reverse engineering · Préparer un audit'),
         findsOneWidget,

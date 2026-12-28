@@ -952,7 +952,7 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
                           const SizedBox(width: 4),
                           Tooltip(
                             message:
-                                'Entité liée (aggregateRoot = false) : imbriquée dans les relations des agrégats parents',
+                                'Entité liée ou objet valeur (aggregateRoot = false) : imbriqué dans les relations des agrégats parents',
                             child: Icon(
                               Icons.account_tree_outlined,
                               size: 12,

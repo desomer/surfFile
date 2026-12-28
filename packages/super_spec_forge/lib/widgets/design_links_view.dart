@@ -540,10 +540,10 @@ class DesignLinksView extends StatefulWidget {
         DesignLinkItem(
           id: 'reverse_design_backend_api',
           label: 'Reverse API Backend',
-          icon: Icons.manage_search_rounded,
-          subtitle: 'Modèles, VO, Mapping sortant, Use Cases & API',
+          icon: Icons.hub_rounded,
+          subtitle: 'Pilotage MCP · Modèles, VO, Outbound, Use Cases & API',
           tooltip:
-              'Préparer un prompt d’audit lecture seule d’un dépôt backend et importer ses JSON pour pré-remplir Modèles & Contrats, Value Objects, Mapping sortant, Cas d’usage & Points d’entrée entrants',
+              'Piloter via MCP l’audit d’un dépôt backend, la validation stricte et le pré-remplissage des 5 assistants backend (ou en mode manuel JSON)',
         ),
       ],
     ),
@@ -1377,10 +1377,10 @@ class DesignLinksView extends StatefulWidget {
           DesignLinkItem(
             id: 'reverse_design_backend_api',
             label: 'Reverse API Backend',
-            icon: Icons.manage_search_rounded,
-            subtitle: 'Modèles, VO, Mapping sortant, Use Cases & API',
+            icon: Icons.hub_rounded,
+            subtitle: 'Pilotage MCP · Modèles, VO, Outbound, Use Cases & API',
             tooltip:
-                'Préparer un prompt d’audit lecture seule d’un dépôt backend et importer ses JSON pour pré-remplir Modèles & Contrats, Value Objects, Mapping sortant, Cas d’usage & Points d’entrée entrants',
+                'Piloter via MCP l’audit d’un dépôt backend, la validation stricte et le pré-remplissage des 5 assistants backend (ou en mode manuel JSON)',
           ),
         ],
       ),

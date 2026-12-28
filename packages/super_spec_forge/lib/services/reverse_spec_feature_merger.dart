@@ -7,6 +7,8 @@
 /// personas) des éléments ajoutés sont réalignées sur les identifiants existants.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/business_object_spec.dart';
@@ -23,6 +25,7 @@ import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/spec_vision.dart';
+import 'reverse_spec_attribute_catalog.dart';
 
 /// Résultat de la fusion d'une feature importée dans une feature existante.
 @immutable
@@ -31,7 +34,16 @@ class ReverseSpecFeatureMergeResult {
   ReverseSpecFeatureMergeResult({
     required this.feature,
     required List<String> divergentRuleCodes,
-  }) : divergentRuleCodes = List<String>.unmodifiable(divergentRuleCodes);
+    Map<String, String> keptFoldableObjects = const <String, String>{},
+    List<ReverseSpecRuleDivergence> ruleDivergences =
+        const <ReverseSpecRuleDivergence>[],
+  }) : divergentRuleCodes = List<String>.unmodifiable(divergentRuleCodes),
+       keptFoldableObjects = Map<String, String>.unmodifiable(
+         keptFoldableObjects,
+       ),
+       ruleDivergences = List<ReverseSpecRuleDivergence>.unmodifiable(
+         ruleDivergences,
+       );
 
   /// Feature existante enrichie des éléments manquants.
   final SpecFeatureSpec feature;
@@ -39,6 +51,42 @@ class ReverseSpecFeatureMergeResult {
   /// Codes des règles conservées telles quelles alors que l'audit les décrit
   /// différemment (à arbitrer par l'utilisateur).
   final List<String> divergentRuleCodes;
+
+  /// Objets nommés sans justification mais conservés : nom → raison.
+  final Map<String, String> keptFoldableObjects;
+
+  /// Règles décrites autrement par l'audit, avec la version retenue.
+  final List<ReverseSpecRuleDivergence> ruleDivergences;
+}
+
+/// Règle dont la version du projet et celle de l'audit diffèrent.
+@immutable
+class ReverseSpecRuleDivergence {
+  /// Construit une divergence.
+  const ReverseSpecRuleDivergence({
+    required this.key,
+    required this.featureName,
+    required this.current,
+    required this.audited,
+    required this.accepted,
+  });
+
+  /// Clé stable, à placer dans
+  /// [ReverseSpecImportOptions.acceptedAuditRuleKeys] pour prendre la version
+  /// de l'audit.
+  final String key;
+
+  /// Feature concernée.
+  final String featureName;
+
+  /// Version du projet.
+  final BusinessRuleSpec current;
+
+  /// Version de l'audit.
+  final BusinessRuleSpec audited;
+
+  /// Vrai si la version de l'audit est retenue.
+  final bool accepted;
 }
 
 /// Fusionne une feature importée dans une feature existante sans doublon.
@@ -46,10 +94,20 @@ abstract final class ReverseSpecFeatureMerger {
   /// Enrichit [existing] des éléments de [imported] qui n'y figurent pas encore.
   ///
   /// Un élément rejeté en modération puis supprimé n'est jamais réintroduit.
+  ///
+  /// [foldedObjects] liste les objets que l'import intègre désormais à leur
+  /// parent : leur version nommée est repliée si l'utilisateur ne l'a ni
+  /// modifiée ni utilisée ailleurs.
   static ReverseSpecFeatureMergeResult merge({
     required SpecFeatureSpec existing,
     required SpecFeatureSpec imported,
+    List<BusinessObjectSpec> foldedObjects = const <BusinessObjectSpec>[],
+    Set<String> acceptedRuleKeys = const <String>{},
   }) {
+    final keptFoldable = <String, String>{};
+    if (foldedObjects.isNotEmpty) {
+      existing = _foldObjects(existing, imported, foldedObjects, keptFoldable);
+    }
     final registry = existing.reverseSpecModeration;
     bool rejected(ReverseSpecArtifactKind kind, String id) =>
         registry.entryFor(kind, id)?.status ==
@@ -155,6 +213,7 @@ abstract final class ReverseSpecFeatureMerger {
 
     // 7) Règles de gestion
     final divergentRuleCodes = <String>[];
+    final ruleDivergences = <ReverseSpecRuleDivergence>[];
     final businessRules = _mergeList<BusinessRuleSpec>(
       existing.businessRules,
       source.businessRules,
@@ -166,6 +225,27 @@ abstract final class ReverseSpecFeatureMerger {
             _norm(kept.trigger) != _norm(incoming.trigger) ||
             _norm(kept.condition) != _norm(incoming.condition) ||
             _norm(kept.effect) != _norm(incoming.effect)) {
+          final key = '${existing.id}|${kept.id}';
+          final accepted = acceptedRuleKeys.contains(key);
+          ruleDivergences.add(
+            ReverseSpecRuleDivergence(
+              key: key,
+              featureName: existing.name,
+              current: kept,
+              audited: incoming,
+              accepted: accepted,
+            ),
+          );
+          if (accepted) {
+            return kept.copyWith(
+              title: incoming.title,
+              trigger: incoming.trigger,
+              condition: incoming.condition,
+              effect: incoming.effect,
+              description: _keep(incoming.description, kept.description),
+              errorMessage: _keep(incoming.errorMessage, kept.errorMessage),
+            );
+          }
           divergentRuleCodes.add(kept.code);
         }
         return kept;
@@ -233,6 +313,8 @@ abstract final class ReverseSpecFeatureMerger {
     return ReverseSpecFeatureMergeResult(
       feature: merged,
       divergentRuleCodes: divergentRuleCodes,
+      keptFoldableObjects: keptFoldable,
+      ruleDivergences: ruleDivergences,
     );
   }
 
@@ -383,40 +465,430 @@ abstract final class ReverseSpecFeatureMerger {
     return result;
   }
 
+  /// Remplace dans [feature] chaque objet de [folded] resté tel qu'importé par
+  /// un sous-objet de son parent ; [kept] reçoit la raison des autres.
+  static SpecFeatureSpec _foldObjects(
+    SpecFeatureSpec feature,
+    SpecFeatureSpec imported,
+    List<BusinessObjectSpec> folded,
+    Map<String, String> kept,
+  ) {
+    var objects = feature.businessObjects;
+    final removed = <String>{};
+    final importedIds = {for (final o in imported.businessObjects) o.id};
+    // Tout usage hors des attributs d'objets : règles, flux, QA, écrans…
+    final json = feature.toJson()
+      ..remove('businessObjects')
+      ..remove('objectSyncBaselines')
+      ..remove('reverseSpecModeration')
+      ..remove('coherenceIssues')
+      ..remove('stageStates');
+    final elsewhere = jsonEncode(json);
+
+    final pending = List<BusinessObjectSpec>.of(folded);
+    final reasons = <String, String>{};
+    // Un repli peut en permettre un autre : répéter tant que l'on progresse.
+    for (var progress = true; progress;) {
+      progress = false;
+      for (final reference in pending.toList()) {
+        final object = objects.where((o) => o.id == reference.id).firstOrNull;
+        if (object == null) {
+          pending.remove(reference);
+          continue;
+        }
+        String? reason;
+        List<BusinessObjectSpec>? next;
+        if (!_isAsImported(object, reference)) {
+          reason = 'modifié dans le projet ou décrit autrement par l’audit';
+        } else if (elsewhere.contains('"${object.id}"')) {
+          reason = 'utilisé par un autre élément de la feature';
+        } else {
+          next = _inlineObject(objects, object, importedIds);
+          if (next == null) reason = 'aucun attribut parent ne peut l’accueillir';
+        }
+        if (next == null) {
+          reasons[object.name] = reason!;
+          continue;
+        }
+        objects = next;
+        removed.add(object.id);
+        reasons.remove(object.name);
+        pending.remove(reference);
+        progress = true;
+      }
+    }
+    kept.addAll(reasons);
+    if (removed.isEmpty) return feature;
+    return feature.copyWith(
+      businessObjects: objects,
+      objectSyncBaselines: {
+        for (final entry in feature.objectSyncBaselines.entries)
+          if (!removed.contains(entry.key)) entry.key: entry.value,
+      },
+      reverseSpecModeration: feature.reverseSpecModeration.whereEntries(
+        (entry) =>
+            entry.artifactKind != ReverseSpecArtifactKind.businessObject ||
+            !removed.contains(entry.artifactId),
+      ),
+    );
+  }
+
+  /// Déplace les champs de [object] dans le seul attribut qui le référence, ou
+  /// retourne `null` si ce n'est pas possible sans perte.
+  static List<BusinessObjectSpec>? _inlineObject(
+    List<BusinessObjectSpec> objects,
+    BusinessObjectSpec object,
+    Set<String> importedIds,
+  ) {
+    var uses = 0;
+    BusinessAttribute replace(BusinessAttribute attribute) {
+      if (attribute.type == BusinessAttributeType.reference &&
+          attribute.referenceObjectId == object.id) {
+        uses++;
+        return attribute.copyWith(
+          type: BusinessAttributeType.object,
+          referenceObjectId: '',
+          children: object.attributes,
+        );
+      }
+      if (attribute.children.isEmpty) return attribute;
+      return attribute.copyWith(
+        children: [for (final child in attribute.children) replace(child)],
+      );
+    }
+
+    final next = <BusinessObjectSpec>[];
+    for (var other in objects) {
+      if (other.id == object.id) continue;
+      if (other.extendsObjectId == object.id) return null;
+      final links = other.relations.where((r) => r.targetObjectId == object.id);
+      if (links.isNotEmpty) {
+        // Une relation issue d'un ancien import est remplacée par l'attribut
+        // que cet import apporte au même parent.
+        if (!importedIds.contains(other.id) ||
+            !links.every((r) => _importedRelationId.hasMatch(r.id))) {
+          return null;
+        }
+        uses++;
+        other = other.copyWith(
+          relations: [
+            for (final r in other.relations)
+              if (r.targetObjectId != object.id) r,
+          ],
+        );
+      }
+      final before = uses;
+      final attributes = [for (final a in other.attributes) replace(a)];
+      final updated = uses == before
+          ? other
+          : other.copyWith(attributes: attributes);
+      if (updated.totalAttributeCount >
+          BusinessObjectSpec.maxAttributesPerObject) {
+        return null;
+      }
+      next.add(updated);
+    }
+    return uses == 1 ? next : null;
+  }
+
+  /// Vrai si [object] ne contient que ce que l'import y a mis.
+  static bool _isAsImported(
+    BusinessObjectSpec object,
+    BusinessObjectSpec reference,
+  ) {
+    if (object.aggregateRoot ||
+        object.name != reference.name ||
+        object.repositoryAlias != null ||
+        object.extendsObjectId != null ||
+        object.relations.isNotEmpty ||
+        object.lifecycleStates.isNotEmpty ||
+        object.lifecycleTransitions.isNotEmpty) {
+      return false;
+    }
+    bool sameText(String kept, String audited) =>
+        kept.isEmpty || kept == audited;
+    bool same(List<BusinessAttribute> kept, List<BusinessAttribute> audited) {
+      final byName = {for (final a in audited) _norm(a.name): a};
+      return kept.every((a) {
+        final source = byName[_norm(a.name)];
+        if (source == null) return false;
+        if (ReverseSpecAttributeCatalog.isUndetailed(a)) return true;
+        // Un sous-objet déjà replié est lui aussi conforme à l'audit.
+        final nested =
+            a.type == BusinessAttributeType.object &&
+            source.type == BusinessAttributeType.reference;
+        return (nested ||
+                (a.type == source.type &&
+                    a.referenceObjectId == source.referenceObjectId &&
+                    same(a.children, source.children))) &&
+            a.required == source.required &&
+            a.nullable == source.nullable &&
+            a.unique == source.unique &&
+            a.isArray == source.isArray &&
+            a.defaultValue == source.defaultValue &&
+            a.estimatedMaxRows == source.estimatedMaxRows &&
+            listEquals(a.enumValues, source.enumValues) &&
+            sameText(a.description, source.description) &&
+            sameText(a.constraints, source.constraints) &&
+            (a.schemaConstraints.isEmpty ||
+                a.schemaConstraints == source.schemaConstraints);
+      });
+    }
+
+    return same(object.attributes, reference.attributes);
+  }
+
   static BusinessObjectSpec _mergeBusinessObject(
     BusinessObjectSpec kept,
     BusinessObjectSpec incoming,
   ) {
+    final incomingNames = {for (final a in incoming.attributes) _norm(a.name)};
+    final attributes = <BusinessAttribute>[
+      for (final a in kept.attributes)
+        // `enhancement_enhancementDone` faisait doublon avec le sous-objet
+        // `enhancement`, qui porte désormais ce champ.
+        if (!incomingNames.contains(
+          _norm(ReverseSpecAttributeCatalog.flattenedPathRoot(a) ?? ''),
+        ))
+          a,
+    ];
+    final relations = <BusinessRelation>[...kept.relations];
     final usedIds = <String>{
       for (final a in kept.attributes) a.id,
       for (final r in kept.relations) r.id,
     };
-    final memberNames = <String>{
-      for (final a in kept.attributes) _norm(a.name),
-      for (final r in kept.relations) _norm(r.name),
-    };
+    bool dropImportedRelation(String target) {
+      final index = relations.indexWhere(
+        (r) =>
+            r.targetObjectId == target && _importedRelationId.hasMatch(r.id),
+      );
+      if (index < 0) return false;
+      relations.removeAt(index);
+      return true;
+    }
+
     var budget =
-        BusinessObjectSpec.maxAttributesPerObject - kept.totalAttributeCount;
-    final attributes = <BusinessAttribute>[...kept.attributes];
+        BusinessObjectSpec.maxAttributesPerObject -
+        attributes.fold<int>(0, (sum, a) => sum + a.totalAttributeCount);
     for (final attr in incoming.attributes) {
+      final isReference = attr.type == BusinessAttributeType.reference;
+      final index = attributes.indexWhere(
+        (a) => _norm(a.name) == _norm(attr.name),
+      );
+      if (index >= 0) {
+        final current = attributes[index];
+        final next = _mergeAttribute(current, attr);
+        final growth = next.totalAttributeCount - current.totalAttributeCount;
+        if (growth > budget) continue;
+        budget -= growth;
+        attributes[index] = next;
+        // Le lien est maintenant porté par l'attribut lui-même.
+        if (next.type == BusinessAttributeType.reference &&
+            current.type != BusinessAttributeType.reference) {
+          dropImportedRelation(next.referenceObjectId);
+        }
+        continue;
+      }
+      if (isReference && !dropImportedRelation(attr.referenceObjectId)) {
+        // Lien déjà présent sous un autre nom choisi par l'utilisateur.
+        final renamed =
+            relations.any((r) => r.targetObjectId == attr.referenceObjectId) ||
+            attributes.any(
+              (a) =>
+                  a.referenceObjectId == attr.referenceObjectId &&
+                  !incomingNames.contains(_norm(a.name)),
+            );
+        if (renamed) continue;
+      }
       if (attr.totalAttributeCount > budget) continue;
-      if (!memberNames.add(_norm(attr.name))) continue;
       budget -= attr.totalAttributeCount;
       attributes.add(attr.copyWith(id: _uniqueId(attr.id, usedIds)));
     }
-    final relations = <BusinessRelation>[...kept.relations];
+
+    // Une relation est reconnue à sa cible et non à son nom, que l'utilisateur
+    // a pu changer : seuls les liens en surnombre sont ajoutés.
+    final remainingLinks = <String, int>{};
+    for (final target in [
+      for (final a in attributes)
+        if (a.type == BusinessAttributeType.reference) a.referenceObjectId,
+      for (final r in relations) r.targetObjectId,
+    ]) {
+      remainingLinks[target] = (remainingLinks[target] ?? 0) + 1;
+    }
+    bool alreadyLinked(String target) {
+      final remaining = remainingLinks[target] ?? 0;
+      if (remaining == 0) return false;
+      remainingLinks[target] = remaining - 1;
+      return true;
+    }
+
+    for (final attr in incoming.attributes) {
+      if (attr.type == BusinessAttributeType.reference) {
+        alreadyLinked(attr.referenceObjectId);
+      }
+    }
+    final memberNames = <String>{
+      for (final a in attributes) _norm(a.name),
+      for (final r in relations) _norm(r.name),
+    };
     for (final rel in incoming.relations) {
       if (rel.targetObjectId == kept.id) continue;
-      if (!memberNames.add(_norm(rel.name))) continue;
-      relations.add(rel.copyWith(id: _uniqueId(rel.id, usedIds)));
+      if (alreadyLinked(rel.targetObjectId)) continue;
+      var name = rel.name;
+      for (var i = 1; !memberNames.add(_norm(name)); i++) {
+        name = i == 1 ? '${rel.name}_lien' : '${rel.name}_lien_$i';
+      }
+      relations.add(rel.copyWith(id: _uniqueId(rel.id, usedIds), name: name));
     }
+    final lifecycle = mergeLifecycle(kept, incoming);
     return kept.copyWith(
+      valueObject: kept.valueObject || incoming.valueObject,
       description: _keep(kept.description, incoming.description),
       attributes: attributes,
       relations: relations,
-      lifecycleStates: kept.lifecycleStates.isEmpty
-          ? incoming.lifecycleStates
-          : kept.lifecycleStates,
+      lifecycleStates: lifecycle.states,
+      lifecycleTransitions: lifecycle.transitions,
+    );
+  }
+
+  /// Complète états et transitions de [kept] sans écraser les saisies.
+  ///
+  /// La nature (initial, final) d'un état n'est corrigée que si elle avait été
+  /// devinée par un ancien import et que l'audit la prouve désormais.
+  static ({List<LifecycleState> states, List<LifecycleTransition> transitions})
+  mergeLifecycle(BusinessObjectSpec kept, BusinessObjectSpec incoming) {
+    final known = kept.lifecycleStates;
+    if (known.isEmpty) {
+      return (
+        states: incoming.lifecycleStates,
+        transitions: kept.lifecycleTransitions.isEmpty
+            ? incoming.lifecycleTransitions
+            : kept.lifecycleTransitions,
+      );
+    }
+    final guessed =
+        kept.lifecycleTransitions.isEmpty &&
+        known.indexed.every(
+          (e) =>
+              e.$2.description.isEmpty &&
+              e.$2.isInitial == (e.$1 == 0) &&
+              // Dernier état final (anciens imports) ou aucun (sans preuve).
+              (!e.$2.isTerminal ||
+                  (e.$1 == known.length - 1 && known.length > 1)),
+        );
+    final proven =
+        incoming.lifecycleTransitions.isNotEmpty ||
+        incoming.lifecycleStates.any((s) => s.isTerminal);
+
+    final keptNames = <String, String>{};
+    final matches = <String, LifecycleState>{};
+    final added = <LifecycleState>[];
+    for (final state in incoming.lifecycleStates) {
+      final match =
+          known.where((s) => _norm(s.name) == _norm(state.name)).firstOrNull ??
+          known
+              .where(
+                (s) => _norm(s.effectiveLabel) == _norm(state.effectiveLabel),
+              )
+              .firstOrNull;
+      keptNames[state.name] = match?.name ?? state.name;
+      match == null ? added.add(state) : matches[match.name] = state;
+    }
+    final states = <LifecycleState>[
+      for (final state in known)
+        if (matches[state.name] case final audited?)
+          state.copyWith(
+            // Les anciens imports recopiaient le nom technique en libellé.
+            label: _norm(state.label) == _norm(state.name)
+                ? _keep(audited.label, state.label)
+                : _keep(state.label, audited.label),
+            description: _keep(state.description, audited.description),
+            isInitial: guessed && proven ? audited.isInitial : null,
+            isTerminal: guessed && proven ? audited.isTerminal : null,
+          )
+        else
+          state,
+      ...added,
+    ];
+
+    final transitions = List<LifecycleTransition>.of(kept.lifecycleTransitions);
+    final ids = {for (final t in transitions) t.id};
+    for (final source in incoming.lifecycleTransitions) {
+      final next = source.copyWith(
+        fromState: keptNames[source.fromState],
+        toState: keptNames[source.toState],
+      );
+      final index = transitions.indexWhere(
+        (t) =>
+            t.fromState == next.fromState &&
+            t.toState == next.toState &&
+            (t.id == next.id ||
+                t.trigger.isEmpty ||
+                _norm(t.trigger) == _norm(next.trigger)),
+      );
+      if (index >= 0) {
+        final current = transitions[index];
+        transitions[index] = current.copyWith(
+          trigger: _keep(current.trigger, next.trigger),
+          guardSummary: _keep(current.guardSummary, next.guardSummary),
+        );
+      } else {
+        transitions.add(next.copyWith(id: _uniqueId(next.id, ids)));
+      }
+    }
+    return (states: states, transitions: transitions);
+  }
+
+  static final RegExp _importedRelationId = RegExp(r'_rel_\d+$');
+
+  /// Remplace un attribut seulement deviné ; complète sinon ses champs vides
+  /// sans toucher à ce que l'utilisateur a renseigné.
+  static BusinessAttribute _mergeAttribute(
+    BusinessAttribute kept,
+    BusinessAttribute incoming,
+  ) {
+    if (ReverseSpecAttributeCatalog.isUndetailed(kept)) {
+      return incoming.copyWith(id: kept.id, name: kept.name);
+    }
+    final childNames = {for (final c in incoming.children) _norm(c.name)};
+    final bothObjects =
+        kept.type == BusinessAttributeType.object &&
+        incoming.type == BusinessAttributeType.object;
+    return kept.copyWith(
+      description:
+          ReverseSpecAttributeCatalog.isPlaceholderDescription(kept.description)
+          ? incoming.description
+          : _keep(kept.description, incoming.description),
+      constraints: _keep(kept.constraints, incoming.constraints),
+      schemaConstraints: kept.schemaConstraints.isEmpty
+          ? incoming.schemaConstraints
+          : kept.schemaConstraints,
+      enumValues: kept.enumValues.isEmpty
+          ? incoming.enumValues
+          : kept.enumValues,
+      defaultValue: kept.defaultValue ?? incoming.defaultValue,
+      estimatedMaxRows: kept.isArray
+          ? kept.estimatedMaxRows ?? incoming.estimatedMaxRows
+          : null,
+      children: !bothObjects
+          ? kept.children
+          : [
+              for (final child in kept.children)
+                if (childNames.contains(_norm(child.name)))
+                  _mergeAttribute(
+                    child,
+                    incoming.children.firstWhere(
+                      (c) => _norm(c.name) == _norm(child.name),
+                    ),
+                  )
+                else
+                  child,
+              for (final child in incoming.children)
+                if (!kept.children.any(
+                  (c) => _norm(c.name) == _norm(child.name),
+                ))
+                  child,
+            ],
     );
   }
 

@@ -37,6 +37,7 @@ class BusinessObjectInspectorPane extends StatelessWidget {
     this.diffBundle,
     this.onOpenDiffDialog,
     this.onReplaceFromSimilar,
+    this.onOpenObject,
     super.key,
   });
 
@@ -75,6 +76,9 @@ class BusinessObjectInspectorPane extends StatelessWidget {
 
   /// Action optionnelle ouvrant la modale « Importer / Remplacer depuis un objet similaire ».
   final VoidCallback? onReplaceFromSimilar;
+
+  /// Action optionnelle pour ouvrir un autre objet métier référencé ou relié.
+  final ValueChanged<BusinessObjectSpec>? onOpenObject;
 
   @override
   Widget build(BuildContext context) {
@@ -443,37 +447,75 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                                 ),
                             ],
                           ),
-                    trailing: canEdit &&
-                            (onEditAttribute != null ||
-                                onDeleteAttribute != null)
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (onEditAttribute != null)
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 16,
-                                  ),
-                                  onPressed: () => onEditAttribute!(attr),
+                    trailing: () {
+                      final refTarget =
+                          attr.type == BusinessAttributeType.reference &&
+                              attr.referenceObjectId.trim().isNotEmpty
+                          ? project.findBusinessObject(attr.referenceObjectId)
+                          : null;
+                      final canOpenRef = refTarget != null && onOpenObject != null;
+                      if (canEdit &&
+                          (onEditAttribute != null ||
+                              onDeleteAttribute != null)) {
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (canOpenRef)
+                              IconButton(
+                                tooltip:
+                                    'Ouvrir l’objet « ${refTarget.name} »',
+                                icon: Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 16,
+                                  color: colors.primary,
                                 ),
-                              if (onDeleteAttribute != null)
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.close_rounded,
-                                    size: 16,
-                                  ),
-                                  onPressed: () => onDeleteAttribute!(attr),
+                                onPressed: () => onOpenObject!(refTarget),
+                              ),
+                            if (onEditAttribute != null)
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
                                 ),
-                            ],
-                          )
-                        : (onSelectAttribute != null
-                              ? Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 18,
-                                  color: colors.onSurfaceVariant,
-                                )
-                              : null),
+                                onPressed: () => onEditAttribute!(attr),
+                              ),
+                            if (onDeleteAttribute != null)
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 16,
+                                ),
+                                onPressed: () => onDeleteAttribute!(attr),
+                              ),
+                          ],
+                        );
+                      }
+                      if (canOpenRef || onSelectAttribute != null) {
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (canOpenRef)
+                              IconButton(
+                                tooltip:
+                                    'Ouvrir l’objet « ${refTarget.name} »',
+                                icon: Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 16,
+                                  color: colors.primary,
+                                ),
+                                onPressed: () => onOpenObject!(refTarget),
+                              ),
+                            if (onSelectAttribute != null)
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: colors.onSurfaceVariant,
+                              ),
+                          ],
+                        );
+                      }
+                      return null;
+                    }(),
                   ),
                 );
               },
@@ -488,15 +530,37 @@ class BusinessObjectInspectorPane extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           for (final rel in object.relations)
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.link_rounded, size: 18),
-              title: Text(
-                showTechnicalDetails
-                    ? '${rel.name} → ${project.findBusinessObject(rel.targetObjectId)?.name ?? rel.targetObjectId} (${rel.cardinality.symbol})'
-                    : '${rel.name} → ${project.findBusinessObject(rel.targetObjectId)?.name ?? 'Objet lié'} (${rel.cardinality.label})',
-              ),
-              subtitle: rel.description.isEmpty ? null : Text(rel.description),
+            Builder(
+              builder: (context) {
+                final targetObj = project.findBusinessObject(rel.targetObjectId);
+                final canOpenTarget = targetObj != null && onOpenObject != null;
+                return ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.link_rounded, size: 18),
+                  onTap: canOpenTarget ? () => onOpenObject!(targetObj) : null,
+                  title: Text(
+                    showTechnicalDetails
+                        ? '${rel.name} → ${targetObj?.name ?? rel.targetObjectId} (${rel.cardinality.symbol})'
+                        : '${rel.name} → ${targetObj?.name ?? 'Objet lié'} (${rel.cardinality.label})',
+                    style: canOpenTarget
+                        ? TextStyle(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w500,
+                          )
+                        : null,
+                  ),
+                  subtitle: rel.description.isEmpty
+                      ? null
+                      : Text(rel.description),
+                  trailing: canOpenTarget
+                      ? Icon(
+                          Icons.open_in_new_rounded,
+                          size: 16,
+                          color: colors.primary,
+                        )
+                      : null,
+                );
+              },
             ),
         ],
         if (object.lifecycleStates.isNotEmpty) ...[
@@ -727,6 +791,7 @@ class AttributeInspectorPane extends StatelessWidget {
     this.attributeDiffEntry,
     this.diffReferenceLabel,
     this.onOpenDiffDialog,
+    this.onOpenReferencedObject,
     super.key,
   });
 
@@ -778,6 +843,9 @@ class AttributeInspectorPane extends StatelessWidget {
   /// Action optionnelle ouvrant la modale de comparatif multi-sources complet.
   final VoidCallback? onOpenDiffDialog;
 
+  /// Action optionnelle pour ouvrir l'objet métier référencé par cet attribut.
+  final ValueChanged<BusinessObjectSpec>? onOpenReferencedObject;
+
   @override
   Widget build(BuildContext context) {
     return PrismCardExpertScope(
@@ -807,44 +875,91 @@ class AttributeInspectorPane extends StatelessWidget {
               object.attributes,
               attributePath,
             );
+        final referencedObject =
+            attribute.referenceObjectId.trim().isNotEmpty
+            ? project.findBusinessObject(attribute.referenceObjectId)
+            : null;
+        final canOpenReferenced =
+            referencedObject != null && onOpenReferencedObject != null;
 
         return ListView(
           padding: const EdgeInsets.all(18),
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: onBackToObject,
-                      icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                      label: Text(
-                        showTechnicalDetails
-                            ? object.technicalName
-                            : object.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+            LayoutBuilder(
+              builder: (context, headerConstraints) {
+                final maxOpenRefWidth =
+                    (headerConstraints.maxWidth * 0.38).clamp(68.0, 220.0);
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: onBackToObject,
+                          icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                          label: Text(
+                            showTechnicalDetails
+                                ? object.technicalName
+                                : object.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-                expertToggle,
-                if (canEdit) ...[
-                  if (onEditAttribute != null)
-                    IconButton(
-                      tooltip: 'Modifier',
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: onEditAttribute,
-                    ),
-                  if (onDeleteAttribute != null)
-                    IconButton(
-                      tooltip: 'Supprimer',
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      onPressed: onDeleteAttribute,
-                    ),
-                ],
-              ],
+                    if (canOpenReferenced) ...[
+                      const SizedBox(width: 4),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxOpenRefWidth),
+                        child: Tooltip(
+                          message:
+                              'Ouvrir l’objet référencé « ${referencedObject.name} » (${referencedObject.technicalName})',
+                          child: TextButton.icon(
+                            key: ValueKey(
+                              'spec-attr-inspector-open-ref-btn-${attribute.id}',
+                            ),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                            ),
+                            onPressed: () =>
+                                onOpenReferencedObject!(referencedObject),
+                            icon: const Icon(
+                              Icons.open_in_new_rounded,
+                              size: 15,
+                            ),
+                            label: Text(
+                              showTechnicalDetails
+                                  ? referencedObject.technicalName
+                                  : referencedObject.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    expertToggle,
+                    if (canEdit) ...[
+                      if (onEditAttribute != null)
+                        IconButton(
+                          tooltip: 'Modifier',
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: onEditAttribute,
+                        ),
+                      if (onDeleteAttribute != null)
+                        IconButton(
+                          tooltip: 'Supprimer',
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          onPressed: onDeleteAttribute,
+                        ),
+                    ],
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 6),
             Text(
@@ -1007,10 +1122,60 @@ class AttributeInspectorPane extends StatelessWidget {
             ],
             if (attribute.referenceObjectId.isNotEmpty) ...[
               const SizedBox(height: 10),
-              Text(
-                'Référence vers : ${project.findBusinessObject(attribute.referenceObjectId)?.name ?? (showTechnicalDetails ? attribute.referenceObjectId : 'Objet lié')}',
-                style: theme.textTheme.bodySmall,
-              ),
+              if (canOpenReferenced)
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Référence vers :',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    InkWell(
+                      key: ValueKey(
+                        'spec-attr-inspector-ref-link-${attribute.id}',
+                      ),
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: () => onOpenReferencedObject!(referencedObject),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 2,
+                          vertical: 1,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              showTechnicalDetails
+                                  ? '${referencedObject.name} (${referencedObject.technicalName})'
+                                  : referencedObject.name,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.primary,
+                                fontWeight: FontWeight.w600,
+                                decoration: TextDecoration.underline,
+                                decorationColor: colors.primary.withValues(
+                                  alpha: 0.7,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.open_in_new_rounded,
+                              size: 14,
+                              color: colors.primary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              else
+                Text(
+                  'Référence vers : ${referencedObject?.name ?? (showTechnicalDetails ? attribute.referenceObjectId : 'Objet lié')}',
+                  style: theme.textTheme.bodySmall,
+                ),
             ],
             if (attribute.type == BusinessAttributeType.valueObject) ...[
               const SizedBox(height: 10),

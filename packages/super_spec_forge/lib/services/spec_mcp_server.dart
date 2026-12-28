@@ -29,6 +29,7 @@ import '../widgets/design/reverse_engineering_dialog.dart'
 import 'cost_coherence_analyzer.dart';
 import 'local_codebase_links_store.dart';
 import 'qa_coherence_analyzer.dart';
+import 'reverse_import_approval_controller.dart';
 import 'spec_forge_controller.dart';
 import 'ux_coherence_analyzer.dart';
 
@@ -163,6 +164,7 @@ class SpecMcpServerConfig {
     this.authToken = '',
     this.allowMutatingTools = false,
     this.allowReverseAutomationTools = false,
+    this.confirmReverseImports = true,
     this.autoStart = false,
     Set<String> disabledToolNames = const <String>{},
   }) : disabledToolNames = Set<String>.unmodifiable(disabledToolNames);
@@ -184,6 +186,10 @@ class SpecMcpServerConfig {
   /// le CRUD direct Design Backend / Règles métier.
   final bool allowReverseAutomationTools;
 
+  /// Soumet chaque import Reverse Spec demandé par MCP à l'accord de
+  /// l'utilisateur dans SpecForge.
+  final bool confirmReverseImports;
+
   /// Démarre automatiquement le serveur MCP au lancement de l'application.
   final bool autoStart;
 
@@ -197,6 +203,7 @@ class SpecMcpServerConfig {
     String? authToken,
     bool? allowMutatingTools,
     bool? allowReverseAutomationTools,
+    bool? confirmReverseImports,
     bool? autoStart,
     Set<String>? disabledToolNames,
   }) => SpecMcpServerConfig(
@@ -206,6 +213,7 @@ class SpecMcpServerConfig {
     allowMutatingTools: allowMutatingTools ?? this.allowMutatingTools,
     allowReverseAutomationTools:
         allowReverseAutomationTools ?? this.allowReverseAutomationTools,
+    confirmReverseImports: confirmReverseImports ?? this.confirmReverseImports,
     autoStart: autoStart ?? this.autoStart,
     disabledToolNames: disabledToolNames ?? this.disabledToolNames,
   );
@@ -217,6 +225,7 @@ class SpecMcpServerConfig {
     'authToken': authToken,
     'allowMutatingTools': allowMutatingTools,
     'allowReverseAutomationTools': allowReverseAutomationTools,
+    'confirmReverseImports': confirmReverseImports,
     'autoStart': autoStart,
     'disabledToolNames': disabledToolNames.toList()..sort(),
   };
@@ -240,6 +249,7 @@ class SpecMcpServerConfig {
       authToken: (raw['authToken'] as String?)?.trim() ?? '',
       allowMutatingTools: raw['allowMutatingTools'] == true,
       allowReverseAutomationTools: raw['allowReverseAutomationTools'] == true,
+      confirmReverseImports: raw['confirmReverseImports'] != false,
       autoStart: raw['autoStart'] == true,
       disabledToolNames: disabled,
     );
@@ -430,7 +440,9 @@ class SpecMcpServerController extends ChangeNotifier {
     required this.specController,
     SpecMcpServerConfig? initialConfig,
     this.persist = true,
-  }) : _config = _ensureToken(initialConfig ?? SpecMcpServerConfig()) {
+    ReverseImportApprovalController? approvals,
+  }) : approvals = approvals ?? ReverseImportApprovalController(),
+       _config = _ensureToken(initialConfig ?? SpecMcpServerConfig()) {
     specController.addListener(_onSpecControllerChanged);
   }
 
@@ -439,6 +451,9 @@ class SpecMcpServerController extends ChangeNotifier {
 
   /// Indique si la configuration est persistée dans `SharedPreferences`.
   final bool persist;
+
+  /// Imports Reverse Spec en attente de l'accord de l'utilisateur.
+  final ReverseImportApprovalController approvals;
 
   SpecMcpServerConfig _config;
   HttpServer? _server;
@@ -718,6 +733,14 @@ class SpecMcpServerController extends ChangeNotifier {
     _config = _config.copyWith(allowReverseAutomationTools: value);
     await _saveConfig();
     _broadcastToolsListChanged();
+    notifyListeners();
+  }
+
+  /// Exige ou non l'accord de l'utilisateur avant un import Reverse Spec.
+  Future<void> setConfirmReverseImports(bool value) async {
+    if (_config.confirmReverseImports == value) return;
+    _config = _config.copyWith(confirmReverseImports: value);
+    await _saveConfig();
     notifyListeners();
   }
 
@@ -1945,6 +1968,7 @@ class SpecMcpServerController extends ChangeNotifier {
       onImportReverseSpecDesignCatalog: canMutateReverse
           ? specController.importReverseSpecDesignCatalog
           : null,
+      reverseImportApprovals: _config.confirmReverseImports ? approvals : null,
       onSelectActiveDesignDomain: canMutateReverse
           ? specController.setActiveDesignDomainId
           : null,
@@ -2199,6 +2223,7 @@ class SpecMcpServerController extends ChangeNotifier {
     _disposed = true;
     specController.removeListener(_onSpecControllerChanged);
     unawaited(stop());
+    approvals.dispose();
     super.dispose();
   }
 }

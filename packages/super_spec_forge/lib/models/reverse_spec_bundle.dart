@@ -6,6 +6,8 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import 'business_object_spec.dart';
+import 'reverse_design_backend_bundle.dart';
 import 'spec_cahier_des_charges.dart';
 
 /// Métadonnées d'audit extraites de `index.json` (ou d'un export v1).
@@ -19,6 +21,7 @@ class ReverseSpecAuditMeta {
     this.status = 'partial',
     this.executionMode = 'multiAgent',
     this.summary = '',
+    this.generatedAt = '',
     List<String> nextSteps = const <String>[],
   }) : nextSteps = List<String>.unmodifiable(nextSteps);
 
@@ -40,11 +43,14 @@ class ReverseSpecAuditMeta {
   /// Synthèse métier produite par l'audit.
   final String summary;
 
+  /// Date de l'audit (ISO 8601), si connue.
+  final String generatedAt;
+
   /// Prochaines étapes recommandées.
   final List<String> nextSteps;
 
   /// Désérialise depuis le bloc `audit` d'un fichier JSON d'audit.
-  factory ReverseSpecAuditMeta.fromJson(Object? raw) {
+  factory ReverseSpecAuditMeta.fromJson(Object? raw, {String generatedAt = ''}) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
     return ReverseSpecAuditMeta(
       repository: _str(map['repository']),
@@ -57,6 +63,7 @@ class ReverseSpecAuditMeta {
           ? 'multiAgent'
           : _str(map['executionMode']),
       summary: _str(map['summary']),
+      generatedAt: generatedAt,
       nextSteps: _strList(map['nextSteps']),
     );
   }
@@ -685,6 +692,10 @@ class ReverseSpecObjectRelation {
     required this.targetObjectId,
     this.type = 'hasMany',
     this.description = '',
+    this.attribute = '',
+    this.name = '',
+    this.cardinality = '',
+    this.required = false,
   });
 
   /// Identifiant de l'objet cible (`obj-...`).
@@ -695,6 +706,78 @@ class ReverseSpecObjectRelation {
 
   /// Description métier.
   final String description;
+
+  /// Attribut de l'objet source qui porte ce lien (ex. `billing`), si connu.
+  final String attribute;
+
+  /// Nom du lien côté source (ex. `client`), si connu.
+  final String name;
+
+  /// Cardinalité déclarée (`oneToOne`, `0:1`, `1:N`…) ; prioritaire sur [type].
+  final String cardinality;
+
+  /// Vrai si l'objet source ne peut exister sans ce lien.
+  final bool required;
+
+  /// Vrai si l'audit précise la cardinalité, par [cardinality] ou [type].
+  bool get hasCardinality =>
+      cardinality.trim().isNotEmpty || type.trim().isNotEmpty;
+
+  /// Cardinalité vue de l'objet source. `belongsTo` et `N:1` ne désignent
+  /// qu'une cible : ils équivalent à [BusinessRelationCardinality.oneToOne].
+  BusinessRelationCardinality get resolvedCardinality {
+    final raw = cardinality.trim().isNotEmpty ? cardinality : type;
+    final norm = raw
+        .toLowerCase()
+        .replaceAll('..', ':')
+        .replaceAll('*', 'n')
+        .replaceAll(RegExp(r'[^a-z0-9:]+'), '');
+    if (const {'n:m', 'm:n', 'n:n'}.contains(norm) ||
+        norm.contains('manytomany')) {
+      return BusinessRelationCardinality.manyToMany;
+    }
+    if (const {'0:1', '1:1', 'n:1', '1'}.contains(norm) ||
+        const [
+          'belongsto',
+          'onetoone',
+          'hasone',
+          'manytoone',
+          'zerotoone',
+          'zeroorone',
+        ].any(norm.contains)) {
+      return BusinessRelationCardinality.oneToOne;
+    }
+    return BusinessRelationCardinality.oneToMany;
+  }
+
+  /// Vrai si le lien désigne plusieurs cibles.
+  bool get isMany =>
+      resolvedCardinality != BusinessRelationCardinality.oneToOne;
+}
+
+/// Objet technique Backend volontairement absent des objets métier Spec.
+@immutable
+class ReverseSpecObjectExclusion {
+  /// Construit une exclusion justifiée.
+  const ReverseSpecObjectExclusion({
+    required this.technicalName,
+    this.reason = '',
+  });
+
+  /// Désérialise depuis JSON.
+  factory ReverseSpecObjectExclusion.fromJson(Object? raw) {
+    final map = raw is Map ? raw : const <Object?, Object?>{};
+    return ReverseSpecObjectExclusion(
+      technicalName: _str(map['technicalName']),
+      reason: _str(map['reason']),
+    );
+  }
+
+  /// Nom technique du modèle Backend écarté.
+  final String technicalName;
+
+  /// Justification métier de l'exclusion.
+  final String reason;
 }
 
 /// Résumé d'un Bounded Context découvert dans l'audit.
@@ -1241,6 +1324,77 @@ class ReverseSpecApplicationFunction {
   }
 }
 
+/// Lit le détail d'un attribut d'audit, ou `null` s'il est inexploitable.
+///
+/// Une contrainte invalide ne fait perdre que les contraintes.
+BusinessAttribute? _parseAttributeDetail(Map<Object?, Object?> raw) {
+  Map<String, Object?> normalize(Map<Object?, Object?> source) {
+    final map = <String, Object?>{
+      for (final entry in source.entries) '${entry.key}': entry.value,
+    };
+    String firstOf(List<String> keys) =>
+        keys.map((k) => _str(map[k])).where((v) => v.isNotEmpty).firstOrNull ??
+        '';
+    final reference = firstOf(const [
+      'referenceObjectId',
+      'referenceObject',
+      'targetObjectId',
+    ]);
+    final valueObject = firstOf(const ['valueObjectId', 'valueObject']);
+    final enumValues = map['enumValues'] is List
+        ? map['enumValues'] as List
+        : const <Object?>[];
+    final children = [
+      if (map['children'] is List)
+        for (final child in map['children'] as List)
+          if (child is Map &&
+              BusinessAttribute.isValidDslIdentifier(_str(child['name'])))
+            normalize(child),
+    ];
+    final schema = <String, Object?>{
+      if (map['schemaConstraints'] is Map)
+        for (final entry in (map['schemaConstraints'] as Map).entries)
+          '${entry.key}': entry.value,
+      if (map['examples'] is List) 'examples': map['examples'],
+      if (map['x-mask'] is String) 'x-mask': map['x-mask'],
+    };
+    return <String, Object?>{
+      ...map,
+      'type': _str(map['type']).isNotEmpty
+          ? map['type']
+          : (reference.isNotEmpty
+                ? 'reference'
+                : (valueObject.isNotEmpty
+                      ? 'vo'
+                      : (children.isNotEmpty
+                            ? 'object'
+                            : (enumValues.isNotEmpty ? 'enum' : 'string')))),
+      'referenceObjectId': reference,
+      'valueObjectId': valueObject,
+      'enumValues': [for (final value in enumValues) '$value'],
+      'description': firstOf(const ['description', 'title']),
+      'schemaConstraints': schema,
+      'children': children,
+    };
+  }
+
+  final map = normalize(raw)..['name'] = 'attribut';
+  try {
+    return BusinessAttribute.fromJson(map);
+  } on Object {
+    try {
+      return BusinessAttribute.fromJson({
+        ...map,
+        'schemaConstraints': const <String, Object?>{},
+        'children': const <Object?>[],
+        'constraints': map['constraints'] is String ? map['constraints'] : '',
+      });
+    } on Object {
+      return null;
+    }
+  }
+}
+
 /// Objet métier nommé découvert dans l'audit.
 @immutable
 class ReverseSpecBusinessObject {
@@ -1251,9 +1405,15 @@ class ReverseSpecBusinessObject {
     List<String> technicalNames = const <String>[],
     this.kind = '',
     this.description = '',
+    this.standaloneReason = '',
     List<String> domainIds = const <String>[],
     List<String> attributes = const <String>[],
+    Map<String, BusinessAttribute> attributeDetails =
+        const <String, BusinessAttribute>{},
     List<String> lifecycleStates = const <String>[],
+    Map<String, LifecycleState> stateDetails = const <String, LifecycleState>{},
+    List<LifecycleTransition> lifecycleTransitions =
+        const <LifecycleTransition>[],
     List<ReverseSpecObjectRelation> relations =
         const <ReverseSpecObjectRelation>[],
     List<String> relationNotes = const <String>[],
@@ -1263,7 +1423,14 @@ class ReverseSpecBusinessObject {
   }) : technicalNames = List<String>.unmodifiable(technicalNames),
        domainIds = List<String>.unmodifiable(domainIds),
        attributes = List<String>.unmodifiable(attributes),
+       attributeDetails = Map<String, BusinessAttribute>.unmodifiable(
+         attributeDetails,
+       ),
        lifecycleStates = List<String>.unmodifiable(lifecycleStates),
+       stateDetails = Map<String, LifecycleState>.unmodifiable(stateDetails),
+       lifecycleTransitions = List<LifecycleTransition>.unmodifiable(
+         lifecycleTransitions,
+       ),
        relations = List<ReverseSpecObjectRelation>.unmodifiable(relations),
        relationNotes = List<String>.unmodifiable(relationNotes),
        invariants = List<String>.unmodifiable(invariants),
@@ -1284,14 +1451,32 @@ class ReverseSpecBusinessObject {
   /// Description et justification des regroupements.
   final String description;
 
+  /// Raison de garder un objet nommé qui ne remplit aucun critère.
+  final String standaloneReason;
+
   /// Domaines associés.
   final List<String> domainIds;
 
   /// Attributs observés (`attributes` ou `keyAttributes`).
   final List<String> attributes;
 
+  /// Type, description, contraintes et sous-champs des attributs que l'audit
+  /// décrit par un objet plutôt que par un simple nom.
+  ///
+  /// `referenceObjectId` peut contenir un `id` d'objet (`obj-*`) ou un nom
+  /// technique.
+  final Map<String, BusinessAttribute> attributeDetails;
+
   /// États du cycle de vie (`lifecycleStates` ou `states`).
   final List<String> lifecycleStates;
+
+  /// Libellé, description et nature (initial, final) des états que l'audit
+  /// décrit par un objet, par nom.
+  final Map<String, LifecycleState> stateDetails;
+
+  /// Changements d'état observés dans le code. Les états y sont cités par leur
+  /// nom ou leur libellé.
+  final List<LifecycleTransition> lifecycleTransitions;
 
   /// Relations structurées vers d'autres objets métier.
   final List<ReverseSpecObjectRelation> relations;
@@ -1307,6 +1492,12 @@ class ReverseSpecBusinessObject {
 
   /// Preuves source associées.
   final List<String> evidenceIds;
+
+  /// Vrai si l'audit classe cet objet comme Value Object.
+  bool get isValueObject {
+    final norm = kind.toLowerCase().replaceAll(RegExp(r'[^a-z]+'), '');
+    return norm.contains('valueobject') || norm == 'vo';
+  }
 
   /// Vrai si cet objet est identifié comme Aggregate Root (par défaut `true` sauf si explicitement `entity`/`valueObject`).
   bool get isAggregateRoot {
@@ -1324,6 +1515,7 @@ class ReverseSpecBusinessObject {
     final map = raw is Map ? raw : const <Object?, Object?>{};
     final name = _str(map['name']);
     final attrs = <String>[];
+    final details = <String, BusinessAttribute>{};
     final seenAttrs = <String>{};
     for (final key in const <String>['attributes', 'keyAttributes']) {
       final rawList = map[key];
@@ -1334,12 +1526,18 @@ class ReverseSpecBusinessObject {
               : (item is Map ? _str(item['name']) : '');
           if (attrName.isNotEmpty && seenAttrs.add(attrName)) {
             attrs.add(attrName);
+            if (item is Map) {
+              if (_parseAttributeDetail(item) case final detail?) {
+                details[attrName] = detail;
+              }
+            }
           }
         }
       }
     }
 
     final states = <String>[];
+    final stateDetails = <String, LifecycleState>{};
     final seenStates = <String>{};
     for (final key in const <String>['lifecycleStates', 'states']) {
       final rawList = map[key];
@@ -1350,8 +1548,35 @@ class ReverseSpecBusinessObject {
               : (item is Map ? _str(item['name'] ?? item['label']) : '');
           if (label.isNotEmpty && seenStates.add(label.toLowerCase())) {
             states.add(label);
+            if (item is Map) {
+              stateDetails[label] = LifecycleState(
+                name: label,
+                label: _str(item['label']),
+                isInitial: item['isInitial'] == true,
+                isTerminal: item['isTerminal'] == true,
+                description: _str(item['description']),
+              );
+            }
           }
         }
+      }
+    }
+
+    final transitions = <LifecycleTransition>[];
+    if (map['lifecycleTransitions'] case final List<Object?> rawList) {
+      for (final item in rawList.whereType<Map<Object?, Object?>>()) {
+        final from = _str(item['fromState'] ?? item['from']);
+        final to = _str(item['toState'] ?? item['to']);
+        if (from.isEmpty || to.isEmpty) continue;
+        transitions.add(
+          LifecycleTransition(
+            id: _str(item['id']),
+            fromState: from,
+            toState: to,
+            trigger: _str(item['trigger']),
+            guardSummary: _str(item['guardSummary'] ?? item['guard']),
+          ),
+        );
       }
     }
 
@@ -1367,14 +1592,17 @@ class ReverseSpecBusinessObject {
             final target = _str(
               item['targetObjectId'] ?? item['targetId'] ?? item['target'],
             );
-            final type = _str(item['type'] ?? item['cardinality']);
             final desc = _str(item['description']);
             if (target.isNotEmpty) {
               structuredRels.add(
                 ReverseSpecObjectRelation(
                   targetObjectId: target,
-                  type: type.isEmpty ? 'hasMany' : type,
+                  type: _str(item['type']),
+                  cardinality: _str(item['cardinality']),
+                  name: _str(item['name']),
+                  required: item['required'] == true,
                   description: desc,
+                  attribute: _str(item['attribute']),
                 ),
               );
             } else if (desc.isNotEmpty) {
@@ -1397,9 +1625,13 @@ class ReverseSpecBusinessObject {
       technicalNames: _strList(map['technicalNames']),
       kind: resolvedKind,
       description: _str(map['description']),
+      standaloneReason: _str(map['standaloneReason']),
       domainIds: _strList(map['domainIds']),
       attributes: attrs,
+      attributeDetails: details,
       lifecycleStates: states,
+      stateDetails: stateDetails,
+      lifecycleTransitions: transitions,
       relations: structuredRels,
       relationNotes: textRels,
       invariants: _strList(map['invariants']),
@@ -2895,8 +3127,15 @@ class ReverseSpecBundle {
     List<ReverseSpecCrossContextFlow> crossContextFlows =
         const <ReverseSpecCrossContextFlow>[],
     ReverseSpecC4Model? c4Model,
+    List<ReverseSpecObjectExclusion> objectExclusions =
+        const <ReverseSpecObjectExclusion>[],
+    this.backend,
+    this.backendNote = '',
     List<String> warnings = const <String>[],
-  }) : domains = List<ReverseSpecDomain>.unmodifiable(domains),
+  }) : objectExclusions = List<ReverseSpecObjectExclusion>.unmodifiable(
+         objectExclusions,
+       ),
+       domains = List<ReverseSpecDomain>.unmodifiable(domains),
        boundedContexts = List<ReverseSpecBoundedContext>.unmodifiable(
          boundedContexts,
        ),
@@ -2935,6 +3174,16 @@ class ReverseSpecBundle {
        ),
        c4Model = c4Model ?? ReverseSpecC4Model.empty,
        warnings = List<String>.unmodifiable(warnings);
+
+  /// Audit Reverse Design Backend du même dépôt, utilisé pour compléter types,
+  /// descriptions et contraintes des attributs.
+  final ReverseDesignBackendBundle? backend;
+
+  /// Raison pour laquelle [backend] est absent, si elle mérite d'être signalée.
+  final String backendNote;
+
+  /// Modèles Backend écartés des objets métier, avec leur justification.
+  final List<ReverseSpecObjectExclusion> objectExclusions;
 
   /// Emplacement source affiché à l'utilisateur (dossier ou libellé).
   final String sourceLocation;
@@ -3217,6 +3466,7 @@ class ReverseSpecImportOptions {
     this.importBddGherkin = true,
     this.importDesignCatalog = true,
     this.importInboundEndpoints = false,
+    this.acceptedAuditRuleKeys = const <String>{},
   });
 
   /// Si `true`, crée un nouveau projet ; sinon fusionne dans le projet actif.
@@ -3263,6 +3513,10 @@ class ReverseSpecImportOptions {
   /// `exposedApis` (décoché par défaut ; ne remplace jamais une route existante).
   final bool importInboundEndpoints;
 
+  /// Règles divergentes pour lesquelles l'utilisateur prend la version de
+  /// l'audit. Propre à un import : jamais mémorisé pour un rejeu.
+  final Set<String> acceptedAuditRuleKeys;
+
   /// Options mémorisées avec le chemin disque pour un rejeu à l'identique.
   Map<String, Object?> toReplayOptions() => <String, Object?>{
     'createNewProject': createNewProject,
@@ -3295,6 +3549,7 @@ class ReverseSpecImportOptions {
     bool? importBddGherkin,
     bool? importDesignCatalog,
     bool? importInboundEndpoints,
+    Set<String>? acceptedAuditRuleKeys,
   }) => ReverseSpecImportOptions(
     createNewProject: createNewProject ?? this.createNewProject,
     importVision: importVision ?? this.importVision,
@@ -3310,6 +3565,7 @@ class ReverseSpecImportOptions {
     importDesignCatalog: importDesignCatalog ?? this.importDesignCatalog,
     importInboundEndpoints:
         importInboundEndpoints ?? this.importInboundEndpoints,
+    acceptedAuditRuleKeys: acceptedAuditRuleKeys ?? this.acceptedAuditRuleKeys,
   );
 }
 

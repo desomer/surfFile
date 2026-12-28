@@ -773,6 +773,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Bascule vers le mode manuel (Stepper 3 étapes)
+      await tester.tap(
+        find.byKey(const ValueKey('reverse-engineering-mode-manual')),
+      );
+      await tester.pumpAndSettle();
+
       // Étape 1 : Stepper visible + passage vers l'étape 2
       expect(
         find.byKey(const ValueKey('reverse-engineering-wizard-stepper')),

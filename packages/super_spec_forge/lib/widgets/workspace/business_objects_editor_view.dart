@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:highlight/languages/yaml.dart' as yaml_lang;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
@@ -88,6 +89,11 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   final ValueNotifier<String> _yamlErrorNotifier = ValueNotifier<String>('');
   late final CodeEditorConfig _codeEditorConfig;
   late final TextEditingController _filterCtrl;
+  late final ScrollController _treeScrollController;
+  final Map<String, GlobalKey> _sliverKeyByObjectId = <String, GlobalKey>{};
+  final Map<String, double> _headerExtentByObjectId = <String, double>{};
+  int _scrollRequestSeq = 0;
+  int _lastHandledHighlightRevision = 0;
 
   TabController? _tabController;
   final List<TabController> _pendingDisposeTabControllers = <TabController>[];
@@ -259,6 +265,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   @override
   void initState() {
     super.initState();
+    _treeScrollController = ScrollController();
     _filterCtrl = TextEditingController(
       text: widget.controller.businessObjectFilter,
     );
@@ -308,6 +315,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     }
     _pendingDisposeTabControllers.clear();
     _tabController?.dispose();
+    _treeScrollController.dispose();
     _filterCtrl.dispose();
     _yamlErrorNotifier.dispose();
     _treeRepoStore.dispose();
@@ -333,6 +341,211 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     final match = RegExp(r'^nodes\[(\d+)\]').firstMatch(nodePath);
     final rootIndex = match != null ? int.parse(match.group(1)!) : 0;
     binding.select(const [], rootIndex, nodePath: nodePath);
+  }
+
+  GlobalKey _sliverKeyForObject(String objectId) =>
+      _sliverKeyByObjectId.putIfAbsent(objectId, GlobalKey.new);
+
+  List<RepoTreeEntry> _visibleRepoEntries(SpecForgeProject project) {
+    if (!_onlyPendingModeration) return _repoEntries;
+    final mod = projectPrunedModeration(project);
+    if (mod.pendingCountForKinds(
+          ProjectWizardModerationTracker.businessObjectsKinds,
+        ) ==
+        0) {
+      return _repoEntries;
+    }
+    return [
+      for (final entry in _repoEntries)
+        if (mod.hasPendingFor(
+          ReverseSpecArtifactKind.businessObject,
+          entry.object.id,
+        ))
+          entry,
+    ];
+  }
+
+  int _countTreeNodes(List<Map<String, Object?>> nodes) {
+    var count = 0;
+    for (final node in nodes) {
+      count++;
+      final children = node['children'];
+      if (children is List) {
+        count += _countTreeNodes([
+          for (final c in children)
+            if (c is Map<String, Object?>) c,
+        ]);
+      }
+    }
+    return count;
+  }
+
+  BusinessObjectSpec? _resolveTreeNodeTargetObject({
+    required SpecForgeProject project,
+    required BusinessObjectSpec object,
+    required BusinessObjectTreeSelectionTarget? meta,
+  }) {
+    if (meta == null) return null;
+    if (meta.isRelation && meta.relationId.isNotEmpty) {
+      final rel = object.relations
+          .where((r) => r.id == meta.relationId)
+          .firstOrNull;
+      if (rel != null && rel.targetObjectId.trim().isNotEmpty) {
+        return project.findBusinessObject(rel.targetObjectId);
+      }
+    }
+    if (meta.attributePath.isNotEmpty) {
+      final attr = BusinessObjectOperations.findAttributeByPath(
+        object.attributes,
+        meta.attributePath,
+      );
+      if (attr != null && attr.referenceObjectId.trim().isNotEmpty) {
+        return project.findBusinessObject(attr.referenceObjectId);
+      }
+    }
+    return null;
+  }
+
+  void _openAndScrollToObject(String objectId) {
+    final project = widget.controller.project;
+    if (project == null) return;
+    final target = project.findBusinessObject(objectId);
+    if (target == null) return;
+    final targetId = target.id;
+
+    if (!_repoEntriesByObjectId.containsKey(targetId) &&
+        widget.controller.businessObjectFilter.trim().isNotEmpty) {
+      _filterCtrl.clear();
+      widget.controller.setBusinessObjectFilter('');
+    }
+    if (_onlyPendingModeration &&
+        projectPrunedModeration(project).pendingCountForKinds(
+              ProjectWizardModerationTracker.businessObjectsKinds,
+            ) >
+            0 &&
+        !projectPrunedModeration(project).hasPendingFor(
+          ReverseSpecArtifactKind.businessObject,
+          targetId,
+        )) {
+      _onlyPendingModeration = false;
+    }
+
+    _clearTreeSelections();
+    _lastFocusedObjectId = targetId;
+    _lastFocusedAttrPath = const <String>[];
+    widget.controller.focusBusinessSelection(objectId: targetId);
+    widget.controller.triggerFocusHighlight('object:$targetId');
+    _lastHandledHighlightRevision = widget.controller.focusHighlightRevision;
+    setState(() {
+      _selectedObjectId = targetId;
+      _selectedNodePath = null;
+      if (widget.controller.modelPreferences.singleExpandedBusinessObject) {
+        _expandedObjectIds.clear();
+      }
+      _expandedObjectIds.add(targetId);
+    });
+    if (_tabController != null && _tabController!.index != 0) {
+      _tabController!.animateTo(0);
+    }
+    _scheduleScrollToObject(targetId);
+  }
+
+  void _scheduleScrollToObject(String targetId) {
+    final requestId = ++_scrollRequestSeq;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || requestId != _scrollRequestSeq) return;
+      unawaited(_scrollToObjectInList(targetId, requestId: requestId));
+    });
+  }
+
+  Future<void> _scrollToObjectInList(
+    String targetId, {
+    required int requestId,
+  }) async {
+    if (!mounted || requestId != _scrollRequestSeq) return;
+    if (!_treeScrollController.hasClients) return;
+    final project = widget.controller.project;
+    if (project == null) return;
+    final visibleEntries = _visibleRepoEntries(project);
+    final targetIndex = visibleEntries.indexWhere(
+      (e) => e.object.id == targetId,
+    );
+    if (targetIndex < 0) return;
+
+    double computeTargetOffset() {
+      if (targetIndex == 0) return 0.0;
+      final targetRo = _sliverKeyByObjectId[targetId]
+          ?.currentContext
+          ?.findRenderObject();
+      if (targetRo is RenderSliver &&
+          targetRo.attached &&
+          targetRo.geometry != null &&
+          targetRo.geometry!.paintExtent > 0) {
+        return targetRo.constraints.precedingScrollExtent;
+      }
+      var offset = 0.0;
+      for (var i = 0; i < targetIndex; i++) {
+        final entry = visibleEntries[i];
+        final id = entry.object.id;
+        final isExp = _expandedObjectIds.contains(id);
+        final headerH =
+            _headerExtentByObjectId[id] ??
+            RepoStickyHeaderDelegate.headerHeight;
+        if (!isExp) {
+          offset += headerH + 8.0;
+          continue;
+        }
+        final ro = _sliverKeyByObjectId[id]?.currentContext?.findRenderObject();
+        if (ro is RenderSliver && ro.attached && ro.geometry != null) {
+          offset += ro.geometry!.scrollExtent;
+        } else {
+          final rows = _countTreeNodes(entry.childNodes);
+          offset += headerH + 8.0 + (rows == 0 ? 44.0 : 8.0 + rows * 34.0);
+        }
+      }
+      return offset;
+    }
+
+    final position = _treeScrollController.position;
+    final initialTarget = computeTargetOffset().clamp(
+      0.0,
+      position.maxScrollExtent,
+    );
+    if ((initialTarget - _treeScrollController.offset).abs() > 1.0) {
+      await _treeScrollController.animateTo(
+        initialTarget,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
+
+    if (!mounted || requestId != _scrollRequestSeq) return;
+    if (!_treeScrollController.hasClients) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || requestId != _scrollRequestSeq) return;
+      if (!_treeScrollController.hasClients) return;
+      final targetRo = _sliverKeyByObjectId[targetId]
+          ?.currentContext
+          ?.findRenderObject();
+      if (targetRo is RenderSliver &&
+          targetRo.attached &&
+          targetRo.geometry != null) {
+        final pos = _treeScrollController.position;
+        final exactOffset = targetRo.constraints.precedingScrollExtent.clamp(
+          0.0,
+          pos.maxScrollExtent,
+        );
+        if ((exactOffset - _treeScrollController.offset).abs() > 2.0) {
+          unawaited(
+            _treeScrollController.animateTo(
+              exactOffset,
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOut,
+            ),
+          );
+        }
+      }
+    });
   }
 
   void _syncFromProject(
@@ -781,6 +994,24 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         final tabCount =
             2 + (showRepositoriesTab ? 1 : 0) + (showDslTab ? 1 : 0);
         final tabController = _ensureTabController(tabCount);
+        final highlightTarget = widget.controller.focusHighlightTargetKey;
+        final highlightRev = widget.controller.focusHighlightRevision;
+        if (highlightTarget != null &&
+            highlightTarget.startsWith('object:') &&
+            highlightRev != _lastHandledHighlightRevision) {
+          _lastHandledHighlightRevision = highlightRev;
+          final targetId = highlightTarget.substring('object:'.length).trim();
+          if (targetId.isNotEmpty) {
+            if (tabController.index != 0) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _tabController == tabController) {
+                  tabController.animateTo(0);
+                }
+              });
+            }
+            _scheduleScrollToObject(targetId);
+          }
+        }
 
         return JsonRepositoryScope(
           store: _treeRepoStore,
@@ -1355,22 +1586,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                             )
                           : CustomScrollView(
                               key: const ValueKey('spec-objects-repo-listview'),
+                              controller: _treeScrollController,
                               slivers: [
-                                for (final entry in _repoEntries)
-                                  if (!_onlyPendingModeration ||
-                                      projectPrunedModeration(project)
-                                          .pendingCountForKinds(
-                                            ProjectWizardModerationTracker
-                                                .businessObjectsKinds,
-                                          ) ==
-                                          0 ||
-                                      projectPrunedModeration(project)
-                                          .hasPendingFor(
-                                            ReverseSpecArtifactKind
-                                                .businessObject,
-                                            entry.object.id,
-                                          ))
-                                    ..._buildRepositorySlivers(
+                                for (final entry in _visibleRepoEntries(project))
+                                  ..._buildRepositorySlivers(
                                     context,
                                     project,
                                     entry,
@@ -1501,12 +1720,16 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                               selectedAttr,
                             )
                           : null,
+                      onOpenReferencedObject: (targetObj) =>
+                          _openAndScrollToObject(targetObj.id),
                     )
                   : BusinessObjectInspectorPane(
                       project: project,
                       object: selectedObject,
                       controller: widget.controller,
                       diffBundle: selectedBundle,
+                      onOpenObject: (targetObj) =>
+                          _openAndScrollToObject(targetObj.id),
                       onOpenDiffDialog:
                           (selectedBundle != null &&
                               selectedBundle.hasAnyReference)
@@ -2018,8 +2241,13 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
             onToggleExpanded: handleToggleExpanded,
           );
 
+    _headerExtentByObjectId[obj.id] = syncBadge == null
+        ? RepoStickyHeaderDelegate.headerHeight
+        : _RepoStickyHeaderWithSyncBadgeDelegate._headerHeight;
+
     return [
       SliverPadding(
+        key: _sliverKeyForObject(entry.object.id),
         padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
         sliver: SliverMainAxisGroup(
           slivers: [
@@ -2283,6 +2511,29 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                                   meta: meta,
                                   showTechnicalInfo: cellShowTech,
                                 );
+                                final targetObject =
+                                    _resolveTreeNodeTargetObject(
+                                      project: liveProject,
+                                      object: liveEntry.object,
+                                      meta: meta,
+                                    );
+                                final typeStyle = TextStyle(
+                                  fontSize: 12,
+                                  fontWeight:
+                                      (meta?.isRelation == true ||
+                                          meta?.attrType == 'object' ||
+                                          meta?.isArray == true ||
+                                          targetObject != null)
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: visual.fgColor,
+                                  decoration: targetObject != null
+                                      ? TextDecoration.underline
+                                      : null,
+                                  decorationColor: targetObject != null
+                                      ? visual.fgColor.withValues(alpha: 0.65)
+                                      : null,
+                                );
                                 return _wrapWithNodeTooltip(
                                   context: cellContext,
                                   project: liveProject,
@@ -2290,24 +2541,65 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                                   showTechnicalInfo: cellShowTech,
                                   child: Row(
                                     children: [
-                                      Expanded(
-                                        child: Text(
-                                          typeText,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight:
-                                                (meta?.isRelation == true ||
-                                                    meta?.attrType ==
-                                                        'object' ||
-                                                    meta?.isArray == true)
-                                                ? FontWeight.w600
-                                                : FontWeight.w500,
-                                            color: visual.fgColor,
+                                      if (targetObject != null)
+                                        Flexible(
+                                          child: Material(
+                                            type: MaterialType.transparency,
+                                            child: MouseRegion(
+                                              cursor: SystemMouseCursors.click,
+                                              child: InkWell(
+                                                key: ValueKey(
+                                                  meta!.isRelation
+                                                      ? 'spec-tree-open-rel-${obj.id}-${meta.relationId}'
+                                                      : 'spec-tree-open-ref-${obj.id}-${meta.attributePath.join('_')}',
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                                onTap: () =>
+                                                    _openAndScrollToObject(
+                                                      targetObject.id,
+                                                    ),
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        vertical: 2,
+                                                      ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Flexible(
+                                                        child: Text(
+                                                          typeText,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: typeStyle,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                      Icon(
+                                                        Icons
+                                                            .open_in_new_rounded,
+                                                        size: 12,
+                                                        color: visual.fgColor,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        Expanded(
+                                          child: Text(
+                                            typeText,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: typeStyle,
                                           ),
                                         ),
-                                      ),
                                       if (overLimit) ...[
                                         const SizedBox(width: 6),
                                         Icon(
@@ -2722,6 +3014,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         repositoryAlias: rawAlias.isEmpty ? null : rawAlias,
         description: descCtrl.text.trim(),
         aggregateRoot: aggregateRoot,
+        valueObject: existing?.valueObject ?? false,
         attributes: existing?.attributes ?? const [],
         relations: existing?.relations ?? const [],
         lifecycleStates: existing?.lifecycleStates ?? const [],
@@ -3264,9 +3557,7 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
                                           obj.description.trim().isNotEmpty) ...[
                                         RepoCardChip(
                                           label: showTechnicalInfo
-                                              ? (obj.aggregateRoot
-                                                    ? 'Agrégat'
-                                                    : 'Entité liée')
+                                              ? obj.kindLabel
                                               : (obj.aggregateRoot
                                                     ? 'Principal'
                                                     : 'Lié'),
@@ -3374,6 +3665,7 @@ class _HighlightedStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
     active: highlightActive,
     revision: highlightRevision,
     borderRadius: 10,
+    autoScroll: false,
     child: inner.build(context, shrinkOffset, overlapsContent),
   );
 

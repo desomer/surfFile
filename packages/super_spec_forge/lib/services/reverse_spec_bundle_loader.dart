@@ -7,16 +7,24 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import '../models/reverse_design_backend_bundle.dart';
 import '../models/reverse_spec_bundle.dart';
+import 'reverse_design_backend_bundle_loader.dart';
 
 /// Charge et résout un [ReverseSpecBundle] à partir d'un dossier d'audit ou
 /// d'une collection de fichiers JSON en mémoire.
 abstract final class ReverseSpecBundleLoader {
   /// Charge un bundle d'audit depuis [directoryOrIndexPath] (dossier contenant
   /// `index.json` ou chemin direct vers `index.json` / export v1).
+  ///
+  /// Les attributs sont complétés depuis l'audit Backend de [backendDirectory],
+  /// à défaut depuis le dossier voisin `reverse-design-backend/` s'il existe.
+  /// [useBackend] à `false` désactive ce complément.
   static Future<ReverseSpecBundle> loadFromPath(
-    String directoryOrIndexPath,
-  ) async {
+    String directoryOrIndexPath, {
+    String backendDirectory = '',
+    bool useBackend = true,
+  }) async {
     final trimmed = directoryOrIndexPath.trim();
     if (trimmed.isEmpty) {
       throw const FormatException(
@@ -96,11 +104,52 @@ abstract final class ReverseSpecBundleLoader {
       }
     }
 
+    final backend = useBackend
+        ? await loadBackend(
+            backendDirectory,
+            siblingOf: rootDir,
+          )
+        : (bundle: null, note: '');
     return loadFromInMemoryFiles(
       filesByRelPath,
       sourceLocation: rootDir.path,
       extraWarnings: missingWarnings,
+      backend: backend.bundle,
+      backendNote: backend.note,
     );
+  }
+
+  /// Charge l'audit Backend [directory] ou, si ce chemin est vide, celui voisin
+  /// de [siblingOf].
+  ///
+  /// Un dossier explicite illisible lève une erreur ; un dossier voisin
+  /// illisible est seulement signalé.
+  static Future<({ReverseDesignBackendBundle? bundle, String note})>
+  loadBackend(String directory, {Directory? siblingOf}) async {
+    if (directory.trim().isNotEmpty) {
+      return (
+        bundle: await ReverseDesignBackendBundleLoader.loadFromPath(directory),
+        note: '',
+      );
+    }
+    if (siblingOf == null) return (bundle: null, note: '');
+    final sibling = Directory(
+      '${siblingOf.absolute.parent.path}${Platform.pathSeparator}reverse-design-backend',
+    );
+    if (!await sibling.exists()) return (bundle: null, note: '');
+    try {
+      return (
+        bundle: await ReverseDesignBackendBundleLoader.loadFromPath(
+          sibling.path,
+        ),
+        note: '',
+      );
+    } on Object catch (error) {
+      return (
+        bundle: null,
+        note: 'Audit Backend voisin ignoré (${sibling.path}) : $error',
+      );
+    }
   }
 
   /// Charge un [ReverseSpecBundle] depuis une map `chemin relatif -> contenu JSON`
@@ -109,6 +158,8 @@ abstract final class ReverseSpecBundleLoader {
     Map<String, String> filesByRelativePath, {
     String sourceLocation = 'mémoire',
     List<String> extraWarnings = const <String>[],
+    ReverseDesignBackendBundle? backend,
+    String backendNote = '',
   }) {
     if (filesByRelativePath.isEmpty) {
       throw const FormatException('Aucun fichier JSON d’audit fourni.');
@@ -127,7 +178,14 @@ abstract final class ReverseSpecBundleLoader {
     );
 
     final warnings = <String>[...extraWarnings];
-    final audit = ReverseSpecAuditMeta.fromJson(indexMap['audit']);
+    final audit = ReverseSpecAuditMeta.fromJson(
+      indexMap['audit'],
+      // Seule la date racine est celle de l'audit : `audit.generatedAt` est
+      // réécrite par chaque synchronisation.
+      generatedAt: indexMap['generatedAt'] is String
+          ? indexMap['generatedAt']! as String
+          : '',
+    );
     final domains = _parseList(indexMap['domains'], ReverseSpecDomain.fromJson);
     final systems = _parseList(indexMap['systems'], ReverseSpecSystem.fromJson);
     final initiatives = _parseList(
@@ -420,6 +478,12 @@ abstract final class ReverseSpecBundleLoader {
       dependencies: dependencies,
       crossContextFlows: crossContextFlows,
       c4Model: c4Model,
+      backend: backend,
+      backendNote: backendNote,
+      objectExclusions: _parseList(
+        indexMap['businessObjectExclusions'],
+        ReverseSpecObjectExclusion.fromJson,
+      ),
       warnings: warnings,
     );
   }

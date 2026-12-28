@@ -152,6 +152,7 @@ abstract final class SpecSchemaDslBridge {
         extendsObjectId: prev?.extendsObjectId,
         description: prev?.description ?? '',
         aggregateRoot: prev?.aggregateRoot ?? true,
+        valueObject: prev?.valueObject ?? false,
         attributes: attrs,
         relations: rels,
         lifecycleStates: prev?.lifecycleStates ?? const [],

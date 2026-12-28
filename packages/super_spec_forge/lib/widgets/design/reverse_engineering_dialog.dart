@@ -28,8 +28,11 @@ import '../../services/reverse_spec_bundle_loader.dart';
 import '../../services/reverse_spec_design_importer.dart';
 import '../../services/reverse_spec_project_importer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../../services/spec_mcp_server.dart';
 import 'reverse_engineering_import_steps.dart';
 import 'reverse_mcp_prompt_dialog.dart';
+import 'reverse_mcp_workspace_panel.dart';
+import 'reverse_spec_import_report_panel.dart';
 
 /// Contexte existant (référentiel SI, projet Spec actif et glossaire fusionné)
 /// injecté dans le prompt Reverse Spec afin d'éviter doublons et renommages
@@ -165,6 +168,7 @@ ReverseEngineeringPromptContext collectReverseEngineeringPromptContext({
 
 const String _reverseEngineeringTitle =
     'Reverse engineering · Préparer un audit';
+const String _reverseEngineeringMcpTitle = 'Reverse spec · Pilotage MCP';
 
 /// Signature de callback invoquée lorsqu'un projet a été créé ou enrichi par
 /// l'étape d'import du wizard Reverse Engineering.
@@ -187,39 +191,56 @@ typedef ReverseDesignBackendBridgeCallback =
 Future<void> showReverseEngineeringDialog(
   BuildContext context, {
   SpecForgeController? controller,
+  SpecMcpServerController? mcpController,
+  VoidCallback? onOpenMcpSettings,
   DirectoryPickerCallback? pickDirectory,
   Future<List<VibeChatAttachment>> Function()? pickAttachments,
   ReverseEngineeringImportCallback? onProjectImported,
   ReverseDesignBackendBridgeCallback? onLaunchReverseDesignBackend,
   ReverseSpecBundle? initialBundle,
+  ReverseWorkflowMode? initialMode,
 }) => showDialog<void>(
   context: context,
   builder: (_) => _ReverseEngineeringDialog(
     controller: controller,
+    mcpController: mcpController,
+    onOpenMcpSettings: onOpenMcpSettings,
     pickDirectory: pickDirectory,
     pickAttachments: pickAttachments,
     onProjectImported: onProjectImported,
     onLaunchReverseDesignBackend: onLaunchReverseDesignBackend,
     initialBundle: initialBundle,
+    initialMode: initialMode,
   ),
 );
 
-/// Page dédiée du wizard Reverse Engineering (Stepper 3 étapes : Prompt IA →
-/// Import & Bounded Contexts → Projet, Initiatives & Import).
+/// Page dédiée de l'atelier Reverse Spec : pilotage IA MCP par défaut (audit,
+/// validation, import, rejeu, enrichissement et modération) avec bascule
+/// secondaire vers le mode manuel en 3 étapes (Prompt autonome → Import JSON →
+/// Projet & Initiatives).
 class ReverseEngineeringView extends StatelessWidget {
-  /// Crée la page du wizard Reverse Engineering.
+  /// Crée la page de l'atelier Reverse Spec.
   const ReverseEngineeringView({
     this.controller,
+    this.mcpController,
+    this.onOpenMcpSettings,
     this.pickDirectory,
     this.pickAttachments,
     this.onProjectImported,
     this.onLaunchReverseDesignBackend,
     this.initialBundle,
+    this.initialMode,
     super.key,
   });
 
   /// Contrôleur principal (requis pour l'assistance IA et la persistance projet).
   final SpecForgeController? controller;
+
+  /// Contrôleur du serveur MCP local pour afficher l'état et les actions live.
+  final SpecMcpServerController? mcpController;
+
+  /// Callback ouvrant l'onglet MCP du shell.
+  final VoidCallback? onOpenMcpSettings;
 
   /// Sélecteur natif de dossier (injectable en test).
   final DirectoryPickerCallback? pickDirectory;
@@ -236,96 +257,131 @@ class ReverseEngineeringView extends StatelessWidget {
   /// Bundle pré-chargé optionnel (utile en test ou lors d'un ré-import).
   final ReverseSpecBundle? initialBundle;
 
+  /// Mode d'ouverture explicite (`mcp` par défaut, ou `manual` si un bundle
+  /// pré-chargé est fourni).
+  final ReverseWorkflowMode? initialMode;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return _ReverseEngineeringWizardHost(
       controller: controller,
+      mcpController: mcpController,
+      onOpenMcpSettings: onOpenMcpSettings,
       pickDirectory: pickDirectory,
       pickAttachments: pickAttachments,
       onProjectImported: onProjectImported,
       onLaunchReverseDesignBackend: onLaunchReverseDesignBackend,
       initialBundle: initialBundle,
-      builder: (context, stepper, stepContent, feedback, footerActions) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          stepper,
-          Expanded(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 32,
-                  vertical: 24,
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1040),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
+      initialMode: initialMode,
+      builder:
+          (
+            context,
+            workflowMode,
+            topBar,
+            stepContent,
+            feedback,
+            footerActions,
+          ) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              topBar,
+              Expanded(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 32,
+                      vertical: 24,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1120),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              color: colors.primaryContainer,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Icon(
-                              Icons.manage_search_rounded,
-                              color: colors.onPrimaryContainer,
-                              size: 26,
-                            ),
+                          Row(
+                            children: [
+                              Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: colors.primaryContainer,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Icon(
+                                  workflowMode == ReverseWorkflowMode.mcp
+                                      ? Icons.hub_rounded
+                                      : Icons.manage_search_rounded,
+                                  color: colors.onPrimaryContainer,
+                                  size: 26,
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      workflowMode == ReverseWorkflowMode.mcp
+                                          ? _reverseEngineeringMcpTitle
+                                          : _reverseEngineeringTitle,
+                                      style: theme.textTheme.headlineSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                    Text(
+                                      workflowMode == ReverseWorkflowMode.mcp
+                                          ? 'Pilotez l’audit métier, la validation, l’import, le rejeu et la modération directement via le serveur MCP'
+                                          : 'Flux manuel : copier le prompt autonome, charger les JSON d’audit puis initialiser le projet',
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Text(
-                              _reverseEngineeringTitle,
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
+                          const SizedBox(height: 20),
+                          Card(
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              side: BorderSide(color: colors.outlineVariant),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  stepContent,
+                                  if (feedback != null ||
+                                      footerActions.isNotEmpty) ...[
+                                    const SizedBox(height: 20),
+                                    Wrap(
+                                      alignment: WrapAlignment.end,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      spacing: 12,
+                                      runSpacing: 8,
+                                      children: [?feedback, ...footerActions],
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 20),
-                      Card(
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: BorderSide(color: colors.outlineVariant),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              stepContent,
-                              const SizedBox(height: 20),
-                              Wrap(
-                                alignment: WrapAlignment.end,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 12,
-                                runSpacing: 8,
-                                children: [
-                                  ?feedback,
-                                  ...footerActions,
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
     );
   }
 }
@@ -333,23 +389,31 @@ class ReverseEngineeringView extends StatelessWidget {
 class _ReverseEngineeringDialog extends StatelessWidget {
   const _ReverseEngineeringDialog({
     this.controller,
+    this.mcpController,
+    this.onOpenMcpSettings,
     this.pickDirectory,
     this.pickAttachments,
     this.onProjectImported,
     this.onLaunchReverseDesignBackend,
     this.initialBundle,
+    this.initialMode,
   });
 
   final SpecForgeController? controller;
+  final SpecMcpServerController? mcpController;
+  final VoidCallback? onOpenMcpSettings;
   final DirectoryPickerCallback? pickDirectory;
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
   final ReverseEngineeringImportCallback? onProjectImported;
   final ReverseDesignBackendBridgeCallback? onLaunchReverseDesignBackend;
   final ReverseSpecBundle? initialBundle;
+  final ReverseWorkflowMode? initialMode;
 
   @override
   Widget build(BuildContext context) => _ReverseEngineeringWizardHost(
     controller: controller,
+    mcpController: mcpController,
+    onOpenMcpSettings: onOpenMcpSettings,
     pickDirectory: pickDirectory,
     pickAttachments: pickAttachments,
     onProjectImported: (result, {required openInitiatives}) {
@@ -367,17 +431,29 @@ class _ReverseEngineeringDialog extends StatelessWidget {
             );
           },
     initialBundle: initialBundle,
-    builder: (context, stepper, stepContent, feedback, footerActions) =>
-        AlertDialog(
+    initialMode: initialMode,
+    builder:
+        (
+          context,
+          workflowMode,
+          topBar,
+          stepContent,
+          feedback,
+          footerActions,
+        ) => AlertDialog(
           key: const ValueKey('reverse-engineering-dialog'),
-          title: const Text(_reverseEngineeringTitle),
+          title: Text(
+            workflowMode == ReverseWorkflowMode.mcp
+                ? _reverseEngineeringMcpTitle
+                : _reverseEngineeringTitle,
+          ),
           content: SizedBox(
             width: 960,
             height: 660,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                stepper,
+                topBar,
                 const SizedBox(height: 12),
                 Expanded(child: SingleChildScrollView(child: stepContent)),
               ],
@@ -399,23 +475,30 @@ class _ReverseEngineeringWizardHost extends StatefulWidget {
   const _ReverseEngineeringWizardHost({
     required this.builder,
     this.controller,
+    this.mcpController,
+    this.onOpenMcpSettings,
     this.pickDirectory,
     this.pickAttachments,
     this.onProjectImported,
     this.onLaunchReverseDesignBackend,
     this.initialBundle,
+    this.initialMode,
   });
 
   final SpecForgeController? controller;
+  final SpecMcpServerController? mcpController;
+  final VoidCallback? onOpenMcpSettings;
   final DirectoryPickerCallback? pickDirectory;
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
   final ReverseEngineeringImportCallback? onProjectImported;
   final ReverseDesignBackendBridgeCallback? onLaunchReverseDesignBackend;
   final ReverseSpecBundle? initialBundle;
+  final ReverseWorkflowMode? initialMode;
 
   final Widget Function(
     BuildContext context,
-    Widget stepper,
+    ReverseWorkflowMode workflowMode,
+    Widget topBar,
     Widget stepContent,
     Widget? feedback,
     List<Widget> footerActions,
@@ -429,8 +512,12 @@ class _ReverseEngineeringWizardHost extends StatefulWidget {
 
 class _ReverseEngineeringWizardHostState
     extends State<_ReverseEngineeringWizardHost> {
-  // Étape 1 : Prompt IA
+  // Mode principal (MCP recommandé par défaut, sauf bundle pré-chargé)
+  late ReverseWorkflowMode _workflowMode;
+
+  // Étape 1 : Prompt IA & périmètre partagé
   final _formKey = GlobalKey<FormState>();
+  final _mcpScopeFormKey = GlobalKey<FormState>();
   final _outputDirectory = TextEditingController(
     text: defaultReverseEngineeringOutputDirectory,
   );
@@ -446,7 +533,7 @@ class _ReverseEngineeringWizardHostState
   String? _feedback;
   bool _feedbackIsError = false;
 
-  // Navigation Stepper
+  // Navigation Stepper (mode manuel)
   ReverseEngineeringWizardStep _currentStep =
       ReverseEngineeringWizardStep.prompt;
 
@@ -468,10 +555,16 @@ class _ReverseEngineeringWizardHostState
   bool _importing = false;
   String _importPhaseLabel = '';
   bool _openInitiativesAfterImport = true;
+  int _blockingErrorsCount = 0;
 
   @override
   void initState() {
     super.initState();
+    _workflowMode =
+        widget.initialMode ??
+        (widget.initialBundle != null
+            ? ReverseWorkflowMode.manual
+            : ReverseWorkflowMode.mcp);
     final preloaded = widget.initialBundle;
     if (preloaded != null) {
       _bundle = preloaded;
@@ -953,6 +1046,7 @@ class _ReverseEngineeringWizardHostState
             '${result.stats.businessRulesCount} RG, '
             '${result.stats.openQuestionsCount} question(s), '
             '${result.stats.gherkinScenariosCount} scénario(s) BDD'
+            '${result.stats.foldedObjects.isEmpty ? '' : ', ${result.stats.foldedObjects.length} objet(s) intégré(s) à leur parent'}'
             '$designAddedSummary.';
       });
       widget.onProjectImported?.call(
@@ -978,75 +1072,264 @@ class _ReverseEngineeringWizardHostState
     }
   }
 
+  static int _countNonEmptyLines(String raw) => raw
+      .split(RegExp(r'\r?\n'))
+      .map((line) => line.trim())
+      .where((line) => line.isNotEmpty)
+      .length;
+
+  List<String> _buildScopeSummaryPills() {
+    final includedCount = _countNonEmptyLines(_includedPaths.text);
+    final excludedCount = _countNonEmptyLines(_excludedPaths.text);
+    return <String>[
+      'Dossier : $_normalizedOutputDirectory',
+      includedCount == 0
+          ? 'Périmètre : tout le dépôt'
+          : 'Inclus : $includedCount chemin(s)',
+      'Exclus : $excludedCount',
+      if (_instructions.text.trim().isNotEmpty) 'Consignes personnalisées',
+    ];
+  }
+
+  void _setWorkflowMode(
+    ReverseWorkflowMode target, {
+    ReverseEngineeringWizardStep? manualStep,
+  }) {
+    setState(() {
+      _workflowMode = target;
+      if (manualStep != null) {
+        _currentStep = manualStep;
+      }
+      _feedback = null;
+      _feedbackIsError = false;
+    });
+  }
+
+  Widget _buildMcpContent(ThemeData theme, ColorScheme colors) {
+    final savedEntries =
+        widget.controller?.reverseImportHistory.entriesForKind(
+          ReverseImportKind.reverseSpec,
+        ) ??
+        const <SavedReverseImportEntry>[];
+
+    return Column(
+      key: const ValueKey('reverse-engineering-mcp-view'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        ReverseMcpStatusBanner(
+          mode: ReverseMcpPromptMode.reverseSpec,
+          mcpController: widget.mcpController,
+          onOpenMcpSettings: widget.onOpenMcpSettings,
+        ),
+        Form(
+          key: _mcpScopeFormKey,
+          onChanged: () => setState(() => _feedback = null),
+          child: ReverseScopeSummaryTile(
+            tileKey: const ValueKey('reverse-engineering-mcp-scope-tile'),
+            summaryPills: _buildScopeSummaryPills(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 14,
+              children: [
+                TextFormField(
+                  key: const ValueKey('reverse-engineering-output-directory'),
+                  controller: _outputDirectory,
+                  validator: _validateOutputDirectory,
+                  decoration: const InputDecoration(
+                    labelText: 'Dossier de sortie des JSON',
+                    helperText:
+                        'Chemin relatif créé par l’IA (défaut : reverse-spec). Le reste du dépôt reste en lecture seule.',
+                  ),
+                ),
+                TextFormField(
+                  key: const ValueKey('reverse-engineering-included-paths'),
+                  controller: _includedPaths,
+                  minLines: 1,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Chemins inclus (optionnel, un par ligne)',
+                    helperText: 'Vide : tout le dépôt, hors exclusions.',
+                  ),
+                ),
+                TextFormField(
+                  key: const ValueKey('reverse-engineering-excluded-paths'),
+                  controller: _excludedPaths,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Chemins exclus (un par ligne)',
+                    helperText: 'Les tests et migrations restent inclus.',
+                  ),
+                ),
+                TextFormField(
+                  key: const ValueKey('reverse-engineering-instructions'),
+                  controller: _instructions,
+                  minLines: 2,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Contexte métier et consignes complémentaires',
+                    hintText:
+                        'Vocabulaire, parcours prioritaires, limites connues…',
+                  ),
+                ),
+                Text(
+                  'En mode MCP, l’outil `prepare_reverse_spec_audit` injecte automatiquement le référentiel SI, le projet cible, les règles RG et le glossaire à jour.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        ReverseMcpWorkspacePanel(
+          fullAuditPrompt: _prompt,
+          mode: ReverseMcpPromptMode.reverseSpec,
+          outputDirectory: _normalizedOutputDirectory,
+          includedPaths: _includedPaths.text,
+          excludedPaths: _excludedPaths.text,
+          instructions: _instructions.text,
+          savedEntries: savedEntries,
+          validateBeforeCopy: () =>
+              _mcpScopeFormKey.currentState?.validate() ?? true,
+          onPromptCopied: (tpl) {
+            if (!mounted) return;
+            setState(() {
+              _promptCopied = true;
+              _feedbackIsError = false;
+              _feedback = 'Prompt MCP « ${tpl.title} » copié.';
+            });
+          },
+          onSwitchToManualMode: () =>
+              _setWorkflowMode(ReverseWorkflowMode.manual),
+          onOpenSavedEntryInManual: (entry) {
+            _importPathController.text = entry.effectiveDirectoryPath;
+            _setWorkflowMode(
+              ReverseWorkflowMode.manual,
+              manualStep: ReverseEngineeringWizardStep.importSelection,
+            );
+            _loadBundleFromPath();
+          },
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final stepper = ReverseEngineeringWizardStepper(
-      currentStep: _currentStep,
-      onSelectStep: _selectStep,
-      itemCountForStep: _itemCountForStep,
-      disabled: _loadingBundle || _runningAi || _importing,
+    final busy = _copying || _loadingBundle || _runningAi || _importing;
+    final modeBar = ReverseWorkflowModeBar(
+      mode: _workflowMode,
+      onModeChanged: (next) => _setWorkflowMode(next),
+      keyPrefix: 'reverse-engineering',
+      disabled: busy,
+      mcpController: widget.mcpController,
+      onOpenMcpSettings: widget.onOpenMcpSettings,
     );
 
-    final Widget stepContent = switch (_currentStep) {
-      ReverseEngineeringWizardStep.prompt => _buildPromptStep(theme, colors),
-      ReverseEngineeringWizardStep.importSelection =>
-        ReverseEngineeringImportSelectionStep(
-          pathController: _importPathController,
-          loading: _loadingBundle,
-          loadError: _loadError,
-          bundle: _bundle,
-          selectedBcIds: _selectedBcIds,
-          onBrowseDirectory: _browseDirectory,
-          onPickJsonFiles: _pickJsonFiles,
-          onLoadFromPath: _loadBundleFromPath,
-          onToggleBc: (id) {
-            setState(() {
-              final next = Set<String>.from(_selectedBcIds);
-              if (!next.remove(id)) next.add(id);
-              _selectedBcIds = next;
-              _feedback = null;
-            });
-          },
-          onSelectAll: () {
-            final b = _bundle;
-            if (b == null) return;
-            setState(() {
-              _selectedBcIds = b.boundedContexts.map((e) => e.id).toSet();
-            });
-          },
-          onClearSelection: () => setState(() => _selectedBcIds = <String>{}),
-        ),
-      ReverseEngineeringWizardStep.projectMapping =>
-        _bundle != null && _plan != null
-            ? ReverseEngineeringProjectMappingStep(
-                bundle: _bundle!,
-                plan: _plan!,
-                planVersion: _planVersion,
-                options: _options,
-                activeProject: widget.controller?.project,
-                canUseAi: widget.controller != null,
-                canPersistImport: widget.controller != null,
-                aiGuidanceController: _aiGuidanceController,
-                runningAi: _runningAi,
-                aiLiveMessage: _aiLiveMessage,
-                aiError: _aiError,
-                importing: _importing,
-                openInitiativesAfterImport: _openInitiativesAfterImport,
-                onOptionsChanged: (next) => setState(() => _options = next),
-                onPlanChanged: (next) => setState(() => _plan = next),
-                onRunAiStructuring: _runAiStructuring,
-                onResetAutoPlan: () => setState(
-                  () => _rebuildDefaultPlan(incrementVersion: true),
-                ),
-                onOpenInitiativesChanged: (v) =>
-                    setState(() => _openInitiativesAfterImport = v),
-              )
-            : const Text(
-                'Chargez un audit et sélectionnez au moins un Bounded Context à l’étape 2.',
+    final Widget topBar = _workflowMode == ReverseWorkflowMode.mcp
+        ? modeBar
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              modeBar,
+              ReverseEngineeringWizardStepper(
+                currentStep: _currentStep,
+                onSelectStep: _selectStep,
+                itemCountForStep: _itemCountForStep,
+                disabled: _loadingBundle || _runningAi || _importing,
               ),
-    };
+            ],
+          );
+
+    final Widget stepContent = _workflowMode == ReverseWorkflowMode.mcp
+        ? _buildMcpContent(theme, colors)
+        : switch (_currentStep) {
+            ReverseEngineeringWizardStep.prompt => _buildPromptStep(
+              theme,
+              colors,
+            ),
+            ReverseEngineeringWizardStep.importSelection =>
+              ReverseEngineeringImportSelectionStep(
+                pathController: _importPathController,
+                loading: _loadingBundle,
+                loadError: _loadError,
+                bundle: _bundle,
+                selectedBcIds: _selectedBcIds,
+                onBrowseDirectory: _browseDirectory,
+                onPickJsonFiles: _pickJsonFiles,
+                onLoadFromPath: _loadBundleFromPath,
+                onToggleBc: (id) {
+                  setState(() {
+                    final next = Set<String>.from(_selectedBcIds);
+                    if (!next.remove(id)) next.add(id);
+                    _selectedBcIds = next;
+                    _feedback = null;
+                  });
+                },
+                onSelectAll: () {
+                  final b = _bundle;
+                  if (b == null) return;
+                  setState(() {
+                    _selectedBcIds = b.boundedContexts.map((e) => e.id).toSet();
+                  });
+                },
+                onClearSelection: () =>
+                    setState(() => _selectedBcIds = <String>{}),
+              ),
+            ReverseEngineeringWizardStep.projectMapping =>
+              _bundle != null && _plan != null
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 20,
+                      children: [
+                        ReverseEngineeringProjectMappingStep(
+                          bundle: _bundle!,
+                          plan: _plan!,
+                          planVersion: _planVersion,
+                          options: _options,
+                          activeProject: widget.controller?.project,
+                          canUseAi: widget.controller != null,
+                          canPersistImport: widget.controller != null,
+                          aiGuidanceController: _aiGuidanceController,
+                          runningAi: _runningAi,
+                          aiLiveMessage: _aiLiveMessage,
+                          aiError: _aiError,
+                          importing: _importing,
+                          openInitiativesAfterImport:
+                              _openInitiativesAfterImport,
+                          onOptionsChanged: (next) =>
+                              setState(() => _options = next),
+                          onPlanChanged: (next) => setState(() => _plan = next),
+                          onRunAiStructuring: _runAiStructuring,
+                          onResetAutoPlan: () => setState(
+                            () => _rebuildDefaultPlan(incrementVersion: true),
+                          ),
+                          onOpenInitiativesChanged: (v) =>
+                              setState(() => _openInitiativesAfterImport = v),
+                        ),
+                        ReverseSpecImportReportPanel(
+                          bundle: _bundle!,
+                          plan: _plan!,
+                          options: _options,
+                          existingProject: _options.createNewProject
+                              ? null
+                              : widget.controller?.project,
+                          pickDirectory: widget.pickDirectory,
+                          onOptionsChanged: (next) => setState(() => _options = next),
+                          onErrorsCountChanged: (count) =>
+                              setState(() => _blockingErrorsCount = count),
+                        ),
+                      ],
+                    )
+                  : const Text(
+                      'Chargez un audit et sélectionnez au moins un Bounded Context à l’étape 2.',
+                    ),
+          };
 
     final feedback = _feedback == null
         ? null
@@ -1056,10 +1339,13 @@ class _ReverseEngineeringWizardHostState
             style: TextStyle(color: _feedbackIsError ? colors.error : null),
           );
 
-    final footerActions = _buildFooterActions();
+    final footerActions = _workflowMode == ReverseWorkflowMode.mcp
+        ? const <Widget>[]
+        : _buildFooterActions();
     return widget.builder(
       context,
-      stepper,
+      _workflowMode,
+      topBar,
       stepContent,
       feedback,
       footerActions,
@@ -1075,6 +1361,41 @@ class _ReverseEngineeringWizardHostState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
         children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors.primaryContainer.withValues(alpha: 0.28),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.hub_rounded, size: 18, color: colors.primary),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Mode manuel (sans MCP) : préférez le Pilotage MCP pour automatiser la préparation, la validation et l’import.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+                TextButton.icon(
+                  key: const ValueKey('reverse-engineering-return-to-mcp'),
+                  onPressed: () => _setWorkflowMode(ReverseWorkflowMode.mcp),
+                  icon: const Icon(Icons.hub_outlined, size: 16),
+                  label: const Text('Passer en mode MCP'),
+                ),
+              ],
+            ),
+          ),
           const Text(
             'Audit du dépôt entier, potentiellement multi-domaines : '
             'initiatives et features, personas et rôles, Capability Map, '
@@ -1272,7 +1593,9 @@ class _ReverseEngineeringWizardHostState
                 ? (_importPhaseLabel.isNotEmpty
                       ? _importPhaseLabel
                       : 'Import en cours…')
-                : 'Importer et initialiser le projet',
+                : (_blockingErrorsCount > 0
+                      ? 'Importer malgré $_blockingErrorsCount erreur(s)'
+                      : 'Importer et initialiser le projet'),
           ),
         ),
       ],

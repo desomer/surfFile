@@ -860,6 +860,7 @@ abstract final class BusinessObjectReplaceEngine {
       technicalName: targetTechnicalName,
       description: targetDescription,
       aggregateRoot: source.aggregateRoot,
+      valueObject: source.valueObject,
       attributes: rewiredAttrs,
       relations: rewiredRels,
       lifecycleStates: source.lifecycleStates,

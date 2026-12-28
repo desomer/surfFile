@@ -1760,10 +1760,6 @@ abstract final class SpecDesignPromoter {
       )) {
         continue;
       }
-      if (mergedAttributes.length >=
-          BusinessObjectSpec.maxAttributesPerObject) {
-        break;
-      }
       final attrName = _uniqueAttributeName(rel.name, usedNamesLower);
       usedNamesLower.add(attrName.toLowerCase());
       final isArray =
@@ -1812,6 +1808,7 @@ abstract final class SpecDesignPromoter {
       technicalName: DomainContracts.technicalNameOf(entry),
       description: specObject.description,
       aggregateRoot: specObject.aggregateRoot,
+      valueObject: specObject.valueObject,
       attributes: mergedAttributes,
       relations: const <BusinessRelation>[],
       lifecycleStates: specObject.lifecycleStates,

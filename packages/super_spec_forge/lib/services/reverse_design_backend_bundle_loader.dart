@@ -696,9 +696,42 @@ abstract final class ReverseDesignBackendBundleLoader {
             for (var sIdx = 0; sIdx < rawStates.length; sIdx++)
               if (rawStates[sIdx] != null && '${rawStates[sIdx]}'.trim().isNotEmpty)
                 LifecycleState.fromJson(rawStates[sIdx]).copyWith(
-                  isInitial: sIdx == 0 ? true : null,
+                  // Sans détail, le premier état est présumé initial.
+                  isInitial: sIdx == 0 && rawStates[sIdx] is! Map
+                      ? true
+                      : null,
                 ),
         ];
+
+        final transitionIds = <String>{};
+        final lifecycleTransitions = <LifecycleTransition>[];
+        if (item['lifecycleTransitions'] case final List<Object?> rawList) {
+          for (final raw in rawList.whereType<Map<Object?, Object?>>()) {
+            final parsed = LifecycleTransition.fromJson(<String, Object?>{
+              for (final key in const [
+                'id',
+                'fromState',
+                'toState',
+                'trigger',
+                'guardSummary',
+              ])
+                key: _str(raw[key]),
+            });
+            final known = lifecycleStates.map((s) => s.name);
+            if (!known.contains(parsed.fromState) ||
+                !known.contains(parsed.toState)) {
+              warnings.add(
+                '$technicalName : transition « ${parsed.fromState} → ${parsed.toState} » ignorée, état absent de `lifecycleStates`.',
+              );
+              continue;
+            }
+            var id = parsed.id;
+            for (var n = 2; !transitionIds.add(id); n++) {
+              id = '${parsed.id}_$n';
+            }
+            lifecycleTransitions.add(parsed.copyWith(id: id));
+          }
+        }
 
         final rawExtends = _str(item['extendsObjectId']).isNotEmpty
             ? _str(item['extendsObjectId'])
@@ -742,6 +775,7 @@ abstract final class ReverseDesignBackendBundleLoader {
           attributes: attributes,
           relations: relations,
           lifecycleStates: lifecycleStates,
+          lifecycleTransitions: lifecycleTransitions,
         );
         final obj = rawObj.normalizedRelations(
           warnings: normWarnings,
@@ -1860,6 +1894,7 @@ abstract final class ReverseDesignBackendBundleLoader {
     'discriminatorValue',
     'discriminator',
     'lifecycleStates',
+    'lifecycleTransitions',
     'attributes',
     'relations',
     'businessRules',

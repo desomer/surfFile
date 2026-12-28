@@ -5,7 +5,9 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import '../models/business_object_spec.dart';
 import '../models/reverse_spec_bundle.dart';
+import 'reverse_spec_object_folding.dart';
 
 /// Anomalie localisée relevée dans un bundle Reverse Spec.
 @immutable
@@ -128,6 +130,17 @@ abstract final class ReverseSpecBundleValidator {
       blocking ? error(path, message) : warn(path, message);
     }
 
+    final questionTargets = {
+      for (final q in [
+        ...bundle.openQuestions,
+        for (final c in contexts) ...c.openQuestions,
+      ])
+        ...q.relatedIds,
+    };
+    final folded = ReverseSpecObjectFolding.analyze(
+      bundle,
+      contextIds: selectedBoundedContextIds,
+    );
     final ruleOwnerByCode = <String, String>{};
     void checkRule(ReverseSpecBusinessRule rule, String file) {
       final path = '$file#${rule.id}';
@@ -198,6 +211,28 @@ abstract final class ReverseSpecBundleValidator {
           checkRule(rule, file);
         }
         for (final object in ctx.businessObjects) {
+          if (folded[object.id] case final fold?) {
+            warn(
+              '$file#${object.id}',
+              'Objet valeur sans identité, règle ni autre utilisateur : il sera intégré à « ${fold.parent.name} » comme sous-objet `${fold.attributePath}`. Pour le garder nommé, renseigne `standaloneReason`.',
+            );
+          }
+          _checkLifecycle(
+            '$file#${object.id}',
+            object,
+            questionTargets,
+            warn,
+          );
+          for (final attribute in object.attributeDetails.values) {
+            _checkArraySize('$file#${object.id}', attribute, '', warn);
+          }
+          final dotted = object.attributes.where((a) => a.contains('.'));
+          if (dotted.isNotEmpty) {
+            warn(
+              '$file#${object.id}',
+              'Chemin(s) pointé(s) dans `attributes` : ${dotted.join(', ')}. Déclare plutôt le champ sur le sous-objet ; il y sera rattaché à l’import.',
+            );
+          }
           requireRefs(
             '$file#${object.id}',
             'relations[].targetObjectId',
@@ -293,6 +328,111 @@ abstract final class ReverseSpecBundleValidator {
     }
 
     return ReverseSpecValidationReport(errors: errors, warnings: warnings);
+  }
+
+  /// Signale les transitions perdues à l'import et les incohérences d'états.
+  static void _checkLifecycle(
+    String path,
+    ReverseSpecBusinessObject object,
+    Set<String> questionTargets,
+    void Function(String path, String message) warn,
+  ) {
+    final nameByRef = <String, String>{};
+    for (final name in object.lifecycleStates) {
+      final label = object.stateDetails[name]?.label ?? '';
+      nameByRef.putIfAbsent(name.toLowerCase(), () => name);
+      if (label.isNotEmpty) {
+        nameByRef.putIfAbsent(label.toLowerCase(), () => name);
+      }
+    }
+    final transitions = object.lifecycleTransitions;
+    if (object.lifecycleStates.length > 1 && transitions.isEmpty) {
+      warn(
+        path,
+        '`lifecycleStates` sans `lifecycleTransitions` : décris les changements d’état prouvés par le code, ou ouvre une `openQuestion` si aucun n’y figure.',
+      );
+      return;
+    }
+    if (transitions.isEmpty) return;
+    final unknown = {
+      for (final t in transitions)
+        for (final state in [t.fromState, t.toState])
+          if (!nameByRef.containsKey(state.toLowerCase())) state,
+    };
+    if (unknown.isNotEmpty) {
+      warn(
+        path,
+        '`lifecycleTransitions` cite ${unknown.map((s) => '« $s »').join(', ')}, absent de `lifecycleStates` : la transition ne sera pas importée.',
+      );
+    }
+    final reached = {
+      for (final t in transitions) nameByRef[t.toState.toLowerCase()],
+    };
+    final left = {
+      for (final t in transitions)
+        if (t.fromState.toLowerCase() != t.toState.toLowerCase())
+          nameByRef[t.fromState.toLowerCase()],
+    };
+    // Sans détail, l'import présume que le premier état est initial.
+    bool initial(String name) => object.stateDetails.isEmpty
+        ? name == object.lifecycleStates.first
+        : object.stateDetails[name]?.isInitial ?? false;
+    if (!object.lifecycleStates.any(initial)) {
+      warn(path, 'Aucun état marqué `isInitial: true`.');
+    }
+    final unreachable = object.lifecycleStates.where(
+      (name) => !initial(name) && !reached.contains(name),
+    );
+    if (unreachable.isNotEmpty) {
+      warn(
+        path,
+        'État(s) qu’aucune transition n’atteint : ${unreachable.join(', ')}.',
+      );
+    }
+    final leaving = object.lifecycleStates.where(
+      (name) =>
+          (object.stateDetails[name]?.isTerminal ?? false) &&
+          left.contains(name),
+    );
+    // Un puits non marqué final : soit la preuve manque, soit la transition.
+    final asked = questionTargets.contains(object.id);
+    final sinks = object.lifecycleStates.where(
+      (name) =>
+          !(object.stateDetails[name]?.isTerminal ?? false) &&
+          !left.contains(name),
+    );
+    if (sinks.isNotEmpty && !asked) {
+      warn(
+        path,
+        'État(s) sans sortie ni `isTerminal: true` : ${sinks.join(', ')}. Cherche une garde qui interdit toute modification, sinon ouvre une `openQuestion` sur cet objet.',
+      );
+    }
+    if (leaving.isNotEmpty) {
+      warn(
+        path,
+        'État(s) `isTerminal` quittés par une transition : ${leaving.join(', ')}.',
+      );
+    }
+  }
+
+  static void _checkArraySize(
+    String path,
+    BusinessAttribute attribute,
+    String prefix,
+    void Function(String path, String message) warn,
+  ) {
+    const limit = BusinessObjectSpec.maxEmbeddedArrayRows;
+    final rows =
+        attribute.estimatedMaxRows ?? attribute.schemaConstraints.maxItems;
+    if (attribute.isArray && rows != null && rows > limit) {
+      warn(
+        path,
+        '`$prefix${attribute.name}` peut contenir $rows éléments, plus que les $limit admis dans un tableau imbriqué : la taille sera notée dans `constraints`. Relie plutôt un objet dédié par `relations`.',
+      );
+    }
+    for (final child in attribute.children) {
+      _checkArraySize(path, child, '$prefix${attribute.name}.', warn);
+    }
   }
 
   static void _checkEvidence(

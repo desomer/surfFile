@@ -531,10 +531,10 @@ class SpecLinksView extends StatelessWidget {
           const DesignLinkItem(
             id: 'reverse_spec',
             label: reverseSpecLabel,
-            icon: Icons.manage_search_rounded,
-            subtitle: 'Préparer un audit métier du dépôt',
+            icon: Icons.hub_rounded,
+            subtitle: 'Pilotage MCP · audit métier du dépôt & import',
             tooltip:
-                'Préparer et copier un prompt d’audit métier en lecture seule d’un dépôt source',
+                'Piloter l’audit métier, la validation, l’import, le rejeu et la modération via MCP (ou en mode manuel JSON)',
           ),
           DesignLinkItem(
             id: 'browser_preview',
