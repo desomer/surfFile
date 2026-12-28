@@ -26,8 +26,10 @@ import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/reverse_design_backend_bundle_loader.dart';
 import '../../services/reverse_design_backend_importer.dart';
+import '../../services/reverse_import_history_store.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_wizard_stepper.dart' show WizardStepBadge;
+import 'reverse_mcp_prompt_dialog.dart';
 
 /// Callback invoquée lorsqu'un import Reverse Design Backend a réussi.
 typedef ReverseDesignBackendImportCallback =
@@ -583,6 +585,26 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
     }
   }
 
+  Future<void> _openMcpPromptsDialog() {
+    final ctxDomain = _promptContextDomain;
+    final ctxService = _promptContextService;
+    return showReverseMcpPromptsDialog(
+      context,
+      fullAuditPrompt: _prompt,
+      mode: ReverseMcpPromptMode.reverseDesignBackend,
+      outputDirectory: _normalizedOutputDirectory,
+      includedPaths: _includedPaths.text,
+      excludedPaths: _excludedPaths.text,
+      instructions: _instructions.text,
+      domainName: ctxDomain?.name ?? '',
+      domainCode: ctxDomain?.domainCode ?? '',
+      serviceName: ctxService?.name ?? '',
+      serviceCode: ctxService?.serviceCode ?? '',
+      reverseSpecDirectory: _reverseSpecDirectory.text,
+      reverseImportHistory: widget.controller?.reverseImportHistory,
+    );
+  }
+
   Future<void> _copyPrompt() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
@@ -859,6 +881,33 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
           result.domainId,
           effectiveServiceId,
         );
+      }
+
+      final savedEntry = SavedReverseImportEntry.tryBuildFromDisk(
+        kind: ReverseImportKind.reverseDesignBackend,
+        sourceLocation: bundle.sourceLocation,
+        label: result.domainName,
+        projectId: controller.project?.id,
+        projectName: controller.project?.name,
+        domainId: result.domainId,
+        domainName: result.domainName,
+        serviceId: effectiveServiceId,
+        lastOptions: <String, Object?>{
+          'targetDomainId': result.domainId,
+          'targetServiceId': ?effectiveServiceId,
+          'conflictStrategy': options.effectiveConflictStrategy.name,
+          'importValueObjects': options.importValueObjects,
+          'importModelsContracts': options.importModelsContracts,
+          'importOutboundMappings': options.importOutboundMappings,
+          'importUseCaseOrchestration': options.importUseCaseOrchestration,
+          'importInboundEndpoints': options.importInboundEndpoints,
+          'importDetectedServices': options.importDetectedServices,
+          'syncOutboundDependencies': options.syncOutboundDependencies,
+          'linkSpecOriginBaselines': options.linkSpecOriginBaselines,
+        },
+      );
+      if (savedEntry != null) {
+        await controller.recordReverseImportPath(savedEntry);
       }
 
       if (!mounted) return;
@@ -2062,6 +2111,12 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
 
   List<Widget> _buildFooterActions(bool busy) => switch (_currentStep) {
     ReverseDesignBackendStep.prompt => <Widget>[
+      OutlinedButton.icon(
+        key: const ValueKey('reverse-design-backend-mcp-prompts'),
+        onPressed: busy ? null : _openMcpPromptsDialog,
+        icon: const Icon(Icons.hub_outlined, size: 18),
+        label: const Text('Prompt IA MCP'),
+      ),
       FilledButton.icon(
         key: const ValueKey('reverse-design-backend-copy'),
         onPressed: busy ? null : _copyPrompt,

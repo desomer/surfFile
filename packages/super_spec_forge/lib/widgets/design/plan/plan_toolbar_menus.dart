@@ -87,7 +87,7 @@ class PlanToolbarMenu extends StatelessWidget {
           key: buttonKey,
           style: OutlinedButton.styleFrom(
             visualDensity: VisualDensity.compact,
-            minimumSize: const Size(40, 36),
+            minimumSize: const Size(40, 40),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             backgroundColor: controller.isOpen
                 ? colors.secondaryContainer

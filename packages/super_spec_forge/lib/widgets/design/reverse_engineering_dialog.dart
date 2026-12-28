@@ -23,11 +23,13 @@ import '../../models/company_glossary.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/reverse_spec_bundle.dart';
 import '../../models/spec_forge_project.dart';
+import '../../services/reverse_import_history_store.dart';
 import '../../services/reverse_spec_bundle_loader.dart';
 import '../../services/reverse_spec_design_importer.dart';
 import '../../services/reverse_spec_project_importer.dart';
 import '../../services/spec_forge_controller.dart';
 import 'reverse_engineering_import_steps.dart';
+import 'reverse_mcp_prompt_dialog.dart';
 
 /// Contexte existant (référentiel SI, projet Spec actif et glossaire fusionné)
 /// injecté dans le prompt Reverse Spec afin d'éviter doublons et renommages
@@ -594,7 +596,8 @@ class _ReverseEngineeringWizardHostState
         if (matchedBc != null) return matchedBc.domainId;
       }
     }
-    return widget.controller?.activeDesignDomainId ?? catalog.domains.first.id;
+    // Ne jamais désigner un domaine sans rapport avec l'audit importé.
+    return null;
   }
 
   int _itemCountForStep(ReverseEngineeringWizardStep step) => switch (step) {
@@ -640,6 +643,17 @@ class _ReverseEngineeringWizardHostState
       _feedbackIsError = false;
     });
   }
+
+  Future<void> _openMcpPromptsDialog() => showReverseMcpPromptsDialog(
+    context,
+    fullAuditPrompt: _prompt,
+    mode: ReverseMcpPromptMode.reverseSpec,
+    outputDirectory: _normalizedOutputDirectory,
+    includedPaths: _includedPaths.text,
+    excludedPaths: _excludedPaths.text,
+    instructions: _instructions.text,
+    reverseImportHistory: widget.controller?.reverseImportHistory,
+  );
 
   Future<void> _copyPrompt() async {
     if (!_formKey.currentState!.validate()) return;
@@ -888,7 +902,7 @@ class _ReverseEngineeringWizardHostState
           selectedBoundedContextIds: currentPlan.selectedBoundedContextIds,
           importInboundEndpoints: options.importInboundEndpoints,
         );
-        if (designResult.stats.totalAdded > 0) {
+        if (designResult.hasChanges) {
           await controller.importReverseSpecDesignCatalog(designResult.catalog);
           designAddedSummary =
               ' · Urbanisme Design : +${designResult.stats.capabilitiesAdded} Business Capability(s), '
@@ -908,6 +922,22 @@ class _ReverseEngineeringWizardHostState
       debugPrint(
         '[ReverseSpecImport] Import terminé avec succès en ${stopwatch.elapsedMilliseconds} ms.',
       );
+      final savedEntry = SavedReverseImportEntry.tryBuildFromDisk(
+        kind: ReverseImportKind.reverseSpec,
+        sourceLocation: bundle.sourceLocation,
+        label: persisted.name,
+        projectId: persisted.id,
+        projectName: persisted.name,
+        domainId: _resolvePrimaryImportedDomainId(),
+        lastOptions: <String, Object?>{
+          'selectedBoundedContextIds':
+              currentPlan.selectedBoundedContextIds.toList()..sort(),
+          ...options.toReplayOptions(),
+        },
+      );
+      if (savedEntry != null) {
+        await controller.recordReverseImportPath(savedEntry);
+      }
       if (!mounted) return;
       final finalResult = ReverseSpecImportResult(
         project: persisted,
@@ -1159,6 +1189,12 @@ class _ReverseEngineeringWizardHostState
     final busy = _copying || _loadingBundle || _runningAi || _importing;
     return switch (_currentStep) {
       ReverseEngineeringWizardStep.prompt => <Widget>[
+        OutlinedButton.icon(
+          key: const ValueKey('reverse-engineering-mcp-prompts'),
+          onPressed: busy ? null : _openMcpPromptsDialog,
+          icon: const Icon(Icons.hub_outlined, size: 18),
+          label: const Text('Prompt IA MCP'),
+        ),
         FilledButton.icon(
           key: const ValueKey('reverse-engineering-copy'),
           onPressed: busy ? null : _copyPrompt,

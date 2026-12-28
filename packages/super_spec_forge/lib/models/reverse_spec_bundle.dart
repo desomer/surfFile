@@ -3263,6 +3263,23 @@ class ReverseSpecImportOptions {
   /// `exposedApis` (décoché par défaut ; ne remplace jamais une route existante).
   final bool importInboundEndpoints;
 
+  /// Options mémorisées avec le chemin disque pour un rejeu à l'identique.
+  Map<String, Object?> toReplayOptions() => <String, Object?>{
+    'createNewProject': createNewProject,
+    'importVision': importVision,
+    'importLexicon': importLexicon,
+    'importSpecifications': importSpecifications,
+    'importEventStorming': importEventStorming,
+    'importImpactAnalysis': importImpactAnalysis,
+    'importBusinessObjects': importBusinessObjects,
+    'importOpenQuestions': importOpenQuestions,
+    'importBusinessRules': importBusinessRules,
+    'importQaFixtures': importQaFixtures,
+    'importBddGherkin': importBddGherkin,
+    'importDesignCatalog': importDesignCatalog,
+    'importInboundEndpoints': importInboundEndpoints,
+  };
+
   /// Retourne une copie modifiée.
   ReverseSpecImportOptions copyWith({
     bool? createNewProject,

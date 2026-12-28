@@ -728,16 +728,22 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
       ),
     );
 
-    return Container(
+    // Sans la zone tactile de 48 px ajoutée autour de chaque bouton et puce, la
+    // ligne garde la hauteur de ses contrôles
+    final barTheme = Theme.of(
+      context,
+    ).copyWith(materialTapTargetSize: MaterialTapTargetSize.shrinkWrap);
+
+    final bar = Container(
       key: const ValueKey('plan-filter-bar'),
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
+        spacing: 6,
         children: [
           LayoutBuilder(
             builder: (context, constraints) => Row(
@@ -753,12 +759,26 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
                       // Recherche textuelle
                       SizedBox(
                         width: 215,
+                        height: 32,
                         child: TextField(
                           key: const ValueKey('plan-search-field'),
                           controller: widget.searchController,
                           focusNode: widget.searchFocusNode,
+                          style: Theme.of(context).textTheme.bodySmall,
+                          textAlignVertical: TextAlignVertical.center,
                           decoration: InputDecoration(
                             isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                            ),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 34,
+                              minHeight: 32,
+                            ),
+                            suffixIconConstraints: const BoxConstraints(
+                              minWidth: 30,
+                              maxHeight: 32,
+                            ),
                             prefixIcon: const Icon(
                               Icons.search_rounded,
                               size: 17,
@@ -769,6 +789,7 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
                                 ? null
                                 : IconButton(
                                     tooltip: 'Effacer la recherche',
+                                    padding: EdgeInsets.zero,
                                     icon: const Icon(Icons.close, size: 15),
                                     onPressed: () {
                                       widget.searchController.clear();
@@ -825,6 +846,7 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
         ],
       ),
     );
+    return Theme(data: barTheme, child: bar);
   }
 
   Widget _buildFocusAndCurationStrip(

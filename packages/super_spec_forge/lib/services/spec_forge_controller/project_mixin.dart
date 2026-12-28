@@ -60,15 +60,29 @@ mixin _SpecForgeProjectMixin
   }
 
   /// Met à jour le statut de modération d'un artefact (Reverse Spec ou IA)
-  /// dans le projet actif (niveau projet et/ou niveau feature active).
+  /// dans le projet actif (niveau projet et/ou niveau feature active, ou
+  /// feature [featureId] si renseignée).
   Future<void> moderateReverseSpecArtifact({
     required ReverseSpecArtifactKind kind,
     required String artifactId,
     required ReverseSpecModerationStatus status,
     String? reviewerNote,
+    String? featureId,
   }) async {
     final current = _project;
     if (current == null) return;
+    if (featureId != null && featureId != current.activeFeatureId) {
+      await _updateFeatureModeration(
+        featureId,
+        (registry) => registry.withStatus(
+          kind: kind,
+          artifactId: artifactId,
+          status: status,
+          reviewerNote: reviewerNote,
+        ),
+      );
+      return;
+    }
     final inProjectReg =
         kind == ReverseSpecArtifactKind.lexiconTerm ||
         current.reverseSpecModeration.entryFor(kind, artifactId) != null;
@@ -108,13 +122,53 @@ mixin _SpecForgeProjectMixin
     );
   }
 
-  /// Valide en lot tous les artefacts Reverse Spec encore en attente de
-  /// modération pour les catégories [kinds] dans le projet/feature actif.
-  Future<void> approveAllReverseSpecArtifacts(
-    Set<ReverseSpecArtifactKind> kinds,
+  /// Applique [transform] au registre de modération de la feature [featureId]
+  /// (ou de toutes les features si `null`) sans changer la feature active.
+  Future<void> _updateFeatureModeration(
+    String? featureId,
+    ReverseSpecModerationRegistry Function(ReverseSpecModerationRegistry)
+    transform,
   ) async {
     final current = _project;
-    if (current == null || kinds.isEmpty) return;
+    if (current == null) return;
+    var changed = false;
+    final initiatives = <SpecInitiative>[
+      for (final init in current.initiatives)
+        init.copyWith(
+          features: <SpecFeatureSpec>[
+            for (final feature in init.features)
+              if (featureId == null || feature.id == featureId)
+                () {
+                  final next = transform(feature.reverseSpecModeration);
+                  if (next == feature.reverseSpecModeration) return feature;
+                  changed = true;
+                  return feature.copyWith(reverseSpecModeration: next);
+                }()
+              else
+                feature,
+          ],
+        ),
+    ];
+    if (!changed) return;
+    await updateProject(current.copyWith(initiatives: initiatives));
+  }
+
+  /// Valide en lot tous les artefacts Reverse Spec encore en attente de
+  /// modération pour les catégories [kinds] dans le projet/feature actif, ou
+  /// dans toutes les features si [allFeatures].
+  Future<void> approveAllReverseSpecArtifacts(
+    Set<ReverseSpecArtifactKind> kinds, {
+    bool allFeatures = false,
+  }) async {
+    if (kinds.isEmpty) return;
+    if (allFeatures) {
+      await _updateFeatureModeration(
+        null,
+        (registry) => registry.approveAllForKinds(kinds),
+      );
+    }
+    final current = _project;
+    if (current == null) return;
     final nextProjReg = current.reverseSpecModeration.approveAllForKinds(kinds);
     final nextFeatReg = current.activeFeature.reverseSpecModeration
         .approveAllForKinds(kinds);
@@ -131,12 +185,21 @@ mixin _SpecForgeProjectMixin
   }
 
   /// Retire du registre de modération les entrées déjà validées (`approved`)
-  /// appartenant à [kinds] dans le projet/feature actif.
+  /// appartenant à [kinds] dans le projet/feature actif, ou dans toutes les
+  /// features si [allFeatures].
   Future<void> clearApprovedReverseSpecArtifacts(
-    Set<ReverseSpecArtifactKind> kinds,
-  ) async {
+    Set<ReverseSpecArtifactKind> kinds, {
+    bool allFeatures = false,
+  }) async {
+    if (kinds.isEmpty) return;
+    if (allFeatures) {
+      await _updateFeatureModeration(
+        null,
+        (registry) => registry.clearApprovedForKinds(kinds),
+      );
+    }
     final current = _project;
-    if (current == null || kinds.isEmpty) return;
+    if (current == null) return;
     final nextProjReg = current.reverseSpecModeration.clearApprovedForKinds(
       kinds,
     );
@@ -154,13 +217,22 @@ mixin _SpecForgeProjectMixin
     );
   }
 
-  /// Retire une entrée individuelle du registre de modération du projet/feature actif.
+  /// Retire une entrée individuelle du registre de modération du projet/feature
+  /// actif (ou de la feature [featureId] si renseignée).
   Future<void> dismissReverseSpecArtifact({
     required ReverseSpecArtifactKind kind,
     required String artifactId,
+    String? featureId,
   }) async {
     final current = _project;
     if (current == null) return;
+    if (featureId != null && featureId != current.activeFeatureId) {
+      await _updateFeatureModeration(
+        featureId,
+        (registry) => registry.withoutEntry(kind, artifactId),
+      );
+      return;
+    }
     final nextProjReg = current.reverseSpecModeration.withoutEntry(
       kind,
       artifactId,

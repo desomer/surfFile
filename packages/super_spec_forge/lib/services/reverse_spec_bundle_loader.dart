@@ -229,10 +229,10 @@ abstract final class ReverseSpecBundleLoader {
 
     // 2) Fichiers v2 `bounded-contexts/<slug>.json` référencés ou découverts
     for (final bc in boundedContexts) {
-      final candidatePaths = <String>[
+      final candidatePaths = <String>{
         if (bc.contextFilePath.isNotEmpty) _normalizeRelPath(bc.contextFilePath),
         'bounded-contexts/${bc.slug}.json',
-      ];
+      };
       for (final path in candidatePaths) {
         final rawText = normalizedFiles[path];
         if (rawText == null) continue;
@@ -359,10 +359,10 @@ abstract final class ReverseSpecBundleLoader {
     // 5) Fichiers BDD par Bounded Context (`bdd/<slug>.bdd.json`)
     final bddFilesByBcId = <String, ReverseSpecBddFile>{};
     for (final bc in boundedContexts) {
-      final candidatePaths = <String>[
+      final candidatePaths = <String>{
         if (bc.bddFilePath.isNotEmpty) _normalizeRelPath(bc.bddFilePath),
         'bdd/${bc.slug}.bdd.json',
-      ];
+      };
       for (final path in candidatePaths) {
         final rawText = normalizedFiles[path];
         if (rawText == null) continue;

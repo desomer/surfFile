@@ -717,6 +717,7 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     _runCatalogStore = RunCatalogStore(directory);
     _buildBacklogStore = RunCatalogStore.forBuildBacklog(directory);
     _localCodebaseLinksStore = LocalCodebaseLinksStore(directory);
+    _reverseImportHistoryStore = ReverseImportHistoryStore(directory);
     _localWorkshopCollabStore = LocalWorkshopCollabStore(directory);
     _rebindSearchIndexForWorkspace();
   }
@@ -777,6 +778,7 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     _domainCatalogRedoStack.clear();
     _domainCatalogUndoBatchDepth = 0;
     _domainCatalogBatchSnapshot = null;
+    _reverseImportHistory = ReverseImportHistory.empty;
     _adrCatalog = AdrCatalog.empty;
     _runRecurringTasks = const <RunRecurringTask>[];
     _runBacklogRegistry = RequestsBacklogRegistry.defaultForScope(
@@ -990,6 +992,11 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     } catch (_) {
       _localCodebaseLinks = LocalCodebaseLinks.empty;
     }
+    try {
+      _reverseImportHistory = await _reverseImportHistoryStore.load();
+    } catch (_) {
+      _reverseImportHistory = ReverseImportHistory.empty;
+    }
     _workshopCollabSessionsCache.clear();
     try {
       _workshopCollabIndex = await _localWorkshopCollabStore.loadIndex();
@@ -1058,6 +1065,34 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     domainCatalog: _domainCatalog,
     serviceIdsOverride: serviceIdsOverride,
   );
+
+  /// Historique local machine (`.local/reverse_import_paths.json`) des chemins
+  /// sur disque d'imports Reverse Spec et Reverse Design Backend mémorisés.
+  ReverseImportHistory get reverseImportHistory => _reverseImportHistory;
+
+  /// Enregistre (ou met à jour) un chemin d'import Reverse sur disque dans
+  /// `.local/reverse_import_paths.json` pour permettre le rejeu sans IA et la
+  /// synchronisation disque.
+  Future<void> recordReverseImportPath(SavedReverseImportEntry entry) async {
+    final next = _reverseImportHistory.recordImport(entry);
+    if (next == _reverseImportHistory) return;
+    _reverseImportHistory = next;
+    notifyListeners();
+    try {
+      await _reverseImportHistoryStore.save(next);
+    } catch (_) {}
+  }
+
+  /// Supprime une entrée de chemin mémorisée par son identifiant [id].
+  Future<void> removeSavedReverseImport(String id) async {
+    final next = _reverseImportHistory.removeById(id);
+    if (next == _reverseImportHistory) return;
+    _reverseImportHistory = next;
+    notifyListeners();
+    try {
+      await _reverseImportHistoryStore.save(next);
+    } catch (_) {}
+  }
 
   /// Rafraîchit la liste des projets sauvegardés.
   Future<void> refreshRecentProjects() async {

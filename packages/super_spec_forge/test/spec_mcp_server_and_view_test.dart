@@ -689,6 +689,84 @@ void main() {
             (jsonDecode(badProfileResp.body) as Map<String, Object?>)['result']
                 as Map<String, Object?>;
         expect(badRpcResult['isError'], isTrue);
+
+        // 5. Tous les regroupements du Plan sont proposés aux clients MCP
+        final planProps =
+            (planTool['inputSchema'] as Map<String, Object?>)['properties']
+                as Map<String, Object?>;
+        expect(
+          (planProps['groupingMode'] as Map<String, Object?>)['enum'],
+          [for (final mode in PlanGroupingMode.values) mode.name],
+        );
+
+        // 6. Les regroupements par applications s'ouvrent en L3 et signalent
+        // une application partagée entre deux capabilities
+        final catalog = specController.domainCatalog;
+        await specController.updateDomainCatalog(
+          catalog.copyWith(
+            boundedContexts: <BoundedContext>[
+              for (final bc in catalog.boundedContexts)
+                bc.id == 'bc_fin'
+                    ? bc.copyWith(systemIds: <String>['svc_fin', 'svc_rcu'])
+                    : bc,
+            ],
+          ),
+        );
+        specController.updateArchitecturePlanSnapshot(
+          const ArchitecturePlanViewSnapshot(isLive: true),
+        );
+        Future<Map<String, Object?>> readPlan(
+          Map<String, Object?> arguments,
+        ) async {
+          final resp = await _httpPostJson(mcpController.mcpEndpointUrl, {
+            'jsonrpc': '2.0',
+            'id': 14,
+            'method': 'tools/call',
+            'params': <String, Object?>{
+              'name': 'get_interactive_plan_graph',
+              'arguments': arguments,
+            },
+          });
+          return ((jsonDecode(resp.body) as Map<String, Object?>)['result']
+                  as Map<String, Object?>)['structuredContent']
+              as Map<String, Object?>;
+        }
+
+        List<Map<String, Object?>> rcuApps(Map<String, Object?> result) {
+          final found = <Map<String, Object?>>[];
+          void visit(Map<String, Object?> node) {
+            if (node['kind'] == 'application' && node['title'] == 'RCU API') {
+              found.add(node);
+            }
+            for (final child in node['children'] as List<Object?>? ?? const []) {
+              visit(child as Map<String, Object?>);
+            }
+          }
+
+          visit(result['hierarchy'] as Map<String, Object?>);
+          return found;
+        }
+
+        final byCaps = await readPlan({'groupingMode': 'byCapabilityApps'});
+        expect((byCaps['viewState'] as Map)['zoomDepth'], 'L3');
+        final copies = rcuApps(byCaps);
+        expect(copies, hasLength(2));
+        expect(copies.map((n) => n['canonicalKey']).toSet(), hasLength(1));
+        expect(copies.first['canonicalKey'], isNotNull);
+        expect(copies.map((n) => n['occurrencesCount']), everyElement(2));
+
+        final byApps = await readPlan({'groupingMode': 'byApplication'});
+        expect((byApps['viewState'] as Map)['zoomDepth'], 'L3');
+        final unique = rcuApps(byApps);
+        expect(unique, hasLength(1));
+        expect(unique.single.containsKey('occurrencesCount'), isFalse);
+
+        // Un palier demandé explicitement reste prioritaire
+        final forced = await readPlan({
+          'groupingMode': 'byCapabilityApps',
+          'zoomDepth': 'L1',
+        });
+        expect((forced['viewState'] as Map)['zoomDepth'], 'L1');
       },
     );
   });

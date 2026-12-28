@@ -218,7 +218,9 @@ class PlanCardProfile {
     return parts.join(' · ');
   }
 
-  /// Profil correspondant à une profondeur et une échelle d'affichage.
+  /// Profil correspondant à une profondeur et une échelle d'affichage. Zoomer
+  /// enrichit le texte des cartes, jamais les boîtes affichées : elles ne
+  /// dépendent que du palier [zoomDepth] choisi.
   factory PlanCardProfile.from({
     required PlanZoomDepth zoomDepth,
     required int focusDepth,
@@ -227,13 +229,7 @@ class PlanCardProfile {
     Map<String, PlanCardSizeMode> nodeCardSizes =
         const <String, PlanCardSizeMode>{},
   }) {
-    final visualDepthBonus = zoomScale >= 2.10
-        ? 2
-        : (zoomScale >= 1.55 ? 1 : 0);
-    final effectiveDepth = PlanZoomDepth.fromDepth(
-      zoomDepth.depth + visualDepthBonus,
-    );
-    final base = _forDepth(effectiveDepth, focusDepth: focusDepth);
+    final base = _forDepth(zoomDepth, focusDepth: focusDepth);
     final baseDesc = zoomScale >= 1.15
         ? math.max(base.maxDescriptionLines, 2)
         : base.maxDescriptionLines;

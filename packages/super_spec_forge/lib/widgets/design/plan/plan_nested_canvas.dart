@@ -1,6 +1,6 @@
 /// Canevas interactif en poupées russes façon IcePanel ([PlanNestedCanvas]) :
 /// disposition hiérarchique récursive, zoom visuel ±10 % à la molette avec
-/// enrichissement progressif du détail, zoom sémantique pur (`L1`..`L6`, texte
+/// descriptions dès 115 % (sans ajouter de boîtes), zoom sémantique pur (`L1`..`L6`, texte
 /// à taille fixe) via `Ctrl + molette`, drill-down par double-clic, tracé des
 /// relations DDD/C4 et calque de parcours numérotés.
 library;
@@ -393,8 +393,8 @@ String planAggregatedEdgeTooltipMessage(
 
 /// Canevas zoomable et panoramique affichant le sous-arbre [focusNode] sous
 /// forme de poupées russes imbriquées :
-/// - molette seule : zoom visuel ±10 % centré sur la boîte survolée, révélant
-///   progressivement plus de détail ;
+/// - molette seule : zoom visuel ±10 % centré sur la boîte survolée ; dès
+///   115 %, les cartes montrent leur description, sans ajouter de boîtes ;
 /// - `Ctrl + molette` : zoom sémantique sur les paliers [PlanZoomDepth]
 ///   (`L1`..`L6`) sans modifier l'échelle optique des textes.
 class PlanNestedCanvas extends StatefulWidget {

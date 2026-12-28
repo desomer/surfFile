@@ -40,6 +40,7 @@ import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
 import '../models/qa/tdd_suite_spec.dart';
+import '../models/reverse_spec_moderation.dart';
 import '../models/run/codebase_source_root.dart';
 import '../models/run/run_recurring_task.dart';
 import '../models/ux/ux_coherence_issue.dart';
@@ -51,6 +52,7 @@ import '../services/cost_coherence_analyzer.dart';
 import '../services/cost_project_aggregator.dart';
 import '../services/exporters/event_storming_dsl_codec.dart';
 import '../services/feature_object_sync_engine.dart';
+import '../services/reverse_import_history_store.dart';
 import '../services/spec_coherence_analyzer.dart';
 import '../services/spec_project_store.dart';
 import '../services/spec_schema_dsl_bridge.dart';
@@ -58,7 +60,9 @@ import '../services/ux_project_aggregator.dart';
 import 'brief_documents_tools.dart';
 import 'codebase_read_tools.dart';
 import 'design_architecture_tools.dart';
+import 'design_backend_crud_tools.dart';
 import 'project_search_tools.dart';
+import 'reverse_automation_tools.dart';
 import 'run_requests_tools.dart';
 
 export 'design_architecture_tools.dart' show ContextMapFocusSnapshot;
@@ -214,6 +218,36 @@ abstract final class SpecForgeToolRegistry {
   /// Ensemble complet des 7 outils lecture seule de code source local.
   static const Set<String> codebaseReadToolNames =
       CodebaseReadToolExecutor.allToolNames;
+
+  /// Outils lecture seule d'automatisation Reverse Spec, Reverse Design Backend & Modération.
+  static const Set<String> reverseAutomationReadOnlyToolNames =
+      ReverseAutomationToolExecutor.readOnlyToolNames;
+
+  /// Outils renvoyant des consignes d'audit complètes en parties Markdown.
+  static const Set<String> reversePromptToolNames = <String>{
+    'prepare_reverse_spec_audit',
+    'prepare_reverse_design_backend_audit',
+  };
+
+  /// Outils d'écriture d'automatisation Reverse Spec, Reverse Design Backend & Modération.
+  static const Set<String> reverseAutomationMutatingToolNames =
+      ReverseAutomationToolExecutor.mutatingToolNames;
+
+  /// Ensemble complet des outils d'automatisation Reverse Spec, Backend & Modération.
+  static const Set<String> reverseAutomationToolNames =
+      ReverseAutomationToolExecutor.allToolNames;
+
+  /// Outils CRUD directs sur les 5 volets Backend Design.
+  static const Set<String> designBackendCrudOnlyToolNames =
+      DesignBackendCrudToolExecutor.backendCrudToolNames;
+
+  /// Outil CRUD sur les règles de gestion Spec (`RG-xxx`).
+  static const Set<String> specRuleCrudToolNames =
+      DesignBackendCrudToolExecutor.specRuleCrudToolNames;
+
+  /// Ensemble complet des outils CRUD directs Design Backend & Règles métier.
+  static const Set<String> designBackendCrudToolNames =
+      DesignBackendCrudToolExecutor.allToolNames;
 
   /// Ensemble des 3 outils lecture seule d'exploration économique des documents
   /// de brief du projet (`list_brief_documents`, `search_brief_documents`,
@@ -655,6 +689,8 @@ abstract final class SpecForgeToolRegistry {
     ),
     ...BriefDocumentsToolExecutor.guideLines,
     ...CodebaseReadToolExecutor.guideEntries,
+    ...ReverseAutomationToolExecutor.guideEntries,
+    ...DesignBackendCrudToolExecutor.guideEntries,
   ];
 
   /// Guide succinct injecté dans le guide statique des agents, restreint aux
@@ -1911,7 +1947,7 @@ abstract final class SpecForgeToolRegistry {
     VibeToolDeclaration(
       name: 'get_interactive_plan_graph',
       description:
-          'Lit le graphe « Plan interactif du SI » en cours d’affichage (mode de regroupement, profondeur sémantique L1–L6, filtres multi-sélection actifs et résolus, profil de vue actif, focus de drill-down, nœud/liaison sélectionnés, hiérarchie de nœuds visibles, liaisons remontées entre boîtes, parcours transverses et profils sauvegardés). Permet aussi d’inspecter un profil sauvegardé précis ou de simuler une profondeur / un regroupement différent en lecture seule.',
+          'Lit le graphe « Plan interactif du SI » en cours d’affichage (mode de regroupement, profondeur sémantique L1–L6, filtres multi-sélection actifs et résolus, profil de vue actif, focus de drill-down, nœud/liaison sélectionnés, hiérarchie de nœuds visibles, liaisons remontées entre boîtes, parcours transverses et profils sauvegardés). Permet aussi d’inspecter un profil sauvegardé précis ou de simuler une profondeur / un regroupement différent en lecture seule. Le palier filtre par nature de boîte (L3 = applications, jamais d’API ; L4 = APIs, services et cas d’usage). Une application présente dans plusieurs boîtes porte le même `canonicalKey` et un `occurrencesCount` : ne la comptez qu’une fois.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
@@ -1927,15 +1963,16 @@ abstract final class SpecForgeToolRegistry {
               'byCapabilityApps',
               'byProduct',
               'byDomain',
+              'byApplication',
             ],
             'description':
-                'Surcharge optionnelle du mode de regroupement racine (`byCapability`, `byCapabilityApps`, `byProduct`, `byDomain`).',
+                'Surcharge optionnelle du mode de regroupement racine : `byCapability` (Capability Map), `byCapabilityApps` (une boîte par capability L1 contenant ses applications, doublons compris), `byProduct` (fonctions et produits), `byDomain` (domaines applicatifs), `byApplication` (applications uniques à plat).',
           },
           'zoomDepth': <String, Object?>{
             'type': 'string',
             'enum': <String>['L1', 'L2', 'L3', 'L4', 'L5', 'L6'],
             'description':
-                'Surcharge optionnelle du palier de profondeur visible (`L1`..`L6`).',
+                'Surcharge optionnelle du palier visible : L1 domaines et capabilities, L2 Bounded Contexts, L3 applications, L4 services, APIs et cas d’usage, L5 agrégats et composants, L6 descriptions et attributs. Sans valeur, demander `byCapabilityApps` ou `byApplication` ouvre au moins L3.',
           },
           'focusNodeId': <String, Object?>{
             'type': 'string',
@@ -2660,6 +2697,8 @@ abstract final class SpecForgeToolRegistry {
     ),
     ...BriefDocumentsToolExecutor.declarations,
     ...CodebaseReadToolExecutor.declarations,
+    ...ReverseAutomationToolExecutor.declarations,
+    ...DesignBackendCrudToolExecutor.declarations,
   ];
 
   /// Crée un [VibeAppToolRegistry] complet incluant par défaut les outils Spec, UX, QA et Coûts.
@@ -2778,6 +2817,57 @@ abstract final class SpecForgeToolRegistry {
     bool includeRunTools = false,
     bool includeRunRequestActionTools = false,
     bool includeCodebaseTools = false,
+    bool includeReverseAutomationTools = false,
+    bool includeDesignBackendCrudTools = false,
+    ReverseImportHistory Function()? readReverseImportHistory,
+    Future<void> Function(SavedReverseImportEntry entry)? onRecordReverseImport,
+    Future<SpecForgeProject> Function(SpecForgeProject imported)?
+    onImportReverseSpecProject,
+    Future<DomainCatalog> Function(DomainCatalog updated)?
+    onImportReverseSpecDesignCatalog,
+    void Function(String domainId)? onSelectActiveDesignDomain,
+    void Function(String domainId, String? serviceId)?
+    onSelectActiveDesignBackendService,
+    Future<void> Function({
+      required ReverseSpecArtifactKind kind,
+      required String artifactId,
+      required ReverseSpecModerationStatus status,
+      String? reviewerNote,
+      String? featureId,
+    })?
+    onModerateProjectArtifact,
+    Future<void> Function(
+      Set<ReverseSpecArtifactKind> kinds, {
+      bool allFeatures,
+    })?
+    onApproveAllProjectArtifacts,
+    Future<void> Function(
+      Set<ReverseSpecArtifactKind> kinds, {
+      bool allFeatures,
+    })?
+    onClearApprovedProjectArtifacts,
+    Future<void> Function({
+      required ReverseSpecArtifactKind kind,
+      required String artifactId,
+      String? featureId,
+    })?
+    onDismissProjectArtifact,
+    Future<void> Function({
+      required ReverseSpecArtifactKind kind,
+      required String artifactId,
+      required ReverseSpecModerationStatus status,
+      String? reviewerNote,
+    })?
+    onModerateDesignArtifact,
+    Future<void> Function(Set<ReverseSpecArtifactKind> kinds)?
+    onApproveAllDesignArtifacts,
+    Future<void> Function(Set<ReverseSpecArtifactKind> kinds)?
+    onClearApprovedDesignArtifacts,
+    Future<void> Function({
+      required ReverseSpecArtifactKind kind,
+      required String artifactId,
+    })?
+    onDismissDesignArtifact,
     bool Function(SpecCoherenceIssue issue)? coherenceIssueFilter,
   }) => build(
     readProject: readProject,
@@ -2832,6 +2922,22 @@ abstract final class SpecForgeToolRegistry {
     includeRunTools: includeRunTools,
     includeRunRequestActionTools: includeRunRequestActionTools,
     includeCodebaseTools: includeCodebaseTools,
+    includeReverseAutomationTools: includeReverseAutomationTools,
+    includeDesignBackendCrudTools: includeDesignBackendCrudTools,
+    readReverseImportHistory: readReverseImportHistory,
+    onRecordReverseImport: onRecordReverseImport,
+    onImportReverseSpecProject: onImportReverseSpecProject,
+    onImportReverseSpecDesignCatalog: onImportReverseSpecDesignCatalog,
+    onSelectActiveDesignDomain: onSelectActiveDesignDomain,
+    onSelectActiveDesignBackendService: onSelectActiveDesignBackendService,
+    onModerateProjectArtifact: onModerateProjectArtifact,
+    onApproveAllProjectArtifacts: onApproveAllProjectArtifacts,
+    onClearApprovedProjectArtifacts: onClearApprovedProjectArtifacts,
+    onDismissProjectArtifact: onDismissProjectArtifact,
+    onModerateDesignArtifact: onModerateDesignArtifact,
+    onApproveAllDesignArtifacts: onApproveAllDesignArtifacts,
+    onClearApprovedDesignArtifacts: onClearApprovedDesignArtifacts,
+    onDismissDesignArtifact: onDismissDesignArtifact,
     coherenceIssueFilter: coherenceIssueFilter,
   );
 
@@ -2957,6 +3063,57 @@ abstract final class SpecForgeToolRegistry {
     bool? includeRunTools,
     bool? includeRunRequestActionTools,
     bool? includeCodebaseTools,
+    bool? includeReverseAutomationTools,
+    bool? includeDesignBackendCrudTools,
+    ReverseImportHistory Function()? readReverseImportHistory,
+    Future<void> Function(SavedReverseImportEntry entry)? onRecordReverseImport,
+    Future<SpecForgeProject> Function(SpecForgeProject imported)?
+    onImportReverseSpecProject,
+    Future<DomainCatalog> Function(DomainCatalog updated)?
+    onImportReverseSpecDesignCatalog,
+    void Function(String domainId)? onSelectActiveDesignDomain,
+    void Function(String domainId, String? serviceId)?
+    onSelectActiveDesignBackendService,
+    Future<void> Function({
+      required ReverseSpecArtifactKind kind,
+      required String artifactId,
+      required ReverseSpecModerationStatus status,
+      String? reviewerNote,
+      String? featureId,
+    })?
+    onModerateProjectArtifact,
+    Future<void> Function(
+      Set<ReverseSpecArtifactKind> kinds, {
+      bool allFeatures,
+    })?
+    onApproveAllProjectArtifacts,
+    Future<void> Function(
+      Set<ReverseSpecArtifactKind> kinds, {
+      bool allFeatures,
+    })?
+    onClearApprovedProjectArtifacts,
+    Future<void> Function({
+      required ReverseSpecArtifactKind kind,
+      required String artifactId,
+      String? featureId,
+    })?
+    onDismissProjectArtifact,
+    Future<void> Function({
+      required ReverseSpecArtifactKind kind,
+      required String artifactId,
+      required ReverseSpecModerationStatus status,
+      String? reviewerNote,
+    })?
+    onModerateDesignArtifact,
+    Future<void> Function(Set<ReverseSpecArtifactKind> kinds)?
+    onApproveAllDesignArtifacts,
+    Future<void> Function(Set<ReverseSpecArtifactKind> kinds)?
+    onClearApprovedDesignArtifacts,
+    Future<void> Function({
+      required ReverseSpecArtifactKind kind,
+      required String artifactId,
+    })?
+    onDismissDesignArtifact,
     Future<HybridSearchResponse> Function(HybridSearchQuery query)?
     onHybridSearchWorkspace,
     Future<HybridSearchResponse> Function({
@@ -6269,6 +6426,42 @@ abstract final class SpecForgeToolRegistry {
       ...CodebaseReadToolExecutor.buildExecutors(roots: codebaseRoots),
     };
 
+    ReverseAutomationToolExecutor.register(
+      handlers,
+      readProject: readProject,
+      readWorkspaceProjects: readWorkspaceProjects,
+      onLoadWorkspaceProject: onLoadWorkspaceProject,
+      readDomainCatalog: readDomainCatalog ?? () => DomainCatalog.empty,
+      readCompanyGlossary: readCompanyGlossary,
+      readReverseImportHistory: readReverseImportHistory,
+      onRecordReverseImport: onRecordReverseImport,
+      onImportReverseSpecProject: onImportReverseSpecProject,
+      onImportReverseSpecDesignCatalog: onImportReverseSpecDesignCatalog,
+      onUpdateDomainCatalog: onUpdateDomainCatalog,
+      readActiveDesignDomainId: readActiveDesignDomainId,
+      onSelectActiveDesignDomain: onSelectActiveDesignDomain,
+      onSelectActiveDesignBackendService: onSelectActiveDesignBackendService,
+      onModerateProjectArtifact: onModerateProjectArtifact,
+      onApproveAllProjectArtifacts: onApproveAllProjectArtifacts,
+      onClearApprovedProjectArtifacts: onClearApprovedProjectArtifacts,
+      onDismissProjectArtifact: onDismissProjectArtifact,
+      onModerateDesignArtifact: onModerateDesignArtifact,
+      onApproveAllDesignArtifacts: onApproveAllDesignArtifacts,
+      onClearApprovedDesignArtifacts: onClearApprovedDesignArtifacts,
+      onDismissDesignArtifact: onDismissDesignArtifact,
+    );
+
+    DesignBackendCrudToolExecutor.register(
+      handlers,
+      readProject: readProject,
+      onUpdateProject: onUpdateProject,
+      readDomainCatalog: readDomainCatalog ?? () => DomainCatalog.empty,
+      onUpdateDomainCatalog: onUpdateDomainCatalog,
+      readActiveDesignDomainId: readActiveDesignDomainId,
+      readGlossaryGovernance: readGlossaryGovernance,
+      readReverseImportHistory: readReverseImportHistory,
+    );
+
     final enableUx =
         includeUxTools ??
         (onRunUxCoherenceAudit != null || onFocusUxItem != null);
@@ -6303,6 +6496,8 @@ abstract final class SpecForgeToolRegistry {
     final enableCodebase =
         includeCodebaseTools ?? codebaseRoots.any((r) => r.existsOnDisk);
     final hasGitRoot = codebaseRoots.any((r) => r.existsOnDisk && r.isGitRepo);
+    final enableReverseAutomation = includeReverseAutomationTools ?? false;
+    final enableDesignBackendCrud = includeDesignBackendCrudTools ?? false;
     final effectiveNames =
         toolNames ??
         <String>{
@@ -6320,6 +6515,8 @@ abstract final class SpecForgeToolRegistry {
           if (enableRunRequestActions) ...runRequestActionToolNames,
           if (enableCodebase) ...codebaseFileToolNames,
           if (enableCodebase && hasGitRoot) ...codebaseGitToolNames,
+          if (enableReverseAutomation) ...reverseAutomationToolNames,
+          if (enableDesignBackendCrud) ...designBackendCrudToolNames,
         };
 
     return VibeAppToolRegistry([
@@ -6634,6 +6831,44 @@ abstract final class SpecForgeToolRegistry {
         return 'Audit projet : ${data['readinessScore'] ?? 0}/100 (${data['findingsCount'] ?? 0} constat(s))';
       case 'list_collab_sessions_and_stories':
         return '${data['collabSessionsCount'] ?? 0} session(s) collab, ${data['threeAmigosSessionsCount'] ?? 0} Three Amigos, ${data['userStoriesCount'] ?? 0} US';
+      case 'prepare_reverse_spec_audit':
+        return 'Prompt Reverse Spec prêt (${data['outputDirectory'] ?? 'reverse-spec'})';
+      case 'prepare_reverse_design_backend_audit':
+        return 'Prompt Reverse Design Backend prêt (${data['outputDirectory'] ?? 'reverse-design-backend'})';
+      case 'validate_and_preview_reverse_spec_bundle':
+        return '${(data['boundedContexts'] as List?)?.length ?? 0} BC validé(s)';
+      case 'validate_and_preview_reverse_design_backend_bundle':
+        return data['valid'] == true
+            ? 'Bundle Backend valide'
+            : '${(data['errors'] as List?)?.length ?? 0} erreur(s) bloquante(s)';
+      case 'import_reverse_spec_bundle':
+        return 'Projet importé : ${data['projectName'] ?? ''}';
+      case 'import_reverse_design_backend_bundle':
+        return '${data['domainName'] ?? 'Domaine'} : ${data['summary'] ?? 'importé'}';
+      case 'list_saved_reverse_imports':
+        return '${data['count'] ?? 0} dossier(s) mémorisé(s)';
+      case 'replay_reverse_import':
+        return data['dryRun'] == true
+            ? '[Aperçu rejeu] ${data['kind'] ?? ''}'
+            : 'Rejeu effectué (${data['sourceLocation'] ?? ''})';
+      case 'sync_reverse_design_backend_directory':
+        return '${(data['writtenFiles'] as List?)?.length ?? 0} fichier(s) synchronisé(s)';
+      case 'sync_reverse_spec_directory':
+        return '${(data['updatedFiles'] as List?)?.length ?? 0} fichier(s) reverse-spec mis à jour';
+      case 'list_moderation_queue':
+        return '${data['totalPending'] ?? 0} en attente, ${data['matchedCount'] ?? 0} affiché(s)';
+      case 'moderate_reverse_spec_artifacts':
+        return 'Modération ${data['action'] ?? ''} (${data['processedCount'] ?? 'OK'})';
+      case 'upsert_design_value_object':
+      case 'delete_design_value_object':
+      case 'upsert_design_contract_model':
+      case 'upsert_design_use_case_or_saga':
+      case 'upsert_design_inbound_endpoint':
+      case 'upsert_design_outbound_mapping':
+      case 'upsert_spec_business_rule':
+        return (data['summary'] as String?)?.trim().isNotEmpty == true
+            ? data['summary'] as String
+            : 'CRUD ${call.name} OK';
     }
     return BriefDocumentsToolExecutor.summarizeResult(result) ??
         CodebaseReadToolExecutor.summarizeResult(result) ??

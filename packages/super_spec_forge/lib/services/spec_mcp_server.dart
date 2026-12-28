@@ -17,9 +17,15 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../ai/reverse_design_backend_prompt.dart';
+import '../ai/reverse_engineering_prompt.dart';
 import '../ai/spec_app_tools.dart';
 import '../models/run/codebase_source_root.dart';
 import '../models/run/run_requests_ui_state.dart';
+import '../widgets/design/reverse_design_backend_view.dart'
+    show collectReverseDesignBackendPromptContext;
+import '../widgets/design/reverse_engineering_dialog.dart'
+    show collectReverseEngineeringPromptContext;
 import 'cost_coherence_analyzer.dart';
 import 'local_codebase_links_store.dart';
 import 'qa_coherence_analyzer.dart';
@@ -53,7 +59,10 @@ enum SpecMcpToolCategory {
   run('Run & Tickets', 'run'),
 
   /// Exploration locale en lecture seule des dossiers de code source rattachés.
-  codebase('Codebase local', 'codebase');
+  codebase('Codebase local', 'codebase'),
+
+  /// Automatisation Reverse Spec, Reverse Design Backend, Rejeu, Sync & Modération.
+  reverse('Reverse & Backend', 'reverse');
 
   const SpecMcpToolCategory(this.label, this.shortKey);
 
@@ -100,6 +109,7 @@ class SpecMcpToolDescriptor {
     required this.isReadOnly,
     required this.isDestructive,
     required this.requiresActiveProject,
+    this.requiresReverseAutomation = false,
   });
 
   /// Déclaration JSON Schema complète issue de [SpecForgeToolRegistry].
@@ -116,6 +126,9 @@ class SpecMcpToolDescriptor {
 
   /// `true` si l'outil nécessite qu'un projet Spec soit ouvert dans SpecForge.
   final bool requiresActiveProject;
+
+  /// `true` si l'outil est contrôlé par l'interrupteur dédié Reverse & Backend.
+  final bool requiresReverseAutomation;
 
   /// Nom technique de l'outil.
   String get name => declaration.name;
@@ -149,6 +162,7 @@ class SpecMcpServerConfig {
     this.requireAuth = false,
     this.authToken = '',
     this.allowMutatingTools = false,
+    this.allowReverseAutomationTools = false,
     this.autoStart = false,
     Set<String> disabledToolNames = const <String>{},
   }) : disabledToolNames = Set<String>.unmodifiable(disabledToolNames);
@@ -165,6 +179,11 @@ class SpecMcpServerConfig {
   /// Autorise les outils modifiant les données ou pilotant la sélection UI.
   final bool allowMutatingTools;
 
+  /// Interrupteur dédié autorisant les outils d'écriture Reverse Spec,
+  /// Reverse Design Backend (import, rejeu, sync disque, modération) et
+  /// le CRUD direct Design Backend / Règles métier.
+  final bool allowReverseAutomationTools;
+
   /// Démarre automatiquement le serveur MCP au lancement de l'application.
   final bool autoStart;
 
@@ -177,6 +196,7 @@ class SpecMcpServerConfig {
     bool? requireAuth,
     String? authToken,
     bool? allowMutatingTools,
+    bool? allowReverseAutomationTools,
     bool? autoStart,
     Set<String>? disabledToolNames,
   }) => SpecMcpServerConfig(
@@ -184,6 +204,8 @@ class SpecMcpServerConfig {
     requireAuth: requireAuth ?? this.requireAuth,
     authToken: authToken ?? this.authToken,
     allowMutatingTools: allowMutatingTools ?? this.allowMutatingTools,
+    allowReverseAutomationTools:
+        allowReverseAutomationTools ?? this.allowReverseAutomationTools,
     autoStart: autoStart ?? this.autoStart,
     disabledToolNames: disabledToolNames ?? this.disabledToolNames,
   );
@@ -194,6 +216,7 @@ class SpecMcpServerConfig {
     'requireAuth': requireAuth,
     'authToken': authToken,
     'allowMutatingTools': allowMutatingTools,
+    'allowReverseAutomationTools': allowReverseAutomationTools,
     'autoStart': autoStart,
     'disabledToolNames': disabledToolNames.toList()..sort(),
   };
@@ -216,6 +239,7 @@ class SpecMcpServerConfig {
       requireAuth: raw['requireAuth'] == true,
       authToken: (raw['authToken'] as String?)?.trim() ?? '',
       allowMutatingTools: raw['allowMutatingTools'] == true,
+      allowReverseAutomationTools: raw['allowReverseAutomationTools'] == true,
       autoStart: raw['autoStart'] == true,
       disabledToolNames: disabled,
     );
@@ -383,12 +407,22 @@ class SpecMcpServerController extends ChangeNotifier {
     'focus_context_map_item',
   };
 
+  /// Ensemble des outils d'automatisation Reverse Spec, Backend, Rejeu,
+  /// Synchronisation disque, Modération et CRUD direct contrôlés par
+  /// l'interrupteur dédié [SpecMcpServerConfig.allowReverseAutomationTools].
+  static final Set<String> reverseAutomationMutatingToolNames = <String>{
+    ...SpecForgeToolRegistry.reverseAutomationMutatingToolNames,
+    ...SpecForgeToolRegistry.designBackendCrudToolNames,
+  };
+
   /// Ensemble des outils capables de modifier des données persistées.
-  static const Set<String> destructiveDataToolNames = <String>{
+  static final Set<String> destructiveDataToolNames = <String>{
     'extract_array_to_business_object',
     'seed_cost_from_project',
     'rename_workspace_project',
     'sync_context_map_from_catalog',
+    ...SpecForgeToolRegistry.reverseAutomationMutatingToolNames,
+    ...SpecForgeToolRegistry.designBackendCrudToolNames,
   };
 
   /// Crée le contrôleur MCP connecté au [specController].
@@ -493,7 +527,11 @@ class SpecMcpServerController extends ChangeNotifier {
       if (category == SpecMcpToolCategory.codebase && !hasCodebaseRoots) {
         continue;
       }
-      final isMutating = mutatingOrUiToolNames.contains(decl.name);
+      final isReverseMutating = reverseAutomationMutatingToolNames.contains(
+        decl.name,
+      );
+      final isMutating =
+          isReverseMutating || mutatingOrUiToolNames.contains(decl.name);
       final isDestructive = destructiveDataToolNames.contains(decl.name);
       result.add(
         SpecMcpToolDescriptor(
@@ -502,6 +540,7 @@ class SpecMcpServerController extends ChangeNotifier {
           isReadOnly: !isMutating,
           isDestructive: isDestructive,
           requiresActiveProject: _requiresActiveProject(decl.name, category),
+          requiresReverseAutomation: isReverseMutating,
         ),
       );
     }
@@ -511,6 +550,9 @@ class SpecMcpServerController extends ChangeNotifier {
   /// Retourne `true` si l'outil [toolName] est actuellement exposé aux clients MCP.
   bool isToolEnabled(String toolName) {
     if (_config.disabledToolNames.contains(toolName)) return false;
+    if (reverseAutomationMutatingToolNames.contains(toolName)) {
+      return _config.allowReverseAutomationTools;
+    }
     if (!_config.allowMutatingTools &&
         mutatingOrUiToolNames.contains(toolName)) {
       return false;
@@ -669,6 +711,16 @@ class SpecMcpServerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Active ou désactive l'interrupteur dédié à l'automatisation Reverse Spec,
+  /// Reverse Design Backend (imports, rejeu, sync disque, modération) et CRUD.
+  Future<void> setAllowReverseAutomationTools(bool value) async {
+    if (_config.allowReverseAutomationTools == value) return;
+    _config = _config.copyWith(allowReverseAutomationTools: value);
+    await _saveConfig();
+    _broadcastToolsListChanged();
+    notifyListeners();
+  }
+
   /// Active ou désactive un outil individuel par son nom technique.
   Future<void> setToolEnabled(String toolName, bool enabled) async {
     final nextDisabled = Set<String>.from(_config.disabledToolNames);
@@ -789,6 +841,24 @@ class SpecMcpServerController extends ChangeNotifier {
     }
   }
 
+  /// Génère un bloc d'instructions prêt à copier dans `AGENTS.md`,
+  /// `CLAUDE.md`, `.github/copilot-instructions.md` ou `.cursorrules` pour
+  /// tout client IA MCP.
+  String buildAgentSyncInstructionsSnippet() => '''
+## SuperSpecForge MCP — Règles d'automatisation Reverse Spec & Backend
+
+1. **Workflow Reverse Spec (`reverse-spec/`)** :
+   - Appelle `prepare_reverse_spec_audit` pour récupérer le référentiel SI/Spec/Glossaire existant et le contrat JSON exact ; lis toutes les parties des consignes (`promptId` + `part`) avant d'auditer.
+   - Choisis d'abord le projet cible (`list_workspace_projects`) et passe `targetProjectIdOrName` (projet existant) ou `createNewProject: true` à l'audit puis à l'import.
+   - Écris les JSON sous `reverse-spec/`, corrige les `errors` de `validate_and_preview_reverse_spec_bundle` jusqu'à `valid: true`, puis importe via `import_reverse_spec_bundle`.
+2. **Workflow Reverse Design Backend (`reverse-design-backend/`)** :
+   - Appelle `prepare_reverse_design_backend_audit` pour récupérer les VO, contrats, systèmes, Use Cases et règles Spec existants ; lis toutes les parties des consignes (`promptId` + `part`) avant d'auditer.
+   - Écris les 6 fichiers JSON sous `reverse-design-backend/`, valide et prévisualise les conflits via `validate_and_preview_reverse_design_backend_bundle`, corrige toute erreur signalée, puis importe via `import_reverse_design_backend_bundle`.
+3. **Rejeu sans ré-analyse IA & Synchronisation disque lors du CRUD direct** :
+   - Consulte `list_saved_reverse_imports` pour retrouver les dossiers déjà importés et `replay_reverse_import` pour les rejouer sans IA.
+   - Après toute création/modification/suppression unitaire (`upsert_design_*`, `delete_design_*`, `upsert_spec_business_rule`), vérifie `syncedDirectories` dans la réponse. Si aucun dossier n'a été synchronisé automatiquement (`sync_reverse_design_backend_directory` / `sync_reverse_spec_directory`), mets à jour les fichiers JSON dans `linkedImportDirectories` puis valide via `validate_and_preview_*`.
+''';
+
   /// Exécute directement un outil IA (utilisé par le serveur MCP et le bac à
   /// sable de test intégré dans la page MCP).
   Future<VibeToolResult> invokeTool(
@@ -803,15 +873,20 @@ class SpecMcpServerController extends ChangeNotifier {
 
     VibeToolResult result;
     if (!bypassEnabledCheck && !isToolEnabled(toolName)) {
+      final isBlockedByReverse =
+          !_config.allowReverseAutomationTools &&
+          reverseAutomationMutatingToolNames.contains(toolName);
       final isBlockedByReadOnly =
           !_config.allowMutatingTools &&
           mutatingOrUiToolNames.contains(toolName);
       result = VibeToolResult.error(
         callId: callId,
         name: toolName,
-        message: isBlockedByReadOnly
-            ? 'Outil "$toolName" bloqué : le serveur MCP est en mode lecture seule.'
-            : 'Outil "$toolName" désactivé dans la configuration MCP de SpecForge.',
+        message: isBlockedByReverse
+            ? 'Outil "$toolName" bloqué : activez « Automatisation Reverse Spec & Backend » dans la vue MCP.'
+            : (isBlockedByReadOnly
+                  ? 'Outil "$toolName" bloqué : le serveur MCP est en mode lecture seule.'
+                  : 'Outil "$toolName" désactivé dans la configuration MCP de SpecForge.'),
       );
     } else {
       final registry = _buildLiveToolRegistry(
@@ -1289,6 +1364,7 @@ class SpecMcpServerController extends ChangeNotifier {
           'protocolVersion': negotiatedVersion,
           'capabilities': <String, Object?>{
             'tools': <String, Object?>{'listChanged': true},
+            'prompts': <String, Object?>{'listChanged': false},
           },
           'serverInfo': <String, Object?>{
             'name': serverName,
@@ -1366,16 +1442,7 @@ class SpecMcpServerController extends ChangeNotifier {
           arguments: arguments,
           clientLabel: session?.displayLabel,
         );
-        final payloadText = const JsonEncoder.withIndent(
-          '  ',
-        ).convert(toolResult.data);
-        final mcpResult = <String, Object?>{
-          'content': <Map<String, Object?>>[
-            <String, Object?>{'type': 'text', 'text': payloadText},
-          ],
-          'structuredContent': toolResult.data,
-          'isError': toolResult.isError,
-        };
+        final mcpResult = _buildToolCallResult(toolResult);
         return (
           response: _jsonRpcResult(id, mcpResult),
           sessionId: sessionId,
@@ -1391,9 +1458,98 @@ class SpecMcpServerController extends ChangeNotifier {
 
       case 'prompts/list':
         return (
-          response: _jsonRpcResult(id, const <String, Object?>{
-            'prompts': <Object?>[],
+          response: _jsonRpcResult(id, <String, Object?>{
+            'prompts': <Map<String, Object?>>[
+              <String, Object?>{
+                'name': 'reverse-spec-audit',
+                'description':
+                    'Génère le prompt d’audit Reverse Spec multi-fichiers (reverse-spec/) injecté avec le référentiel SI, le projet et le glossaire existants.',
+                'arguments': <Map<String, Object?>>[
+                  <String, Object?>{
+                    'name': 'repository',
+                    'description': 'Nom ou URL du dépôt cible (optionnel).',
+                    'required': false,
+                  },
+                  <String, Object?>{
+                    'name': 'outputDirectory',
+                    'description': 'Dossier de sortie (défaut "reverse-spec").',
+                    'required': false,
+                  },
+                  <String, Object?>{
+                    'name': 'includedPaths',
+                    'description': 'Chemins à inclure (optionnel).',
+                    'required': false,
+                  },
+                  <String, Object?>{
+                    'name': 'excludedPaths',
+                    'description': 'Chemins à exclure (optionnel).',
+                    'required': false,
+                  },
+                  <String, Object?>{
+                    'name': 'instructions',
+                    'description': 'Consignes complémentaires (optionnel).',
+                    'required': false,
+                  },
+                ],
+              },
+              <String, Object?>{
+                'name': 'reverse-design-backend-audit',
+                'description':
+                    'Génère le prompt d’audit Reverse Design — API Backend (6 fichiers sous reverse-design-backend/) injecté avec le contexte Design et Spec existant.',
+                'arguments': <Map<String, Object?>>[
+                  <String, Object?>{
+                    'name': 'domainIdOrCode',
+                    'description': 'Identifiant, code ou nom du domaine Design cible (optionnel).',
+                    'required': false,
+                  },
+                  <String, Object?>{
+                    'name': 'serviceIdOrCode',
+                    'description': 'Identifiant ou serviceCode du microservice backend cible (optionnel).',
+                    'required': false,
+                  },
+                  <String, Object?>{
+                    'name': 'outputDirectory',
+                    'description': 'Dossier de sortie (défaut "reverse-design-backend").',
+                    'required': false,
+                  },
+                  <String, Object?>{
+                    'name': 'reverseSpecDirectory',
+                    'description': 'Dossier reverse-spec/ de référence (optionnel).',
+                    'required': false,
+                  },
+                  <String, Object?>{
+                    'name': 'instructions',
+                    'description': 'Consignes complémentaires (optionnel).',
+                    'required': false,
+                  },
+                ],
+              },
+            ],
           }),
+          sessionId: sessionId,
+        );
+
+      case 'prompts/get':
+        final promptName = (params['name'] as String?)?.trim() ?? '';
+        final rawPromptArgs = params['arguments'];
+        final promptArgs = rawPromptArgs is Map
+            ? Map<String, Object?>.from(
+                rawPromptArgs.map((k, v) => MapEntry(k.toString(), v)),
+              )
+            : const <String, Object?>{};
+        final builtPrompt = _buildMcpPromptGetResult(promptName, promptArgs);
+        if (builtPrompt == null) {
+          return (
+            response: _jsonRpcError(
+              id,
+              -32602,
+              'Prompt MCP inconnu : "$promptName".',
+            ),
+            sessionId: sessionId,
+          );
+        }
+        return (
+          response: _jsonRpcResult(id, builtPrompt),
           sessionId: sessionId,
         );
 
@@ -1413,19 +1569,175 @@ class SpecMcpServerController extends ChangeNotifier {
     final wsName = specController.workspaceMetadata?.name;
     final project = specController.project;
     final domainCount = specController.domainCatalog.domains.length;
-    final mode = _config.allowMutatingTools
-        ? 'lecture et écriture/pilotage UI'
-        : 'lecture seule';
+    final modeParts = <String>[
+      _config.allowMutatingTools ? 'écriture UI/Spec' : 'lecture seule UI/Spec',
+      _config.allowReverseAutomationTools
+          ? 'automatisation Reverse & Backend active'
+          : 'automatisation Reverse & Backend en lecture seule',
+    ];
     final wsPart = wsName != null && wsName.isNotEmpty
         ? 'Workspace actif : "$wsName". '
         : '';
     final projectPart = project != null
         ? 'Projet actif : "${project.name}" (id: ${project.id}). '
         : 'Aucun projet ouvert actuellement (utilisez list_workspace_projects ou les outils Design/ADR/Run). ';
-    return 'Serveur MCP SpecForge ($mode, $domainCount domaine(s) Design). '
+    return 'Serveur MCP SpecForge (${modeParts.join(', ')}, $domainCount domaine(s) Design). '
         '$wsPart$projectPart'
-        'Commencez par list_workspace_projects, get_interactive_plan_graph, '
-        'list_domain_systems_and_capabilities ou get_requirements_summary selon votre besoin.';
+        'Pour automatiser Reverse Spec / Reverse Design Backend : utilisez prepare_reverse_spec_audit '
+        'ou prepare_reverse_design_backend_audit, validez avec validate_and_preview_*, puis importez '
+        'avec import_* (ou list_saved_reverse_imports / replay_reverse_import pour rejouer sans IA). '
+        'Lors de tout CRUD direct (upsert_design_*, delete_design_*, upsert_spec_business_rule), '
+        'maintenez les dossiers reverse-design-backend/ et reverse-spec/ à jour sur disque '
+        '(vérifiez syncedDirectories et linkedImportDirectories dans la réponse).';
+  }
+
+  /// Convertit [result] au format `tools/call`.
+  ///
+  /// Les consignes d'audit (`prompt`) sont livrées en Markdown brut, sans
+  /// `structuredContent` : un client qui privilégie ce champ les afficherait
+  /// en JSON échappé sur une seule ligne.
+  static Map<String, Object?> _buildToolCallResult(VibeToolResult result) {
+    const encoder = JsonEncoder.withIndent('  ');
+    final data = result.data;
+    final prompt = data['prompt'];
+    if (prompt is String &&
+        SpecForgeToolRegistry.reversePromptToolNames.contains(result.name)) {
+      final metadata = <String, Object?>{
+        for (final entry in data.entries)
+          if (entry.key != 'prompt') entry.key: entry.value,
+      };
+      final header =
+          '> **Consignes d’audit — partie ${data['part']}/${data['partsCount']}.** ${data['nextStep']}';
+      return <String, Object?>{
+        'content': <Map<String, Object?>>[
+          <String, Object?>{
+            'type': 'text',
+            'text': '$header\n\n$prompt\n\n$header',
+          },
+          <String, Object?>{'type': 'text', 'text': encoder.convert(metadata)},
+        ],
+        'isError': result.isError,
+      };
+    }
+    return <String, Object?>{
+      'content': <Map<String, Object?>>[
+        <String, Object?>{'type': 'text', 'text': encoder.convert(data)},
+      ],
+      'structuredContent': data,
+      'isError': result.isError,
+    };
+  }
+
+  Map<String, Object?>? _buildMcpPromptGetResult(
+    String promptName,
+    Map<String, Object?> args,
+  ) {
+    String argStr(String key) {
+      final v = args[key];
+      return v is String ? v.trim() : '';
+    }
+
+    if (promptName == 'reverse-spec-audit') {
+      final ctx = collectReverseEngineeringPromptContext(
+        catalog: specController.domainCatalog,
+        companyGlossary: specController.companyGlossary,
+        specProject: specController.project,
+      );
+      final promptText = buildReverseEngineeringPrompt(
+        repository: argStr('repository'),
+        revision: argStr('revision'),
+        outputDirectory: argStr('outputDirectory'),
+        includedPaths: argStr('includedPaths'),
+        excludedPaths: argStr('excludedPaths'),
+        instructions: argStr('instructions'),
+        existingDomains: ctx.existingDomains,
+        existingCapabilities: ctx.existingCapabilities,
+        existingBoundedContexts: ctx.existingBoundedContexts,
+        existingSystems: ctx.existingSystems,
+        existingInitiatives: ctx.existingInitiatives,
+        existingFeatures: ctx.existingFeatures,
+        existingBusinessRules: ctx.existingBusinessRules,
+        companyGlossaryTerms: ctx.companyGlossaryTerms,
+      );
+      return <String, Object?>{
+        'description':
+            'Prompt d’audit Reverse Spec contextualisé sur le workspace SpecForge actif.',
+        'messages': <Map<String, Object?>>[
+          <String, Object?>{
+            'role': 'user',
+            'content': <String, Object?>{
+              'type': 'text',
+              'text': promptText,
+            },
+          },
+        ],
+      };
+    }
+
+    if (promptName == 'reverse-design-backend-audit') {
+      final catalog = specController.domainCatalog;
+      final domRef = argStr('domainIdOrCode');
+      final domain = domRef.isNotEmpty
+          ? catalog.domains
+                .where(
+                  (d) =>
+                      d.id == domRef ||
+                      d.domainCode.toLowerCase() == domRef.toLowerCase() ||
+                      d.name.trim().toLowerCase() == domRef.toLowerCase(),
+                )
+                .firstOrNull
+          : specController.activeDesignDomain;
+      final svcRef = argStr('serviceIdOrCode');
+      final service = (domain != null && svcRef.isNotEmpty)
+          ? catalog.backendServicesForDomain(domain.id).where((s) {
+              return s.id == svcRef ||
+                  s.serviceCode.toLowerCase() == svcRef.toLowerCase() ||
+                  s.name.trim().toLowerCase() == svcRef.toLowerCase();
+            }).firstOrNull
+          : null;
+      final ctx = collectReverseDesignBackendPromptContext(
+        catalog: catalog,
+        contextDomain: domain,
+        contextService: service,
+        specProject: specController.project,
+      );
+      final promptText = buildReverseDesignBackendPrompt(
+        repository: argStr('repository'),
+        revision: argStr('revision'),
+        outputDirectory: argStr('outputDirectory'),
+        includedPaths: argStr('includedPaths'),
+        excludedPaths: argStr('excludedPaths'),
+        instructions: argStr('instructions'),
+        targetDomainName: domain?.name ?? '',
+        targetDomainCode: domain?.domainCode ?? '',
+        targetServiceName: service?.name ?? '',
+        targetServiceCode: service?.serviceCode ?? '',
+        reverseSpecDirectory: argStr('reverseSpecDirectory'),
+        existingValueObjects: ctx.existingValueObjects,
+        existingSystems: ctx.existingSystems,
+        existingBoundedContexts: ctx.existingBoundedContexts,
+        existingApplicationFunctions: ctx.existingApplicationFunctions,
+        existingContracts: ctx.existingContracts,
+        specBusinessObjects: ctx.specBusinessObjects,
+        specBusinessRules: ctx.specBusinessRules,
+        specLexiconTerms: ctx.specLexiconTerms,
+      );
+      return <String, Object?>{
+        'description':
+            'Prompt d’audit Reverse Design — API Backend contextualisé.',
+        'messages': <Map<String, Object?>>[
+          <String, Object?>{
+            'role': 'user',
+            'content': <String, Object?>{
+              'type': 'text',
+              'text': promptText,
+            },
+          },
+        ],
+      };
+    }
+
+    return null;
   }
 
   VibeAppToolRegistry _buildLiveToolRegistry({required bool onlyEnabled}) {
@@ -1433,10 +1745,12 @@ class SpecMcpServerController extends ChangeNotifier {
     final allowedNames = onlyEnabled
         ? enabledToolDescriptors.map((d) => d.name).toSet()
         : allToolDescriptors.map((d) => d.name).toSet();
+    final canMutateReverse = _config.allowReverseAutomationTools || !onlyEnabled;
+    final canMutateGeneral = _config.allowMutatingTools || !onlyEnabled;
 
     return SpecForgeToolRegistry.build(
       readProject: () => specController.project,
-      onUpdateProject: _config.allowMutatingTools || !onlyEnabled
+      onUpdateProject: canMutateGeneral || canMutateReverse
           ? (updated) => specController.updateProject(updated)
           : null,
       onNavigateStage: _config.allowMutatingTools || !onlyEnabled
@@ -1617,8 +1931,49 @@ class SpecMcpServerController extends ChangeNotifier {
               );
             }
           : null,
-      onUpdateDomainCatalog: _config.allowMutatingTools || !onlyEnabled
+      onUpdateDomainCatalog: canMutateGeneral || canMutateReverse
           ? specController.updateDomainCatalog
+          : null,
+      readActiveDesignDomainId: () => specController.activeDesignDomainId,
+      readReverseImportHistory: () => specController.reverseImportHistory,
+      onRecordReverseImport: canMutateReverse
+          ? specController.recordReverseImportPath
+          : null,
+      onImportReverseSpecProject: canMutateReverse
+          ? specController.importReverseSpecProject
+          : null,
+      onImportReverseSpecDesignCatalog: canMutateReverse
+          ? specController.importReverseSpecDesignCatalog
+          : null,
+      onSelectActiveDesignDomain: canMutateReverse
+          ? specController.setActiveDesignDomainId
+          : null,
+      onSelectActiveDesignBackendService: canMutateReverse
+          ? specController.setActiveDesignBackendServiceId
+          : null,
+      onModerateProjectArtifact: canMutateReverse
+          ? specController.moderateReverseSpecArtifact
+          : null,
+      onApproveAllProjectArtifacts: canMutateReverse
+          ? specController.approveAllReverseSpecArtifacts
+          : null,
+      onClearApprovedProjectArtifacts: canMutateReverse
+          ? specController.clearApprovedReverseSpecArtifacts
+          : null,
+      onDismissProjectArtifact: canMutateReverse
+          ? specController.dismissReverseSpecArtifact
+          : null,
+      onModerateDesignArtifact: canMutateReverse
+          ? specController.moderateDesignReverseSpecArtifact
+          : null,
+      onApproveAllDesignArtifacts: canMutateReverse
+          ? specController.approveAllDesignReverseSpecArtifacts
+          : null,
+      onClearApprovedDesignArtifacts: canMutateReverse
+          ? specController.clearApprovedDesignReverseSpecArtifacts
+          : null,
+      onDismissDesignArtifact: canMutateReverse
+          ? specController.dismissDesignReverseSpecArtifact
           : null,
       readContextMapFocus: () => specController.contextMapFocusSnapshot,
       readArchitecturePlanSnapshot: () =>
@@ -1666,6 +2021,8 @@ class SpecMcpServerController extends ChangeNotifier {
       includeRunTools: true,
       includeRunRequestActionTools: false,
       includeCodebaseTools: codebaseRoots.any((r) => r.existsOnDisk),
+      includeReverseAutomationTools: true,
+      includeDesignBackendCrudTools: true,
     );
   }
 
@@ -1798,7 +2155,13 @@ class SpecMcpServerController extends ChangeNotifier {
     )) {
       return SpecMcpToolCategory.workspace;
     }
-    if (SpecForgeToolRegistry.systemsCapabilitiesToolNames.contains(toolName) ||
+    if (SpecForgeToolRegistry.reverseAutomationToolNames.contains(toolName)) {
+      return SpecMcpToolCategory.reverse;
+    }
+    if (SpecForgeToolRegistry.designBackendCrudOnlyToolNames.contains(
+          toolName,
+        ) ||
+        SpecForgeToolRegistry.systemsCapabilitiesToolNames.contains(toolName) ||
         SpecForgeToolRegistry.contextMapWorkshopToolNames.contains(toolName) ||
         SpecForgeToolRegistry.designDeepReadToolNames.contains(toolName) ||
         toolName == 'list_design_domain_models') {
@@ -1818,6 +2181,8 @@ class SpecMcpServerController extends ChangeNotifier {
       case SpecMcpToolCategory.run:
       case SpecMcpToolCategory.codebase:
         return false;
+      case SpecMcpToolCategory.reverse:
+        return toolName == 'sync_reverse_spec_directory';
       case SpecMcpToolCategory.spec:
         return toolName != 'get_debug_entries' &&
             toolName != 'validate_yaml_light_schema';

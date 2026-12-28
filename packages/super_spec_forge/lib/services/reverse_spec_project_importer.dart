@@ -26,6 +26,7 @@ import '../models/spec_initiative.dart';
 import '../models/spec_lexicon.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/spec_vision.dart';
+import 'reverse_spec_feature_merger.dart';
 import 'spec_coherence_analyzer.dart';
 
 /// Statistiques consolidées des artefacts importés dans un projet.
@@ -47,6 +48,9 @@ class ReverseSpecImportStats {
     this.qaFixturesCount = 0,
     this.gherkinScenariosCount = 0,
     this.moderationPendingCount = 0,
+    this.mergedInitiativesCount = 0,
+    this.mergedFeaturesCount = 0,
+    this.divergentRuleCodes = const <String>[],
   });
 
   /// Nombre d'initiatives importées.
@@ -90,6 +94,15 @@ class ReverseSpecImportStats {
 
   /// Nombre total d'artefacts marqués « À modérer » (Reverse Spec).
   final int moderationPendingCount;
+
+  /// Parmi [initiativesCount], initiatives rattachées à une initiative existante.
+  final int mergedInitiativesCount;
+
+  /// Parmi [featuresCount], features fusionnées dans une feature existante.
+  final int mergedFeaturesCount;
+
+  /// Règles existantes conservées alors que l'audit les décrit différemment.
+  final List<String> divergentRuleCodes;
 }
 
 /// Résultat complet d'un import Reverse Spec prêt à être persisté.
@@ -300,6 +313,10 @@ abstract final class ReverseSpecProjectImporter {
 
   /// Construit (ou enrichit [existingProject]) le [SpecForgeProject] complet
   /// avec ses initiatives, features et livrables initiaux des wizards.
+  ///
+  /// La fusion est idempotente : une feature déjà importée (même exigences
+  /// d'audit ou même nom) est enrichie par [ReverseSpecFeatureMerger] au lieu
+  /// d'être dupliquée, et son contenu existant est conservé.
   static ReverseSpecImportResult buildProject({
     required ReverseSpecBundle bundle,
     required ReverseSpecImportPlan plan,
@@ -313,7 +330,19 @@ abstract final class ReverseSpecProjectImporter {
     }
 
     final now = DateTime.now().toUtc();
+    if (!options.createNewProject && existingProject == null) {
+      throw const FormatException(
+        'Aucun projet existant à enrichir : ouvrez ou désignez le projet cible, ou créez un nouveau projet.',
+      );
+    }
     final isMerge = !options.createNewProject && existingProject != null;
+    final existingFeatureIdByPlan = isMerge
+        ? _matchExistingFeatures(
+            bundle: bundle,
+            plan: plan,
+            existingProject: existingProject,
+          )
+        : const <ReverseSpecFeaturePlan, String>{};
 
     // 1) Lexique projet partagé (étape 2) + modération projet
     final lexiconModEntries = <ReverseSpecModerationEntry>[];
@@ -331,8 +360,22 @@ abstract final class ReverseSpecProjectImporter {
         : importedLexicon;
     final importedProjectModeration =
         ReverseSpecModerationRegistry.fromEntries(lexiconModEntries);
+    // Ne suivre que les termes réellement ajoutés : un terme déjà présent (et
+    // éventuellement déjà relu) ne doit pas revenir « à modérer ».
+    final knownTermIds = <String>{
+      if (isMerge)
+        for (final term in existingProject.lexicon.terms) term.id,
+    };
+    final mergedTermIds = {for (final term in mergedLexicon.terms) term.id};
     final mergedProjectModeration = isMerge
-        ? existingProject.reverseSpecModeration.merge(importedProjectModeration)
+        ? existingProject.reverseSpecModeration.merge(
+            importedProjectModeration.whereEntries(
+              (entry) =>
+                  entry.artifactKind != ReverseSpecArtifactKind.lexiconTerm ||
+                  (mergedTermIds.contains(entry.artifactId) &&
+                      !knownTermIds.contains(entry.artifactId)),
+            ),
+          )
         : importedProjectModeration;
 
     // 2) Construction des Initiatives & Features pré-remplies
@@ -346,7 +389,7 @@ abstract final class ReverseSpecProjectImporter {
     var totalOpenQuestions = importedLexicon.ambiguousTerms.length;
     var totalQaFixtures = 0;
     var totalGherkinScenarios = 0;
-    var totalPendingModeration = importedProjectModeration.pendingCount;
+    var totalPendingModeration = mergedProjectModeration.pendingCount;
 
     final createdInitiatives = <SpecInitiative>[];
     String? firstFeatureId;
@@ -366,7 +409,19 @@ abstract final class ReverseSpecProjectImporter {
 
     final usedRuleCodes = <String>{};
     final existingTitlesByCodeLower = <String, Set<String>>{};
+    // Règles déjà importées dans une feature rapprochée : leur code est repris
+    // même si l'audit a reformulé leur titre.
+    final knownCodeBySpecRuleId = <String, String>{};
     if (isMerge) {
+      final matchedFeatureIds = existingFeatureIdByPlan.values.toSet();
+      for (final feat in existingProject.allFeatures) {
+        if (!matchedFeatureIds.contains(feat.id)) continue;
+        for (final rule in feat.businessRules) {
+          if (rule.code.trim().isNotEmpty) {
+            knownCodeBySpecRuleId.putIfAbsent(rule.id, () => rule.code.trim());
+          }
+        }
+      }
       for (final existingFeat in existingProject.allFeatures) {
         for (final existingRule in existingFeat.businessRules) {
           final codeTrimmed = existingRule.code.trim();
@@ -404,6 +459,15 @@ abstract final class ReverseSpecProjectImporter {
           ? globalRuleCodeByReverseId[idKey]
           : null;
       if (existingById != null) return existingById;
+
+      final knownCode = idKey.isNotEmpty
+          ? knownCodeBySpecRuleId[_safeId('rg', idKey)]
+          : null;
+      if (knownCode != null) {
+        globalRuleCodeByReverseId[idKey] = knownCode;
+        allocatedOwnerByCodeLower[knownCode.toLowerCase()] = idKey;
+        return knownCode;
+      }
 
       final titleKey = rule.title.trim().toLowerCase();
       if (titleKey.isNotEmpty &&
@@ -466,9 +530,31 @@ abstract final class ReverseSpecProjectImporter {
     final explicitMacroFeatureIdsByRuleId =
         _collectExplicitMacroFeatureIds(bundle);
 
+    final mergedFeaturesById = <String, SpecFeatureSpec>{
+      if (isMerge)
+        for (final feat in existingProject.allFeatures) feat.id: feat,
+    };
+    final addedFeaturesByInitiativeId = <String, List<SpecFeatureSpec>>{};
+    final usedFeatureCodes = <String>{
+      if (isMerge)
+        for (final feat in existingProject.allFeatures)
+          feat.code.trim().toUpperCase(),
+    };
+    final usedInitiativeCodes = <String>{
+      if (isMerge)
+        for (final init in existingProject.initiatives)
+          init.code.trim().toUpperCase(),
+    };
+    final divergentRuleCodes = <String>{};
+    var featuresCount = 0;
+    var mergedFeaturesCount = 0;
+    var initiativesCount = 0;
+    var mergedInitiativesCount = 0;
+
     for (final initPlan in plan.initiatives) {
       if (initPlan.features.isEmpty) continue;
       final createdFeatures = <SpecFeatureSpec>[];
+      String? siblingInitiativeId;
       for (final featPlan in initPlan.features) {
         final built = _buildFeatureSpec(
           bundle: bundle,
@@ -480,7 +566,7 @@ abstract final class ReverseSpecProjectImporter {
           globalRuleCodeByReverseId: globalRuleCodeByReverseId,
           explicitMacroFeatureIdsByRuleId: explicitMacroFeatureIdsByRuleId,
         );
-        firstFeatureId ??= built.feature.id;
+        featuresCount++;
         totalPersonas += built.personasCount;
         totalRequirements += built.requirementsCount;
         totalUseCases += built.useCasesCount;
@@ -491,13 +577,60 @@ abstract final class ReverseSpecProjectImporter {
         totalOpenQuestions += built.openQuestionsCount;
         totalQaFixtures += built.qaFixturesCount;
         totalGherkinScenarios += built.gherkinScenariosCount;
+
+        final matchedId = existingFeatureIdByPlan[featPlan];
+        final matched = matchedId == null ? null : mergedFeaturesById[matchedId];
+        if (isMerge && matched != null) {
+          final outcome = ReverseSpecFeatureMerger.merge(
+            existing: matched,
+            imported: built.feature,
+          );
+          mergedFeaturesById[matched.id] = outcome.feature;
+          divergentRuleCodes.addAll(outcome.divergentRuleCodes);
+          mergedFeaturesCount++;
+          siblingInitiativeId ??= existingProject.initiatives
+              .where((i) => i.featureById(matched.id) != null)
+              .firstOrNull
+              ?.id;
+          continue;
+        }
         totalPendingModeration += built.feature.reverseSpecModeration.pendingCount;
-        createdFeatures.add(built.feature);
+        firstFeatureId ??= built.feature.id;
+        createdFeatures.add(
+          isMerge
+              ? built.feature.copyWith(
+                  code: _freeCode(built.feature.code, 'FEAT', usedFeatureCodes),
+                )
+              : built.feature,
+        );
+      }
+      initiativesCount++;
+      final existingInitiativeId = isMerge
+          ? (existingProject.initiatives
+                    .where(
+                      (i) =>
+                          i.name.trim().toLowerCase() ==
+                          initPlan.name.trim().toLowerCase(),
+                    )
+                    .firstOrNull
+                    ?.id ??
+                siblingInitiativeId)
+          : null;
+      if (existingInitiativeId != null) {
+        mergedInitiativesCount++;
+        addedFeaturesByInitiativeId
+            .putIfAbsent(existingInitiativeId, () => <SpecFeatureSpec>[])
+            .addAll(createdFeatures);
+        continue;
       }
       if (createdFeatures.isEmpty) continue;
       createdInitiatives.add(
         SpecInitiative.create(
-          code: initPlan.code.trim().isNotEmpty ? initPlan.code.trim() : 'INIT',
+          code: isMerge
+              ? _freeCode(initPlan.code, 'INIT', usedInitiativeCodes)
+              : (initPlan.code.trim().isNotEmpty
+                    ? initPlan.code.trim()
+                    : 'INIT'),
           name: initPlan.name.trim().isNotEmpty
               ? initPlan.name.trim()
               : 'Initiative importée',
@@ -509,7 +642,7 @@ abstract final class ReverseSpecProjectImporter {
       );
     }
 
-    if (createdInitiatives.isEmpty || firstFeatureId == null) {
+    if (mergedFeaturesCount == 0 && firstFeatureId == null) {
       throw const FormatException(
         'Aucune feature valide n’a pu être construite depuis le plan d’import.',
       );
@@ -540,14 +673,23 @@ abstract final class ReverseSpecProjectImporter {
       rawProject = existingProject.copyWith(
         updatedAt: now,
         lexicon: mergedLexicon,
-        lexiconStageState: lexiconStageState,
+        lexiconStageState: mergedLexicon == existingProject.lexicon
+            ? existingProject.lexiconStageState
+            : lexiconStageState,
         reverseSpecModeration: mergedProjectModeration,
         reverseSpecAuditReport: mergedAuditReport,
         initiatives: <SpecInitiative>[
-          ...existingProject.initiatives,
+          for (final init in existingProject.initiatives)
+            init.copyWith(
+              features: <SpecFeatureSpec>[
+                for (final feat in init.features) mergedFeaturesById[feat.id]!,
+                ...?addedFeaturesByInitiativeId[init.id],
+              ],
+            ),
           ...createdInitiatives,
         ],
-        activeFeatureId: firstFeatureId,
+        // Garder la feature en cours si l'import n'en ajoute aucune.
+        activeFeatureId: firstFeatureId ?? existingProject.activeFeatureId,
       );
     } else {
       final projectName = plan.projectName.trim().isNotEmpty
@@ -578,11 +720,11 @@ abstract final class ReverseSpecProjectImporter {
     return ReverseSpecImportResult(
       project: finalProject,
       stats: ReverseSpecImportStats(
-        initiativesCount: createdInitiatives.length,
-        featuresCount: createdInitiatives.fold<int>(
-          0,
-          (sum, init) => sum + init.features.length,
-        ),
+        initiativesCount: initiativesCount,
+        featuresCount: featuresCount,
+        mergedInitiativesCount: mergedInitiativesCount,
+        mergedFeaturesCount: mergedFeaturesCount,
+        divergentRuleCodes: divergentRuleCodes.toList(growable: false),
         lexiconTermsCount: importedLexicon.terms.length,
         personasCount: totalPersonas,
         requirementsCount: totalRequirements,
@@ -594,9 +736,121 @@ abstract final class ReverseSpecProjectImporter {
         openQuestionsCount: totalOpenQuestions,
         qaFixturesCount: totalQaFixtures,
         gherkinScenariosCount: totalGherkinScenarios,
-        moderationPendingCount: totalPendingModeration,
+        moderationPendingCount: isMerge
+            ? finalProject.reverseSpecModeration.pendingCount +
+                  finalProject.allFeatures.fold<int>(
+                    0,
+                    (sum, f) => sum + f.reverseSpecModeration.pendingCount,
+                  )
+            : totalPendingModeration,
       ),
     );
+  }
+
+  /// Associe chaque feature de [plan] à la feature de [existingProject] issue
+  /// du même périmètre d'audit, le cas échéant.
+  ///
+  /// Les exigences importées propres à la feature sont comparées d'abord (ce
+  /// qui retrouve une feature renommée ou consolidée depuis), puis le nom.
+  static Map<ReverseSpecFeaturePlan, String> _matchExistingFeatures({
+    required ReverseSpecBundle bundle,
+    required ReverseSpecImportPlan plan,
+    required SpecForgeProject existingProject,
+  }) {
+    final matches = Map<ReverseSpecFeaturePlan, String>.identity();
+    final existing = existingProject.allFeatures;
+    final planned = <ReverseSpecFeaturePlan>[
+      for (final initPlan in plan.initiatives) ...initPlan.features,
+    ];
+
+    // Une exigence partagée par plusieurs features du plan n'identifie rien.
+    final requirementIds = [
+      for (final featPlan in planned)
+        _plannedRequirementIds(bundle, plan, featPlan),
+    ];
+    final occurrences = <String, int>{};
+    for (final ids in requirementIds) {
+      for (final id in ids) {
+        occurrences[id] = (occurrences[id] ?? 0) + 1;
+      }
+    }
+    final claimed = <String>{};
+    for (var i = 0; i < planned.length; i++) {
+      final exclusiveIds = requirementIds[i]
+          .where((id) => occurrences[id] == 1)
+          .toSet();
+      String? bestId;
+      var bestScore = 0;
+      for (final feat in existing) {
+        final score = feat.cahierDesCharges.functionalRequirements
+            .where((r) => exclusiveIds.contains(r.id))
+            .length;
+        if (score > bestScore) {
+          bestScore = score;
+          bestId = feat.id;
+        }
+      }
+      if (bestId != null && bestScore * 2 >= exclusiveIds.length) {
+        matches[planned[i]] = bestId;
+        claimed.add(bestId);
+      }
+    }
+    for (final featPlan in planned) {
+      if (matches.containsKey(featPlan)) continue;
+      final name = featPlan.name.trim().toLowerCase();
+      final sameName = existing
+          .where(
+            (f) =>
+                !claimed.contains(f.id) && f.name.trim().toLowerCase() == name,
+          )
+          .firstOrNull;
+      if (sameName == null) continue;
+      matches[featPlan] = sameName.id;
+      claimed.add(sameName.id);
+    }
+    return matches;
+  }
+
+  /// Identifiants d'exigences que [_buildFeatureSpec] produira pour [featPlan].
+  static Set<String> _plannedRequirementIds(
+    ReverseSpecBundle bundle,
+    ReverseSpecImportPlan plan,
+    ReverseSpecFeaturePlan featPlan,
+  ) {
+    final bcIds = featPlan.boundedContextIds.isNotEmpty
+        ? featPlan.boundedContextIds
+        : plan.selectedBoundedContextIds.toList(growable: false);
+    final sourceFeatIds = featPlan.sourceFeatureIds.toSet();
+    final ids = <String>{
+      for (final bcId in bcIds)
+        if (bundle.bddFilesByBcId[bcId] case final bdd?)
+          for (final cap in bdd.capabilities)
+            for (final req in _scopedBddRequirementsForCapability(
+              bdd,
+              cap,
+              sourceFeatIds,
+            ))
+              _safeId('exf', '${bcId}_${req.id}'),
+    };
+    if (ids.isNotEmpty) return ids;
+    return <String>{
+      for (final bcId in bcIds)
+        if (bundle.contextFilesByBcId[bcId] case final ctx?)
+          for (final feat in ctx.features)
+            if (sourceFeatIds.isEmpty || sourceFeatIds.contains(feat.id))
+              _safeId('exf', '${bcId}_${feat.id}'),
+    };
+  }
+
+  /// Retourne [code] s'il est libre, sinon le prochain `PREFIX-NN` disponible.
+  static String _freeCode(String code, String prefix, Set<String> used) {
+    final trimmed = code.trim();
+    if (trimmed.isNotEmpty && used.add(trimmed.toUpperCase())) return trimmed;
+    var index = 1;
+    while (!used.add('$prefix-${index.toString().padLeft(2, '0')}')) {
+      index++;
+    }
+    return '$prefix-${index.toString().padLeft(2, '0')}';
   }
 
   /// Estime rapidement le nombre d'artefacts qui seront injectés dans [featPlan]

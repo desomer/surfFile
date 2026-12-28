@@ -1041,10 +1041,27 @@ abstract final class DesignArchitectureToolExecutor {
       effectiveGroupingMode = matched;
     }
 
+    // Demander un regroupement centré sur les applications ouvre au moins L3 et
+    // règle les doublons, comme le fait l'assistant IA du Plan.
+    final opensOnApps =
+        groupingOverrideRaw != null &&
+        groupingOverrideRaw.isNotEmpty &&
+        (effectiveGroupingMode == PlanGroupingMode.byCapabilityApps ||
+            effectiveGroupingMode == PlanGroupingMode.byApplication);
     final requestedZoomDepth = zoomOverrideRaw != null
         ? PlanZoomDepth.fromJson(zoomOverrideRaw)
+        : opensOnApps && baseZoomDepth.depth < PlanZoomDepth.l3Applications.depth
+        ? PlanZoomDepth.l3Applications
         : baseZoomDepth;
-    final effectiveFilters = baseFilters.sanitizedFor(catalog);
+    var effectiveFilters = baseFilters.sanitizedFor(catalog);
+    if (opensOnApps) {
+      effectiveFilters = effectiveFilters.copyWith(
+        deduplicationMode:
+            effectiveGroupingMode == PlanGroupingMode.byApplication
+            ? PlanDeduplicationMode.uniqueCanonical
+            : PlanDeduplicationMode.allowDuplicates,
+      );
+    }
 
     // 3. Construction du graphe projeté identique à ArchitecturePlanView
     final graph = ArchitecturePlanBuilder.build(
@@ -1135,9 +1152,16 @@ abstract final class DesignArchitectureToolExecutor {
                 e.key.name: e.value,
             }
           : const <String, int>{};
+      final occurrencesCount = graph
+          .nodesByCanonicalKey(node.canonicalEntityKey)
+          .length;
 
       return <String, Object?>{
         'id': node.id,
+        if (occurrencesCount > 1) ...<String, Object?>{
+          'canonicalKey': node.canonicalEntityKey,
+          'occurrencesCount': occurrencesCount,
+        },
         'kind': node.kind.name,
         'kindLabel': node.kind.label,
         'title': node.title,

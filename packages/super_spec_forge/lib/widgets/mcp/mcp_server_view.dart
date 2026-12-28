@@ -491,6 +491,23 @@ class _McpServerViewState extends State<McpServerView> {
                       unawaited(mcp.setAllowMutatingTools(!readOnly)),
                 ),
                 SwitchListTile(
+                  key: const ValueKey('mcp-reverse-automation-switch'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Automatisation Reverse Spec & Backend'),
+                  subtitle: Text(
+                    config.allowReverseAutomationTools
+                        ? 'Imports Reverse Spec/Backend, rejeu, sync disque, modération et CRUD Design Backend autorisés.'
+                        : 'Bloqué : seuls les outils de préparation/validation/preview Reverse sont exposés.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  value: config.allowReverseAutomationTools,
+                  onChanged: (v) =>
+                      unawaited(mcp.setAllowReverseAutomationTools(v)),
+                ),
+                SwitchListTile(
                   key: const ValueKey('mcp-autostart-switch'),
                   contentPadding: EdgeInsets.zero,
                   dense: true,
@@ -699,14 +716,30 @@ class _McpServerViewState extends State<McpServerView> {
                 const SizedBox(height: 10),
                 Align(
                   alignment: Alignment.centerRight,
-                  child: FilledButton.tonalIcon(
-                    key: const ValueKey('mcp-copy-snippet-btn'),
-                    onPressed: () => _copyToClipboard(
-                      mcp.buildClientConfigSnippet(_snippetKind),
-                      'Configuration ${_snippetKind.label} copiée.',
-                    ),
-                    icon: const Icon(Icons.copy_rounded, size: 16),
-                    label: const Text('Copier la configuration'),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('mcp-copy-agent-instructions-btn'),
+                        onPressed: () => _copyToClipboard(
+                          mcp.buildAgentSyncInstructionsSnippet(),
+                          'Consignes AGENTS.md / CLAUDE.md copiées.',
+                        ),
+                        icon: const Icon(Icons.description_outlined, size: 16),
+                        label: const Text('Consignes IA (AGENTS / CLAUDE.md)'),
+                      ),
+                      FilledButton.tonalIcon(
+                        key: const ValueKey('mcp-copy-snippet-btn'),
+                        onPressed: () => _copyToClipboard(
+                          mcp.buildClientConfigSnippet(_snippetKind),
+                          'Configuration ${_snippetKind.label} copiée.',
+                        ),
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text('Copier la configuration'),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -948,8 +981,15 @@ class _McpServerViewState extends State<McpServerView> {
                   itemBuilder: (context, index) {
                     final tool = filtered[index];
                     final enabled = mcp.isToolEnabled(tool.name);
+                    final blockedByReverse =
+                        tool.requiresReverseAutomation &&
+                        !mcp.config.allowReverseAutomationTools;
                     final blockedByReadOnly =
-                        !tool.isReadOnly && !mcp.config.allowMutatingTools;
+                        !tool.isReadOnly &&
+                        !tool.requiresReverseAutomation &&
+                        !mcp.config.allowMutatingTools;
+                    final blockedByPolicy =
+                        blockedByReverse || blockedByReadOnly;
                     final missingProject =
                         tool.requiresActiveProject && !hasActiveProject;
 
@@ -1037,15 +1077,17 @@ class _McpServerViewState extends State<McpServerView> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Tooltip(
-                                  message: blockedByReadOnly
-                                      ? 'Désactivez « Mode lecture seule » pour autoriser cet outil'
-                                      : (enabled
-                                            ? 'Désactiver cet outil en MCP'
-                                            : 'Activer cet outil en MCP'),
+                                  message: blockedByReverse
+                                      ? 'Activez « Automatisation Reverse Spec & Backend » pour autoriser cet outil'
+                                      : (blockedByReadOnly
+                                            ? 'Désactivez « Mode lecture seule » pour autoriser cet outil'
+                                            : (enabled
+                                                  ? 'Désactiver cet outil en MCP'
+                                                  : 'Activer cet outil en MCP')),
                                   child: Switch(
                                     key: ValueKey('mcp-tool-switch-${tool.name}'),
                                     value: enabled,
-                                    onChanged: blockedByReadOnly
+                                    onChanged: blockedByPolicy
                                         ? null
                                         : (v) => unawaited(
                                             mcp.setToolEnabled(tool.name, v),

@@ -137,6 +137,7 @@ import 'local_workshop_collab_store.dart';
 import 'model_dictionary_store.dart';
 import 'project_audit_analyzer.dart';
 import 'qa_coherence_analyzer.dart';
+import 'reverse_import_history_store.dart';
 import 'run_catalog_store.dart';
 import 'search/embedding_provider.dart';
 import 'search/sqlite_hybrid_search_store.dart';
@@ -190,6 +191,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     RunCatalogStore? runCatalogStore,
     RunCatalogStore? buildBacklogStore,
     LocalCodebaseLinksStore? localCodebaseLinksStore,
+    ReverseImportHistoryStore? reverseImportHistoryStore,
     LocalWorkshopCollabStore? localWorkshopCollabStore,
     SpecWorkspaceStore? workspaceStore,
     SpecAiService? aiService,
@@ -222,6 +224,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
            runCatalogStore != null ||
            buildBacklogStore != null ||
            localCodebaseLinksStore != null ||
+           reverseImportHistoryStore != null ||
            localWorkshopCollabStore != null,
        _workspaceStore =
            workspaceStore ??
@@ -237,6 +240,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
                  runCatalogStore == null &&
                  buildBacklogStore == null &&
                  localCodebaseLinksStore == null &&
+                 reverseImportHistoryStore == null &&
                  localWorkshopCollabStore == null,
            ),
        _store = store ?? SpecProjectStore(),
@@ -269,6 +273,11 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
        _localCodebaseLinksStore =
            localCodebaseLinksStore ??
            LocalCodebaseLinksStore((store ?? SpecProjectStore()).rootDirectory),
+       _reverseImportHistoryStore =
+           reverseImportHistoryStore ??
+           ReverseImportHistoryStore(
+             (store ?? SpecProjectStore()).rootDirectory,
+           ),
        _localWorkshopCollabStore =
            localWorkshopCollabStore ??
            LocalWorkshopCollabStore((store ?? SpecProjectStore()).rootDirectory),
@@ -313,6 +322,8 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   RunCatalogStore _buildBacklogStore;
   LocalCodebaseLinksStore _localCodebaseLinksStore;
   LocalCodebaseLinks _localCodebaseLinks = LocalCodebaseLinks.empty;
+  ReverseImportHistoryStore _reverseImportHistoryStore;
+  ReverseImportHistory _reverseImportHistory = ReverseImportHistory.empty;
   LocalWorkshopCollabStore _localWorkshopCollabStore;
   List<WorkshopCollabSessionIndexEntry> _workshopCollabIndex =
       const <WorkshopCollabSessionIndexEntry>[];
@@ -1610,6 +1621,7 @@ class SpecForgeController extends _SpecForgeControllerBase
     super.runCatalogStore,
     super.buildBacklogStore,
     super.localCodebaseLinksStore,
+    super.reverseImportHistoryStore,
     super.localWorkshopCollabStore,
     super.workspaceStore,
     super.aiService,

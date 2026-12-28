@@ -271,7 +271,7 @@ void main() {
     );
 
     testWidgets(
-      'Molette seule fait le zoom visuel ±10 % (avec détail progressif) et Ctrl + molette fait le zoom sémantique sans changer la taille des textes',
+      'Molette seule fait le zoom visuel ±10 % (sans ajouter de boîtes) et Ctrl + molette fait le zoom sémantique sans changer la taille des textes',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(1440, 960));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -331,7 +331,8 @@ void main() {
           lessThan(1.0),
         );
 
-        // Boutons +10 % et -10 %, puis zoom visuel >= 160 % révélant plus de détail
+        // Boutons +10 % et -10 %, puis zoom visuel jusqu'au maximum : le palier
+        // L3 reste respecté, aucune API n'apparaît
         await tester.tap(find.byKey(const ValueKey('plan-zoom-in-btn')));
         await tester.pumpAndSettle();
         expect(find.text('120%'), findsOneWidget);
@@ -345,13 +346,13 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(find.text('160%'), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(InkWell),
-            matching: find.text('POST /allocations'),
-          ),
-          findsOneWidget,
-        );
+        expect(find.text('POST /allocations'), findsNothing);
+        for (var i = 0; i < 6; i++) {
+          await tester.tap(find.byKey(const ValueKey('plan-zoom-in-btn')));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('220%'), findsOneWidget);
+        expect(find.text('POST /allocations'), findsNothing);
 
         // Réinitialisation à 100 %
         await tester.tap(find.byKey(const ValueKey('plan-zoom-reset-btn')));
@@ -856,7 +857,7 @@ void main() {
             );
             expect(
               tester.getSize(byKey('plan-filter-bar')).height,
-              lessThan(70),
+              lessThan(46),
             );
           }
           // L'assistant IA ouvre un panneau à gauche : son bouton y est aussi

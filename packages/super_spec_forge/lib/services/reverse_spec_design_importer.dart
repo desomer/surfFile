@@ -86,6 +86,7 @@ class ReverseSpecDesignImportResult {
   const ReverseSpecDesignImportResult({
     required this.catalog,
     required this.stats,
+    this.hasChanges = false,
   });
 
   /// Catalogue Design enrichi et validé.
@@ -93,6 +94,11 @@ class ReverseSpecDesignImportResult {
 
   /// Compteurs des éléments ajoutés.
   final ReverseSpecDesignImportStats stats;
+
+  /// Vrai si le catalogue a été modifié, y compris par simple enrichissement
+  /// d'un actif existant (événement publié, équipe, applicatif rattaché) que
+  /// [ReverseSpecDesignImportStats.totalAdded] ne compte pas.
+  final bool hasChanges;
 }
 
 /// Fusionne de manière strictement non destructive les actifs d'urbanisme
@@ -1316,8 +1322,27 @@ abstract final class ReverseSpecDesignImporter {
     );
     nextCatalog.validate();
 
+    final hasChanges =
+        !listEquals(nextCatalog.domains, existing.domains) ||
+        !listEquals(nextCatalog.microservices, existing.microservices) ||
+        !listEquals(
+          nextCatalog.enterpriseCapabilities,
+          existing.enterpriseCapabilities,
+        ) ||
+        !listEquals(nextCatalog.boundedContexts, existing.boundedContexts) ||
+        !listEquals(
+          nextCatalog.contextMapRelations,
+          existing.contextMapRelations,
+        ) ||
+        !listEquals(
+          nextCatalog.contextDependencies,
+          existing.contextDependencies,
+        ) ||
+        nextCatalog.c4Architecture != existing.c4Architecture;
+
     return ReverseSpecDesignImportResult(
       catalog: nextCatalog,
+      hasChanges: hasChanges,
       stats: ReverseSpecDesignImportStats(
         domainsAdded: domainsAdded,
         capabilitiesAdded: capabilitiesAdded,
