@@ -550,7 +550,7 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
           '- Mode lumineux ("mode": "light" | "dark"), couleur graine ("accent") et couleurs hexadécimales #RRGGBB exactes des surfaces ("background", cartes, panneaux, lignes de collection, états "hover" et "selected"), textes et boutons : ces couleurs et tokens prévalent sur les couleurs "theme:*" génériques du guide par défaut.\n'
           '- Géométrie des surfaces : rayons d’arrondi ("radius"), bordures ("borderWidth", "borderColor"), élévations ("elevation", "shadowOpacity") et système de rendu ("designSystem": "material" | "liquidGlass" | "neumorphism").\n'
           '- Hiérarchie typographique ("fontSize", "fontWeight", "fontFamily") et style des actions ("SuperAction" avec contraste AA garanti). Les familles Google Fonts déclarées dans le DESIGN.md actif sont téléchargées et mises en cache dynamiquement par le moteur : utilise fidèlement leurs noms exacts.\n'
-          '- Conserve en revanche strictement toutes les règles structurelles du moteur super_container_layout (atomicité obligatoire 1 SuperValue étiquette "explanation" + 1 SuperValue valeur "dynamicData"/binding, interdiction des textarea fourre-tout, règles d’or autoSides et rattachement placements).\n\n',
+          '- Conserve en revanche strictement toutes les règles structurelles du moteur super_container_layout (atomicité obligatoire 1 attribut métier = 1 SuperValue avec "label" natif + "text"/"binding", décomposé en 2 SuperValue uniquement si le label exige un style ou une disposition sur mesure, interdiction des textarea fourre-tout, règles d’or autoSides et rattachement placements).\n\n',
         )
         ..write(trimmedSelectedDesign);
     }

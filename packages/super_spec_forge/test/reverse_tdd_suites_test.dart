@@ -434,8 +434,8 @@ void main() {
       final bundle = _bundle();
       final project = _import(bundle).project;
       final links = scenarioLinks(project);
-      expect(links.values, contains(['complete', 'partial']));
-      expect(links.values, contains(['partial']));
+      expect(links.values, contains(equals(['complete', 'partial'])));
+      expect(links.values, contains(equals(['partial'])));
       final qa = project.allFeatures
           .map((f) => f.qaSpec)
           .firstWhere((q) => q.tddSuites.isNotEmpty);

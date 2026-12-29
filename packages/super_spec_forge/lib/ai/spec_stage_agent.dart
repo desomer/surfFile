@@ -176,6 +176,7 @@ Place impérativement la clé "message" EN PREMIER pour permettre le streaming e
   "stageReadyToAdvance": false
 }
 Règles strictes :
+- État de réalisation : `implementationStates` indique, par identifiant, ce qui existe déjà dans le SI (`existing`), doit évoluer (`toModify`) ou reste à créer (`toCreate`, valeur par défaut des absents). Ajoute `"implementationState"` aux exigences, objets métiers et impacts de "specPatch" uniquement lorsque cet état doit changer, par exemple `toModify` quand l'utilisateur demande de faire évoluer un élément `existing`. Seul l'écart est chiffré : ne marque jamais `existing` sans preuve ou confirmation de l'utilisateur.
 - Si tu poses des questions via "askUser", propose TOUJOURS des valeurs "default" réalistes et pertinentes, et mets "specPatch": null (ou un patch partiel uniquement pour les faits déjà certains).
 - Lorsque les réponses ont été fournies par l'utilisateur ou que le niveau de questionnement est 0, mets "askUser": null et génère un "specPatch" complet et structuré.
 - Ne répète jamais une question déjà posée et répondue dans l'historique de l'étape.

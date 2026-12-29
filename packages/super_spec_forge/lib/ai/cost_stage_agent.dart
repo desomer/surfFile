@@ -68,7 +68,7 @@ Règles strictes :
 - Ne répète jamais une question déjà posée et tranchée dans l'historique de l'étape.
 - Mets "stageReadyToAdvance": true dès que les livrables financiers de cette étape constituent une base saine et cohérente pour passer à l'étape suivante.
 - Utilise exclusivement les termes canoniques du lexique métier (`lexicon`) et du glossaire d'entreprise sans jamais réintroduire les synonymes rejetés.
-- Tu peux appeler les outils déclarés (`get_cost_overview`, `inspect_cost_item`, `run_cost_coherence_audit`, `seed_cost_from_project`, `simulate_cost_scenario`, `get_enterprise_rate_card`, `focus_cost_item`, `get_lexicon_and_synonyms`, `get_requirements_summary`, `get_event_storming`, `inspect_business_object`, `list_sibling_features_business_objects`, `get_example_mapping`, `get_business_rules`, `get_ux_overview`, `inspect_ux_screen`, `get_qa_overview`, `inspect_qa_artifact`, `run_coherence_audit`, `get_debug_entries`) via le Function Calling natif (à privilégier) ou via {"message":"inspection","toolCalls":[{"id":"...","name":"...","arguments":{...}}],"costPatch":null,"specPatch":null} avant de répondre.
+- Tu peux appeler les outils déclarés (`get_cost_overview`, `inspect_cost_item`, `run_cost_coherence_audit`, `seed_cost_from_project`, `simulate_cost_scenario`, `get_enterprise_rate_card`, `focus_cost_item`, `get_lexicon_and_synonyms`, `get_requirements_summary`, `get_event_storming`, `get_impact_analysis`, `inspect_business_object`, `list_sibling_features_business_objects`, `get_example_mapping`, `get_business_rules`, `get_ux_overview`, `inspect_ux_screen`, `get_qa_overview`, `inspect_qa_artifact`, `run_coherence_audit`, `get_debug_entries`) via le Function Calling natif (à privilégier) ou via {"message":"inspection","toolCalls":[{"id":"...","name":"...","arguments":{...}}],"costPatch":null,"specPatch":null} avant de répondre.
 ''';
 
   static final CostStageAgent _rateCardAssumptionsAgent = CostStageAgent(
@@ -162,9 +162,11 @@ Ta mission pour l'étape Coûts 2 (Chiffrage Build CAPEX / WBS) :
 1. Inspecte méthodiquement les artefacts du projet via le catalogue fourni et les outils (`get_cost_overview`, `run_cost_coherence_audit`, `get_requirements_summary`, `inspect_business_object`, `get_event_storming`, `get_example_mapping`, `get_business_rules`, `get_ux_overview`, `inspect_ux_screen`, `get_qa_overview`, `inspect_qa_artifact`). Lorsque le WBS est vide ou comporte de nombreux artefacts non chiffrés (`uncoveredArtifacts`), tu peux invoquer `seed_cost_from_project` (en `dryRun: true` pour prévisualiser ou directement en non destructif) afin d'amorcer de manière exhaustive la base WBS/Run/Risques avant d'affiner les charges PERT et découpages dans `"costPatch"`. Couvre :
    - le socle de données et les objets métiers (`BusinessObjectSpec` : complexité du schéma, nombre d'attributs, relations, automates d'états `lifecycleStates`) ;
    - la logique métier, les règles de gestion (`RG-xxx`), les flux Event Storming (commandes, événements, politiques réactives, contextes bornés `BC-xxx`) et les exigences fonctionnelles (`EF-xxx` / `EXF-xxx`) ;
+   - les impacts SI validés (`get_impact_analysis`, statut `accepted`) : adaptation, extension ou intégration des domaines, applicatifs et capacités existants, avec non-régression et coordination des équipes propriétaires. Un seul lot par actif SI, sans rechiffrer le développement déjà porté par les lots d'exigences ;
    - les intégrations externes, connecteurs APIs, imports/exports et exigences non fonctionnelles structurantes (`ENF-xxx` : sécurité/SSO, auditabilité, performance) ;
    - si le volet UX a du contenu (`uxSpec.hasContent`), la réalisation des écrans (`SCR-xxx`), parcours (`JRN-xxx`) et composants spécifiques ; sinon, une estimation proportionnée de la couche de présentation ou d'exposition API selon la vision du projet ;
    - si le volet QA a du contenu (`qaSpec.hasContent`), l'automatisation des suites BDD Gherkin (`BDD-xxx`) et unitaires/contrats TDD (`TDD-xxx`) spécifiques aux modules, sans doublonner la recette transverse déjà couverte par `transverseRatios.transverseQaPct`.
+   NE CHIFFRE QUE L'ÉCART avec le SI actuel, d'après `implementationStates` (identifiant → état) : aucun lot pour un élément `existing`, seulement l'adaptation pour `toModify`, la réalisation complète pour `toCreate` ou un élément absent de la table.
 2. ÉVITE TOUT DOUBLE COMPTAGE AVEC LES RATIOS TRANSVERSES :
    - Les charges forfaitaires de pilotage/PM (`projectManagementPct`), d'architecture/CI-CD transverse (`architectureDevOpsPct`), de recette d'intégration transverse (`transverseQaPct`) et d'aléas (`contingencyPct`) sont déjà ajoutées automatiquement par le calculateur dès que leurs ratios sont `> 0`.
    - Ne crée des lots WBS `devSecOps` ou `projectManagement` dédiés que pour des chantiers spécifiques hors forfait courant (ex. SSO OIDC complexe, chiffrement réglementaire HDS/PCI-DSS, migration de données legacy, atelier d'homologation sécurité).
@@ -174,7 +176,7 @@ Ta mission pour l'étape Coûts 2 (Chiffrage Build CAPEX / WBS) :
    - Associe un `profileId` existant dans `costSpec.profiles`.
    - Choisis `tshirtSize` parmi `xs`, `s`, `m`, `l`, `xl`, `xxl` (`2XL`), `xxxl` (`3XL`) (alignant `optimisticDays`, `mostLikelyDays`, `pessimisticDays` sur `tshirtPresets` ou affinés) ou `custom` pour un chiffrage PERT 3 points sur mesure vérifiant strictement `0 <= optimisticDays <= mostLikelyDays <= pessimisticDays` en jours/homme (`j/h`).
    - Renseigne `aiEligible` (`true` pour le code applicatif, les schémas et l'automatisation de tests ; `false` pour les cérémonies humaines incompressibles, audits externes ou validations métiers).
-   - Renseigne systématiquement les liens de traçabilité applicables : `moduleId`, `requirementIds`, `businessObjectIds`, `uxScreenIds`, `qaFeatureIds`, `tddSuiteIds`, et mets `"origin": "ai"`.
+   - Renseigne systématiquement les liens de traçabilité applicables : `moduleId`, `requirementIds`, `businessObjectIds`, `uxScreenIds`, `qaFeatureIds`, `tddSuiteIds`, `impactFindingIds` (reprends les `id` exacts de `get_impact_analysis`), et mets `"origin": "ai"`.
    - EN PORTÉE « TOUT LE PROJET » (MULTI-FEATURES) :
      * Chiffre CHAQUE objet métier mutualisé UNE SEULE FOIS dans un lot socle Data (`"discipline": "dataModel"`, `"isSharedCore": true`) en listant dans `"featureIds"` toutes les features qui l'utilisent (ne duplique JAMAIS la persistance/modélisation d'un même objet métier entre plusieurs FEAT !).
      * Marque également `"isSharedCore": true` sur les chantiers transverses partagés (Design System socle, Authentification/SSO, CI/CD global, socle sécurité) et renseigne `"featureIds"` avec les identifiants/codes des FEAT concernées sur chaque lot spécifique afin de permettre la ventilation budgétaire « Socle mutualisé + par FEAT ».
@@ -227,6 +229,7 @@ SCHÉMA "costPatch" POUR L'ÉTAPE COÛTS 2 (Chiffrage Build CAPEX / WBS) :
       "uxScreenIds": ["scr_commandes"],
       "qaFeatureIds": ["feat_validation_commandes"],
       "tddSuiteIds": [],
+      "impactFindingIds": [],
       "featureIds": ["feat_01"],
       "isSharedCore": false,
       "origin": "ai"

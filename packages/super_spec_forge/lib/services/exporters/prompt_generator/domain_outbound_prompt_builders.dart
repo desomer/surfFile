@@ -3,6 +3,8 @@
 /// [buildDomainOutboundUnitTestPrompt]).
 library;
 
+import 'package:super_schema_dsl/super_schema_dsl.dart';
+
 import '../../../models/build_tech_stack_profile.dart';
 import '../../../models/business_object_model_preferences.dart';
 import '../../../models/company_glossary.dart';
@@ -223,6 +225,87 @@ _collectOutboundContext(
   );
 }
 
+/// Écrit la spécification d'un appel sortant [call] : système cible, port,
+/// modèles, résilience, mappings ACL et traduction d'erreurs.
+void writeOutboundCallSpec(
+  StringBuffer buf, {
+  required FunctionalDomain domain,
+  required DomainCatalog? catalog,
+  required JsonNode call,
+  required OutboundCallDetails details,
+}) {
+  final d = details;
+  final method = DomainOutboundMappings.methodOf(call);
+  final path = DomainOutboundMappings.openApiPathOf(call);
+  final isAsync = DomainOutboundMappings.isAsyncCall(call);
+  final isGraphQl = DomainOutboundMappings.isGraphQlCall(call);
+  final svc = catalog?.microservices
+      .where((s) => s.id == d.targetServiceId)
+      .firstOrNull;
+  final reqEntry = d.requestDomainEntryId == null
+      ? null
+      : domain.contracts?.entryById(d.requestDomainEntryId);
+  final resEntry = d.responseDomainEntryId == null
+      ? null
+      : domain.contracts?.entryById(d.responseDomainEntryId);
+
+  buf.writeln(
+    '### `$method $path`${d.title.isNotEmpty ? ' — ${d.title}' : ''}',
+  );
+  buf.writeln(
+    '- **Système cible** : `${svc?.name ?? call.parent?.name ?? 'externe'}`'
+    '${isAsync ? ' · AsyncAPI (`${d.asyncProtocol.isEmpty ? 'kafka' : d.asyncProtocol}`)' : (isGraphQl ? ' · GraphQL (`${d.effectiveGraphQlEndpoint}`)' : ' · HTTP/REST')}',
+  );
+  if (d.portSignature.isNotEmpty) {
+    buf.writeln('- **Port sortant implémenté** : `${d.portSignature}`');
+  }
+  if (reqEntry != null) {
+    buf.writeln(
+      '- **Modèle Domaine source (Aller)** : `${DomainContracts.technicalNameOf(reqEntry)}`',
+    );
+  }
+  if (resEntry != null) {
+    buf.writeln(
+      '- **Modèle Domaine produit (Retour)** : `${DomainContracts.technicalNameOf(resEntry)}`',
+    );
+  }
+  buf.writeln(
+    '- **Résilience & Auth** : auth=`${d.resilience.authScheme}`'
+    '${d.resilience.secretConfigKey.isNotEmpty ? ' (config `${d.resilience.secretConfigKey}`)' : ''}, '
+    'timeout=`${d.resilience.timeoutMs}ms`, retries=`${d.resilience.maxRetries}` (`${d.resilience.backoffStrategy}`)'
+    '${d.resilience.circuitBreakerEnabled ? ', circuit-breaker=${d.resilience.failureThreshold}' : ''}'
+    '${d.resilience.idempotencyKeySource.isNotEmpty ? ', idempotence=`${d.resilience.idempotencyKeySource}`' : ''}',
+  );
+  if (d.requestMappings.isNotEmpty) {
+    buf.writeln('- **Mapping Aller (`Domaine → Externe`)** :');
+    for (final m in d.requestMappings) {
+      buf.writeln(
+        '  - `${m.sourcePath}` (${m.sourceKind.shortLabel}) → `${m.targetPath}` [${m.transformationSummary}]'
+        '${m.notes.isNotEmpty ? ' — ${m.notes}' : ''}',
+      );
+    }
+  }
+  if (d.responseMappings.isNotEmpty) {
+    buf.writeln('- **Mapping Retour (`Externe → Domaine`)** :');
+    for (final m in d.responseMappings) {
+      buf.writeln(
+        '  - `${m.sourcePath}` → `${m.targetPath}` [${m.transformationSummary}]'
+        '${m.notes.isNotEmpty ? ' — ${m.notes}' : ''}',
+      );
+    }
+  }
+  if (d.errorMappings.isNotEmpty) {
+    buf.writeln('- **Traduction d’erreurs (`ACL Error Mapping`)** :');
+    for (final e in d.errorMappings) {
+      buf.writeln(
+        '  - `${e.externalStatusOrCode}` → `${e.domainErrorName}`'
+        '${e.retryable ? ' (retryable)' : ' (non-retryable)'}'
+        '${e.fallbackStrategy.isNotEmpty ? ' · fallback: ${e.fallbackStrategy}' : ''}',
+      );
+    }
+  }
+}
+
 String _formatImplementationBody({
   required FunctionalDomain domain,
   DomainCatalog? catalog,
@@ -238,7 +321,7 @@ String _formatImplementationBody({
   );
   final outboundDoc = domain.outboundMappings;
   final outboundCalls = outboundDoc == null
-      ? const []
+      ? const <JsonNode>[]
       : [
           for (final call in outboundDoc.calls)
             if (outboundDoc.detailsFor(call.id).matchesService(targetService?.id))
@@ -297,76 +380,13 @@ String _formatImplementationBody({
       ..writeln()
       ..writeln('## 4. Spécifications de Mapping Sortant & Anti-Corruption Layer (ACL)');
     for (final call in outboundCalls) {
-      final d = outboundDoc.detailsFor(call.id);
-      final method = DomainOutboundMappings.methodOf(call);
-      final path = DomainOutboundMappings.openApiPathOf(call);
-      final isAsync = DomainOutboundMappings.isAsyncCall(call);
-      final isGraphQl = DomainOutboundMappings.isGraphQlCall(call);
-      final svc = catalog?.microservices
-          .where((s) => s.id == d.targetServiceId)
-          .firstOrNull;
-      final reqEntry = d.requestDomainEntryId == null
-          ? null
-          : domain.contracts?.entryById(d.requestDomainEntryId);
-      final resEntry = d.responseDomainEntryId == null
-          ? null
-          : domain.contracts?.entryById(d.responseDomainEntryId);
-
-      buf.writeln(
-        '### `$method $path`${d.title.isNotEmpty ? ' — ${d.title}' : ''}',
+      writeOutboundCallSpec(
+        buf,
+        domain: domain,
+        catalog: catalog,
+        call: call,
+        details: outboundDoc.detailsFor(call.id),
       );
-      buf.writeln(
-        '- **Système cible** : `${svc?.name ?? call.parent?.name ?? 'externe'}`'
-        '${isAsync ? ' · AsyncAPI (`${d.asyncProtocol.isEmpty ? 'kafka' : d.asyncProtocol}`)' : (isGraphQl ? ' · GraphQL (`${d.effectiveGraphQlEndpoint}`)' : ' · HTTP/REST')}',
-      );
-      if (d.portSignature.isNotEmpty) {
-        buf.writeln('- **Port sortant implémenté** : `${d.portSignature}`');
-      }
-      if (reqEntry != null) {
-        buf.writeln(
-          '- **Modèle Domaine source (Aller)** : `${DomainContracts.technicalNameOf(reqEntry)}`',
-        );
-      }
-      if (resEntry != null) {
-        buf.writeln(
-          '- **Modèle Domaine produit (Retour)** : `${DomainContracts.technicalNameOf(resEntry)}`',
-        );
-      }
-      buf.writeln(
-        '- **Résilience & Auth** : auth=`${d.resilience.authScheme}`'
-        '${d.resilience.secretConfigKey.isNotEmpty ? ' (config `${d.resilience.secretConfigKey}`)' : ''}, '
-        'timeout=`${d.resilience.timeoutMs}ms`, retries=`${d.resilience.maxRetries}` (`${d.resilience.backoffStrategy}`)'
-        '${d.resilience.circuitBreakerEnabled ? ', circuit-breaker=${d.resilience.failureThreshold}' : ''}'
-        '${d.resilience.idempotencyKeySource.isNotEmpty ? ', idempotence=`${d.resilience.idempotencyKeySource}`' : ''}',
-      );
-      if (d.requestMappings.isNotEmpty) {
-        buf.writeln('- **Mapping Aller (`Domaine → Externe`)** :');
-        for (final m in d.requestMappings) {
-          buf.writeln(
-            '  - `${m.sourcePath}` (${m.sourceKind.shortLabel}) → `${m.targetPath}` [${m.transformationSummary}]'
-            '${m.notes.isNotEmpty ? ' — ${m.notes}' : ''}',
-          );
-        }
-      }
-      if (d.responseMappings.isNotEmpty) {
-        buf.writeln('- **Mapping Retour (`Externe → Domaine`)** :');
-        for (final m in d.responseMappings) {
-          buf.writeln(
-            '  - `${m.sourcePath}` → `${m.targetPath}` [${m.transformationSummary}]'
-            '${m.notes.isNotEmpty ? ' — ${m.notes}' : ''}',
-          );
-        }
-      }
-      if (d.errorMappings.isNotEmpty) {
-        buf.writeln('- **Traduction d’erreurs (`ACL Error Mapping`)** :');
-        for (final e in d.errorMappings) {
-          buf.writeln(
-            '  - `${e.externalStatusOrCode}` → `${e.domainErrorName}`'
-            '${e.retryable ? ' (retryable)' : ' (non-retryable)'}'
-            '${e.fallbackStrategy.isNotEmpty ? ' · fallback: ${e.fallbackStrategy}' : ''}',
-          );
-        }
-      }
       buf.writeln();
     }
   }
@@ -409,7 +429,7 @@ String _formatUnitTestBody({
   );
   final outboundDoc = domain.outboundMappings;
   final outboundCalls = outboundDoc == null
-      ? const []
+      ? const <JsonNode>[]
       : [
           for (final call in outboundDoc.calls)
             if (outboundDoc.detailsFor(call.id).matchesService(targetService?.id))

@@ -6,6 +6,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/spec_forge_navigation_catalog.dart';
+
 /// Couloir (persona ou socle transverse) auquel appartient un élément du schéma.
 enum SolutionPersonaLane {
   /// Couloir 1 : Persona Product (PM, PO, Business Analyst, Sponsor).
@@ -90,112 +92,120 @@ enum SolutionNodeKind {
 /// depuis une carte flottante du schéma « Solution ».
 enum SpecForgeSolutionDestination {
   /// Espace Spec › Projets / Évolutions (créer ou ouvrir).
-  specProjects,
+  specProjects('projects'),
 
   /// Espace Spec › Initiatives & Features.
-  specInitiatives,
+  specInitiatives('initiatives'),
 
   /// Espace Spec › Wizard de spécification (ou Projets si aucun projet actif).
-  specWizard,
+  specWizard('wizard'),
 
   /// Espace Spec › Reverse Spec (audit métier du code source).
-  specReverseSpec,
+  specReverseSpec('reverse_spec'),
 
   /// Espace Spec › Glossaire d'entreprise.
-  specCompanyGlossary,
+  specCompanyGlossary('company_glossary'),
 
   /// Espace Design › Dictionnaire technique & Modèle.
-  specModelingDictionary,
+  specModelingDictionary('modeling_dictionary'),
 
   /// Espace Spec › Grille TJM & Abaques IT.
-  specEnterpriseRates,
+  specEnterpriseRates('enterprise_rates'),
 
   /// Espace Spec › Wizard UX & Parcours.
-  specUxWizard,
+  specUxWizard('ux_wizard'),
 
   /// Espace Spec › Wizard BDD / Gherkin & TDD.
-  specQaWizard,
+  specQaWizard('qa_wizard'),
 
   /// Espace Spec › Revue & Audit projet 360° Go / No-Go.
-  specProjectAudit,
+  specProjectAudit('project_audit'),
 
   /// Espace Spec › Estimation de coût IT (PERT & TCO).
-  specCostWizard,
+  specCostWizard('cost_wizard'),
 
   /// Espace Spec › Wizard de création de User Stories (SPIDR / INVEST).
-  specUserStoryWizard,
+  specUserStoryWizard('user_story_wizard'),
 
   /// Espace Spec › Promouvoir vers Design.
-  specPromoteToDesign,
+  specPromoteToDesign('promote_to_design'),
 
   /// Espace Design › Modèles & Contrats DDD.
-  designModelsContracts,
+  designModelsContracts('models_contracts'),
 
   /// Espace Design › Gouvernance Glossaire anti-synonymes toxiques.
-  designGlossaryGovernance,
+  designGlossaryGovernance('glossary_governance'),
 
   /// Espace Design › Cas d'usage & orchestration (Sagas, Patterns GoF).
-  designUsecaseOrchestration,
+  designUsecaseOrchestration('usecase_orchestration'),
 
   /// Espace Design › Points d'entrée entrants (OpenAPI / AsyncAPI).
-  designInboundEntryPoints,
+  designInboundEntryPoints('inbound_entry_points'),
 
   /// Espace Design › Urbanisation & Context Map (Capability, Context Map, C4).
-  designContextMap,
+  designContextMap('context_map'),
 
   /// Espace Design › Plan interactif du SI en poupées russes.
-  designArchitecturePlan,
+  designArchitecturePlan('architecture_plan'),
 
   /// Espace Design › Design System & Composants UI.
-  designFrontDesignSystem,
+  designFrontDesignSystem('front_design_system'),
 
   /// Espace Design › Écrans, Vues & Formulaires Frontend.
-  designFrontPresentation,
+  designFrontPresentation('front_presentation'),
 
   /// Espace Design › Registre des ADR (MADR).
-  designAdr,
+  designAdr('architecture_decisions'),
 
   /// Espace Design › Dossier technique & OpenSpec (`specs/`).
-  designOpenSpec,
+  designOpenSpec('openspec'),
 
   /// Espace Build › Backlog de build & Atelier Three Amigos.
-  buildBacklog,
+  buildBacklog('build_backlog'),
 
-  /// Espace Build › Stacks techniques (9 couches).
-  buildTechStacks,
+  /// Espace Build › Stacks techniques.
+  buildTechStacks('tech_stacks'),
 
   /// Espace Build › Prompts agentiques Hexagonaux.
-  buildAgenticPrompts,
+  buildAgenticPrompts('agentic_prompts'),
 
   /// Espace Build › Pont Front NoCode (SuperDesigner).
-  buildFrontNoCode,
-
-  /// Espace Test › Campagnes, BDD/TDD & Qualité.
-  testSpace,
+  buildFrontNoCode('front_nocode'),
 
   /// Espace Run › Demandes & Triage Run.
-  runRequests,
+  runRequests('run_requests'),
 
   /// Espace Run › Tâches récurrentes & Ishikawa IT.
-  runRecurringTasks,
+  runRecurringTasks('run_recurring_tasks'),
 
   /// Espace Spec › Recherche multi-projets & sémantique SQLite hybride.
-  specProjectSearch,
+  specProjectSearch('project_search'),
+
+  /// Espace Spec › Reste à faire (décisions, compléments et remarques).
+  specRemainingWork('remaining_work'),
 
   /// Espace Spec › Impact consolidé sur le SI.
-  specSiImpact,
+  specSiImpact('si_impact'),
 
   /// Espace Design › Reverse Design Backend (5 assistants & Inbound/Outbound).
-  designReverseBackend,
+  designReverseBackend('reverse_design_backend_api'),
 
   /// Espace MCP › Serveur MCP local (127.0.0.1).
-  mcpServer,
+  mcpServer('mcp_server'),
 
   /// Espace Git › Workspace Git-Native.
-  gitWorkspace,
+  gitWorkspace('git_workspace'),
 
   /// Espace Question › Question globale IA sur le SI.
-  globalQuestion,
+  globalQuestion('global_question');
+
+  const SpecForgeSolutionDestination(this.pageId);
+
+  /// Identifiant de la page dans [SpecForgeNavSection].
+  final String pageId;
+
+  /// Nom de la page dans le menu, repris tel quel sur les boutons.
+  String get menuLabel => SpecForgeNavSection.locate(pageId)!.page.label;
 }
 
 /// Raccourci d'action affiché dans la carte flottante d'une zone du schéma.
@@ -203,14 +213,13 @@ enum SpecForgeSolutionDestination {
 class SolutionQuickAction {
   /// Crée un raccourci d'action vers [destination].
   const SolutionQuickAction({
-    required this.label,
     required this.destination,
     this.icon = Icons.open_in_new_rounded,
     this.primary = false,
   });
 
-  /// Libellé du bouton dans la carte flottante.
-  final String label;
+  /// Libellé du bouton : nom de la page dans le menu.
+  String get label => destination.menuLabel;
 
   /// Destination cible dans `SpecForgeShell`.
   final SpecForgeSolutionDestination destination;
@@ -332,7 +341,7 @@ abstract final class SpecForgeSolutionCatalog {
   static const double canvasWidth = 1280;
 
   /// Hauteur logique du canvas de référence.
-  static const double canvasHeight = 1302;
+  static const double canvasHeight = 1440;
 
   /// Abscisse du séparateur vertical pointillé entre Product et Architecte.
   static const double divider1X = 420;
@@ -366,7 +375,6 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['enterprise_refs', 'major_project'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Démarrer dans Spec',
           destination: SpecForgeSolutionDestination.specProjects,
           icon: Icons.rocket_launch_rounded,
           primary: true,
@@ -391,7 +399,6 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['adr_openspec', 'business_objects_validation'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir Urbanisation & Context Map',
           destination: SpecForgeSolutionDestination.designContextMap,
           icon: Icons.account_tree_rounded,
           primary: true,
@@ -407,7 +414,7 @@ abstract final class SpecForgeSolutionCatalog {
       icon: Icons.code_rounded,
       rect: Rect.fromLTWH(966, 20, 240, 62),
       detailedSummary:
-          'Le Prisme Dev élève le développeur au rôle de Product Engineer : libéré de 70 % de plomberie répétitive, il qualifie les issues, pilote les agents de code sur 9 couches hexagonales et sécurise le Day 2.',
+          'Le Prisme Dev élève le développeur au rôle de Product Engineer : libéré de 70 % de plomberie répétitive, il qualifie les issues, pilote les agents de code couche par couche et sécurise le Day 2.',
       capabilities: <String>[
         'Accès direct aux JSON Schemas, DSL, stacks techniques, suites BDD/TDD et prompts IA.',
         'Revue de code chirurgicale centrée sur la perf (latences P99), la sécurité (BOLA/PII) et la résilience.',
@@ -416,7 +423,6 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['issue_qualification'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir les Prompts agentiques',
           destination: SpecForgeSolutionDestination.buildAgenticPrompts,
           icon: Icons.terminal_rounded,
           primary: true,
@@ -430,7 +436,7 @@ abstract final class SpecForgeSolutionCatalog {
     SolutionNodeSpec(
       id: 'enterprise_refs',
       title: 'Référentiels d’entreprise',
-      shortSubtitle: 'Glossaire · Dictionnaire technique · Grille TJM',
+      shortSubtitle: 'Glossaire · Conventions techniques · Tarifs de référence',
       lane: SolutionPersonaLane.product,
       kind: SolutionNodeKind.addedZone,
       isAddedZone: true,
@@ -447,13 +453,11 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['major_project', 'audit_finops'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Glossaire d’entreprise',
           destination: SpecForgeSolutionDestination.specCompanyGlossary,
           icon: Icons.language_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Grille TJM',
           destination: SpecForgeSolutionDestination.specEnterpriseRates,
           icon: Icons.payments_outlined,
         ),
@@ -462,7 +466,7 @@ abstract final class SpecForgeSolutionCatalog {
     SolutionNodeSpec(
       id: 'major_project',
       title: 'Projet ou évolution majeure',
-      shortSubtitle: 'Idée · Initiatives & découpage en Features (FEAT)',
+      shortSubtitle: 'Mes projets · Brief et découpage en Features (FEAT)',
       lane: SolutionPersonaLane.product,
       kind: SolutionNodeKind.entryPoint,
       icon: Icons.rocket_launch_outlined,
@@ -473,19 +477,18 @@ abstract final class SpecForgeSolutionCatalog {
         'Lancement depuis un brief métier libre ou import de documents (Word, Excel, PDF).',
         'Découpage hiérarchique en Initiatives et Features (FEAT) pilotées indépendamment.',
         'Recherche transversale par domaine applicatif impacté, étape et livrables.',
+        'Étape « Partages » : objets métiers communs à plusieurs features, à réconcilier en premier.',
         'Documentation projet consolidée automatiquement par FEAT et par jalon.',
       ],
       upstreamIds: <String>['persona_product', 'enterprise_refs'],
       downstreamIds: <String>['spec_process'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Projets / Évolutions',
           destination: SpecForgeSolutionDestination.specProjects,
           icon: Icons.create_new_folder_outlined,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Initiatives & Features',
           destination: SpecForgeSolutionDestination.specInitiatives,
           icon: Icons.account_tree_rounded,
         ),
@@ -493,7 +496,7 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'spec_process',
-      title: 'Processus de spécification & Règles de gestion',
+      title: 'Besoin métier & Règles de gestion',
       shortSubtitle:
           'Ateliers IA : Vision · Event Storming · Objets métiers · Example Mapping · RG-xxx',
       lane: SolutionPersonaLane.product,
@@ -508,16 +511,14 @@ abstract final class SpecForgeSolutionCatalog {
         'Objets métiers typés en JSON Schema Draft 2020-12 avec validateur Seed temps réel.',
         'Example Mapping 4 couleurs et Règles de gestion RG-xxx liées aux attributs et lexique projet.',
       ],
-      upstreamIds: <String>['major_project'],
+      upstreamIds: <String>['major_project', 'reverse_spec'],
       downstreamIds: <String>[
-        'reverse_spec',
         'gateway_promotion',
         'ux_workshops',
         'product_interactive_mockups',
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir le Wizard Spec',
           destination: SpecForgeSolutionDestination.specWizard,
           icon: Icons.auto_awesome_rounded,
           primary: true,
@@ -526,25 +527,23 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'reverse_spec',
-      title: 'Rétro-spécification sur le code source',
-      shortSubtitle: 'Audit métier en lecture seule · 100 % sourcé fichier/ligne',
+      title: 'Importer le métier existant',
+      shortSubtitle: 'Reverse spec · Audit du code en lecture seule · Sourcé fichier/ligne',
       lane: SolutionPersonaLane.product,
-      kind: SolutionNodeKind.coreStep,
+      kind: SolutionNodeKind.entryPoint,
       icon: Icons.manage_search_rounded,
       rect: Rect.fromLTWH(24, 486, 348, 96),
       detailedSummary:
-          'Récupère la vérité métier cachée dans un dépôt legacy : un orchestrateur et des sous-agents spécialisés cartographient le code en lecture seule sans rien inventer.',
+          'Point d’entrée d’un projet existant : récupère la vérité métier cachée dans un dépôt legacy : un orchestrateur et des sous-agents spécialisés cartographient le code en lecture seule sans rien inventer.',
       capabilities: <String>[
         'Identification des Bounded Contexts, capacités métier, personas et rôles RBAC réels.',
         'Extraction des règles de gestion macro/micro (Quand / Si / Alors) et parcours Event Storming.',
         'Traçabilité stricte fichier + symbole + numéros de lignes (faits observés vs inférés).',
         'Export JSON structuré directement réinjectable dans SpecForge et le Design.',
       ],
-      upstreamIds: <String>['spec_process'],
-      downstreamIds: <String>['gateway_promotion'],
+      downstreamIds: <String>['spec_process', 'gateway_promotion'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir Reverse Spec',
           destination: SpecForgeSolutionDestination.specReverseSpec,
           icon: Icons.manage_search_rounded,
           primary: true,
@@ -553,8 +552,8 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'ux_workshops',
-      title: 'Ateliers UX, Parcours & Écrans',
-      shortSubtitle: 'Wizard UX · Parcours · Navigation · Maquettes interactives',
+      title: 'Parcours et écrans',
+      shortSubtitle: 'Wizard UX · Navigation · Documents A4 · Audit UX',
       lane: SolutionPersonaLane.product,
       kind: SolutionNodeKind.addedZone,
       isAddedZone: true,
@@ -575,7 +574,6 @@ abstract final class SpecForgeSolutionCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir Wizard UX',
           destination: SpecForgeSolutionDestination.specUxWizard,
           icon: Icons.design_services_rounded,
           primary: true,
@@ -584,9 +582,9 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'product_interactive_mockups',
-      title: 'Maquettage interactif haute fidélité',
+      title: 'Application no code',
       shortSubtitle:
-          'Maquettes très poussées par le Product · Respect des objets métiers découverts',
+          'Maquettes interactives haute fidélité · Respect des objets métiers découverts',
       lane: SolutionPersonaLane.product,
       kind: SolutionNodeKind.addedZone,
       isAddedZone: true,
@@ -604,13 +602,11 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['audit_finops', 'frontend_bff_design'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Studio de maquettes interactives',
           destination: SpecForgeSolutionDestination.buildFrontNoCode,
           icon: Icons.dashboard_customize_outlined,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Ouvrir Wizard UX',
           destination: SpecForgeSolutionDestination.specUxWizard,
           icon: Icons.design_services_rounded,
         ),
@@ -618,8 +614,8 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'audit_finops',
-      title: 'Audit 360° Go/No-Go & Chiffrage PERT / TCO',
-      shortSubtitle: 'Score /100 · Cohérence inter-features · CAPEX / OPEX 1-3-5 ans',
+      title: 'Cohérence et décision · Estimation des coûts',
+      shortSubtitle: 'Audit 360° Go/No-Go · Score /100 · PERT · TCO 1-3-5 ans',
       lane: SolutionPersonaLane.product,
       kind: SolutionNodeKind.addedZone,
       isAddedZone: true,
@@ -637,13 +633,11 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['user_story_wizard', 'adr_openspec'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Audit 360° Go/No-Go',
           destination: SpecForgeSolutionDestination.specProjectAudit,
           icon: Icons.fact_check_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Estimation PERT & TCO',
           destination: SpecForgeSolutionDestination.specCostWizard,
           icon: Icons.calculate_rounded,
         ),
@@ -651,7 +645,7 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'user_story_wizard',
-      title: 'Wizard User Stories (SPIDR / INVEST)',
+      title: 'User stories (SPIDR / INVEST)',
       shortSubtitle:
           'Découpage 5 étapes · Couverture 100 % Spec/UX/BDD · Three Amigos · Backlog',
       lane: SolutionPersonaLane.product,
@@ -671,13 +665,11 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['issue_qualification', 'qa_shift_left'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir Wizard User Stories',
           destination: SpecForgeSolutionDestination.specUserStoryWizard,
           icon: Icons.playlist_add_check_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Backlog de Build',
           destination: SpecForgeSolutionDestination.buildBacklog,
           icon: Icons.inbox_rounded,
         ),
@@ -707,7 +699,6 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['business_objects_validation'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Promouvoir vers Design',
           destination: SpecForgeSolutionDestination.specPromoteToDesign,
           icon: Icons.rocket_launch_rounded,
           primary: true,
@@ -720,8 +711,8 @@ abstract final class SpecForgeSolutionCatalog {
     // -------------------------------------------------------------------------
     SolutionNodeSpec(
       id: 'adr_openspec',
-      title: 'ADR (MADR), Jalons SemVer & OpenSpec',
-      shortSubtitle: 'Décisions exécutables · Dossier technique · Export specs/',
+      title: 'Décisions d’architecture · Dossier technique',
+      shortSubtitle: 'ADR (MADR) · Jalons SemVer · OpenSpec (specs/)',
       lane: SolutionPersonaLane.architect,
       kind: SolutionNodeKind.addedZone,
       isAddedZone: true,
@@ -742,13 +733,11 @@ abstract final class SpecForgeSolutionCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Registre des ADR',
           destination: SpecForgeSolutionDestination.designAdr,
           icon: Icons.gavel_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Dossier & OpenSpec',
           destination: SpecForgeSolutionDestination.designOpenSpec,
           icon: Icons.integration_instructions_outlined,
         ),
@@ -756,9 +745,9 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'business_objects_validation',
-      title: 'Validation des objets métiers & règles de nommage',
+      title: 'Modèles et contrats · Contrôle du vocabulaire',
       shortSubtitle:
-          'Modèles & Contrats DDD · Value Objects · Couche Domain · Gouvernance Glossaire',
+          'Objets métiers DDD · Value Objects · Couche Domain · Gouvernance Glossaire',
       lane: SolutionPersonaLane.architect,
       kind: SolutionNodeKind.coreStep,
       icon: Icons.data_object_rounded,
@@ -771,17 +760,19 @@ abstract final class SpecForgeSolutionCatalog {
         'Couche Domain à 8 volets (invariants, cycle de vie, services domaine, événements, preview JS pur).',
         'Gouvernance Glossaire anti-synonymes toxiques (`client_id` vs `customer_account_id`) et Dictionnaire technique.',
       ],
-      upstreamIds: <String>['adr_openspec', 'gateway_promotion'],
+      upstreamIds: <String>[
+        'adr_openspec',
+        'gateway_promotion',
+        'reverse_backend_api',
+      ],
       downstreamIds: <String>['usecases_flows_validation'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Modèles & Contrats',
           destination: SpecForgeSolutionDestination.designModelsContracts,
           icon: Icons.data_object_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Gouvernance Glossaire',
           destination: SpecForgeSolutionDestination.designGlossaryGovernance,
           icon: Icons.gpp_good_outlined,
         ),
@@ -789,7 +780,7 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'usecases_flows_validation',
-      title: 'Validation des Use Cases & flux entrants / sortants',
+      title: 'Cas d’usage · Entrées · Sorties',
       shortSubtitle:
           'Orchestration · Sagas · 22 Patterns GoF · OpenAPI/AsyncAPI · Mapping ACL',
       lane: SolutionPersonaLane.architect,
@@ -811,13 +802,11 @@ abstract final class SpecForgeSolutionCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Cas d’usage & Sagas',
           destination: SpecForgeSolutionDestination.designUsecaseOrchestration,
           icon: Icons.check_circle_outline_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Points d’entrée API',
           destination: SpecForgeSolutionDestination.designInboundEntryPoints,
           icon: Icons.hub_outlined,
         ),
@@ -825,8 +814,8 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'frontend_bff_design',
-      title: 'Design Frontend, Design System & BFF',
-      shortSubtitle: 'Écrans 4 états · Guards RBAC · DESIGN.md · TOKENS.json · Figma',
+      title: 'Écrans et formulaires · Design system',
+      shortSubtitle: 'Navigation et accès · 4 états · Guards RBAC · Tokens · Figma · BFF',
       lane: SolutionPersonaLane.architect,
       kind: SolutionNodeKind.addedZone,
       isAddedZone: true,
@@ -848,13 +837,11 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['gateway_contracts_prompts'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Design System & Figma',
           destination: SpecForgeSolutionDestination.designFrontDesignSystem,
           icon: Icons.palette_outlined,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Écrans & Vues',
           destination: SpecForgeSolutionDestination.designFrontPresentation,
           icon: Icons.dashboard_customize_outlined,
         ),
@@ -862,9 +849,9 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'cartography_urbanisation',
-      title: 'Cartographie & Urbanisation SI',
+      title: 'Urbanisation · Plan interactif',
       shortSubtitle:
-          'Capability Map · Bounded Contexts · Context Map DDD · C4 · Plan zoomable',
+          'Capability Map · Bounded Contexts · Context Map DDD · C4',
       lane: SolutionPersonaLane.architect,
       kind: SolutionNodeKind.coreStep,
       icon: Icons.account_tree_rounded,
@@ -881,15 +868,40 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['adr_openspec'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Urbanisation & Context Map',
           destination: SpecForgeSolutionDestination.designContextMap,
           icon: Icons.account_tree_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Plan interactif du SI',
           destination: SpecForgeSolutionDestination.designArchitecturePlan,
           icon: Icons.layers_rounded,
+        ),
+      ],
+    ),
+
+    SolutionNodeSpec(
+      id: 'reverse_backend_api',
+      title: 'Importer une API existante',
+      shortSubtitle:
+          'Reverse API Backend · Audit technique · 5 volets pré-remplis',
+      lane: SolutionPersonaLane.architect,
+      kind: SolutionNodeKind.addedZone,
+      isAddedZone: true,
+      icon: Icons.settings_backup_restore_rounded,
+      rect: Rect.fromLTWH(468, 884, 348, 112),
+      detailedSummary:
+          'Point de départ d’un backend déjà en service : un audit technique du code produit des contrats JSON, contrôlés puis importés dans le domaine applicatif de votre choix.',
+      capabilities: <String>[
+        'Pré-remplit les modèles et contrats, Value Objects, mappings sortants, cas d’usage et points d’entrée.',
+        'Import par fichiers JSON, ou directement par votre agent IA via le serveur MCP.',
+        'Choix des volets à importer et fusion avec un domaine existant ou création d’un nouveau.',
+      ],
+      downstreamIds: <String>['business_objects_validation'],
+      actions: <SolutionQuickAction>[
+        SolutionQuickAction(
+          destination: SpecForgeSolutionDestination.designReverseBackend,
+          icon: Icons.settings_backup_restore_rounded,
+          primary: true,
         ),
       ],
     ),
@@ -921,7 +933,6 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['tasks_prompts_ai'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Prompts agentiques',
           destination: SpecForgeSolutionDestination.buildAgenticPrompts,
           icon: Icons.terminal_rounded,
           primary: true,
@@ -934,9 +945,9 @@ abstract final class SpecForgeSolutionCatalog {
     // -------------------------------------------------------------------------
     SolutionNodeSpec(
       id: 'issue_qualification',
-      title: 'Qualification des issues & Three Amigos',
+      title: 'Backlog · Demandes · Three Amigos',
       shortSubtitle:
-          'Backlogs Build / Run · 7 types · Matrice Risque/Impact · Atelier multi-agents',
+          'Build / Run · 7 types · Matrice Risque/Impact · Atelier multi-agents',
       lane: SolutionPersonaLane.engineer,
       kind: SolutionNodeKind.entryPoint,
       icon: Icons.inbox_rounded,
@@ -953,13 +964,11 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['qa_shift_left', 'tasks_prompts_ai'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Backlog de Build',
           destination: SpecForgeSolutionDestination.buildBacklog,
           icon: Icons.inbox_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Demandes Run',
           destination: SpecForgeSolutionDestination.runRequests,
           icon: Icons.support_agent_rounded,
         ),
@@ -967,7 +976,7 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'qa_shift_left',
-      title: 'Qualité Shift-Left : BDD / Gherkin & TDD',
+      title: 'Scénarios de test (BDD / Gherkin & TDD)',
       shortSubtitle: 'Fixtures aux bornes · .feature FR/EN · Suites TDD Red→Green→Refactor',
       lane: SolutionPersonaLane.engineer,
       kind: SolutionNodeKind.addedZone,
@@ -981,36 +990,31 @@ abstract final class SpecForgeSolutionCatalog {
         'Scénarios BDD `.feature` Gherkin (FR/EN) prêts pour Cucumber / Playwright / tests d’acceptation.',
         'Matrices de tests unitaires TDD (Red → Green → Refactor) injectées dans les prompts Build.',
         'Audit automatique de couverture 360° Métier + UX ↔ Tests.',
+        'Import des résultats de tests (rapport JUnit XML) sur les cas TDD et scénarios BDD.',
       ],
       upstreamIds: <String>['issue_qualification'],
       downstreamIds: <String>['tasks_prompts_ai'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Wizard BDD & TDD',
           destination: SpecForgeSolutionDestination.specQaWizard,
           icon: Icons.science_rounded,
           primary: true,
-        ),
-        SolutionQuickAction(
-          label: 'Espace Test',
-          destination: SpecForgeSolutionDestination.testSpace,
-          icon: Icons.fact_check_outlined,
         ),
       ],
     ),
     SolutionNodeSpec(
       id: 'tasks_prompts_ai',
-      title: 'Gestion des tâches, Stacks & Prompts IA',
+      title: 'Prompts pour l’IA · Technologies',
       shortSubtitle:
-          'Suivi items · Stacks 9 couches · Prompts Hexagonaux & Delta · Front NoCode',
+          'Suivi items · Stacks par couche · Prompts Hexagonaux & Delta',
       lane: SolutionPersonaLane.engineer,
       kind: SolutionNodeKind.coreStep,
       icon: Icons.construction_rounded,
       rect: Rect.fromLTWH(912, 504, 348, 130),
       detailedSummary:
-          'Pilote la réalisation item par item (Conception → Validation → Code → Livraison) et génère des prompts agentiques Hexagonaux sur 9 couches prêts pour Copilot, Claude Code ou Cursor.',
+          'Pilote la réalisation item par item (Conception → Validation → Code → Livraison) et génère des prompts agentiques par couche prêts pour Copilot, Claude Code ou Cursor.',
       capabilities: <String>[
-        'Profils de Stacks techniques personnalisables (NestJS, Flutter Clean/Riverpod, Nuxt ou custom sur 9 couches).',
+        'Profils de Stacks techniques personnalisables (NestJS, Flutter Clean/Riverpod, Nuxt ou custom), avec des couches adaptées au type : backend, BFF, front web ou mobile.',
         'Prompts d’implémentation et de tests unitaires par modèle, Value Object, Use Case, Saga, port entrant/sortant et UI.',
         'Mode Delta (vN → vN+1) pour faire évoluer le code en production sans régression ni réécriture.',
         'Pont Front No-Code générant les specs par écran et repositories JSON reliés aux objets métiers.',
@@ -1023,13 +1027,11 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['run_operations'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Prompts agentiques',
           destination: SpecForgeSolutionDestination.buildAgenticPrompts,
           icon: Icons.terminal_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Stacks techniques',
           destination: SpecForgeSolutionDestination.buildTechStacks,
           icon: Icons.layers_rounded,
         ),
@@ -1037,7 +1039,7 @@ abstract final class SpecForgeSolutionCatalog {
     ),
     SolutionNodeSpec(
       id: 'run_operations',
-      title: 'Exploitation Run, Tâches récurrentes & Ishikawa IT',
+      title: 'Tâches récurrentes & Ishikawa IT',
       shortSubtitle: 'Tâches SRE · Diagrammes causes-effets · Env. & secrets AES-256-GCM',
       lane: SolutionPersonaLane.engineer,
       kind: SolutionNodeKind.addedZone,
@@ -1056,7 +1058,6 @@ abstract final class SpecForgeSolutionCatalog {
       downstreamIds: <String>['issue_qualification'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Tâches & Ishikawa IT',
           destination: SpecForgeSolutionDestination.runRecurringTasks,
           icon: Icons.autorenew_rounded,
           primary: true,
@@ -1065,32 +1066,35 @@ abstract final class SpecForgeSolutionCatalog {
     ),
 
     // -------------------------------------------------------------------------
-    // SOCLE TRANSVERSE (y = 1164, 3 zones complémentaires couvrant tout le cycle)
+    // SOCLE TRANSVERSE (y = 1164 et 1302, 2 rangées de 3 zones couvrant tout le cycle)
     // -------------------------------------------------------------------------
     SolutionNodeSpec(
       id: 'transverse_agents_mcp',
-      title: '+20 Agents IA spécialisés & 56 Outils / MCP',
+      title: '+20 Agents IA & Connexion aux agents IA',
       shortSubtitle:
-          'Multi-LLM Cloud & Locaux (Gemini, Claude, OpenAI, Strata, Ollama, llama.cpp)',
+          'Serveur MCP · Multi-LLM Cloud & Locaux (Gemini, Claude, OpenAI, Strata, Ollama…)',
       lane: SolutionPersonaLane.transverse,
       kind: SolutionNodeKind.addedZone,
       isAddedZone: true,
       icon: Icons.psychology_outlined,
       rect: Rect.fromLTWH(24, 1164, 396, 116),
       detailedSummary:
-          'Chaque atelier embarque un agent IA expert adossé à 56 outils / MCP internes déterministes (introspection SI, audits, simulateurs) et compatible Cloud comme LLM locaux air-gap.',
+          'Chaque atelier embarque un agent IA expert adossé à des outils internes déterministes (introspection SI, audits, simulateurs) et compatible Cloud comme LLM locaux air-gap.',
       capabilities: <String>[
         'Agents spécialisés par discipline (Product Strategist, Domain Modeler, Context Mapper, ADR Architect, FinOps, SRE…).',
-        '56 outils déterministes auditables (vérification de cohérence, calculs PERT/TCO, pilotage d’écran live).',
+        'Outils déterministes auditables, exposés à vos propres agents par le serveur MCP local (vérification de cohérence, calculs PERT/TCO, pilotage d’écran live).',
         'Question globale transverse sur l’ensemble du workspace (projets, domaines, ADR, glossaire).',
         'Liberté Multi-LLM totale : Gemini, Claude API/CLI, OpenAI, Strata, Ollama, llama.cpp, LM Studio, vLLM.',
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Poser une Question IA',
           destination: SpecForgeSolutionDestination.globalQuestion,
           icon: Icons.question_answer_outlined,
           primary: true,
+        ),
+        SolutionQuickAction(
+          destination: SpecForgeSolutionDestination.mcpServer,
+          icon: Icons.cable_rounded,
         ),
       ],
     ),
@@ -1112,7 +1116,6 @@ abstract final class SpecForgeSolutionCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir l’espace Git',
           destination: SpecForgeSolutionDestination.gitWorkspace,
           icon: Icons.commit_rounded,
           primary: true,
@@ -1136,6 +1139,85 @@ abstract final class SpecForgeSolutionCatalog {
         'Outils visuels impossibles en terminal : Arbre JSON Schema, Event Storming, Context Map, Plan zoomable, Diff 3-voies et Ishikawa.',
       ],
     ),
+    SolutionNodeSpec(
+      id: 'transverse_collab_workshops',
+      title: 'Party Mode & Élicitation avancée',
+      shortSubtitle:
+          'Table ronde multi-agents · Lentilles critiques · Dans presque tous les ateliers',
+      lane: SolutionPersonaLane.transverse,
+      kind: SolutionNodeKind.addedZone,
+      isAddedZone: true,
+      icon: Icons.groups_outlined,
+      rect: Rect.fromLTWH(24, 1302, 396, 116),
+      detailedSummary:
+          'Deux modes collaboratifs, lancés depuis le chat des ateliers, pour confronter un livrable à plusieurs points de vue avant de le valider.',
+      capabilities: <String>[
+        'Party Mode : plusieurs personas IA débattent du sujet, puis un facilitateur en fait la synthèse.',
+        'Élicitation avancée : challenge par lentilles (Red Team, Pre-Mortem, cas limites, sécurité, 5 Pourquoi…).',
+        'Constats et actions priorisés, que vous choisissez de transmettre à l’agent de l’atelier.',
+      ],
+      actions: <SolutionQuickAction>[
+        SolutionQuickAction(
+          destination: SpecForgeSolutionDestination.specWizard,
+          icon: Icons.groups_outlined,
+          primary: true,
+        ),
+      ],
+    ),
+    SolutionNodeSpec(
+      id: 'transverse_moderation',
+      title: 'Modération & Reste à faire',
+      shortSubtitle:
+          'Provenance des éléments · Validation humaine · Décisions en attente',
+      lane: SolutionPersonaLane.transverse,
+      kind: SolutionNodeKind.addedZone,
+      isAddedZone: true,
+      icon: Icons.rule_rounded,
+      rect: Rect.fromLTWH(442, 1302, 396, 116),
+      detailedSummary:
+          'Garde l’humain aux commandes : les éléments ajoutés ou modifiés par l’IA ou par un import sont signalés pour relecture, et le travail restant est réuni sur une seule page.',
+      capabilities: <String>[
+        'Provenance affichée sur les éléments suivis : IA, Reverse Spec ou Reverse Design.',
+        'Relecture des éléments signalés dans les ateliers concernés.',
+        'Page « Reste à faire » : décisions à prendre, éléments à compléter et remarques du projet.',
+      ],
+      actions: <SolutionQuickAction>[
+        SolutionQuickAction(
+          destination: SpecForgeSolutionDestination.specRemainingWork,
+          icon: Icons.checklist_rounded,
+          primary: true,
+        ),
+      ],
+    ),
+    SolutionNodeSpec(
+      id: 'transverse_si_impact',
+      title: 'Impact sur le SI',
+      shortSubtitle:
+          'Impacts consolidés · Similitudes · Risques · Recherche multi-projets',
+      lane: SolutionPersonaLane.transverse,
+      kind: SolutionNodeKind.addedZone,
+      isAddedZone: true,
+      icon: Icons.radar_rounded,
+      rect: Rect.fromLTWH(860, 1302, 400, 116),
+      detailedSummary:
+          'Réunit les impacts identifiés dans toutes les Features du projet pour arbitrer leurs effets sur le système d’information.',
+      capabilities: <String>[
+        'Actifs impactés, similitudes d’architecture et risques, regroupés par actif du SI.',
+        'Arbitrage rapide (valider ou écarter) et accès direct à la Feature d’origine.',
+        'Recherche multi-projets pour retrouver les projets proches ou touchant le même domaine.',
+      ],
+      actions: <SolutionQuickAction>[
+        SolutionQuickAction(
+          destination: SpecForgeSolutionDestination.specSiImpact,
+          icon: Icons.radar_rounded,
+          primary: true,
+        ),
+        SolutionQuickAction(
+          destination: SpecForgeSolutionDestination.specProjectSearch,
+          icon: Icons.manage_search_rounded,
+        ),
+      ],
+    ),
   ];
 
   /// Liaisons orientées reliant les blocs du schéma (reprises du croquis + flux ajoutés).
@@ -1157,8 +1239,10 @@ abstract final class SpecForgeSolutionCatalog {
       curveBend: -12,
     ),
     SolutionEdgeSpec(
-      fromId: 'spec_process',
-      toId: 'reverse_spec',
+      fromId: 'reverse_spec',
+      toId: 'spec_process',
+      fromSide: SolutionAnchorSide.top,
+      toSide: SolutionAnchorSide.bottom,
       fromOffset: -0.18,
       toOffset: -0.18,
       curveBend: -8,
@@ -1265,6 +1349,16 @@ abstract final class SpecForgeSolutionCatalog {
       fromId: 'frontend_bff_design',
       toId: 'cartography_urbanisation',
       isAddedFlow: true,
+    ),
+
+    SolutionEdgeSpec(
+      fromId: 'reverse_backend_api',
+      toId: 'business_objects_validation',
+      fromSide: SolutionAnchorSide.left,
+      toSide: SolutionAnchorSide.left,
+      toOffset: 0.35,
+      isAddedFlow: true,
+      curveBend: -20,
     ),
 
     // Flux Colonne 2 → Passerelle Contrats → Colonne 3

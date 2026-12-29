@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -63,12 +64,15 @@ class _MemoryDomainCatalogStore extends DomainCatalogStore {
       super(Directory('memory_promote_store'));
 
   DomainCatalog _catalog;
+  Future<void>? saveGate;
 
   @override
   Future<DomainCatalog> load() async => _catalog;
 
   @override
   Future<void> save(DomainCatalog catalog) async {
+    final gate = saveGate;
+    if (gate != null) await gate;
     catalog.validate();
     _catalog = catalog;
   }
@@ -326,8 +330,17 @@ void main() {
 
       // NoteInterne n'est pas sélectionnée : seuls 2 objets seront promus
       expect(find.text('Promouvoir (2)'), findsOneWidget);
+      final switcher = find.byKey(
+        const ValueKey('spec-appbar-feature-switcher'),
+      );
+      final saveGate = Completer<void>();
+      domainStore.saveGate = saveGate.future;
       await tester.tap(find.byKey(const ValueKey('promote-dialog-submit-btn')));
+      await tester.pump();
+      expect(tester.widget<PopupMenuButton<String>>(switcher).enabled, isFalse);
+      saveGate.complete();
       await tester.pumpAndSettle();
+      expect(tester.widget<PopupMenuButton<String>>(switcher).enabled, isTrue);
 
       // Vérifie le catalogue mis à jour
       final crm = controller.domainCatalog.domains.firstWhere(

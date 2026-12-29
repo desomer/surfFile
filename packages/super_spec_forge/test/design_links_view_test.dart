@@ -113,6 +113,7 @@ void main() {
       expect(sections[5].title, 'Reverse Design');
       expect(sections[5].items.map((i) => i.id).toList(), <String>[
         'reverse_design_backend_api',
+        'reverse_design_front',
       ]);
     });
 

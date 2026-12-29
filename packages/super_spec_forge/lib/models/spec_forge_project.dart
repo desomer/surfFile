@@ -13,6 +13,7 @@ import 'event_storming_spec.dart';
 import 'example_mapping_spec.dart';
 import 'feature_object_sync_baseline.dart';
 import 'impact_analysis_spec.dart';
+import 'implementation_state.dart';
 import 'project_audit_spec.dart';
 import 'qa/qa_forge_spec.dart';
 import 'reverse_spec_moderation.dart';
@@ -340,6 +341,14 @@ class SpecForgeProject {
   Map<String, FeatureObjectSyncBaseline> get objectSyncBaselines =>
       _activeFeature.objectSyncBaselines;
 
+  /// États de réalisation des artefacts de la feature active.
+  Map<String, ImplementationState> get implementationStates =>
+      _activeFeature.implementationStates;
+
+  /// État de réalisation de l'artefact [artifactId] de la feature active.
+  ImplementationState implementationStateOf(String artifactId) =>
+      _activeFeature.implementationStateOf(artifactId);
+
   /// Livrable de l'étape 6 (Tableaux d'Example Mapping) de la feature active.
   List<ExampleMapStory> get exampleMappings => _activeFeature.exampleMappings;
 
@@ -652,6 +661,11 @@ class SpecForgeProject {
             (stage.index >= SpecForgeStage.impactAnalysis.index ||
                 impactAnalysis.hasContent))
           'impactAnalysis': impactAnalysis.toJson(),
+        if (implementationStates.isNotEmpty)
+          'implementationStates': <String, Object?>{
+            for (final entry in implementationStates.entries)
+              entry.key: entry.value.name,
+          },
         if (stage.index >= SpecForgeStage.businessObjects.index ||
             businessObjects.isNotEmpty)
           'businessObjects': [for (final o in businessObjects) o.toJson()],
@@ -828,6 +842,7 @@ class SpecForgeProject {
     ReverseSpecModerationRegistry? reverseSpecModeration,
     ReverseSpecAuditReport? reverseSpecAuditReport,
     ReverseSpecModerationRegistry? activeFeatureReverseSpecModeration,
+    Map<String, ImplementationState>? implementationStates,
     UxForgeSpec? uxSpec,
     QaForgeSpec? qaSpec,
     CostForgeSpec? costSpec,
@@ -852,7 +867,8 @@ class SpecForgeProject {
         uxSpec != null ||
         qaSpec != null ||
         costSpec != null ||
-        activeFeatureReverseSpecModeration != null;
+        activeFeatureReverseSpecModeration != null ||
+        implementationStates != null;
 
     final nextInitiatives = !hasFeatureOverrides
         ? baseInitiatives
@@ -882,6 +898,7 @@ class SpecForgeProject {
                               costSpec: costSpec,
                               reverseSpecModeration:
                                   activeFeatureReverseSpecModeration,
+                              implementationStates: implementationStates,
                             )
                           else
                             f,

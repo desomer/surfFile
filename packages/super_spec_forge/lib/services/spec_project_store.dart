@@ -51,6 +51,7 @@ import '../models/event_storming_spec.dart';
 import '../models/example_mapping_spec.dart';
 import '../models/feature_object_sync_baseline.dart';
 import '../models/impact_analysis_spec.dart';
+import '../models/implementation_state.dart';
 import '../models/qa/bdd_step_catalog_entry.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
@@ -836,6 +837,9 @@ class SpecProjectStore {
           prev.projectCostSpec.runItems.length !=
               project.projectCostSpec.runItems.length ||
           prev.reverseSpecModeration != project.reverseSpecModeration ||
+          prev.activeFeature.reverseSpecModeration !=
+              project.activeFeature.reverseSpecModeration ||
+          !mapEquals(prev.implementationStates, project.implementationStates) ||
           prev.reverseSpecAuditReport != project.reverseSpecAuditReport ||
           prev.projectAudit != project.projectAudit;
       final deferAtomicManifest = !projectDirExisted && bulkMode;
@@ -2760,7 +2764,13 @@ class SpecProjectStore {
         manifestFallback: manifestRaw,
       );
       initiatives = <SpecInitiative>[
-        SpecInitiative.createDefault(feature: rootLoaded.feature),
+        SpecInitiative.createDefault(
+          feature: _withFeatureRegistries(
+            rootLoaded.feature,
+            manifestRaw,
+            rawModeration: manifestRaw['featureReverseSpecModeration'],
+          ),
+        ),
       ];
       loadedFromLegacyInline = rootLoaded.loadedFromLegacyInline;
     }
@@ -2910,7 +2920,11 @@ class SpecProjectStore {
       );
       return (
         initIdx: task.initIdx,
-        feature: loaded.feature,
+        feature: _withFeatureRegistries(
+          loaded.feature,
+          rawFeatData,
+          rawModeration: rawFeatData['reverseSpecModeration'],
+        ),
         loadedFromLegacyInline: loaded.loadedFromLegacyInline,
       );
     });
@@ -2951,6 +2965,27 @@ class SpecProjectStore {
       initiatives: orderedInitiatives,
       loadedFromLegacyInline: anyLegacyInline,
     );
+  }
+
+  /// Restaure le registre de modération [rawModeration] de la feature et ses états
+  /// de réalisation enregistrés dans [metadata] (déduits de l'audit Reverse pour
+  /// une feature antérieure à leur apparition).
+  static SpecFeatureSpec _withFeatureRegistries(
+    SpecFeatureSpec loaded,
+    Map<dynamic, dynamic> metadata, {
+    required Object? rawModeration,
+  }) {
+    final feature = loaded.copyWith(
+      reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
+        rawModeration,
+      ),
+    );
+    final states = ImplementationState.tryParseMap(
+      metadata['implementationStates'],
+    );
+    return states != null
+        ? feature.copyWith(implementationStates: states)
+        : feature.withInferredImplementationStates();
   }
 
   Future<List<T>> _orderByOrderJson<T>(
@@ -4089,6 +4124,18 @@ class SpecProjectStore {
         'disabledSpecStages': [
           for (final s in project.activeFeature.disabledSpecStages) s.name,
         ],
+      if (project.hasSingleDefaultFeature &&
+          project.activeFeature.reverseSpecModeration.isNotEmpty)
+        'featureReverseSpecModeration': project
+            .activeFeature
+            .reverseSpecModeration
+            .toJson(),
+      if (project.hasSingleDefaultFeature &&
+          project.implementationStates.isNotEmpty)
+        'implementationStates': <String, Object?>{
+          for (final entry in project.implementationStates.entries)
+            entry.key: entry.value.name,
+        },
       if (!project.hasSingleDefaultFeature) ...<String, Object?>{
         'activeFeatureId': project.activeFeatureId,
         'activeFeatureName': project.activeFeature.name,

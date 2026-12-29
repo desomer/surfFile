@@ -10,6 +10,7 @@ import 'package:yaml/yaml.dart';
 
 import 'contract_stage.dart';
 import 'frontend_navigation_spec.dart';
+import 'frontend_screen_api_call_spec.dart';
 import 'spec_stage_chat.dart';
 import 'ux/ux_navigation_spec.dart';
 import 'ux/ux_screen_spec.dart';
@@ -2549,6 +2550,8 @@ class FrontendScreenDesignSpec {
         const <ContractStage, ContractStatus>{},
     List<FrontendScreenSlotSpec> slots = const <FrontendScreenSlotSpec>[],
     List<FrontendFormFieldSpec> formFields = const <FrontendFormFieldSpec>[],
+    List<FrontendScreenApiCallSpec> apiCalls =
+        const <FrontendScreenApiCallSpec>[],
     this.loadingState = '',
     this.emptyState = '',
     this.errorState = '',
@@ -2559,6 +2562,7 @@ class FrontendScreenDesignSpec {
        states = Map<ContractStage, ContractStatus>.unmodifiable(states),
        slots = List<FrontendScreenSlotSpec>.unmodifiable(slots),
        formFields = List<FrontendFormFieldSpec>.unmodifiable(formFields),
+       apiCalls = List<FrontendScreenApiCallSpec>.unmodifiable(apiCalls),
        mockups = List<FrontendMockupSnapshot>.unmodifiable(mockups);
 
   /// Identifiant technique unique de l'écran Frontend.
@@ -2596,6 +2600,9 @@ class FrontendScreenDesignSpec {
 
   /// Champs de saisie et validations associées si l'écran comporte un formulaire.
   final List<FrontendFormFieldSpec> formFields;
+
+  /// Appels API déclenchés par l'écran.
+  final List<FrontendScreenApiCallSpec> apiCalls;
 
   /// Comportement visuel pendant le chargement des données (ex. `skeleton`).
   final String loadingState;
@@ -2684,6 +2691,9 @@ class FrontendScreenDesignSpec {
     for (final field in formFields) {
       field.validate();
     }
+    for (final call in apiCalls) {
+      call.validate();
+    }
     figmaRef?.validate();
     final mockupIds = <String>{};
     for (final mockup in mockups) {
@@ -2711,6 +2721,7 @@ class FrontendScreenDesignSpec {
     Map<ContractStage, ContractStatus>? states,
     List<FrontendScreenSlotSpec>? slots,
     List<FrontendFormFieldSpec>? formFields,
+    List<FrontendScreenApiCallSpec>? apiCalls,
     String? loadingState,
     String? emptyState,
     String? errorState,
@@ -2733,6 +2744,7 @@ class FrontendScreenDesignSpec {
     states: states ?? this.states,
     slots: slots ?? this.slots,
     formFields: formFields ?? this.formFields,
+    apiCalls: apiCalls ?? this.apiCalls,
     loadingState: loadingState ?? this.loadingState,
     emptyState: emptyState ?? this.emptyState,
     errorState: errorState ?? this.errorState,
@@ -2756,6 +2768,7 @@ class FrontendScreenDesignSpec {
     if (slots.isNotEmpty) 'slots': [for (final s in slots) s.toJson()],
     if (formFields.isNotEmpty)
       'formFields': [for (final f in formFields) f.toJson()],
+    if (apiCalls.isNotEmpty) 'apiCalls': [for (final a in apiCalls) a.toJson()],
     if (loadingState.isNotEmpty) 'loadingState': loadingState,
     if (emptyState.isNotEmpty) 'emptyState': emptyState,
     if (errorState.isNotEmpty) 'errorState': errorState,
@@ -2796,6 +2809,11 @@ class FrontendScreenDesignSpec {
           for (final item in raw['formFields'] as List)
             FrontendFormFieldSpec.fromJson(item),
       ],
+      apiCalls: <FrontendScreenApiCallSpec>[
+        if (raw['apiCalls'] is List)
+          for (final item in raw['apiCalls'] as List)
+            FrontendScreenApiCallSpec.fromJson(item),
+      ],
       loadingState: (raw['loadingState'] as String?)?.trim() ?? '',
       emptyState: (raw['emptyState'] as String?)?.trim() ?? '',
       errorState: (raw['errorState'] as String?)?.trim() ?? '',
@@ -2829,6 +2847,7 @@ class FrontendScreenDesignSpec {
           mapEquals(other.states, states) &&
           listEquals(other.slots, slots) &&
           listEquals(other.formFields, formFields) &&
+          listEquals(other.apiCalls, apiCalls) &&
           other.loadingState == loadingState &&
           other.emptyState == emptyState &&
           other.errorState == errorState &&
@@ -2850,6 +2869,7 @@ class FrontendScreenDesignSpec {
     _contractStatesHash(states),
     Object.hashAll(slots),
     Object.hashAll(formFields),
+    Object.hashAll(apiCalls),
     loadingState,
     emptyState,
     errorState,

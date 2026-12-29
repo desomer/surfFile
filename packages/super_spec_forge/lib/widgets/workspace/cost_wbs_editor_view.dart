@@ -433,7 +433,8 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
         item.businessObjectIds.length +
         item.uxScreenIds.length +
         item.qaFeatureIds.length +
-        item.tddSuiteIds.length;
+        item.tddSuiteIds.length +
+        item.impactFindingIds.length;
 
     final moderation = projectPrunedModeration(rawProject);
     final modStyle = moderationCardDecoration(
@@ -1075,6 +1076,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                   uxScreenIds: existing?.uxScreenIds ?? const [],
                   qaFeatureIds: existing?.qaFeatureIds ?? const [],
                   tddSuiteIds: existing?.tddSuiteIds ?? const [],
+                  impactFindingIds: existing?.impactFindingIds ?? const [],
                   featureIds: selectedFeatureIds.toList(),
                   isSharedCore: isSharedCore,
                   origin: existing?.origin ?? 'manual',

@@ -647,4 +647,58 @@ void main() {
       );
     },
   );
+
+  testWidgets('l’état dans le SI se modifie par exigence ou en lot', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final project = _sampleProject().copyWith(
+      cahierDesCharges: SpecCahierDesCharges(
+        functionalRequirements: [
+          FunctionalRequirement(id: 'r1', code: 'EXF-001', title: 'Un'),
+          FunctionalRequirement(id: 'r2', code: 'EXF-002', title: 'Deux'),
+        ],
+      ),
+    );
+    final controller = await _createController(project);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: controller,
+            builder: (_, _) => SpecificationsEditorView(controller: controller),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('spec-req-bulk-state')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Existant').last);
+    await tester.pumpAndSettle();
+    expect(controller.project!.implementationStates, {
+      'r1': ImplementationState.existing,
+      'r2': ImplementationState.existing,
+    });
+
+    await tester.tap(find.byKey(const ValueKey('spec-state-r2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('À modifier').last);
+    await tester.pumpAndSettle();
+    expect(
+      controller.project!.implementationStateOf('r2'),
+      ImplementationState.toModify,
+    );
+    expect(
+      controller.project!.implementationStateOf('r1'),
+      ImplementationState.existing,
+    );
+  });
 }

@@ -124,7 +124,9 @@ class PromoteBusinessObjectsView extends StatefulWidget {
     required this.controller,
     this.initialDomainId,
     this.initialCheckedObjectIds = const <String>{},
+    this.initialFocusedObjectId,
     this.onPromoted,
+    this.onSubmittingChanged,
     this.onCancel,
     this.isDialog = false,
     super.key,
@@ -139,8 +141,14 @@ class PromoteBusinessObjectsView extends StatefulWidget {
   /// Identifiants d'objets métier Spec pré-cochés à l'ouverture.
   final Set<String> initialCheckedObjectIds;
 
+  /// Objet à afficher dans le détail sans modifier les cases à cocher.
+  final String? initialFocusedObjectId;
+
   /// Callback appelée lorsque la promotion s'est exécutée avec succès.
   final ValueChanged<PromotionExecutionResult>? onPromoted;
+
+  /// Signale le début et la fin de la promotion à l'atelier hôte.
+  final ValueChanged<bool>? onSubmittingChanged;
 
   /// Callback optionnelle d'annulation / fermeture (ex. en mode modale).
   final VoidCallback? onCancel;
@@ -235,6 +243,7 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
     if (project != null) {
       _syncDraftsWithProject(project, initialPass: true);
       _selectedObjectId =
+          widget.initialFocusedObjectId ??
           project.businessObjects
               .where((o) => widget.initialCheckedObjectIds.contains(o.id))
               .firstOrNull
@@ -594,6 +603,8 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
       _submitting = true;
       _errorMessage = null;
     });
+    final onSubmittingChanged = widget.onSubmittingChanged;
+    onSubmittingChanged?.call(true);
     try {
       final result = await widget.controller.promoteBusinessObjectsToDesign(
         choices,
@@ -617,6 +628,8 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
           _ => '$error',
         };
       });
+    } finally {
+      onSubmittingChanged?.call(false);
     }
   }
 
@@ -907,7 +920,7 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
                                 color: colors.onSurfaceVariant,
                               ),
                               Text(
-                                'Aucun objet métier défini dans ce projet.',
+                                'Aucun objet métier dans la FEAT active.',
                                 style: theme.textTheme.titleSmall?.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),

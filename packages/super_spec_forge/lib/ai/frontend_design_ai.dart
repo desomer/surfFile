@@ -17,6 +17,7 @@ import '../models/company_glossary.dart';
 import '../models/contract_stage.dart';
 import '../models/domain_catalog.dart';
 import '../models/frontend_design_spec.dart';
+import '../models/frontend_screen_api_call_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/ux/ux_navigation_spec.dart';
@@ -555,6 +556,15 @@ SCHÉMA "specPatch" POUR LA CONCEPTION FRONTEND :
           "validationRule": "Format RFC 5322 vérifié à la perte de focus",
           "linkedRuleCode": "RG-002",
           "linkedValueObjectName": "EmailAddress"
+        }
+      ],
+      "apiCalls": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "purpose": "Charger la liste des commandes",
+          "trigger": "load|submit|action",
+          "boundContractName": "OrderSummaryReadModel"
         }
       ],
       "loadingState": "Squelette de table 8 lignes + barre de filtres désactivée sans décalage de layout.",
@@ -1515,6 +1525,13 @@ RÈGLES DE FUSION DÉTERMINISTES :
         ? _parseFormFields(rawItem['formFields'] as List)
         : (existing?.formFields ?? const <FrontendFormFieldSpec>[]);
 
+    final apiCalls = rawItem['apiCalls'] is List
+        ? <FrontendScreenApiCallSpec>[
+            for (final item in rawItem['apiCalls'] as List)
+              FrontendScreenApiCallSpec.fromJson(item),
+          ]
+        : (existing?.apiCalls ?? const <FrontendScreenApiCallSpec>[]);
+
     final loadingState =
         _nonEmptyString(rawItem['loadingState']) ??
         (existing?.loadingState ?? '');
@@ -1551,6 +1568,7 @@ RÈGLES DE FUSION DÉTERMINISTES :
       states: states,
       slots: slots,
       formFields: formFields,
+      apiCalls: apiCalls,
       loadingState: loadingState,
       emptyState: emptyState,
       errorState: errorState,

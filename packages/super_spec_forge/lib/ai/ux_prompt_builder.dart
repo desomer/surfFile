@@ -369,6 +369,11 @@ abstract final class UxPromptBuilder {
           },
       ],
     },
+    if (project.implementationStates.isNotEmpty)
+      'implementationStates': <String, Object?>{
+        for (final entry in project.implementationStates.entries)
+          entry.key: entry.value.name,
+      },
     'businessObjectsHint':
         'Résumé racine uniquement : appelle `inspect_business_object(objectIdOrName: "...")` '
             'pour consulter les sous-attributs imbriqués (`children`), les exemples et `schemaConstraints` complets.',

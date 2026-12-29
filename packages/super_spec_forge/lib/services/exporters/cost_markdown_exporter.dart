@@ -307,6 +307,7 @@ abstract final class CostMarkdownExporter {
         ...item.uxScreenIds.map((s) => '`$s`'),
         ...item.qaFeatureIds.map((f) => '`$f`'),
         ...item.tddSuiteIds.map((t) => '`$t`'),
+        ...item.impactFindingIds.map((i) => '`$i`'),
       ];
       buf.writeln(
         '| `${_esc(item.code)}` | **${_esc(item.title)}** | ${item.priority.code} | ${_esc(item.discipline.shortLabel)} | `${_esc(profile.code)}` | ${_esc(item.tshirtSize.code)} | $omp | ${CostCalculator.formatDays(pertDays)} | ${item.aiEligible ? CostCalculator.formatDays(aiDays) : '_(non éligible)_'} | **${CostCalculator.formatAmount(effectiveCost, cur)}** | ${refs.isEmpty ? '—' : _esc(refs.join(', '))} |',

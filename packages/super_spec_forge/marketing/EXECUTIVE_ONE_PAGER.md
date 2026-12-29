@@ -56,7 +56,7 @@ En unifiant dans un même référentiel versionné sous **Git** l'expression mé
 4. **Zéro contrôle déterministe** : un skill *conseille* l’IA sans pouvoir valider un schéma ni auditer les invariants.
 5. **Charge cognitive & commandes de lancement** : mémoriser des dizaines de commandes slash et paramètres d’invocation crée une friction mentale constante et pousse aux oublis.
 
-**L’avantage SpecForge** : des **agents spécialisés par étape**, **56 outils / MCP internes déterministes** et des **prompts compilés à la demande** depuis la source de vérité Git.
+**L’avantage SpecForge** : des **agents spécialisés par étape**, **outils internes déterministes, exposés par un serveur MCP local** et des **prompts compilés à la demande** depuis la source de vérité Git.
 
 </details>
 
@@ -104,9 +104,9 @@ Une IA génère du code de niveau Senior dès lors qu'elle est cadrée par des c
 
 - **Couverture 360° & 3 Harnais IA** : `Spec` → `UX` → `QA (BDD/TDD)` → `FinOps/TCO` → `Design DDD/C4/ADR` → `Build Hexagonal & No-Code` → `Run (Ishikawa IT)`, export **OpenSpec (`specs/`)** et **Documentation projet par FEAT & Jalon** (avec résumés IA par Prisme)
 - **Gouvernance des Nommages, Contrats & Polyrepo** : **Glossaire d'entreprise + Lexique projet + Dictionnaire technique** alignant entités, DTOs **OpenAPI REST** et messages **AsyncAPI** dans un registre unique consultable en architecture multi-dépôts
-- **+20 Agents IA Métier & 56 Outils / MCP Internes** : au lieu de laisser le LLM deviner ou calculer à l'aveugle, chaque atelier — y compris l'**Audit Projet 360°**, le **Découpage Produit**, le **Glossaire d'entreprise**, la **Cartographie Context Map / Business Capabilities / C4** et le **Run SRE** — s'appuie sur des outils internes dédiés (introspection multi-projets/Design/ADR/C4/Run, audits déterministes d'urbanisme et de navigation, synchronisation non destructive, simulation FinOps *what-if*, pilotage live de l'interface), garantissant zéro hallucination structurelle, des calculs exacts, une sobriété de contexte et des traces d'exécution auditables
+- **+20 Agents IA Métier, Outils Internes & Serveur MCP** : au lieu de laisser le LLM deviner ou calculer à l'aveugle, chaque atelier — y compris l'**Audit Projet 360°**, le **Découpage Produit**, le **Glossaire d'entreprise**, la **Cartographie Context Map / Business Capabilities / C4** et le **Run SRE** — s'appuie sur des outils internes dédiés (introspection multi-projets/Design/ADR/C4/Run, audits déterministes d'urbanisme et de navigation, synchronisation non destructive, simulation FinOps *what-if*, pilotage live de l'interface), garantissant zéro hallucination structurelle, des calculs exacts, une sobriété de contexte et des traces d'exécution auditables
 - **Prisme Adaptatif Multi-Profils & Questions IA Calibrées** : `Product` · `Architect` · `Dev` × `Intermédiaire / Expert` × `Light / Normal / Expert` × `Lecteur / Éditeur` — l'interface **et les questions posées par les agents IA** (vocabulaire, angle métier vs technique, niveau de profondeur) s'adaptent automatiquement au profil et au prisme actifs
-- **9 Couches de Prompts Hexagonaux & 22 Design Patterns GoF** personnalisables par stack (*TypeScript/NestJS*, *Flutter Clean/Riverpod*, *Nuxt*, ou stacks internes) : injection des ADR *Acceptés*, JSON Schemas résolus, matrices TDD et Design Patterns choisis (*Strategy, Adapter, State, Chain of Responsibility…*) pour un code IA propre, découplé et auditable
+- **Prompts par Couche (9 en backend hexagonal) & 22 Design Patterns GoF** personnalisables par stack (*TypeScript/NestJS*, *Flutter Clean/Riverpod*, *Nuxt*, ou stacks internes) : injection des ADR *Acceptés*, JSON Schemas résolus, matrices TDD et Design Patterns choisis (*Strategy, Adapter, State, Chain of Responsibility…*) pour un code IA propre, découplé et auditable
 - **Déploiement léger** : installateur Desktop Windows sans élévation administrateur (`%LOCALAPPDATA%`), opérationnel en 2 minutes sur tout dépôt Git existant
 
 ---

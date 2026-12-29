@@ -74,6 +74,7 @@ import 'design/outbound_mapping_view.dart';
 import 'design/plan/architecture_plan_view.dart';
 import 'design/plan/plan_history_controller.dart';
 import 'design/reverse_design_backend_view.dart';
+import 'design/reverse_design_front_view.dart';
 import 'design/reverse_engineering_dialog.dart';
 import 'design/systems_services_view.dart';
 import 'design/usecase_orchestration_view.dart';
@@ -143,6 +144,7 @@ import 'workspace/markdown_viewer_dialog.dart';
 import 'workspace/promote_business_objects_dialog.dart';
 import 'workspace/review_export_view.dart';
 import 'workspace/specifications_editor_view.dart';
+import 'workspace/unpromoted_business_objects_view.dart';
 import 'workspace/vision_editor_view.dart';
 
 /// Position courante dans le nouveau menu ; `showSection` indique qu'aucune page
@@ -448,6 +450,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   bool _isAssistantOpen = false;
   int _gitChangesCount = 0;
   String? _activeSpecLinkId;
+  int _pendingBusinessObjectPromotions = 0;
+  String? _unpromotedObjectsProjectId;
+  ({String projectId, String featureId, String objectId})?
+  _promotionObjectFocus;
   bool _wizardOpenedFromInitiatives = false;
   String? _lexiconReturnSpecLinkId;
   final List<_SpecBackNavigationEntry> _specBackStack =
@@ -1337,8 +1343,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     await controller.selectActiveFeature(feature.id);
     if (!mounted || controller.project?.activeFeatureId != feature.id) return;
     // L'étape change aussitôt : la page n'attend pas son enregistrement.
-    if (cell.step.stage case final stage?)
+    if (cell.step.stage case final stage?) {
       unawaited(controller.goToStage(stage));
+    }
     _openLifecyclePage(SpecForgeNavSection.locate(cell.step.pageId)!.page);
   }
 
@@ -1838,7 +1845,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               final count => '$count décisions à prendre',
             },
       quote: switch (section) {
-        SpecForgeNavSection.specify => const DesignQuoteBanner(
+        SpecForgeNavSection.frame => const DesignQuoteBanner(
           quoteText: SpecLinksView.quoteText,
           quoteAuthor: SpecLinksView.quoteAuthor,
           illustrationSvg: SpecLinksView.quoteIllustrationSvg,
@@ -1868,10 +1875,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     ),
   );
 
-  bool _showsAppBarFeatureSwitcher(
-    SpecForgeProject project,
-    SpecForgePrism prism,
-  ) =>
+  bool _showsAppBarFeatureSwitcher(SpecForgePrism prism) =>
+      !_showLandingPage &&
+      _selectedRailIndex == _railSpec &&
+      (_isWizardSpecLink(_activeSpecLinkId) ||
+          _activeSpecLinkId == 'promote_to_design') &&
       (_activeSpecLinkId != 'wizard' ||
           _isSpecWizardNotionVisible(
             SpecWizardNotions.appbarFeatureSwitcher,
@@ -1880,39 +1888,62 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       (_activeSpecLinkId != 'qa_wizard' ||
           _isQaWizardNotionVisible(QaWizardNotions.appbarFeatureSwitcher, prism));
 
-  /// Sélecteur de feature active des wizards ; [maxLabelWidth] (fil d'Ariane)
+  /// Sélecteur de feature active des ateliers ; [maxLabelWidth] (fil d'Ariane)
   /// affiche le libellé complet de la feature si la place le permet.
   Widget _buildAppBarFeatureSwitcher(
     SpecForgeProject project, {
     double? maxLabelWidth,
   }) {
     final isCost = _activeSpecLinkId == 'cost_wizard';
-    final scopedCount = CostProjectAggregator.scopedFeatures(project).length;
+    final isPromotion = _activeSpecLinkId == 'promote_to_design';
+    final scopedCount = isCost
+        ? CostProjectAggregator.scopedFeatures(project).length
+        : 0;
     return _ActiveFeatureAppBarMenu(
       project: project,
-      disabled: widget.controller.isSending,
+      disabled:
+          widget.controller.isSending ||
+          (isPromotion && _pendingBusinessObjectPromotions > 0),
       maxLabelWidth: maxLabelWidth,
-      isWholeProjectSelected:
-          isCost &&
-          widget.controller.effectiveCostScopeMode ==
-              CostWorkspaceScopeMode.wholeProject,
-      wholeProjectOptionLabel:
-          isCost &&
-              (project.totalFeatureCount > 1 || project.hasProjectCostContent)
+      isWholeProjectSelected: isPromotion
+          ? _unpromotedObjectsProjectId == project.id
+          : isCost &&
+                widget.controller.effectiveCostScopeMode ==
+                    CostWorkspaceScopeMode.wholeProject,
+      wholeProjectOptionLabel: isPromotion
+          ? UnpromotedBusinessObjectsView.label
+          : isCost &&
+                (project.totalFeatureCount > 1 || project.hasProjectCostContent)
           ? 'Tout le projet ($scopedCount FEAT — objets mutualisés)'
           : null,
-      wholeProjectPillLabel: 'Projet ($scopedCount)',
-      onSelectWholeProject: isCost
-          ? () => widget.controller.setCostScopeMode(
-              CostWorkspaceScopeMode.wholeProject,
-            )
+      wholeProjectPillLabel: isPromotion
+          ? 'Non dispatchés'
+          : 'Projet ($scopedCount)',
+      wholeProjectTooltipLabel: isPromotion
+          ? UnpromotedBusinessObjectsView.label
           : null,
+      onSelectWholeProject: switch (_activeSpecLinkId) {
+        'promote_to_design' => () => setState(() {
+          _unpromotedObjectsProjectId = project.id;
+          _promotionObjectFocus = null;
+        }),
+        'cost_wizard' => () => widget.controller.setCostScopeMode(
+          CostWorkspaceScopeMode.wholeProject,
+        ),
+        _ => null,
+      },
       onManagePortfolio: () => setState(() {
         _activeSpecLinkId = 'initiatives';
         _wizardOpenedFromInitiatives = false;
         _lexiconReturnSpecLinkId = null;
       }),
       onSelectFeature: (featureId) async {
+        if (isPromotion) {
+          setState(() {
+            _unpromotedObjectsProjectId = null;
+            _promotionObjectFocus = null;
+          });
+        }
         if (_activeSpecLinkId == 'cost_wizard') {
           widget.controller.setCostScopeMode(
             CostWorkspaceScopeMode.activeFeature,
@@ -2036,14 +2067,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         case SpecForgeSolutionDestination.specUserStoryWizard:
           goSpec('user_story_wizard', requiresProject: true);
         case SpecForgeSolutionDestination.specPromoteToDesign:
-          if (hasProject &&
-              widget.controller.project!.businessObjects.isNotEmpty) {
-            goSpec('promote_to_design', requiresProject: true);
-          } else if (hasProject) {
-            goSpec(null);
-          } else {
-            goSpec('projects');
-          }
+          goSpec('promote_to_design', requiresProject: true);
         case SpecForgeSolutionDestination.designModelsContracts:
           goDesign('models_contracts');
         case SpecForgeSolutionDestination.designGlossaryGovernance:
@@ -2072,14 +2096,15 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           goBuild('agentic_prompts');
         case SpecForgeSolutionDestination.buildFrontNoCode:
           goBuild('front_nocode');
-        case SpecForgeSolutionDestination.testSpace:
-          _selectedRailIndex = _railTest;
         case SpecForgeSolutionDestination.runRequests:
           goRun('run_requests');
         case SpecForgeSolutionDestination.runRecurringTasks:
           goRun('run_recurring_tasks');
         case SpecForgeSolutionDestination.specProjectSearch:
           goSpec('project_search');
+        case SpecForgeSolutionDestination.specRemainingWork:
+          _remainingWorkFeatureId = null;
+          goSpec('remaining_work', requiresProject: true);
         case SpecForgeSolutionDestination.specSiImpact:
           goSpec('si_impact', requiresProject: true);
         case SpecForgeSolutionDestination.designReverseBackend:
@@ -2494,6 +2519,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     if (!mounted) return;
     setState(() {
       _gitChangesCount = 0;
+      _unpromotedObjectsProjectId = null;
+      _promotionObjectFocus = null;
       _designBackStack.clear();
       _initialContextMapStage = null;
       if ((_isWizardSpecLink(_activeSpecLinkId) ||
@@ -2594,14 +2621,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           _lifecycleSection = lifecycle.section;
           if (lifecycle.page != null) _showLifecycleRoadmap = false;
         }
-        // En menu cycle de vie, le sélecteur de feature prend la place de la
-        // feature dans le fil d'Ariane.
+        final showsFeatureSwitcher =
+            project != null && _showsAppBarFeatureSwitcher(prism);
         final showsFeatureCrumbSelector =
-            lifecycle != null &&
-            _selectedRailIndex == 0 &&
-            project != null &&
-            _isWizardSpecLink(_activeSpecLinkId) &&
-            _showsAppBarFeatureSwitcher(project, prism);
+            lifecycle != null && showsFeatureSwitcher;
 
         return SpecAiServiceScope(
           aiService: widget.controller.aiService,
@@ -2716,14 +2739,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                         SpecForgeSearchButton(onPressed: _openCommandPalette),
                         const SizedBox(width: 6),
                       ],
-                      if (_selectedRailIndex == 0 &&
+                      if (lifecycle == null && showsFeatureSwitcher) ...[
+                        _buildAppBarFeatureSwitcher(project),
+                        const SizedBox(width: 4),
+                      ],
+                      if (_selectedRailIndex == _railSpec &&
                           project != null &&
                           _isWizardSpecLink(_activeSpecLinkId)) ...[
-                        if (lifecycle == null &&
-                            _showsAppBarFeatureSwitcher(project, prism)) ...[
-                          _buildAppBarFeatureSwitcher(project),
-                          const SizedBox(width: 4),
-                        ],
                         if ((_activeSpecLinkId != 'wizard' ||
                                 _isSpecWizardNotionVisible(
                                   SpecWizardNotions.appbarLexicon,
@@ -4127,6 +4149,22 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         },
       );
     }
+    if (_activeDesignLinkId == 'reverse_design_front') {
+      return ReverseDesignFrontView(
+        key: ValueKey('design-reverse-front-view-${_initialModelsDomainId ?? ''}'),
+        controller: widget.controller,
+        mcpController: _effectiveMcpServerController,
+        onOpenMcpSettings: () => _selectRail(_railMcp),
+        pickDirectory: widget.pickDirectory,
+        pickAttachments: widget.pickAttachments,
+        initialDomainId: _initialModelsDomainId,
+        onOpenWizard: (wizardId, domainId) => _selectDesignPage(
+          wizardId,
+          initialDomainId: domainId,
+          pushCurrentToBackStack: true,
+        ),
+      );
+    }
     return _buildDesignLinksView(context);
   }
 
@@ -4153,7 +4191,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             item.id == 'front_design_system' ||
             item.id == 'front_presentation' ||
             item.id == 'front_navigation' ||
-            item.id == 'reverse_design_backend_api') {
+            item.id == 'reverse_design_backend_api' ||
+            item.id == 'reverse_design_front') {
           _selectDesignPage(item.id);
           return;
         }
@@ -4400,12 +4439,44 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       );
     }
     if (_activeSpecLinkId == 'promote_to_design' && project != null) {
+      if (_unpromotedObjectsProjectId == project.id) {
+        return UnpromotedBusinessObjectsView(
+          project: project,
+          catalog: widget.controller.domainCatalog,
+          onOpenObject: widget.controller.isSending
+              ? null
+              : (featureId, objectId) {
+                  setState(() {
+                    _unpromotedObjectsProjectId = null;
+                    _promotionObjectFocus = (
+                      projectId: project.id,
+                      featureId: featureId,
+                      objectId: objectId,
+                    );
+                  });
+                  unawaited(widget.controller.selectActiveFeature(featureId));
+                },
+        );
+      }
+      final focus = _promotionObjectFocus;
       return PromoteBusinessObjectsView(
         key: ValueKey(
           'spec-promote-business-objects-${project.id}-${project.activeFeatureId}',
         ),
         controller: widget.controller,
+        initialFocusedObjectId:
+            focus != null &&
+                focus.projectId == project.id &&
+                focus.featureId == project.activeFeatureId
+            ? focus.objectId
+            : null,
         onCancel: () => setState(() => _activeSpecLinkId = null),
+        onSubmittingChanged: (isSubmitting) {
+          if (!mounted) return;
+          setState(() {
+            _pendingBusinessObjectPromotions += isSubmitting ? 1 : -1;
+          });
+        },
         onPromoted: (result) {
           if (!mounted) return;
           _handlePromotionCompleted(context, result);
@@ -4566,20 +4637,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                 const SnackBar(
                   content: Text(
                     'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
-                  ),
-                  behavior: SnackBarBehavior.floating,
-                  duration: Duration(seconds: 2),
-                ),
-              );
-            return;
-          }
-          if (project.businessObjects.isEmpty) {
-            ScaffoldMessenger.maybeOf(context)
-              ?..hideCurrentSnackBar()
-              ..showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Définissez au moins un objet métier pour le promouvoir vers Design',
                   ),
                   behavior: SnackBarBehavior.floating,
                   duration: Duration(seconds: 2),
@@ -6191,6 +6248,7 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
     this.isWholeProjectSelected = false,
     this.wholeProjectOptionLabel,
     this.wholeProjectPillLabel,
+    this.wholeProjectTooltipLabel,
     this.onSelectWholeProject,
     this.maxLabelWidth,
   });
@@ -6202,6 +6260,7 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
   final bool isWholeProjectSelected;
   final String? wholeProjectOptionLabel;
   final String? wholeProjectPillLabel;
+  final String? wholeProjectTooltipLabel;
   final VoidCallback? onSelectWholeProject;
 
   /// Largeur disponible pour le libellé complet de la feature ; `null` garde
@@ -6258,7 +6317,7 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
         maxWidth: maxMenuWidth,
       ),
       tooltip: isWholeProjectSelected
-          ? 'Portée active : Tout le projet (${project.name}) — basculer vers une feature ou gérer les initiatives'
+          ? 'Portée active : ${wholeProjectTooltipLabel ?? 'Tout le projet (${project.name})'} — basculer vers une feature ou gérer les initiatives'
           : 'Feature active : ${activeFeat.displayLabel} — changer de feature ou gérer les initiatives',
       onSelected: (value) {
         if (value == _manageActionValue) {

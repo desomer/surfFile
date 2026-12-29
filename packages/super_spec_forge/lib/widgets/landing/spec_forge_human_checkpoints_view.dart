@@ -96,7 +96,6 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
           'L’IA « comble le vide » en inventant des fonctionnalités hors périmètre et multiplie les termes ambigus dès le premier prompt.',
       icon: Icons.language_rounded,
       action: SolutionQuickAction(
-        label: 'Glossaire d’entreprise',
         destination: SpecForgeSolutionDestination.specCompanyGlossary,
         icon: Icons.language_rounded,
         primary: true,
@@ -115,7 +114,6 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
           'Des règles métier erronées ou incomplètes se propagent silencieusement dans les APIs, les bases de données et le code généré.',
       icon: Icons.auto_awesome_rounded,
       action: SolutionQuickAction(
-        label: 'Wizard de spécification',
         destination: SpecForgeSolutionDestination.specWizard,
         icon: Icons.auto_awesome_rounded,
         primary: true,
@@ -129,12 +127,11 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
       humanDecision:
           'Valider avec les utilisateurs finaux les parcours, la navigation et des maquettes cliquables très poussées strictement fidèles aux objets métiers découverts avant toute ligne de code.',
       specForgeSupport:
-          'Wizard UX & Parcours et Studio de maquettes interactives No-Code branché directement sur les JSON Schemas et jeux de données réels.',
+          'Parcours et écrans (Wizard UX) et Application no code : maquettes interactives branchées directement sur les JSON Schemas et jeux de données réels.',
       riskIfSkipped:
           'On génère rapidement une interface qui ne correspond pas aux usages réels ou qui diverge des champs et contraintes du modèle métier.',
       icon: Icons.dashboard_customize_outlined,
       action: SolutionQuickAction(
-        label: 'Studio de maquettes interactives',
         destination: SpecForgeSolutionDestination.buildFrontNoCode,
         icon: Icons.dashboard_customize_outlined,
         primary: true,
@@ -156,7 +153,6 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
           'Un dossier immature part en développement : les corrections tardives coûtent 2× à 5× plus cher en tokens IA et en reprise humaine.',
       icon: Icons.fact_check_rounded,
       action: SolutionQuickAction(
-        label: 'Audit 360° Go/No-Go',
         destination: SpecForgeSolutionDestination.specProjectAudit,
         icon: Icons.fact_check_rounded,
         primary: true,
@@ -175,7 +171,6 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
           'Les agents créent `client_id` dans un service et `customer_account_id` dans un autre, détruisant la cohérence du SI polyrepo.',
       icon: Icons.gpp_good_outlined,
       action: SolutionQuickAction(
-        label: 'Gouvernance Glossaire',
         destination: SpecForgeSolutionDestination.designGlossaryGovernance,
         icon: Icons.gpp_good_outlined,
         primary: true,
@@ -194,7 +189,6 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
           'Érosion rapide d’architecture (couplage inter-domaines, abstractions incohérentes, choix techniques contradictoires entre sprints).',
       icon: Icons.gavel_rounded,
       action: SolutionQuickAction(
-        label: 'Registre des ADR',
         destination: SpecForgeSolutionDestination.designAdr,
         icon: Icons.gavel_rounded,
         primary: true,
@@ -216,7 +210,6 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
           'Transactions partielles irréversibles en production, contrats cassants entre microservices et contrôles d’accès oubliés côté UI/API.',
       icon: Icons.alt_route_rounded,
       action: SolutionQuickAction(
-        label: 'Cas d’usage & Sagas',
         destination: SpecForgeSolutionDestination.designUsecaseOrchestration,
         icon: Icons.alt_route_rounded,
         primary: true,
@@ -233,12 +226,11 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
       humanDecision:
           'S’assurer que les cas limites, cas d’erreur et invariants critiques sont verrouillés par des fixtures, scénarios Gherkin et tests TDD validés humainement avant que l’IA n’écrive le code.',
       specForgeSupport:
-          'Wizard BDD / Gherkin & TDD (fixtures, `.feature` FR/EN, matrices Red → Green → Refactor) et audit de couverture 360° RG-xxx ↔ Tests.',
+          'Scénarios de test (BDD / Gherkin & TDD : fixtures, `.feature` FR/EN, matrices Red → Green → Refactor) et audit de couverture 360° RG-xxx ↔ Tests.',
       riskIfSkipped:
           'L’IA écrit des tests complaisants qui valident son propre code buggé au lieu de vérifier le comportement métier attendu.',
       icon: Icons.science_rounded,
       action: SolutionQuickAction(
-        label: 'Wizard BDD & TDD',
         destination: SpecForgeSolutionDestination.specQaWizard,
         icon: Icons.science_rounded,
         primary: true,
@@ -255,12 +247,11 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
       humanDecision:
           'Valider la granularité verticale de chaque User Story (INVEST), vérifier qu’aucune exigence EXF, règle RG-xxx, écran SCR ou scénario Gherkin SCN ne reste orphelin, et trancher entre mise à jour d’un ticket existant (`REQ-xxx`) ou création.',
       specForgeSupport:
-          'Wizard User Stories en 5 étapes (pré-découpage déterministe, raffinement IA, détection d’orphelins et cycles, atelier Three Amigos intégré et réconciliation 1-pour-1 avec le backlog).',
+          'User stories en 5 étapes (pré-découpage déterministe, raffinement IA, détection d’orphelins et cycles, atelier Three Amigos intégré et réconciliation 1-pour-1 avec le backlog).',
       riskIfSkipped:
           'Des stories trop grosses ou purement techniques partent en sprint, des règles métier critiques sont oubliées et des tickets en doublon polluent le backlog.',
       icon: Icons.playlist_add_check_rounded,
       action: SolutionQuickAction(
-        label: 'Wizard User Stories',
         destination: SpecForgeSolutionDestination.specUserStoryWizard,
         icon: Icons.playlist_add_check_rounded,
         primary: true,
@@ -272,14 +263,13 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
       title: 'Qualifier les Issues, Cadrer les Stacks & Relire le Code (Day 2)',
       personas: <SolutionPersonaLane>[SolutionPersonaLane.engineer],
       humanDecision:
-          'Challenger les tickets en atelier Three Amigos, contrôler les règles de stack (9 couches) puis effectuer une revue de code humaine chirurgicale (latence P99, BOLA/IDOR, fuites PII, simplicité) avant merge.',
+          'Challenger les tickets en atelier Three Amigos, contrôler les règles de stack de chaque couche puis effectuer une revue de code humaine chirurgicale (latence P99, BOLA/IDOR, fuites PII, simplicité) avant merge.',
       specForgeSupport:
           'Backlog Build & atelier multi-agents Three Amigos, profils de Stacks techniques, Prompts Hexagonaux / Delta (vN → vN+1) et workspace Git intégré.',
       riskIfSkipped:
           'Code spaghetti sur-complexifié, failles de sécurité silencieuses et perte totale de maîtrise humaine face aux incidents (« Mur du Day 2 »).',
       icon: Icons.construction_rounded,
       action: SolutionQuickAction(
-        label: 'Prompts agentiques',
         destination: SpecForgeSolutionDestination.buildAgenticPrompts,
         icon: Icons.terminal_rounded,
         primary: true,
@@ -301,7 +291,6 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
           'Fuites de clés, rustines promptées dans l’urgence qui aggravent la dette et récurrence des mêmes incidents en production.',
       icon: Icons.autorenew_rounded,
       action: SolutionQuickAction(
-        label: 'Tâches & Ishikawa IT',
         destination: SpecForgeSolutionDestination.runRecurringTasks,
         icon: Icons.autorenew_rounded,
         primary: true,

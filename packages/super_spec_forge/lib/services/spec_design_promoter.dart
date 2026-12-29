@@ -13,6 +13,7 @@ import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
 import '../models/domain_layer_spec.dart';
 import '../models/spec_forge_project.dart';
+import '../models/spec_initiative.dart';
 import '../models/spec_origin_baseline.dart';
 import 'spec_design_merge_engine.dart';
 
@@ -468,6 +469,61 @@ abstract final class SpecDesignPromoter {
       }
     }
     return findExistingEntry(contracts, specObject.technicalName);
+  }
+
+  /// Objets sans trace de promotion dans un contrat Design existant, par FEAT.
+  static List<({SpecFeatureSpec feature, List<BusinessObjectSpec> objects})>
+  unpromotedObjectsByFeature({
+    required SpecForgeProject project,
+    required DomainCatalog catalog,
+  }) {
+    final promotedIds = <(String, String)>{};
+    final promotedNames = <(String, String)>{};
+    final legacyIds = <String>{};
+    for (final domain in catalog.domains) {
+      final contracts = domain.contracts;
+      if (contracts == null) continue;
+      for (final group in contracts.groups) {
+        for (final entry in group.children) {
+          final origin = contracts.details[entry.id]?.specOrigin;
+          if (origin == null || origin.projectId != project.id) continue;
+          if (origin.featureId.isEmpty && origin.contributingFeatures.isEmpty) {
+            legacyIds.add(origin.specObjectId);
+            continue;
+          }
+          promotedIds.add((origin.featureId, origin.baseSpecObject.id));
+          for (final contribution in origin.contributingFeatures) {
+            final featureId = contribution.featureId;
+            if (featureId == origin.featureId) continue;
+            // Les anciennes contributions ne stockent pas leur propre ID
+            // d'objet : la FEAT doit au moins être explicitement rattachée.
+            promotedIds.add((featureId, origin.specObjectId));
+            promotedNames.add((
+              featureId,
+              origin.baseSpecObject.technicalName.toLowerCase(),
+            ));
+          }
+        }
+      }
+    }
+
+    final result =
+        <({SpecFeatureSpec feature, List<BusinessObjectSpec> objects})>[];
+    for (final feature in project.allFeatures) {
+      final objects = feature.businessObjects
+          .where(
+            (object) =>
+                !legacyIds.contains(object.id) &&
+                !promotedIds.contains((feature.id, object.id)) &&
+                !promotedNames.contains((
+                  feature.id,
+                  object.technicalName.toLowerCase(),
+                )),
+          )
+          .toList(growable: false);
+      if (objects.isNotEmpty) result.add((feature: feature, objects: objects));
+    }
+    return result;
   }
 
   /// Construit l'empreinte d'origine [SpecOriginBaseline] capturant l'état de

@@ -181,7 +181,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
       workshops: <AugmentedWorkshopSpec>[
         AugmentedWorkshopSpec(
           id: 'enterprise_repositories',
-          title: 'Atelier Référentiels d’entreprise (Glossaire, Modèle, TJM)',
+          title: 'Référentiels d’entreprise — Glossaire, conventions et tarifs',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.product,
@@ -196,7 +196,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.language_rounded,
           action: SolutionQuickAction(
-            label: 'Glossaire d’entreprise',
             destination: SpecForgeSolutionDestination.specCompanyGlossary,
             icon: Icons.language_rounded,
             primary: true,
@@ -204,7 +203,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'reverse_spec_audit',
-          title: 'Atelier Rétro-spécification sur code source (Reverse Spec)',
+          title: 'Importer le métier existant — Reverse spec',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.architect,
@@ -219,9 +218,29 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.manage_search_rounded,
           action: SolutionQuickAction(
-            label: 'Ouvrir Reverse Spec',
             destination: SpecForgeSolutionDestination.specReverseSpec,
             icon: Icons.manage_search_rounded,
+            primary: true,
+          ),
+        ),
+        AugmentedWorkshopSpec(
+          id: 'reverse_backend_api',
+          title: 'Importer une API existante — Reverse API Backend',
+          category: WorkshopCategory.focusedWorkshop,
+          personas: <SolutionPersonaLane>[
+            SolutionPersonaLane.architect,
+            SolutionPersonaLane.engineer,
+          ],
+          digitalFactoryPurpose:
+              'Évite de ressaisir un backend déjà en service : un audit technique du code produit des contrats JSON, contrôlés puis importés dans un domaine applicatif existant ou nouveau.',
+          keyDeliverables: <String>[
+            'Modèles, Value Objects, mappings sortants, cas d’usage et points d’entrée pré-remplis',
+            'Import par fichiers JSON ou par votre agent IA via le serveur MCP',
+          ],
+          icon: Icons.settings_backup_restore_rounded,
+          action: SolutionQuickAction(
+            destination: SpecForgeSolutionDestination.designReverseBackend,
+            icon: Icons.settings_backup_restore_rounded,
             primary: true,
           ),
         ),
@@ -243,7 +262,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
       workshops: <AugmentedWorkshopSpec>[
         AugmentedWorkshopSpec(
           id: 'portfolio_slicing',
-          title: 'Atelier Portfolio — Initiatives & Découpage en Features (FEAT)',
+          title: 'Brief et découpage — Initiatives & Features (FEAT)',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.product,
@@ -253,11 +272,11 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
               'Transforme une idée ou un cahier des charges volumineux (Word, Excel, PDF) en un portefeuille structuré d’Initiatives et de Features autonomes, permettant de lancer des ateliers parallèles par lot.',
           keyDeliverables: <String>[
             'Arborescence Initiatives → Features (FEAT)',
+            'Partages : objets métiers communs à plusieurs features',
             'Documentation consolidée par FEAT et par jalon',
           ],
           icon: Icons.account_tree_rounded,
           action: SolutionQuickAction(
-            label: 'Initiatives & Features',
             destination: SpecForgeSolutionDestination.specInitiatives,
             icon: Icons.account_tree_rounded,
             primary: true,
@@ -265,7 +284,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'spec_forge_wizard',
-          title: 'Wizard de Spécification Métier (9 étapes)',
+          title: 'Besoin métier — Wizard de spécification (9 étapes)',
           category: WorkshopCategory.multiStepWizard,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.product,
@@ -280,7 +299,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.auto_awesome_rounded,
           action: SolutionQuickAction(
-            label: 'Ouvrir le Wizard Spec',
             destination: SpecForgeSolutionDestination.specWizard,
             icon: Icons.auto_awesome_rounded,
             primary: true,
@@ -354,6 +372,28 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
             ),
           ],
         ),
+        AugmentedWorkshopSpec(
+          id: 'collab_party_elicitation',
+          title: 'Party Mode & Élicitation avancée (dans presque tous les ateliers)',
+          category: WorkshopCategory.focusedWorkshop,
+          personas: <SolutionPersonaLane>[
+            SolutionPersonaLane.product,
+            SolutionPersonaLane.architect,
+            SolutionPersonaLane.engineer,
+          ],
+          digitalFactoryPurpose:
+              'Confronte un livrable à plusieurs points de vue avant sa validation : table ronde de personas IA avec synthèse d’un facilitateur, ou challenge ciblé par lentilles critiques (Red Team, Pre-Mortem, cas limites, sécurité…). Ces modes se lancent depuis le chat de l’atelier.',
+          keyDeliverables: <String>[
+            'Synthèse des échanges et constats classés par gravité',
+            'Actions priorisées à transmettre à l’agent de l’atelier',
+          ],
+          icon: Icons.groups_outlined,
+          action: SolutionQuickAction(
+            destination: SpecForgeSolutionDestination.specWizard,
+            icon: Icons.groups_outlined,
+            primary: true,
+          ),
+        ),
       ],
     ),
 
@@ -372,7 +412,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
       workshops: <AugmentedWorkshopSpec>[
         AugmentedWorkshopSpec(
           id: 'ux_forge_wizard',
-          title: 'Wizard UX & Parcours (6 étapes)',
+          title: 'Parcours et écrans — Wizard UX (6 étapes)',
           category: WorkshopCategory.multiStepWizard,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.product,
@@ -387,7 +427,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.design_services_rounded,
           action: SolutionQuickAction(
-            label: 'Ouvrir Wizard UX',
             destination: SpecForgeSolutionDestination.specUxWizard,
             icon: Icons.design_services_rounded,
             primary: true,
@@ -439,7 +478,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'product_interactive_mockups_workshop',
-          title: 'Atelier Maquettage interactif haute fidélité (No-Code)',
+          title: 'Application no code — Maquettes interactives haute fidélité',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[SolutionPersonaLane.product],
           digitalFactoryPurpose:
@@ -450,7 +489,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.dashboard_customize_outlined,
           action: SolutionQuickAction(
-            label: 'Studio de maquettes interactives',
             destination: SpecForgeSolutionDestination.buildFrontNoCode,
             icon: Icons.dashboard_customize_outlined,
             primary: true,
@@ -474,7 +512,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
       workshops: <AugmentedWorkshopSpec>[
         AugmentedWorkshopSpec(
           id: 'qa_forge_wizard',
-          title: 'Wizard BDD / Gherkin & TDD (4 étapes)',
+          title: 'Scénarios de test — Wizard BDD / Gherkin & TDD (4 étapes)',
           category: WorkshopCategory.multiStepWizard,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.engineer,
@@ -486,10 +524,10 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
             'Fixtures déterministes (nominal, bornes, erreurs)',
             'Fichiers `.feature` Gherkin officiels (FR ou EN)',
             'Suites TDD & matrice de couverture 360° Métier+UX ↔ Tests',
+            'Résultats de tests importés (rapport JUnit XML)',
           ],
           icon: Icons.science_rounded,
           action: SolutionQuickAction(
-            label: 'Ouvrir Wizard BDD & TDD',
             destination: SpecForgeSolutionDestination.specQaWizard,
             icon: Icons.science_rounded,
             primary: true,
@@ -521,7 +559,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
               title: 'Couverture 360° & Export BDD/TDD',
               agentRole: 'QA Coverage Auditor & Export Lead',
               digitalFactoryUtility:
-                  'Audite les règles ou écrans sans test associé et exporte les `.feature`, fixtures et prompts TDD.',
+                  'Audite les règles ou écrans sans test associé et exporte les `.feature`, fixtures et prompts TDD, puis reporte les résultats d’un rapport JUnit XML.',
             ),
           ],
         ),
@@ -542,8 +580,50 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
       icon: Icons.analytics_outlined,
       workshops: <AugmentedWorkshopSpec>[
         AugmentedWorkshopSpec(
+          id: 'remaining_work_moderation',
+          title: 'Reste à faire & Modération',
+          category: WorkshopCategory.focusedWorkshop,
+          personas: <SolutionPersonaLane>[
+            SolutionPersonaLane.product,
+            SolutionPersonaLane.architect,
+          ],
+          digitalFactoryPurpose:
+              'Garde l’humain aux commandes : les éléments ajoutés ou modifiés par l’IA ou par un import sont signalés pour relecture, et une page unique réunit ce qui reste à trancher ou à compléter avant l’audit.',
+          keyDeliverables: <String>[
+            'Éléments signalés selon leur provenance (IA, Reverse Spec, Reverse Design)',
+            'Liste des décisions, compléments et remarques du projet',
+          ],
+          icon: Icons.checklist_rounded,
+          action: SolutionQuickAction(
+            destination: SpecForgeSolutionDestination.specRemainingWork,
+            icon: Icons.checklist_rounded,
+            primary: true,
+          ),
+        ),
+        AugmentedWorkshopSpec(
+          id: 'si_impact_review',
+          title: 'Impact sur le SI',
+          category: WorkshopCategory.focusedWorkshop,
+          personas: <SolutionPersonaLane>[
+            SolutionPersonaLane.architect,
+            SolutionPersonaLane.product,
+          ],
+          digitalFactoryPurpose:
+              'Consolide les impacts relevés dans chaque Feature pour arbitrer, à l’échelle du projet, les effets sur les applications, les domaines et les objets existants.',
+          keyDeliverables: <String>[
+            'Impacts regroupés par actif du SI, validés ou écartés',
+            'Similitudes d’architecture et risques identifiés',
+          ],
+          icon: Icons.radar_rounded,
+          action: SolutionQuickAction(
+            destination: SpecForgeSolutionDestination.specSiImpact,
+            icon: Icons.radar_rounded,
+            primary: true,
+          ),
+        ),
+        AugmentedWorkshopSpec(
           id: 'project_audit_360',
-          title: 'Atelier Revue & Audit Projet 360° (Go / No-Go)',
+          title: 'Cohérence et décision — Audit 360° (Go / No-Go)',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.product,
@@ -557,7 +637,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.fact_check_rounded,
           action: SolutionQuickAction(
-            label: 'Audit 360° Go/No-Go',
             destination: SpecForgeSolutionDestination.specProjectAudit,
             icon: Icons.fact_check_rounded,
             primary: true,
@@ -565,7 +644,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'cost_forge_wizard',
-          title: 'Wizard Estimation de Coût IT & TCO (4 étapes)',
+          title: 'Estimation des coûts — Wizard PERT & TCO (4 étapes)',
           category: WorkshopCategory.multiStepWizard,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.product,
@@ -580,7 +659,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.calculate_rounded,
           action: SolutionQuickAction(
-            label: 'Estimation PERT & TCO',
             destination: SpecForgeSolutionDestination.specCostWizard,
             icon: Icons.calculate_rounded,
             primary: true,
@@ -618,7 +696,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'user_story_wizard',
-          title: 'Wizard de création de User Stories SPIDR / INVEST (5 étapes)',
+          title: 'User stories — Wizard SPIDR / INVEST (5 étapes)',
           category: WorkshopCategory.multiStepWizard,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.product,
@@ -633,7 +711,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.playlist_add_check_rounded,
           action: SolutionQuickAction(
-            label: 'Wizard User Stories',
             destination: SpecForgeSolutionDestination.specUserStoryWizard,
             icon: Icons.playlist_add_check_rounded,
             primary: true,
@@ -694,7 +771,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
       workshops: <AugmentedWorkshopSpec>[
         AugmentedWorkshopSpec(
           id: 'promote_merge_workshop',
-          title: 'Atelier Promotion Design & Merge 3-voies (Lots N+1)',
+          title: 'Promotion vers Design & Merge 3-voies (Lots N+1)',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.architect,
@@ -708,7 +785,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.merge_type_rounded,
           action: SolutionQuickAction(
-            label: 'Promouvoir vers Design',
             destination: SpecForgeSolutionDestination.specPromoteToDesign,
             icon: Icons.rocket_launch_rounded,
             primary: true,
@@ -716,7 +792,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'context_map_wizard',
-          title: 'Wizard Urbanisation & Context Map (5 étapes)',
+          title: 'Urbanisation — Context Map, Capability Map & C4 (5 étapes)',
           category: WorkshopCategory.multiStepWizard,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.architect,
@@ -731,7 +807,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.account_tree_rounded,
           action: SolutionQuickAction(
-            label: 'Ouvrir Urbanisation & Context Map',
             destination: SpecForgeSolutionDestination.designContextMap,
             icon: Icons.account_tree_rounded,
             primary: true,
@@ -776,7 +851,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'adr_governance_plan',
-          title: 'Ateliers Plan en poupées russes, Gouvernance Glossaire & Registre ADR',
+          title: 'Plan interactif, Contrôle du vocabulaire & Décisions d’architecture (ADR)',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[SolutionPersonaLane.architect],
           digitalFactoryPurpose:
@@ -788,7 +863,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.gavel_rounded,
           action: SolutionQuickAction(
-            label: 'Registre des ADR',
             destination: SpecForgeSolutionDestination.designAdr,
             icon: Icons.gavel_rounded,
             primary: true,
@@ -812,7 +886,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
       workshops: <AugmentedWorkshopSpec>[
         AugmentedWorkshopSpec(
           id: 'backend_domain_workshops',
-          title: 'Ateliers Modèles DDD, Value Objects & Couche Domain (8 volets)',
+          title: 'Modèles et contrats, Value Objects & Couche Domain (8 volets)',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.architect,
@@ -826,7 +900,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.data_object_rounded,
           action: SolutionQuickAction(
-            label: 'Modèles & Contrats',
             destination: SpecForgeSolutionDestination.designModelsContracts,
             icon: Icons.data_object_rounded,
             primary: true,
@@ -834,7 +907,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'usecase_api_acl_workshops',
-          title: 'Ateliers Use Cases, Sagas (22 Patterns GoF), OpenAPI & ACL',
+          title: 'Cas d’usage, Entrées & Sorties — Sagas, 22 Patterns GoF, OpenAPI & ACL',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.architect,
@@ -848,7 +921,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.alt_route_rounded,
           action: SolutionQuickAction(
-            label: 'Cas d’usage & Sagas',
             destination: SpecForgeSolutionDestination.designUsecaseOrchestration,
             icon: Icons.alt_route_rounded,
             primary: true,
@@ -856,7 +928,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'frontend_openspec_workshops',
-          title: 'Ateliers Design Frontend, Design System & Export OpenSpec',
+          title: 'Écrans, Navigation, Design system & Dossier technique (OpenSpec)',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.architect,
@@ -871,7 +943,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.integration_instructions_outlined,
           action: SolutionQuickAction(
-            label: 'Dossier & OpenSpec',
             destination: SpecForgeSolutionDestination.designOpenSpec,
             icon: Icons.integration_instructions_outlined,
             primary: true,
@@ -895,7 +966,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
       workshops: <AugmentedWorkshopSpec>[
         AugmentedWorkshopSpec(
           id: 'three_amigos_workshop',
-          title: 'Atelier « Three Amigos » multi-agents & Backlog Build/Run',
+          title: 'Backlog & Demandes — Atelier « Three Amigos » multi-agents',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.product,
@@ -910,7 +981,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.groups_outlined,
           action: SolutionQuickAction(
-            label: 'Backlog de Build',
             destination: SpecForgeSolutionDestination.buildBacklog,
             icon: Icons.inbox_rounded,
             primary: true,
@@ -918,7 +988,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'build_prompts_stacks',
-          title: 'Atelier Stacks 9 couches & Prompts Agentiques Hexagonaux / Delta',
+          title: 'Technologies & Prompts pour l’IA — Stacks par couche, Initial / Delta',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[SolutionPersonaLane.engineer],
           digitalFactoryPurpose:
@@ -929,7 +999,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.terminal_rounded,
           action: SolutionQuickAction(
-            label: 'Prompts agentiques',
             destination: SpecForgeSolutionDestination.buildAgenticPrompts,
             icon: Icons.terminal_rounded,
             primary: true,
@@ -937,7 +1006,7 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
         ),
         AugmentedWorkshopSpec(
           id: 'run_sre_ishikawa',
-          title: 'Atelier Tâches récurrentes SRE & Diagrammes d’Ishikawa IT',
+          title: 'Tâches récurrentes — SRE & Ishikawa IT',
           category: WorkshopCategory.focusedWorkshop,
           personas: <SolutionPersonaLane>[
             SolutionPersonaLane.engineer,
@@ -951,7 +1020,6 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
           ],
           icon: Icons.autorenew_rounded,
           action: SolutionQuickAction(
-            label: 'Tâches & Ishikawa IT',
             destination: SpecForgeSolutionDestination.runRecurringTasks,
             icon: Icons.autorenew_rounded,
             primary: true,

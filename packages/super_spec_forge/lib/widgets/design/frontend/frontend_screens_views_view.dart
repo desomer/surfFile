@@ -16,8 +16,10 @@ import 'package:super_container_layout/super_container_layout.dart'
 import '../../../ai/frontend_design_ai.dart';
 import '../../../models/contract_stage.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/domain_inbound_endpoints.dart';
 import '../../../models/frontend_design_spec.dart';
 import '../../../models/ux/ux_screen_spec.dart';
+import '../../../services/frontend_api_call_resolver.dart';
 import '../../../services/spec_forge_controller.dart';
 import '../../build/build_application_selector.dart'
     show iconForDomainSystemKind;
@@ -1840,9 +1842,85 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
                   screen: screen,
                   slot: slot,
                 ),
+          if (screen.apiCalls.isNotEmpty)
+            ..._buildApiCalls(context, domainId: domainId, screen: screen),
         ],
       ),
     );
+  }
+
+  /// Appels API de l'écran, avec le point d'entrée du domaine qu'ils visent.
+  List<Widget> _buildApiCalls(
+    BuildContext context, {
+    required String domainId,
+    required FrontendScreenDesignSpec screen,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final catalog = widget.controller.domainCatalog;
+    final domain = catalog.domains.where((d) => d.id == domainId).firstOrNull;
+    return <Widget>[
+      Text(
+        'Appels API (${screen.apiCalls.length})',
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      for (final (index, call) in screen.apiCalls.indexed)
+        () {
+          final match = domain == null
+              ? null
+              : FrontendApiCallResolver.resolve(domain, call, catalog: catalog);
+          final service = match == null
+              ? null
+              : catalog.serviceById(
+                  domain!.inboundEndpoints!
+                      .detailsFor(match.endpoint.id)
+                      .serviceId,
+                );
+          final target = match == null
+              ? 'Aucun point d’entrée correspondant dans ce domaine'
+              : 'Relié à ${service?.name ?? 'un point d’entrée du domaine'}'
+                    '${match.exact ? '' : ' (préfixe différent : ${DomainInboundEndpoints.openApiPathOf(match.endpoint)})'}';
+          return ListTile(
+            key: ValueKey('front-screen-api-call-$index'),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              match == null ? Icons.link_off_rounded : Icons.link_rounded,
+              color: match == null ? colors.error : colors.primary,
+            ),
+            title: Text(call.signature),
+            subtitle: Text(
+              [
+                call.trigger.label,
+                if (call.boundContractName.isNotEmpty) call.boundContractName,
+                if (call.purpose.isNotEmpty) call.purpose,
+                target,
+              ].join(' · '),
+            ),
+            trailing: IconButton(
+              tooltip: 'Retirer cet appel',
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                size: 17,
+                color: colors.error,
+              ),
+              onPressed: () => unawaited(
+                widget.controller.upsertFrontendScreen(
+                  domainId,
+                  screen.copyWith(
+                    apiCalls: [
+                      for (final (i, item) in screen.apiCalls.indexed)
+                        if (i != index) item,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }(),
+    ];
   }
 
   Widget _buildSlotCard(

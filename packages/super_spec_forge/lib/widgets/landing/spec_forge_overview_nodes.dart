@@ -219,13 +219,11 @@ abstract final class SpecForgeOverviewCatalog {
           'Flux MCP actuel : SpecForge expose un serveur MCP lecture seule par défaut ; l’agent lit SpecForge puis publie vers Miro / IcePanel (un import inverse nécessite des outils d’écriture ou une écriture dans les fichiers Git du workspace).',
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir le Plan interactif du SI',
           destination: SpecForgeSolutionDestination.designArchitecturePlan,
           icon: Icons.account_tree_outlined,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Serveur MCP local',
           destination: SpecForgeSolutionDestination.mcpServer,
           icon: Icons.cable_rounded,
         ),
@@ -250,7 +248,6 @@ abstract final class SpecForgeOverviewCatalog {
           'Convention MCP : c’est toujours l’agent qui initie les appels vers chaque serveur MCP (SpecForge, Miro, IcePanel).',
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Extraits de config MCP',
           destination: SpecForgeSolutionDestination.mcpServer,
           icon: Icons.integration_instructions_outlined,
           primary: true,
@@ -276,7 +273,6 @@ abstract final class SpecForgeOverviewCatalog {
           'Les deux pastilles « Connecteur MCP » (haut et bas) représentent le même serveur MCP local utilisé par deux profils d’agents : Architecture/Ateliers en haut et Build Agent en bas.',
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir l’onglet MCP',
           destination: SpecForgeSolutionDestination.mcpServer,
           icon: Icons.cable_rounded,
           primary: true,
@@ -295,7 +291,7 @@ abstract final class SpecForgeOverviewCatalog {
       rect: Rect.fromLTWH(60, 232, 520, 46),
       isPill: true,
       detailedSummary:
-          'Moteur d’ateliers visuels augmentés par plus de 20 agents IA spécialisés et 56 outils internes déterministes. Chaque atelier associe vos experts humains, un facilitateur IA calibré sur votre Prisme (Product / Architect / Dev) et des jalons de modération explicites avant toute écriture durable.',
+          'Moteur d’ateliers visuels augmentés par plus de 20 agents IA spécialisés et des outils internes déterministes. Chaque atelier associe vos experts humains, un facilitateur IA calibré sur votre Prisme (Product / Architect / Dev) et des jalons de modération explicites avant toute écriture durable.',
       capabilities: <String>[
         'Modération humaine sur les propositions IA, complétée par le Party Mode (table ronde multi-personas).',
         'Advanced Elicitation par lentilles critiques pour débusquer les angles morts et hypothèses implicites.',
@@ -304,13 +300,11 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir le Wizard Spec',
           destination: SpecForgeSolutionDestination.specWizard,
           icon: Icons.auto_awesome_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Backlog & Three Amigos',
           destination: SpecForgeSolutionDestination.buildBacklog,
           icon: Icons.groups_outlined,
         ),
@@ -333,13 +327,11 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir Question globale',
           destination: SpecForgeSolutionDestination.globalQuestion,
           icon: Icons.forum_outlined,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Recherche multi-projets',
           destination: SpecForgeSolutionDestination.specProjectSearch,
           icon: Icons.manage_search_rounded,
         ),
@@ -351,7 +343,7 @@ abstract final class SpecForgeOverviewCatalog {
       id: 'projects_discovery',
       title: 'Projets & Évolutions',
       shortSubtitle:
-          'Initiatives & Features\nWizard Spec 9 étapes\nUX & No-Code\nQA BDD/TDD\nAudit 360° Go/No-Go',
+          'Brief et découpage\nBesoin métier\nParcours et écrans\nScénarios de test\nCohérence et décision',
       category: OverviewNodeCategory.coreModule,
       icon: Icons.lightbulb_outline_rounded,
       rect: Rect.fromLTWH(60, 290, 160, 224),
@@ -359,19 +351,17 @@ abstract final class SpecForgeOverviewCatalog {
           'Espace complet de découverte produit et de cadrage fonctionnel : de l’idée brute (ou d’un brief Word/Excel/PDF) jusqu’aux spécifications vérifiées, parcours UX, prototypes No-Code SuperDesigner, scénarios Gherkin/TDD et verdict objectif Go / No-Go.',
       capabilities: <String>[
         'Découpage Portfolio en Initiatives & Features (FEAT) avec documentation consolidée par jalon.',
-        'Wizard Spec : Lexique, Vision, Exigences MoSCoW, Event Storming plein écran, Objets JSON Schema, Example Mapping et Règles RG-xxx.',
-        'Wizards aval intégrés : UX & Parcours (pont No-Code SuperDesigner) et QA (Fixtures, Gherkin BDD & suites TDD).',
+        'Besoin métier (Wizard de spécification) : Lexique, Vision, Exigences MoSCoW, Event Storming plein écran, Objets JSON Schema, Example Mapping et Règles RG-xxx.',
+        'Wizards aval intégrés : Parcours et écrans (pont No-Code SuperDesigner) et Scénarios de test (Fixtures, Gherkin BDD & suites TDD).',
         'Audit Projet 360° (/100) détectant les écarts inter-étapes, inter-features et dérives avec le Design.',
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Projets & Évolutions',
           destination: SpecForgeSolutionDestination.specProjects,
           icon: Icons.folder_open_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Audit Projet 360°',
           destination: SpecForgeSolutionDestination.specProjectAudit,
           icon: Icons.fact_check_outlined,
         ),
@@ -387,19 +377,17 @@ abstract final class SpecForgeOverviewCatalog {
       detailedSummary:
           'Sas structuré de qualification des évolutions, anomalies et demandes Run. Transforme vos Features validées en User Stories découpées (SPIDR / INVEST), arbitre l’impact business/technique et alimente les backlogs Build et Run sans doublon.',
       capabilities: <String>[
-        'Wizard User Stories (SPIDR / INVEST) à 100 % de couverture vers le backlog Build.',
+        'User stories (SPIDR / INVEST) à 100 % de couverture vers le backlog Build.',
         'Triage unifié sur 7 types (Incident, Defect, Product/Tech Enhancement, Debt, Archi, AI) en Kanban ou matrice.',
         'Passerelles directes vers les ateliers Three Amigos, la création d’ADR et les tâches récurrentes / Ishikawa IT.',
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Backlog de Build',
           destination: SpecForgeSolutionDestination.buildBacklog,
           icon: Icons.inbox_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Wizard User Stories',
           destination: SpecForgeSolutionDestination.specUserStoryWizard,
           icon: Icons.auto_stories_outlined,
         ),
@@ -423,7 +411,6 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir les ADR',
           destination: SpecForgeSolutionDestination.designAdr,
           icon: Icons.gavel_rounded,
           primary: true,
@@ -446,7 +433,6 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Impact sur le SI',
           destination: SpecForgeSolutionDestination.specSiImpact,
           icon: Icons.radar_rounded,
           primary: true,
@@ -469,13 +455,11 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Estimation de coût IT',
           destination: SpecForgeSolutionDestination.specCostWizard,
           icon: Icons.calculate_outlined,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Grille TJM',
           destination: SpecForgeSolutionDestination.specEnterpriseRates,
           icon: Icons.table_chart_outlined,
         ),
@@ -499,13 +483,11 @@ abstract final class SpecForgeOverviewCatalog {
           'Séparation nette des responsabilités : SpecForge gouverne et compile la spécification ; « Votre agent de Build » applique les changements dans les dépôts sources.',
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Prompts agentiques',
           destination: SpecForgeSolutionDestination.buildAgenticPrompts,
           icon: Icons.terminal_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Dossier & OpenSpec',
           destination: SpecForgeSolutionDestination.designOpenSpec,
           icon: Icons.description_outlined,
         ),
@@ -530,13 +512,11 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Urbanisation & Context Map',
           destination: SpecForgeSolutionDestination.designContextMap,
           icon: Icons.map_outlined,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Plan interactif du SI',
           destination: SpecForgeSolutionDestination.designArchitecturePlan,
           icon: Icons.layers_outlined,
         ),
@@ -559,13 +539,11 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Modèles & Contrats',
           destination: SpecForgeSolutionDestination.designModelsContracts,
           icon: Icons.schema_outlined,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Use Cases & Sagas',
           destination: SpecForgeSolutionDestination.designUsecaseOrchestration,
           icon: Icons.alt_route_rounded,
         ),
@@ -588,13 +566,11 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Reverse Spec',
           destination: SpecForgeSolutionDestination.specReverseSpec,
           icon: Icons.history_edu_outlined,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Reverse Design Backend',
           destination: SpecForgeSolutionDestination.designReverseBackend,
           icon: Icons.api_rounded,
         ),
@@ -620,7 +596,6 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Recherche sémantique',
           destination: SpecForgeSolutionDestination.specProjectSearch,
           icon: Icons.manage_search_rounded,
           primary: true,
@@ -647,7 +622,6 @@ abstract final class SpecForgeOverviewCatalog {
           'Les Pull Requests ne sont pas créées directement par API depuis SpecForge : elles découlent naturellement du push de vos branches vers votre forge Git.',
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir l’atelier Git',
           destination: SpecForgeSolutionDestination.gitWorkspace,
           icon: Icons.commit_rounded,
           primary: true,
@@ -673,7 +647,6 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Ouvrir le serveur MCP',
           destination: SpecForgeSolutionDestination.mcpServer,
           icon: Icons.cable_rounded,
           primary: true,
@@ -698,13 +671,11 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Prompts agentiques',
           destination: SpecForgeSolutionDestination.buildAgenticPrompts,
           icon: Icons.terminal_rounded,
           primary: true,
         ),
         SolutionQuickAction(
-          label: 'Configurer MCP',
           destination: SpecForgeSolutionDestination.mcpServer,
           icon: Icons.cable_rounded,
         ),
@@ -725,7 +696,6 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Stacks techniques',
           destination: SpecForgeSolutionDestination.buildTechStacks,
           icon: Icons.layers_rounded,
           primary: true,
@@ -747,7 +717,6 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Reverse Spec',
           destination: SpecForgeSolutionDestination.specReverseSpec,
           icon: Icons.history_edu_outlined,
           primary: true,
@@ -769,7 +738,6 @@ abstract final class SpecForgeOverviewCatalog {
       ],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
-          label: 'Reverse Design Backend',
           destination: SpecForgeSolutionDestination.designReverseBackend,
           icon: Icons.api_rounded,
           primary: true,

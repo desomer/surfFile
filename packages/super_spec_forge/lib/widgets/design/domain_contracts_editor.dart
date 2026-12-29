@@ -804,7 +804,8 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                     textAlign: TextAlign.center,
                   ),
                 )
-              : tree,
+              // Empêche les lignes défilées de passer sur la barre de filtres.
+              : ClipRect(child: tree),
         ),
       ],
     );

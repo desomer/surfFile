@@ -1269,7 +1269,11 @@ void main() {
     });
 
     test('le prompt d’enrichissement attend une confirmation', () {
-      for (final mode in ReverseMcpPromptMode.values) {
+      // Un front ne porte pas d'objets métier à enrichir.
+      for (final mode in const [
+        ReverseMcpPromptMode.reverseSpec,
+        ReverseMcpPromptMode.reverseDesignBackend,
+      ]) {
         final text = buildReverseMcpPromptTemplates(
           mode: mode,
           outputDirectory: '',
@@ -2249,11 +2253,18 @@ void main() {
             (block as Map)['text'] as String,
         ];
 
-        final first = texts(await request(const {}));
+        // Les consignes Front, plus courtes, tiennent en une partie.
+        final isFront = tool == 'prepare_reverse_design_front_audit';
+        final first = texts(
+          await request({if (isFront) 'framework': 'nuxt'}),
+        );
         final meta = jsonDecode(first.last) as Map<String, dynamic>;
-        expect(meta['partsCount'], greaterThan(1));
+        expect(meta['partsCount'], isFront ? 1 : greaterThan(1));
         expect(first.first, contains('\n## Mission et périmètre\n'));
-        expect(first.first, contains('INCOMPLÈTES'));
+        expect(
+          first.first,
+          contains(isFront ? 'Consignes complètes' : 'INCOMPLÈTES'),
+        );
 
         final last = texts(
           await request({

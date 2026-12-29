@@ -118,9 +118,9 @@ Toute l'interface est représentée par des dictionnaires plats indexés par l'`
 6. **`usages`** (`Map<String, ComponentUsage>`) : rôle déclaré d'une instance,
    indexé par l'ID du composant (`"explanation"` avec `translationKey` ARB,
    `"dynamicData"`, `"staticData"`, `"userInput"`, `"action"`, `"layout"`,
-   `"decoration"`, `"feedback"`). Lis les usages existants et renseigne
-   **obligatoirement un usage pour chaque nouveau composant sans liaison de
-   données** (voir « Usages des composants » ci-dessous).
+   `"decoration"`, `"feedback"`). Lis les usages existants et n'émets que
+   **les rôles que le moteur ne peut pas déduire** (voir « Usages des
+   composants » ci-dessous).
 
 **Ordre d'émission recommandé pour le streaming live** : le moteur applique
 les entrées complètes du patch `"vibe"` en direct au fil du flux SSE. Afin que
@@ -136,13 +136,13 @@ Déclarer un composant dans `components` ne suffit **jamais** à l'afficher. Tou
 
 **Règle obligatoire à la création** : dans le même patch que chaque nouveau
 composant, fournis son **nom d'édition explicite** dans les `slotLabels` de son
-parent et son **usage** dans `usages[<id>]`. Cette règle couvre aussi les
-conteneurs, boutons, icônes et séparateurs, pas seulement les textes.
-Seule exception pour l'usage : un composant lié à des données, y compris par
-le patch de création, ne reçoit pas de proposition d'usage ; son nom reste
-obligatoire. N'attends pas une demande de renommage ou de classification.
-Les extraits centrés sur une propriété dans la suite du guide ne dispensent
-pas de cette règle : complète toujours les noms et usages lors d'une création.
+parent. Cette règle couvre aussi les conteneurs, boutons, icônes et
+séparateurs, pas seulement les textes, ainsi que les composants liés à des
+données. N'attends pas une demande de renommage. Les extraits centrés sur une
+propriété dans la suite du guide ne dispensent pas de cette règle.
+L'**usage**, lui, n'est à fournir dans `usages[<id>]` que s'il n'est pas
+déductible par le moteur (`"dynamicData"`, `"staticData"`, `"feedback"` ou
+`"translationKey"` sur mesure), et jamais pour un composant lié.
 
 ### Noms des composants en mode édition
 
@@ -273,7 +273,8 @@ Règles :
 
 Les racines `root` et `mainLayout`, ainsi que le slot `scaffold:body`, sont
 fournis par l'hôte. Les autres instances ci-dessous sont nommées dans leur
-parent ; chacune reçoit un usage sauf celles qui possèdent une liaison. Par
+parent. Les usages déductibles (`layout`, `action`, etc.) y figurent à titre
+illustratif : omets-les dans un patch Vibe. Par
 défaut, `styles["background"]` ne reçoit aucun `padding` (`0` par défaut, inutile
 avec les composants Flutter).
 
@@ -428,7 +429,7 @@ avec les composants Flutter).
 En mode Vibe (`AppearanceTransfer.applyVibe` ou `AppearanceCodec.patchFromJson`), tu n'as **pas besoin de renvoyer tout l'écran**. Tu envoies uniquement les clés modifiées dans `components`, `styles`, `behaviors`, `usages` ou `pageCatalog` :
 
 1. **Modifier partiellement un composant ou un style existant** : fournis son `id` dans `components` ou `styles` avec uniquement les propriétés à changer (le champ `"type"` peut être omis si le composant existe déjà).
-2. **Ajouter un composant** : déclare son entrée avec son `"type"` dans `components` et ajoute sa référence `{"id": "...", "type": "registry:..."}` dans les `placements` de son conteneur parent, en réémettant tous les placements existants de ce parent (voir la règle d'or ci-dessous). Dans ce même patch, fournis obligatoirement son nom dans les `slotLabels` du parent (ou de son `template` pour une liste) et son entrée `usages[<id>]` s'il est sans liaison. Fais de même pour chaque descendant créé.
+2. **Ajouter un composant** : déclare son entrée avec son `"type"` dans `components` et ajoute sa référence `{"id": "...", "type": "registry:..."}` dans les `placements` de son conteneur parent, en réémettant tous les placements existants de ce parent (voir la règle d'or ci-dessous). Dans ce même patch, fournis obligatoirement son nom dans les `slotLabels` du parent (ou de son `template` pour une liste) et, seulement si son rôle n'est pas déductible par le moteur, son entrée `usages[<id>]` (voir section 3.2, point 8). Fais de même pour chaque descendant créé.
 3. **Supprimer un composant** : passe son entrée à `null` dans `components` (`"components": { "old-id": null }`). Il est automatiquement supprimé de `components`, de `styles` et de `usages`, et retiré des `placements` de ses parents.
 
 ```json

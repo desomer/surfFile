@@ -20,6 +20,7 @@ import '../models/value_object_spec.dart';
 import '../services/reverse_design_backend_bundle_loader.dart';
 import '../services/reverse_design_backend_exporter.dart';
 import '../services/reverse_design_backend_importer.dart';
+import '../services/reverse_design_front_bundle_loader.dart';
 import '../services/reverse_change_detector.dart';
 import '../services/reverse_consistency_analyzer.dart';
 import '../services/reverse_evidence_verifier.dart';
@@ -39,6 +40,7 @@ import '../widgets/design/reverse_design_backend_view.dart'
 import '../widgets/design/reverse_engineering_dialog.dart'
     show collectReverseEngineeringPromptContext;
 import 'reverse_design_backend_prompt.dart';
+import 'reverse_design_front_tools.dart';
 import 'reverse_engineering_prompt.dart';
 import 'reverse_prompt_parts.dart';
 
@@ -52,6 +54,8 @@ abstract final class ReverseAutomationToolExecutor {
     'prepare_reverse_design_backend_audit',
     'validate_and_preview_reverse_spec_bundle',
     'validate_and_preview_reverse_design_backend_bundle',
+    ReverseDesignFrontTools.prepareToolName,
+    ReverseDesignFrontTools.validateToolName,
     'compare_reverse_spec_backend_objects',
     'list_changes_since_reverse_audit',
     'list_saved_reverse_imports',
@@ -64,6 +68,7 @@ abstract final class ReverseAutomationToolExecutor {
   static const Set<String> mutatingToolNames = <String>{
     'import_reverse_spec_bundle',
     'import_reverse_design_backend_bundle',
+    ReverseDesignFrontTools.importToolName,
     'replay_reverse_import',
     'sync_reverse_design_backend_directory',
     'sync_reverse_spec_directory',
@@ -103,6 +108,18 @@ abstract final class ReverseAutomationToolExecutor {
       'valide et importe un bundle `reverse-design-backend/` dans les 5 assistants Design d’un domaine (avec stratégie de conflit et liens Spec), en mémorisant le chemin disque.',
     ),
     (
+      ReverseDesignFrontTools.prepareToolName,
+      'génère le prompt + contrats JSON des 3 fichiers pour un audit Reverse Design Front Web ou mobile (`reverse-design-front/`, technologie dans `framework`) : écrans, appels API, routes et guards.',
+    ),
+    (
+      ReverseDesignFrontTools.validateToolName,
+      'contrôle un audit `reverse-design-front/` et prévisualise son import (écarts conservés, appels API reliés aux points d’entrée) sans rien écrire.',
+    ),
+    (
+      ReverseDesignFrontTools.importToolName,
+      'importe un audit `reverse-design-front/` dans la conception Frontend d’un domaine, sans remplacer l’existant.',
+    ),
+    (
       'compare_reverse_spec_backend_objects',
       'compare les objets métier d’un dossier `reverse-spec/` aux modèles métier d’un dossier `reverse-design-backend/` et liste ceux à créer en Spec ou à écarter avec une raison (DTO et messages exclus).',
     ),
@@ -138,6 +155,7 @@ abstract final class ReverseAutomationToolExecutor {
 
   /// Déclarations JSON Schema MCP / IA des outils d'automatisation Reverse.
   static const List<VibeToolDeclaration> declarations = <VibeToolDeclaration>[
+    ...ReverseDesignFrontTools.declarations,
     VibeToolDeclaration(
       name: 'prepare_reverse_spec_audit',
       description:
@@ -500,7 +518,7 @@ abstract final class ReverseAutomationToolExecutor {
         'properties': <String, Object?>{
           'kind': <String, Object?>{
             'type': 'string',
-            'description': 'Filtre optionnel : "all" (défaut), "reverseSpec" ou "reverseDesignBackend".',
+            'description': 'Filtre optionnel : "all" (défaut), "reverseSpec", "reverseDesignBackend" ou "reverseDesignFront".',
           },
           'domainIdOrCode': <String, Object?>{
             'type': 'string',
@@ -526,7 +544,7 @@ abstract final class ReverseAutomationToolExecutor {
           },
           'kind': <String, Object?>{
             'type': 'string',
-            'description': 'Optionnel pour lever une ambiguïté : "reverseSpec" ou "reverseDesignBackend".',
+            'description': 'Optionnel pour lever une ambiguïté : "reverseSpec", "reverseDesignBackend" ou "reverseDesignFront".',
           },
           'dryRun': <String, Object?>{
             'type': 'boolean',
@@ -784,6 +802,15 @@ abstract final class ReverseAutomationToolExecutor {
     })?
     onDismissDesignArtifact,
   }) {
+    ReverseDesignFrontTools.register(
+      handlers,
+      readDomainCatalog: readDomainCatalog,
+      onUpdateDomainCatalog: onUpdateDomainCatalog,
+      readActiveDesignDomainId: readActiveDesignDomainId,
+      onSelectActiveDesignDomain: onSelectActiveDesignDomain,
+      onRecordReverseImport: onRecordReverseImport,
+    );
+
     handlers['prepare_reverse_spec_audit'] = (call) async {
       if (_str(call.arguments['promptId']).isNotEmpty) {
         return _readPromptPart(call);
@@ -1270,8 +1297,24 @@ abstract final class ReverseAutomationToolExecutor {
         final isBackend =
             File('$directory${sep}models-contracts.json').existsSync() ||
             File('$directory${sep}value-objects.json').existsSync();
+        final isFront =
+            !isBackend &&
+            File(
+              '$directory$sep${ReverseDesignFrontBundleLoader.screensFileName}',
+            ).existsSync();
         final ReverseChangeReport report;
-        if (isBackend) {
+        if (isFront) {
+          final bundle = await ReverseDesignFrontBundleLoader.loadFromPath(
+            directory,
+          );
+          report = await ReverseChangeDetector.detect(
+            citations: ReverseEvidenceVerifier.frontCitations(bundle),
+            sourceLocation: bundle.sourceLocation,
+            repositoryDirectory: repository,
+            revision: bundle.revision,
+            generatedAt: bundle.generatedAt,
+          );
+        } else if (isBackend) {
           final bundle = await ReverseDesignBackendBundleLoader.loadFromPath(
             directory,
           );
@@ -1299,7 +1342,9 @@ abstract final class ReverseAutomationToolExecutor {
           callId: call.id,
           name: call.name,
           data: <String, Object?>{
-            'kind': isBackend ? 'reverseDesignBackend' : 'reverseSpec',
+            'kind': isFront
+                ? 'reverseDesignFront'
+                : (isBackend ? 'reverseDesignBackend' : 'reverseSpec'),
             ...report.toJson(),
           },
         );
@@ -1386,6 +1431,10 @@ abstract final class ReverseAutomationToolExecutor {
             kindRaw == 'reverse_design_backend' ||
             kindRaw == 'backend') {
           if (e.kind != ReverseImportKind.reverseDesignBackend) return false;
+        } else if (kindRaw == 'reversedesignfront' ||
+            kindRaw == 'reverse_design_front' ||
+            kindRaw == 'front') {
+          if (e.kind != ReverseImportKind.reverseDesignFront) return false;
         }
         if (domainRef.isNotEmpty) {
           final targetId = resolvedDomain?.id ?? domainRef;
@@ -1431,6 +1480,10 @@ abstract final class ReverseAutomationToolExecutor {
       final effectiveKind =
           saved?.kind ??
           kindFilter ??
+          (File('$targetPath${Platform.pathSeparator}${ReverseDesignFrontBundleLoader.screensFileName}')
+                  .existsSync()
+              ? ReverseImportKind.reverseDesignFront
+              : null) ??
           (File('$targetPath${Platform.pathSeparator}value-objects.json')
                       .existsSync() ||
                   File('$targetPath${Platform.pathSeparator}models-contracts.json')
@@ -1441,7 +1494,7 @@ abstract final class ReverseAutomationToolExecutor {
       if (!dryRun &&
           ((effectiveKind == ReverseImportKind.reverseSpec &&
                   onImportReverseSpecProject == null) ||
-              (effectiveKind == ReverseImportKind.reverseDesignBackend &&
+              (effectiveKind != ReverseImportKind.reverseSpec &&
                   onUpdateDomainCatalog == null))) {
         return VibeToolResult.error(
           callId: call.id,
@@ -1455,6 +1508,19 @@ abstract final class ReverseAutomationToolExecutor {
         ...?saved?.lastOptions,
         ...call.arguments,
       };
+      if (effectiveKind == ReverseImportKind.reverseDesignFront) {
+        Future<VibeToolResult> execute() => ReverseDesignFrontTools.replay(
+          call,
+          path: targetPath,
+          args: mergedArgs,
+          readDomainCatalog: readDomainCatalog,
+          onUpdateDomainCatalog: onUpdateDomainCatalog,
+          onSelectActiveDesignDomain: onSelectActiveDesignDomain,
+          onRecordReverseImport: onRecordReverseImport,
+        );
+        return await (reverseImportApprovals?.runExclusive(execute) ??
+            execute());
+      }
       final strictValidation = mergedArgs['strictValidation'] != false;
 
       try {

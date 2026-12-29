@@ -2406,7 +2406,7 @@ abstract final class ReverseSpecProjectImporter {
       stageStates: stageStates,
       qaSpec: qaSpec,
       reverseSpecModeration: featureModeration,
-    );
+    ).withInferredImplementationStates();
 
     return (
       feature: feature,

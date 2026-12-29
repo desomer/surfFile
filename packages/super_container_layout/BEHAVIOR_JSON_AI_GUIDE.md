@@ -1,11 +1,12 @@
 # Guide pour IA : Modéliser les Comportements, Événements, Validateurs et Actions (`super_container_layout`)
 
-Ce document est la spécification technique normative destinée à une Intelligence Artificielle. Il définit comment **concevoir, cibler, combiner et sérialiser en JSON les comportements interactifs et réactifs** (`behaviors`) dans `super_container_layout` : événements déclencheurs (`BehaviorEvent`), conditions de garde et prédicats (`BehaviorValidator`), actions polymorphes (`BehaviorAction` — 20 types), branche `elseAction`, anti-rebond `debounceMs`, transformation de vue de collections côté client (`CollectionViewTransform`) et scripts contrôlés QuickJS.
+Ce document est la spécification technique normative destinée à une Intelligence Artificielle. Il définit comment **concevoir, cibler, combiner et sérialiser en JSON les comportements interactifs et réactifs** (`behaviors`) dans `super_container_layout` : événements déclencheurs (`BehaviorEvent`), conditions de garde et prédicats (`BehaviorValidator`), actions polymorphes (`BehaviorAction` — 22 types), branche `elseAction`, anti-rebond `debounceMs`, transformation de vue de collections côté client (`CollectionViewTransform`) et scripts contrôlés QuickJS.
 
 Il complète :
 - [`SCREEN_JSON_AI_GUIDE.md`](SCREEN_JSON_AI_GUIDE.md) (grammaire GenUI des composants, layouts, styles et états visuels) ;
 - [`REPOSITORY_JSON_AI_GUIDE.md`](REPOSITORY_JSON_AI_GUIDE.md) (modélisation des Repositories JSON, `jsonSchema`, `@calculs` et protocole `"repositories"`) ;
-- [`SCREEN_DESIGN_AI_GUIDE.md`](SCREEN_DESIGN_AI_GUIDE.md) (Design System Material 3 Desktop et micro-interactions).
+- [`SCREEN_DESIGN_AI_GUIDE.md`](SCREEN_DESIGN_AI_GUIDE.md) (Design System Material 3 Desktop et micro-interactions) ;
+- [`STATE_MACHINE_JSON_AI_GUIDE.md`](STATE_MACHINE_JSON_AI_GUIDE.md) (machines à états applicatives, gardes de navigation).
 
 > **Règle stricte (« zéro hallucination »)** : respecte scrupuleusement les types, noms de clés, couplages `event` $\leftrightarrow$ `action` et invariants de `ComponentBehavior.validate()`, `BehaviorValidatorCatalog`, `BehaviorActionCatalog`, `BehaviorDispatcher` et `CollectionViewTransform` documentés ci-dessous. N'invente **aucun** callback Dart inline, **aucun** événement ou opérateur absent des tables normatives, et **aucune** écriture vers un attribut calculé `@...`.
 
@@ -48,7 +49,7 @@ Chaque objet `ComponentBehavior` possède **7 propriétés possibles** :
 | **`event`** | `string` | Oui | `"onTap"` | Événement déclencheur canonique parmi les **16 `BehaviorEvent`** (l'ancienne clé `"trigger"` est acceptée en lecture seule pour rétrocompatibilité : **toujours émettre `"event"`**). |
 | **`enabled`** | `boolean` | Non | `true` | Active ou suspend le comportement (omis en export compact lorsqu'il vaut `true`). |
 | **`validator`** | `object` | Non | `null` | Condition de garde polymorphe (`BehaviorValidator`). Pour un événement impératif, l'`action` ne s'exécute que si `validator` s'évalue à `true` (et `elseAction` éventuelle si `false`). Pour `onBinding` sur `sortCollection` / `filterCollection`, sert de condition d'activation ou de prédicat par ligne (voir section 4.5). |
-| **`action`** | `object` | Oui | — | Action polymorphe identifiée par son discriminateur `"type"` parmi les **20 `BehaviorAction`**. |
+| **`action`** | `object` | Oui | — | Action polymorphe identifiée par son discriminateur `"type"` parmi les **22 `BehaviorAction`**. |
 | **`elseAction`** | `object` | Non | `null` | Action impérative exécutée lorsque `validator` s'évalue à `false`. Requiert `validator != null`, un événement impératif, et une action non purement déclarative. |
 | **`debounceMs`** | `integer` | Non | `null` | Anti-rebond en millisecondes (`>= 0`) sur un événement impératif (ex. `300` sur `onChanged` $\rightarrow$ `searchProvider`). Annule le déclenchement précédent et réévalue `validator` à l'échéance. |
 
@@ -124,7 +125,7 @@ Toute violation des couplages ci-dessous lève immédiatement une `FormatExcepti
 | `event` canonique | Alias toléré | Actions exclusivement autorisées | Actions interdites (erreur `FormatException`) |
 | :--- | :--- | :--- | :--- |
 | **`"onHover"`** | `"hover"` | **Uniquement `"onTooltip"`** (info-bulle déclarative native sans curseur clic). | Toute autre action (`setStyle`, `setVisibility`, `emitEvent`…). Pour une action impérative au survol, utilise **`"onHoverEnter"`** / **`"onHoverExit"`**. |
-| **`"onBinding"`** | `"binding"` | **Uniquement `"bindState"`, `"bindZoneSize"`, `"sortCollection"` et `"filterCollection"`**. | Toute autre action (`setStyle`, `runJavaScript`, `goToPage`…). |
+| **`"onBinding"`** | `"binding"` | **Uniquement `"bindState"`, `"bindMachineState"`, `"bindZoneSize"`, `"sortCollection"` et `"filterCollection"`**. | Toute autre action (`setStyle`, `runJavaScript`, `goToPage`…). |
 | **`"onCreate"`** | `"create"` | **Uniquement `"creationDefault"`** (valeur initiale d'un champ `SuperValue` lors d'un ajout de ligne). | Toute autre action. |
 
 ---
@@ -134,6 +135,8 @@ Toute violation des couplages ci-dessous lève immédiatement une `FormatExcepti
 Un `BehaviorValidator` est un arbre booléen immuable et sérialisable utilisé à deux endroits :
 1. Dans **`behavior.validator`** : condition de garde avant une action impérative (ou condition d'activation / prédicat par ligne en `onBinding`) ;
 2. Dans **`filterCollection.predicate`** : prédicat évalué pour chaque ligne d'un `SuperListView` ou d'un `SuperTable`.
+
+S'y ajoutent 4 validateurs de machine à états (`"machineInState"`, `"machineNotInState"`, `"machineHasTag"`, `"machineContextEquals"`), décrits dans [`STATE_MACHINE_JSON_AI_GUIDE.md`](STATE_MACHINE_JSON_AI_GUIDE.md), section 4.
 
 ### 3.1. Les 3 sources de valeur (`self`, `component`, `binding`)
 
@@ -242,9 +245,9 @@ Les validateurs peuvent s'imbriquer sans limite de profondeur avec évaluation c
 
 ---
 
-## 4. Catalogue exhaustif des 20 Actions (`BehaviorAction`)
+## 4. Catalogue exhaustif des 22 Actions (`BehaviorAction`)
 
-### Vue synoptique des 20 actions et de leurs événements autorisés
+### Vue synoptique des 22 actions et de leurs événements autorisés
 
 | `action.type` | Mode | Événements (`event`) autorisés | Rôle résumé |
 | :--- | :---: | :--- | :--- |
@@ -268,6 +271,8 @@ Les validateurs peuvent s'imbriquer sans limite de profondeur avec évaluation c
 | **`"filterCollection"`** | **Hybride** | **`"onBinding"` OU les 13 événements impératifs** | Filtrer côté client un `SuperListView` ou `SuperTable` via un `BehaviorValidator`. |
 | **`"searchProvider"`** | Impératif | Les 13 événements impératifs | Exécuter un provider de recherche (`store.providers.search`). |
 | **`"datasource"`** | Impératif | Les 13 événements impératifs | Exécuter une commande Search / Pagination / Tri / CRUD sur `store.datasources`. |
+| **`"sendStateEvent"`** | Impératif | Les 13 événements impératifs | Envoyer un événement à une machine à états (`machineId`, `eventType`). Détail : [`STATE_MACHINE_JSON_AI_GUIDE.md`](STATE_MACHINE_JSON_AI_GUIDE.md), section 4. |
+| **`"bindMachineState"`** | Réactif | **Uniquement `"onBinding"`** | Lier réactivement `invisible`, `readOnly` ou `disabled` à l'état ou à un tag d'une machine. Détail : [`STATE_MACHINE_JSON_AI_GUIDE.md`](STATE_MACHINE_JSON_AI_GUIDE.md), section 4. |
 
 ---
 
@@ -606,7 +611,7 @@ Exécute `store.datasources.run(datasourceId, command, scope: ...)` en transmett
 ## 6. Checklist anti-`FormatException` (les 12 pièges classiques à éviter)
 
 1. **`"onHover"` vs `"onHoverEnter"`** : n'associe **jamais** `"onHover"` à autre chose que `"onTooltip"`. Pour déclencher une action impérative quand la souris entre/sort, utilise `"onHoverEnter"` / `"onHoverExit"`.
-2. **`"onBinding"` restreint à 4 actions** : seuls `"bindState"`, `"bindZoneSize"`, `"sortCollection"` et `"filterCollection"` acceptent `"event": "onBinding"`.
+2. **`"onBinding"` restreint à 5 actions** : seuls `"bindState"`, `"bindMachineState"`, `"bindZoneSize"`, `"sortCollection"` et `"filterCollection"` acceptent `"event": "onBinding"`.
 3. **`"not"` prend `"validator"` (singulier), `"all"` / `"any"` prennent `"validators"` (pluriel)** : inverser les deux lève immédiatement une `FormatException`.
 4. **Casse des validateurs de recherche** : `ValueBehaviorValidator.caseSensitive` vaut `true` par défaut $\rightarrow$ mets toujours `"caseSensitive": false` sur `"bindingContains"` / `"bindingStartsWith"` lorsqu'ils sont reliés à une saisie utilisateur.
 5. **Pas de `isEmpty` / `isFill` sur un booléen ou le nombre `0`** : `0` et `false` sont considérés **remplis** (`isFill == true`). Utilise `"isTrue"` / `"isFalse"` pour les booléens et `"greaterThan"` / `"greaterOrEqual"` pour tester un nombre.

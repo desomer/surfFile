@@ -229,6 +229,7 @@ abstract final class SpecForgeToolRegistry {
   static const Set<String> reversePromptToolNames = <String>{
     'prepare_reverse_spec_audit',
     'prepare_reverse_design_backend_audit',
+    'prepare_reverse_design_front_audit',
   };
 
   /// Outils d'écriture d'automatisation Reverse Spec, Reverse Design Backend & Modération.
@@ -378,6 +379,7 @@ abstract final class SpecForgeToolRegistry {
     'simulate_cost_scenario',
     'get_enterprise_rate_card',
     'focus_cost_item',
+    'get_impact_analysis',
     'list_business_capabilities',
     'get_context_map_overview',
     'get_interactive_plan_graph',
@@ -764,7 +766,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'get_impact_analysis',
-      description: 'Consulte les constats de Recherche d’impact (domaines, services, capacités, objets métiers existants), les similitudes d’architecture proposées et les risques de la feature active.',
+      description: 'Consulte les constats de Recherche d’impact (domaines, services, capacités, objets métiers existants), les similitudes d’architecture proposées et les risques de la feature active (ou de toutes les features dans le wizard Coûts en portée « Tout le projet »).',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
@@ -3257,6 +3259,10 @@ abstract final class SpecForgeToolRegistry {
                   in project.cahierDesCharges.nonFunctionalRequirements)
                 n.toJson(),
             ],
+            'implementationStates': <String, Object?>{
+              for (final entry in project.implementationStates.entries)
+                entry.key: entry.value.name,
+            },
           },
         );
       },
@@ -4979,6 +4985,8 @@ abstract final class SpecForgeToolRegistry {
                   if (w.uxScreenIds.isNotEmpty) 'uxScreenIds': w.uxScreenIds,
                   if (w.qaFeatureIds.isNotEmpty) 'qaFeatureIds': w.qaFeatureIds,
                   if (w.tddSuiteIds.isNotEmpty) 'tddSuiteIds': w.tddSuiteIds,
+                  if (w.impactFindingIds.isNotEmpty)
+                    'impactFindingIds': w.impactFindingIds,
                   if (w.featureIds.isNotEmpty) 'featureIds': w.featureIds,
                   if (w.isSharedCore) 'isSharedCore': w.isSharedCore,
                 },
@@ -6939,6 +6947,14 @@ abstract final class SpecForgeToolRegistry {
             ? 'En attente de votre accord dans SpecForge'
             : 'Projet importé : ${data['projectName'] ?? ''}';
       case 'import_reverse_design_backend_bundle':
+        return '${data['domainName'] ?? 'Domaine'} : ${data['summary'] ?? 'importé'}';
+      case 'prepare_reverse_design_front_audit':
+        return 'Prompt Reverse Design Front prêt (${data['outputDirectory'] ?? 'reverse-design-front'})';
+      case 'validate_and_preview_reverse_design_front_bundle':
+        return data['valid'] == true
+            ? 'Audit Front valide'
+            : '${data['errorsCount'] ?? 0} erreur(s) bloquante(s)';
+      case 'import_reverse_design_front_bundle':
         return '${data['domainName'] ?? 'Domaine'} : ${data['summary'] ?? 'importé'}';
       case 'list_changes_since_reverse_audit':
         return data['upToDate'] == true

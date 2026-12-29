@@ -654,22 +654,24 @@ void main() {
       );
 
       // 2. Désactive Event Storming, Recherche d'impact puis Example Mapping sur feat_a.
-      await tester.tap(
-        find.byKey(
-          const ValueKey('portfolio-feature-stage-toggle-eventStorming'),
-        ),
+      final eventStormingToggle = find.byKey(
+        const ValueKey('portfolio-feature-stage-toggle-eventStorming'),
       );
+      await tester.ensureVisible(eventStormingToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(eventStormingToggle);
       await tester.pumpAndSettle();
       expect(
         find.text('Étapes de spécification (8/9 actives)'),
         findsOneWidget,
       );
 
-      await tester.tap(
-        find.byKey(
-          const ValueKey('portfolio-feature-stage-toggle-impactAnalysis'),
-        ),
+      final impactAnalysisToggle = find.byKey(
+        const ValueKey('portfolio-feature-stage-toggle-impactAnalysis'),
       );
+      await tester.ensureVisible(impactAnalysisToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(impactAnalysisToggle);
       await tester.pumpAndSettle();
       expect(
         find.text('Étapes de spécification (7/9 actives)'),

@@ -1357,7 +1357,9 @@ class _SpecForgeNoCodeViewState extends State<SpecForgeNoCodeView> {
                     SpecForgeSolutionDestination.buildFrontNoCode,
                   ),
                   icon: const Icon(Icons.dashboard_customize_outlined, size: 18),
-                  label: const Text('Ouvrir Build › Front NoCode'),
+                  label: Text(
+                    SpecForgeSolutionDestination.buildFrontNoCode.menuLabel,
+                  ),
                 ),
                 OutlinedButton.icon(
                   key: const ValueKey('nocode-action-ux-wizard'),
@@ -1365,7 +1367,9 @@ class _SpecForgeNoCodeViewState extends State<SpecForgeNoCodeView> {
                     SpecForgeSolutionDestination.specUxWizard,
                   ),
                   icon: const Icon(Icons.design_services_outlined, size: 18),
-                  label: const Text('Ouvrir le Wizard UX & Parcours'),
+                  label: Text(
+                    SpecForgeSolutionDestination.specUxWizard.menuLabel,
+                  ),
                 ),
                 OutlinedButton.icon(
                   key: const ValueKey('nocode-action-user-story-wizard'),
@@ -1373,7 +1377,9 @@ class _SpecForgeNoCodeViewState extends State<SpecForgeNoCodeView> {
                     SpecForgeSolutionDestination.specUserStoryWizard,
                   ),
                   icon: const Icon(Icons.playlist_add_check_rounded, size: 18),
-                  label: const Text('Ouvrir le Wizard User Stories'),
+                  label: Text(
+                    SpecForgeSolutionDestination.specUserStoryWizard.menuLabel,
+                  ),
                 ),
               ],
             ),

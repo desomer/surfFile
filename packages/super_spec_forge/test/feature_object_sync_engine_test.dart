@@ -1173,6 +1173,13 @@ void main() {
           'Gestion du parc',
         );
         expect(origin1.featuresSummaryLabel, 'FEAT-01');
+        expect(
+          SpecDesignPromoter.unpromotedObjectsByFeature(
+            project: project,
+            catalog: promo1.updatedCatalog,
+          ).map((group) => group.feature.id),
+          ['feat_02'],
+        );
 
         // 2. Promotion depuis FEAT-02 vers le même domaine Design.
         final projectOnFeat2 = project.selectFeature('feat_02');
@@ -1201,6 +1208,13 @@ void main() {
           <String>['Gestion du parc', 'Retour de location'],
         );
         expect(origin2.featuresSummaryLabel, 'FEAT-01, FEAT-02');
+        expect(
+          SpecDesignPromoter.unpromotedObjectsByFeature(
+            project: project,
+            catalog: promo2.updatedCatalog,
+          ),
+          isEmpty,
+        );
         expect(
           origin2.ruleFingerprints.keys,
           containsAll(<String>['RG-001', 'RG-002']),

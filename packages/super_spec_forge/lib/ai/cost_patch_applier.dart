@@ -1197,6 +1197,15 @@ abstract final class CostPatchApplier {
               tddSuiteIds: rawItem.containsKey('tddSuiteIds')
                   ? incoming.tddSuiteIds
                   : prev.tddSuiteIds,
+              impactFindingIds: rawItem.containsKey('impactFindingIds')
+                  ? incoming.impactFindingIds
+                  : prev.impactFindingIds,
+              featureIds: rawItem.containsKey('featureIds')
+                  ? incoming.featureIds
+                  : prev.featureIds,
+              isSharedCore: rawItem['isSharedCore'] is bool
+                  ? incoming.isSharedCore
+                  : prev.isSharedCore,
               origin: _hasNonEmptyString(rawItem, 'origin')
                   ? incoming.origin
                   : prev.origin,

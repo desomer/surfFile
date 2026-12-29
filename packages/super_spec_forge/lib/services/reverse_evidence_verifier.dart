@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../models/reverse_design_backend_bundle.dart';
+import '../models/reverse_design_front_bundle.dart';
 import '../models/reverse_spec_bundle.dart';
 
 /// Nature d'un problème de preuve.
@@ -157,6 +158,16 @@ abstract final class ReverseEvidenceVerifier {
     repositoryDirectory: repositoryDirectory,
   );
 
+  /// Contrôle les preuves d'un audit Reverse Design Front.
+  static Future<ReverseEvidenceReport> verifyFront(
+    ReverseDesignFrontBundle bundle, {
+    String repositoryDirectory = '',
+  }) => _verify(
+    frontCitations(bundle),
+    sourceLocation: bundle.sourceLocation,
+    repositoryDirectory: repositoryDirectory,
+  );
+
   /// Preuves citées par un audit Reverse Spec.
   static ReverseEvidenceCitations specCitations(ReverseSpecBundle bundle) {
     final usedBy = <String, Set<String>>{};
@@ -237,6 +248,58 @@ abstract final class ReverseEvidenceVerifier {
       usedBy: usedBy,
     );
   }
+
+  /// Preuves citées par un audit Reverse Design Front.
+  ///
+  /// Contrairement aux autres audits, un dossier peut contenir des
+  /// parenthèses (`pages/(auth)/login.vue`).
+  static ReverseEvidenceCitations frontCitations(
+    ReverseDesignFrontBundle bundle,
+  ) {
+    final evidence = <String, ReverseSpecEvidence>{};
+    final usedBy = <String, Set<String>>{};
+    void use(Iterable<String> refs, String label) {
+      for (final ref in refs) {
+        final group = _routeGroupReference.firstMatch(ref.trim());
+        final start = int.tryParse(group?.group(2) ?? '') ?? 0;
+        final parsed = group == null
+            ? parseReference(ref)
+            : ReverseSpecEvidence(
+                id: ref.trim(),
+                path: group.group(1)!,
+                startLine: start,
+                endLine: int.tryParse(group.group(3) ?? '') ?? start,
+              );
+        if (parsed == null) continue;
+        evidence.putIfAbsent(parsed.id, () => parsed);
+        usedBy.putIfAbsent(parsed.id, () => <String>{}).add(label);
+      }
+    }
+
+    for (final s in bundle.screens) {
+      use(s.evidenceRefs, s.spec.technicalName);
+      for (final call in s.spec.apiCalls) {
+        use([call.sourceRef], '${s.spec.technicalName} / ${call.signature}');
+      }
+    }
+    for (final s in bundle.shells) {
+      use(s.evidenceRefs, s.spec.technicalName);
+    }
+    for (final r in bundle.routes) {
+      use(r.evidenceRefs, r.spec.technicalName);
+    }
+    for (final g in bundle.guards) {
+      use(g.evidenceRefs, g.spec.technicalName);
+    }
+    return ReverseEvidenceCitations(
+      evidence: evidence.values.toList(),
+      usedBy: usedBy,
+    );
+  }
+
+  static final RegExp _routeGroupReference = RegExp(
+    r'^((?:[^\s:]*/)?\([^)/]+\)/[^\s:]+)(?::(\d+)(?:-(\d+))?)?$',
+  );
 
   static final RegExp _reference = RegExp(
     r'^(.*?\.[A-Za-z0-9]{1,10})(?::(\d+)(?:-(\d+))?)?(?:#([^\s()]+))?(?:\s*\((.+)\))?$',

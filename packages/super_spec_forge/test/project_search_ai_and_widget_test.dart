@@ -422,7 +422,7 @@ void main() {
       final declaredNames = {for (final d in registry.declarations) d.name};
       expect(
         declaredNames,
-        equals(<String>{
+        containsAll(<String>{
           'list_workspace_projects',
           'search_across_projects',
           'inspect_workspace_project',

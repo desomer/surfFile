@@ -7,10 +7,13 @@ import '../models/cost/cost_run_item_spec.dart';
 import '../models/cost/cost_wbs_item_spec.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/event_storming_spec.dart';
+import '../models/implementation_state.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_screen_spec.dart';
+import 'cost_impact_links.dart';
+import 'cost_implementation_scope.dart';
 
 /// Vérifie de façon statique et déterministe la cohérence financière et la couverture 360° du volet Coûts d'un [SpecForgeProject].
 abstract final class CostCoherenceAnalyzer {
@@ -62,6 +65,10 @@ abstract final class CostCoherenceAnalyzer {
             req.priority != RequirementPriority.should) {
           continue;
         }
+        if (project.implementationStateOf(req.id) ==
+            ImplementationState.existing) {
+          continue;
+        }
         final covered = cost.wbsItems.any(
           (wbs) =>
               wbs.requirementIds.any((ref) => _matchesRequirement(req, ref)),
@@ -88,6 +95,10 @@ abstract final class CostCoherenceAnalyzer {
     // 2. COST-UX-UNCOVERED : Écrans UX non chiffrés dans le WBS
     if (project.uxSpec.screens.isNotEmpty && cost.wbsItems.isNotEmpty) {
       for (final screen in project.uxSpec.screens) {
+        if (CostImplementationScope.stateOfScreen(project, screen) ==
+            ImplementationState.existing) {
+          continue;
+        }
         final covered = cost.wbsItems.any(
           (wbs) => wbs.uxScreenIds.any((ref) => _matchesScreen(screen, ref)),
         );
@@ -224,11 +235,110 @@ abstract final class CostCoherenceAnalyzer {
       }
     }
 
-    // 5. COST-HOTSPOT-UNCOVERED : Hotspots Event Storming non provisionnés dans le registre des risques
+    // 5a. COST-IMPACT-UNCOVERED : Impacts SI validés sans charge dans le WBS
+    if (cost.wbsItems.isNotEmpty) {
+      for (final finding in project.impactAnalysis.findings) {
+        if (!CostImpactLinks.requiresCosting(finding, project) ||
+            CostImpactLinks.isCovered(
+              finding,
+              cost.wbsItems,
+              project.businessObjects,
+            )) {
+          continue;
+        }
+        final impactRef = CostImpactLinks.refLabel(finding);
+        addIssue(
+          id: 'cost_impact_uncovered_${finding.id}',
+          severity: CoherenceSeverity.warning,
+          stage: CostForgeStage.buildWbs,
+          code: 'COST-IMPACT-UNCOVERED',
+          title: 'Impact SI validé non chiffré dans le WBS : $impactRef',
+          description:
+              'L’impact « ${finding.targetName} » ($impactRef, ${finding.actionType.label}, niveau ${finding.impactLevel.label}) est validé mais aucun lot Build WBS n’en porte la charge (`impactFindingIds`).',
+          targetRef: impactRef,
+          suggestion:
+              'Rattachez $impactRef à un lot WBS existant ou lancez le pré-remplissage depuis le projet.',
+        );
+      }
+    }
+
+    // 5b. COST-EXISTING-COSTED : Lot ne portant que des artefacts déjà en place
+    for (final wbs in cost.wbsItems) {
+      if (wbs.uxScreenIds.isNotEmpty ||
+          wbs.qaFeatureIds.isNotEmpty ||
+          wbs.tddSuiteIds.isNotEmpty) {
+        continue;
+      }
+      final states = <ImplementationState?>[
+        if (wbs.requirementIds.isNotEmpty)
+          CostImplementationScope.stateOfRequirements(
+            project,
+            wbs.requirementIds,
+          ),
+        for (final ref in wbs.businessObjectIds)
+          if (project.findBusinessObject(ref) case final object?)
+            project.implementationStateOf(object.id)
+          else
+            null,
+        for (final ref in wbs.impactFindingIds)
+          project.impactAnalysis.findings
+              .where((f) => CostImpactLinks.matchesRef(f, ref))
+              .map((f) => project.implementationStateOf(f.id))
+              .firstOrNull,
+      ];
+      if (states.isEmpty ||
+          states.any((state) => state != ImplementationState.existing)) {
+        continue;
+      }
+      final wbsRef = wbs.code.trim().isNotEmpty ? wbs.code.trim() : wbs.id;
+      addIssue(
+        id: 'cost_existing_costed_${wbs.id}',
+        severity: CoherenceSeverity.warning,
+        stage: CostForgeStage.buildWbs,
+        code: 'COST-EXISTING-COSTED',
+        title: 'Le lot $wbsRef chiffre uniquement de l’existant',
+        description:
+            'Tous les éléments liés au lot « ${wbs.title} » ($wbsRef) sont marqués « Existant » : sa charge gonfle le budget Build.',
+        targetRef: wbsRef,
+        suggestion:
+            'Supprimez $wbsRef, ou passez les éléments concernés à « À modifier » s’ils doivent évoluer.',
+      );
+    }
+
+    // 5c. COST-HOTSPOT-RESOLVED : Provision encore active sur un Hotspot résolu
+    for (final risk in cost.riskItems) {
+      if (risk.expectedDays <= 0.0 && risk.expectedFixedCost <= 0.0) continue;
+      final linked = [
+        for (final entry in project.eventStorming.allHotspots)
+          if (_matchesHotspot(
+            entry.document.id,
+            entry.hotspot,
+            risk.linkedHotspotId,
+          ))
+            entry.hotspot,
+      ];
+      if (linked.isEmpty || linked.any((hs) => hs.isOpen)) continue;
+      final riskRef = risk.code.trim().isNotEmpty ? risk.code.trim() : risk.id;
+      addIssue(
+        id: 'cost_hotspot_resolved_${risk.id}',
+        severity: CoherenceSeverity.warning,
+        stage: CostForgeStage.tcoReviewExport,
+        code: 'COST-HOTSPOT-RESOLVED',
+        title: 'Risque $riskRef encore provisionné sur un Hotspot résolu',
+        description:
+            'Le Hotspot ${risk.linkedHotspotId} est résolu, mais le risque « ${risk.title} » ($riskRef) pèse toujours dans la provision EMV et le TCO.',
+        targetRef: riskRef,
+        suggestion:
+            'Supprimez $riskRef ou ramenez sa probabilité au niveau du risque résiduel.',
+      );
+    }
+
+    // 5d. COST-HOTSPOT-UNCOVERED : Hotspots Event Storming ouverts non provisionnés dans le registre des risques
     if (cost.wbsItems.isNotEmpty) {
       for (final entry in project.eventStorming.allHotspots) {
         final doc = entry.document;
         final hs = entry.hotspot;
+        if (hs.isResolved) continue;
         final covered = cost.riskItems.any(
           (r) => _matchesHotspot(doc.id, hs, r.linkedHotspotId),
         );

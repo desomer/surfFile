@@ -573,6 +573,7 @@ class ReverseMcpWorkspacePanel extends StatefulWidget {
     this.onPromptCopied,
     this.onSwitchToManualMode,
     this.onOpenSavedEntryInManual,
+    this.frontFramework = '',
     super.key,
   });
 
@@ -631,6 +632,9 @@ class ReverseMcpWorkspacePanel extends StatefulWidget {
   /// Callback ouvrant un dossier mémorisé dans l'import manuel.
   final ValueChanged<SavedReverseImportEntry>? onOpenSavedEntryInManual;
 
+  /// Technologie du front audité (Reverse Front), vide si à détecter.
+  final String frontFramework;
+
   @override
   State<ReverseMcpWorkspacePanel> createState() =>
       _ReverseMcpWorkspacePanelState();
@@ -661,6 +665,7 @@ class _ReverseMcpWorkspacePanelState extends State<ReverseMcpWorkspacePanel> {
     reverseSpecDirectory: widget.reverseSpecDirectory,
     lastSavedDirectoryPath: _effectiveLastSavedPath,
     pauseAfterPreviews: _pauseAfterPreviews,
+    frontFramework: widget.frontFramework,
   );
 
   Future<void> _copyTemplate(ReverseMcpPromptTemplate tpl) async {
@@ -702,9 +707,7 @@ class _ReverseMcpWorkspacePanelState extends State<ReverseMcpWorkspacePanel> {
     final selected =
         templates.where((t) => t.id == _selectedId).firstOrNull ??
         templates.first;
-    final prepareTool = widget.mode == ReverseMcpPromptMode.reverseSpec
-        ? 'prepare_reverse_spec_audit'
-        : 'prepare_reverse_design_backend_audit';
+    final prepareTool = widget.mode.prepareToolName;
     final usesFullPrompt = selected.promptText.contains(prepareTool);
     final showFullPrompt = usesFullPrompt && _showFullPrompt;
 

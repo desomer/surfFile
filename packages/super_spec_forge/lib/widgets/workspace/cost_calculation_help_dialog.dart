@@ -1160,7 +1160,10 @@ const Map<CostForgeStage, _CostStageGuideData> _stageGuides =
               'COST-EF-UNCOVERED / COST-UX-UNCOVERED : exigences Must/Should ou écrans UX non rattachés à un lot WBS.',
               'COST-PROFILE-MISSING / COST-ZERO-RATE : profil TJM introuvable ou TJM effectif à 0 € sur un lot ou un risque.',
               'COST-RUN-MISSING : absence de poste Run actif en Production/Global ou absence de forfait MCO/TMA.',
-              'COST-HOTSPOT-UNCOVERED : Hotspot Event Storming sans provision de risque liée (erreur si Bloquant).',
+              'COST-IMPACT-UNCOVERED : impact SI validé dont aucun lot WBS ne porte la charge.',
+              'COST-EXISTING-COSTED : lot WBS ne portant que des éléments marqués « Existant ».',
+              'COST-HOTSPOT-UNCOVERED : Hotspot Event Storming ouvert sans provision de risque liée (erreur si Bloquant).',
+              'COST-HOTSPOT-RESOLVED : risque encore provisionné alors que son Hotspot est résolu.',
               'Exports générés : dossier exécutif Markdown/HTML, 3 feuilles CSV compatibles Excel FR (WBS, Run, Synthèse TCO) et sauvegarde JSON complète.',
             ],
             tip:

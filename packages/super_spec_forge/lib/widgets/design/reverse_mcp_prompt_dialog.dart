@@ -17,6 +17,30 @@ enum ReverseMcpPromptMode {
 
   /// Atelier `Design > Reverse API Backend`.
   reverseDesignBackend,
+
+  /// Atelier `Design > Reverse Front`.
+  reverseDesignFront;
+
+  /// Nom de l'atelier.
+  String get label => switch (this) {
+    reverseSpec => 'Reverse Spec',
+    reverseDesignBackend => 'Reverse API Backend',
+    reverseDesignFront => 'Reverse Front',
+  };
+
+  /// Outil MCP renvoyant les consignes d'audit.
+  String get prepareToolName => switch (this) {
+    reverseSpec => 'prepare_reverse_spec_audit',
+    reverseDesignBackend => 'prepare_reverse_design_backend_audit',
+    reverseDesignFront => 'prepare_reverse_design_front_audit',
+  };
+
+  /// Catégorie d'historique correspondante.
+  ReverseImportKind get importKind => switch (this) {
+    reverseSpec => ReverseImportKind.reverseSpec,
+    reverseDesignBackend => ReverseImportKind.reverseDesignBackend,
+    reverseDesignFront => ReverseImportKind.reverseDesignFront,
+  };
 }
 
 /// Un modèle de prompt prêt à coller dans un client IA MCP.
@@ -88,7 +112,26 @@ List<ReverseMcpPromptTemplate> buildReverseMcpPromptTemplates({
   String reverseSpecDirectory = '',
   String? lastSavedDirectoryPath,
   bool pauseAfterPreviews = true,
+  String frontFramework = '',
 }) {
+  if (mode == ReverseMcpPromptMode.reverseDesignFront) {
+    return _buildReverseFrontTemplates(
+      outputDirectory: outputDirectory.trim().isEmpty
+          ? 'reverse-design-front'
+          : outputDirectory.trim(),
+      backendOutputDirectory: backendOutputDirectory,
+      framework: frontFramework,
+      includedPaths: _normalizeMultilinePaths(includedPaths),
+      excludedPaths: _normalizeMultilinePaths(excludedPaths),
+      instructions: instructions.trim(),
+      domainName: domainName.trim(),
+      domainCode: domainCode.trim(),
+      applicationName: serviceName.trim(),
+      applicationCode: serviceCode.trim(),
+      lastSavedDirectoryPath: lastSavedDirectoryPath?.trim() ?? '',
+      pauseAfterPreviews: pauseAfterPreviews,
+    );
+  }
   final cleanOutDir = outputDirectory.trim().isEmpty
       ? (mode == ReverseMcpPromptMode.reverseSpec
             ? 'reverse-spec'
@@ -491,6 +534,178 @@ Utilise le serveur MCP `specforge` pour modérer les artefacts Reverse Design Ba
   ];
 }
 
+List<ReverseMcpPromptTemplate> _buildReverseFrontTemplates({
+  required String outputDirectory,
+  required String backendOutputDirectory,
+  required String framework,
+  required String includedPaths,
+  required String excludedPaths,
+  required String instructions,
+  required String domainName,
+  required String domainCode,
+  required String applicationName,
+  required String applicationCode,
+  required String lastSavedDirectoryPath,
+  required bool pauseAfterPreviews,
+}) {
+  final scope = <String>[
+    framework.isEmpty
+        ? '- `framework` : à lire dans `package.json` ou `pubspec.yaml`'
+        : '- `framework`: ${jsonEncode(framework)}',
+    '- `outputDirectory`: ${jsonEncode(outputDirectory)}',
+    if (domainCode.isNotEmpty)
+      '- `domainIdOrCode`: ${jsonEncode(domainCode)} ($domainName)',
+    if (applicationCode.isNotEmpty)
+      '- `applicationIdOrCode`: ${jsonEncode(applicationCode)} ($applicationName)',
+    if (includedPaths.isNotEmpty)
+      '- `includedPaths`: ${jsonEncode(includedPaths)}',
+    if (excludedPaths.isNotEmpty)
+      '- `excludedPaths`: ${jsonEncode(excludedPaths)}',
+    if (instructions.isNotEmpty) '- `instructions`: ${jsonEncode(instructions)}',
+  ].join('\n');
+  final target = domainCode.isEmpty
+      ? 'Appelle `list_domain_systems_and_capabilities` et choisis le domaine du BFF appelé par ce front ; en cas de doute, demande-moi. Passe-le dans `targetDomainIdOrCode`.'
+      : 'Utilise `targetDomainIdOrCode: ${jsonEncode(domainCode)}`'
+            '${applicationCode.isEmpty ? '' : ' et `targetApplicationIdOrCode: ${jsonEncode(applicationCode)}`'}.';
+  final pause = pauseAfterPreviews
+      ? '\n   - **Pause de validation** : présente-moi `importPreview` et attends ma confirmation avant d’importer.'
+      : '';
+  const read =
+      'Lis toutes les parties des consignes retournées (`promptId` + `part` jusqu’à `partsCount`) avant d’ouvrir le code : elles priment sur ce résumé.';
+  const keyRules =
+      '   Points de contrôle :\n'
+      '   - **Appels API** : suis chaque écran jusqu’à l’appel réseau réel ; c’est ce qui le relie au BFF.\n'
+      '   - **Preuves** : `evidenceRefs` et `sourceRef` citent un fichier et des lignes réels.\n'
+      '   - **Rien d’inventé** : une URL dynamique ou un droit incertain va dans `openQuestions`.\n'
+      '   - **Routes serveur** du projet front : dans `serverRoutes`, jamais comme écrans.';
+  const validate =
+      '`validate_and_preview_reverse_design_front_bundle` sur le chemin absolu du dossier, corrige les `errors` jusqu’à `valid: true` (3 cycles maximum), puis traite chaque entrée de `evidenceCheck.issues` en rouvrant le code. Si `evidenceCheck.checked` vaut `false`, rappelle l’outil avec `repositoryDirectory`';
+  const report =
+      'Rends un bilan court : ajouts, `keptDifferences` à arbitrer, `pendingApiCalls`, `serverRoutes` et questions ouvertes';
+
+  return <ReverseMcpPromptTemplate>[
+    ReverseMcpPromptTemplate(
+      id: 'full_e2e',
+      title: 'Audit Front complet + Validation + Import',
+      badge: 'Bout en bout',
+      subtitle:
+          'Audite écrans, appels API, routes et guards, corrige les erreurs, puis importe dans la conception Frontend.',
+      icon: Icons.rocket_launch_rounded,
+      promptText: '''
+Utilise le serveur MCP `specforge` pour importer ce front existant :
+1. Appelle `prepare_reverse_design_front_audit` avec :
+$scope
+2. $read
+   Audite ensuite le code en lecture seule et écris les 3 fichiers JSON uniquement dans `$outputDirectory/`.
+$keyRules
+3. $target
+   Appelle $validate.$pause
+4. Appelle `import_reverse_design_front_bundle` avec la même cible. L’import ne remplace jamais une valeur existante.
+5. $report.
+'''.trim(),
+    ),
+    ReverseMcpPromptTemplate(
+      id: 'chained_front_and_bff',
+      title: 'Chaîner Reverse BFF + Reverse Front',
+      badge: 'Liens complets',
+      subtitle:
+          'Importe d’abord le BFF, puis le front dans le même domaine, pour relier chaque écran à ses endpoints.',
+      icon: Icons.link_rounded,
+      promptText: '''
+Importe via le serveur MCP `specforge` un BFF puis le front qui l’appelle, **dans le même domaine**, pour relier les écrans aux points d’entrée.
+
+### Phase 1 — BFF (`$backendOutputDirectory/`)
+1. Repère le code du BFF : dépôt voisin, dossier du monorepo, ou routes serveur du projet front (`server/api/`, `route.ts`, `+server.ts`). S’il est introuvable, demande-moi son emplacement.
+2. $target
+   Vérifie que le BFF y existe comme applicatif de type `bff` (`list_domain_systems_and_capabilities`) ; sinon, déclare-le dans `services[]` avec `kind: "bff"`.
+3. Appelle `prepare_reverse_design_backend_audit` (`outputDirectory: ${jsonEncode(backendOutputDirectory)}`), lis toutes les parties, puis écris les JSON.
+4. Appelle `validate_and_preview_reverse_design_backend_bundle`, corrige les erreurs (3 cycles maximum), puis `import_reverse_design_backend_bundle` avec ce domaine, `targetServiceIdOrCode` = le BFF s’il existe déjà et `conflictStrategy: "smartMerge"`.$pause
+
+### Phase 2 — Front (`$outputDirectory/`)
+5. Appelle `prepare_reverse_design_front_audit` avec :
+$scope
+6. $read
+   Écris les 3 fichiers JSON dans `$outputDirectory/`.
+$keyRules
+7. Appelle $validate.
+   Pour chaque `pendingApiCalls`, compare la route au code du BFF : corrige l’audit qui se trompe, ou signale un appel vers un autre service.
+8. Appelle `import_reverse_design_front_bundle` avec le même domaine. $report.
+'''.trim(),
+    ),
+    ReverseMcpPromptTemplate(
+      id: 'dry_run',
+      title: 'Audit + Validation seule (sans importer)',
+      badge: 'Dry-run',
+      subtitle:
+          'Génère les 3 JSON et montre ce que l’import ajouterait, sans modifier le domaine.',
+      icon: Icons.fact_check_outlined,
+      promptText: '''
+Utilise le serveur MCP `specforge` en mode dry-run (sans importer) :
+1. Appelle `prepare_reverse_design_front_audit` avec :
+$scope
+2. $read
+   Audite ensuite le code en lecture seule et écris les 3 fichiers JSON dans `$outputDirectory/`.
+$keyRules
+3. $target
+   Appelle $validate.
+4. N’appelle PAS l’import : présente-moi `importPreview`, les appels API en attente et les questions ouvertes.
+'''.trim(),
+    ),
+    ReverseMcpPromptTemplate(
+      id: 'replay',
+      title: 'Rejouer un dossier déjà généré (sans analyse IA)',
+      badge: 'Sans IA',
+      subtitle:
+          'Réimporte un dossier reverse-design-front/ mémorisé, par exemple après une correction manuelle des JSON.',
+      icon: Icons.replay_rounded,
+      promptText: '''
+Utilise le serveur MCP `specforge` pour rejouer un import Reverse Front sans ré-analyser le code :
+1. Appelle `list_saved_reverse_imports` (`kind: "reverseDesignFront"`) pour retrouver le dossier mémorisé${lastSavedDirectoryPath.isEmpty ? '' : ' (dernier chemin : `$lastSavedDirectoryPath`)'}.
+2. Appelle `replay_reverse_import` avec `dryRun: true` et présente-moi `importPreview` ou les `errors`.
+3. Si `valid` vaut `true`, rappelle-le avec `dryRun: false`, puis résume les ajouts et les `keptDifferences`.
+'''.trim(),
+    ),
+    ReverseMcpPromptTemplate(
+      id: 'incremental_audit',
+      title: 'Mettre à jour l’audit (fichiers modifiés seulement)',
+      badge: 'Incrémental',
+      subtitle:
+          'Relit uniquement les écrans touchés depuis le dernier audit, puis réimporte.',
+      icon: Icons.update_rounded,
+      promptText: '''
+Utilise le serveur MCP `specforge` pour mettre à jour l’audit de `$outputDirectory/` **sans tout réanalyser** :
+1. Appelle `list_changes_since_reverse_audit` avec `directory` = chemin absolu de `$outputDirectory`. Si `upToDate` vaut `true`, dis-le-moi et arrête-toi.
+2. Appelle `prepare_reverse_design_front_audit` avec les paramètres ci-dessous pour obtenir les règles de format, sans refaire l’audit complet :
+$scope
+3. Relis les `changedFiles` utiles. Reprends chaque entrée de `impacted` : confirme-la, corrige-la avec ses preuves, ou retire-la. Ajoute les nouveaux écrans et appels. Ne touche pas au reste et garde les `technicalName`.
+4. Mets à jour `audit.revision` et `audit.generatedAt` (heure réelle du début de cette analyse).
+5. $target
+   Appelle $validate.
+6. Présente-moi ce qui change, attends ma confirmation, puis appelle `import_reverse_design_front_bundle`.
+'''.trim(),
+    ),
+    ReverseMcpPromptTemplate(
+      id: 'pending_calls',
+      title: 'Résoudre les appels API en attente',
+      badge: 'Liens BFF',
+      subtitle:
+          'Cherche pourquoi des écrans ne sont reliés à aucun endpoint et propose une correction.',
+      icon: Icons.link_off_rounded,
+      promptText: '''
+Utilise le serveur MCP `specforge` pour relier les écrans à leurs points d’entrée :
+1. $target
+   Appelle `validate_and_preview_reverse_design_front_bundle` sur le chemin absolu de `$outputDirectory` et relève `importPreview.pendingApiCalls`.
+2. Appelle `list_design_endpoints` pour ce domaine.
+3. Pour chaque appel en attente, rouvre le code cité par son `sourceRef` et classe-le :
+   - route mal relevée dans l’audit : corrige `screens.json` ;
+   - endpoint absent du Design : signale qu’il faut importer ou compléter le BFF ;
+   - appel vers un autre service ou un tiers : signale-le, sans le forcer.
+4. Présente-moi le classement et attends ma confirmation avant de réimporter avec `import_reverse_design_front_bundle`.
+'''.trim(),
+    ),
+  ];
+}
+
 /// Ouvre la boîte de dialogue listant les prompts MCP prêts à coller pour
 /// Claude Code, Copilot, OpenCode ou Cursor.
 ///
@@ -510,13 +725,10 @@ Future<void> showReverseMcpPromptsDialog(
   String serviceCode = '',
   String reverseSpecDirectory = '',
   ReverseImportHistory? reverseImportHistory,
+  String frontFramework = '',
 }) {
   final lastSaved = reverseImportHistory
-      ?.entriesForKind(
-        mode == ReverseMcpPromptMode.reverseSpec
-            ? ReverseImportKind.reverseSpec
-            : ReverseImportKind.reverseDesignBackend,
-      )
+      ?.entriesForKind(mode.importKind)
       .firstOrNull
       ?.effectiveDirectoryPath;
 
@@ -535,6 +747,7 @@ Future<void> showReverseMcpPromptsDialog(
       serviceCode: serviceCode,
       reverseSpecDirectory: reverseSpecDirectory,
       lastSavedDirectoryPath: lastSaved,
+      frontFramework: frontFramework,
     ),
   );
 }
@@ -553,6 +766,7 @@ class _ReverseMcpPromptDialog extends StatelessWidget {
     required this.serviceCode,
     required this.reverseSpecDirectory,
     required this.lastSavedDirectoryPath,
+    required this.frontFramework,
   });
 
   final String fullAuditPrompt;
@@ -567,14 +781,12 @@ class _ReverseMcpPromptDialog extends StatelessWidget {
   final String serviceCode;
   final String reverseSpecDirectory;
   final String? lastSavedDirectoryPath;
+  final String frontFramework;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final modeLabel = mode == ReverseMcpPromptMode.reverseSpec
-        ? 'Reverse Spec'
-        : 'Reverse API Backend';
 
     return Dialog(
       key: const ValueKey('reverse-mcp-prompts-dialog'),
@@ -607,7 +819,7 @@ class _ReverseMcpPromptDialog extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Prompts IA MCP · $modeLabel',
+                          'Prompts IA MCP · ${mode.label}',
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
@@ -643,6 +855,7 @@ class _ReverseMcpPromptDialog extends StatelessWidget {
                 serviceCode: serviceCode,
                 reverseSpecDirectory: reverseSpecDirectory,
                 lastSavedDirectoryPath: lastSavedDirectoryPath,
+                frontFramework: frontFramework,
                 embedded: false,
               ),
             ),

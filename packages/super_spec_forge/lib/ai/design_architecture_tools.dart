@@ -2648,6 +2648,7 @@ abstract final class DesignArchitectureToolExecutor {
                   'pattern': s.pattern.name,
                   'slotsCount': s.slots.length,
                   'formFieldsCount': s.formFields.length,
+                  'apiCallsCount': s.apiCalls.length,
                   if (s.sourceUxScreenId.isNotEmpty)
                     'sourceUxScreenId': s.sourceUxScreenId,
                 },

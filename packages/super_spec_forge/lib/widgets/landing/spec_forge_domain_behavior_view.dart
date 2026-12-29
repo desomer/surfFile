@@ -166,7 +166,6 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           ],
           icon: Icons.language_rounded,
           action: SolutionQuickAction(
-            label: 'Gouvernance Glossaire',
             destination: SpecForgeSolutionDestination.designGlossaryGovernance,
             icon: Icons.gpp_good_outlined,
             primary: true,
@@ -182,7 +181,7 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           theoryPrinciple:
               'Le Strategic Design distingue les domaines Core, Supporting et Generic, isole chaque modèle dans un Bounded Context avec son Owner Team et explicite les relations amont/aval (OHS/PL, ACL, Shared Kernel, Customer/Supplier).',
           specForgeApplication:
-              'Le Wizard Urbanisation & Context Map (5 étapes) relie de façon vivante Capability Map L1/L2 → Bounded Contexts → Context Map DDD interactive → Applicatifs → Modèle C4 (L1/L2), complété par le Plan interactif du SI zoomable et des audits de cohérence déterministes.',
+              'La page Urbanisation (Context Map, 5 étapes) relie de façon vivante Capability Map L1/L2 → Bounded Contexts → Context Map DDD interactive → Applicatifs → Modèle C4 (L1/L2), complété par le Plan interactif du SI zoomable et des audits de cohérence déterministes.',
           artefacts: <String>[
             'Capability Map L1/L2 & Value Streams',
             'Context Map DDD & Dépendances critiques',
@@ -190,7 +189,6 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           ],
           icon: Icons.account_tree_rounded,
           action: SolutionQuickAction(
-            label: 'Urbanisation & Context Map',
             destination: SpecForgeSolutionDestination.designContextMap,
             icon: Icons.account_tree_rounded,
             primary: true,
@@ -214,7 +212,6 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           ],
           icon: Icons.diamond_outlined,
           action: SolutionQuickAction(
-            label: 'Modèles & Contrats DDD',
             destination: SpecForgeSolutionDestination.designModelsContracts,
             icon: Icons.data_object_rounded,
             primary: true,
@@ -238,7 +235,6 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           ],
           icon: Icons.alt_route_rounded,
           action: SolutionQuickAction(
-            label: 'Cas d’usage & Sagas',
             destination: SpecForgeSolutionDestination.designUsecaseOrchestration,
             icon: Icons.alt_route_rounded,
             primary: true,
@@ -254,14 +250,13 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           theoryPrinciple:
               'La phase « Discovery » du BDD réunit Produit, Dev et QA (Three Amigos) autour de l’Example Mapping 4 couleurs : Story (jaune), Règles (bleu), Exemples concrets (vert) et Questions ouvertes (rouge).',
           specForgeApplication:
-              'SpecForge intègre nativement l’Example Mapping 4 couleurs à l’étape 7 du Wizard Spec, et propose sur chaque ticket ou User Story l’atelier multi-agents « Three Amigos » (2 à N experts IA challengés par l’humain) pour enrichir le brief ou découper un sujet complexe.',
+              'SpecForge intègre nativement l’Example Mapping 4 couleurs à l’étape 7 de la page Besoin métier, et propose sur chaque ticket ou User Story l’atelier multi-agents « Three Amigos » (2 à N experts IA challengés par l’humain) pour enrichir le brief ou découper un sujet complexe.',
           artefacts: <String>[
             'Tableau Example Mapping 4 couleurs relié aux RG-xxx',
             'Sessions Three Amigos traçables sur les tickets',
           ],
           icon: Icons.view_kanban_outlined,
           action: SolutionQuickAction(
-            label: 'Ouvrir le Wizard Spec',
             destination: SpecForgeSolutionDestination.specWizard,
             icon: Icons.auto_awesome_rounded,
             primary: true,
@@ -277,14 +272,13 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           theoryPrinciple:
               'La phase « Formulation » du BDD traduit les exemples retenus en scénarios structurés Given / When / Then (Étant donné / Quand / Alors) compréhensibles par le métier comme par les frameworks de test.',
           specForgeApplication:
-              'Le Wizard BDD / Gherkin & TDD génère et édite les fixtures concrètes (cas nominaux, bornes JSON Schema, cas d’erreur RG) puis formalise les fichiers `.feature` officiels en français (`# language: fr`) ou en anglais, avec Plans de Scénarios et tables d’Exemples.',
+              'La page Scénarios de test (BDD / Gherkin & TDD) génère et édite les fixtures concrètes (cas nominaux, bornes JSON Schema, cas d’erreur RG) puis formalise les fichiers `.feature` officiels en français (`# language: fr`) ou en anglais, avec Plans de Scénarios et tables d’Exemples.',
           artefacts: <String>[
             'Fixtures déterministes aux bornes',
             'Fichiers `.feature` Gherkin (FR / EN)',
           ],
           icon: Icons.fact_check_outlined,
           action: SolutionQuickAction(
-            label: 'Wizard BDD & TDD',
             destination: SpecForgeSolutionDestination.specQaWizard,
             icon: Icons.science_rounded,
             primary: true,
@@ -307,7 +301,6 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           ],
           icon: Icons.science_rounded,
           action: SolutionQuickAction(
-            label: 'Audit 360° Go/No-Go',
             destination: SpecForgeSolutionDestination.specProjectAudit,
             icon: Icons.fact_check_rounded,
             primary: true,
@@ -323,14 +316,13 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           theoryPrinciple:
               'L’Event Storming fait émerger à la fois les frontières de domaines/agrégats (DDD) et la chronologie comportementale Acteur → Commande → Événement → Politique (BDD).',
           specForgeApplication:
-              'SpecForge relie la frise Event Storming plein écran aux Objets métiers, aux Écrans UX et aux scénarios Gherkin, puis les compile via le Wizard User Stories SPIDR / INVEST (5 étapes) avec couverture 100 % sans orphelins (`EXF`, `RG`, `SCR`, `SCN`).',
+              'SpecForge relie la frise Event Storming plein écran aux Objets métiers, aux Écrans UX et aux scénarios Gherkin, puis les compile via la page User stories SPIDR / INVEST (5 étapes) avec couverture 100 % sans orphelins (`EXF`, `RG`, `SCR`, `SCN`).',
           artefacts: <String>[
             'Frise Event Storming structurée & DSL',
             'User Stories SPIDR / INVEST tracées à 100 %',
           ],
           icon: Icons.bolt_rounded,
           action: SolutionQuickAction(
-            label: 'Wizard User Stories',
             destination: SpecForgeSolutionDestination.specUserStoryWizard,
             icon: Icons.playlist_add_check_rounded,
             primary: true,
@@ -353,7 +345,6 @@ class SpecForgeDomainBehaviorView extends StatefulWidget {
           ],
           icon: Icons.merge_type_rounded,
           action: SolutionQuickAction(
-            label: 'Ouvrir Reverse Spec',
             destination: SpecForgeSolutionDestination.specReverseSpec,
             icon: Icons.manage_search_rounded,
             primary: true,

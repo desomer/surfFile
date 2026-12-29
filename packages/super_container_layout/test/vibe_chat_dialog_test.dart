@@ -2885,6 +2885,24 @@ void main() {
     expect(updated.style('list-items:item').states?.hasSelected, isTrue);
   });
 
+  test('BEHAVIOR_JSON_AI_GUIDE.md catalogs every BehaviorAction type', () {
+    final guideFile = File('BEHAVIOR_JSON_AI_GUIDE.md').existsSync()
+        ? File('BEHAVIOR_JSON_AI_GUIDE.md')
+        : File('packages/super_container_layout/BEHAVIOR_JSON_AI_GUIDE.md');
+    final content = guideFile.readAsStringSync();
+    final documented = RegExp(
+      r'^\| \*\*`"(\w+)"`\*\* \| \**(?:Impératif|Déclaratif|Réactif|Hybride)',
+      multiLine: true,
+    ).allMatches(content).map((match) => match.group(1)!).toSet();
+    final types = BehaviorCatalog.items.map((item) => item.actionType).toSet();
+
+    expect(documented, types);
+    expect(
+      content,
+      contains('Catalogue exhaustif des ${types.length} Actions'),
+    );
+  });
+
   test('SCREEN_JSON_AI_GUIDE.md documents the mainLayout lateral autoSides prohibition and center expansion rule', () {
     final guideFile = File('SCREEN_JSON_AI_GUIDE.md').existsSync()
         ? File('SCREEN_JSON_AI_GUIDE.md')

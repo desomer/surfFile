@@ -31,6 +31,7 @@ import '../../models/ux/ux_document_spec.dart';
 import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/cost_calculator.dart';
+import '../../services/cost_impact_links.dart';
 import '../../services/cost_project_aggregator.dart';
 import '../../services/project_si_impact_aggregator.dart';
 import '../../services/spec_storage_slug.dart';
@@ -142,7 +143,8 @@ class CostWbsDetailDialog extends StatelessWidget {
         item.businessObjectIds.length +
         item.uxScreenIds.length +
         item.qaFeatureIds.length +
-        item.tddSuiteIds.length;
+        item.tddSuiteIds.length +
+        item.impactFindingIds.length;
 
     return AlertDialog(
       key: ValueKey('cost-wbs-detail-dialog-${item.id}'),
@@ -658,6 +660,36 @@ class CostWbsDetailDialog extends StatelessWidget {
                                   ),
                               ],
                             ),
+                          if (resolved.impactFindings.isNotEmpty)
+                            _ArtifactGroup(
+                              title:
+                                  'Impacts SI chiffrés (${resolved.impactFindings.length})',
+                              icon: Icons.hub_outlined,
+                              colors: colors,
+                              children: [
+                                for (final entry in resolved.impactFindings)
+                                  _ArtifactRow(
+                                    code: CostImpactLinks.refLabel(
+                                      entry.finding,
+                                    ),
+                                    title: entry.finding.targetName,
+                                    badge:
+                                        '${entry.finding.actionType.label} · ${entry.finding.impactLevel.label}',
+                                    featureBadge: entry.feature.code
+                                            .trim()
+                                            .isNotEmpty
+                                        ? entry.feature.code.trim()
+                                        : null,
+                                    detail:
+                                        entry.finding.proposedChanges
+                                            .trim()
+                                            .isNotEmpty
+                                        ? entry.finding.proposedChanges.trim()
+                                        : entry.finding.rationale.trim(),
+                                    colors: colors,
+                                  ),
+                              ],
+                            ),
                           if (resolved.unresolvedRefs.isNotEmpty)
                             _ArtifactGroup(
                               title:
@@ -837,6 +869,7 @@ class _ResolvedWbsTraceability {
     required this.uxScreens,
     required this.qaFeatures,
     required this.tddSuites,
+    required this.impactFindings,
     required this.unresolvedRefs,
   });
 
@@ -873,6 +906,10 @@ class _ResolvedWbsTraceability {
     ({TddTestSuiteSpec suite, String? featureCode, List<String> featureIds})
   >
   tddSuites;
+
+  /// Impacts SI explicitement portés par le lot, avec leur FEAT propriétaire.
+  final List<({ImpactFindingSpec finding, SpecFeatureSpec feature})>
+  impactFindings;
   final List<String> unresolvedRefs;
 
   int get linkedArtifactCount =>
@@ -881,7 +918,8 @@ class _ResolvedWbsTraceability {
       businessObjects.length +
       uxScreens.length +
       qaFeatures.length +
-      tddSuites.length;
+      tddSuites.length +
+      impactFindings.length;
 
   bool get hasLinkedArtifacts => linkedArtifactCount > 0;
 
@@ -1307,7 +1345,38 @@ class _ResolvedWbsTraceability {
       if (!matched) unresolved.add('TDD : $rawRef');
     }
 
-    // 6. Déduction des features propriétaires depuis les dépendances liées
+    // 6. Impacts SI (références locales à la FEAT active ou qualifiées projet)
+    final impacts =
+        <({ImpactFindingSpec finding, SpecFeatureSpec feature})>[];
+    final seenImpactIds = <String>{};
+    for (final rawRef in item.impactFindingIds) {
+      final needle = rawRef.trim().toLowerCase();
+      if (needle.isEmpty) continue;
+      var matched = false;
+      for (final feat in featurePool) {
+        final isActive = feat.id == rawProject.activeFeature.id;
+        for (final finding in feat.impactAnalysis.findings) {
+          final qualifiedId = CostImpactLinks.qualifiedId(feat.id, finding.id);
+          final matches =
+              _matchesIdOrCode(
+                qualifiedId,
+                CostImpactLinks.qualifiedCode(feat.code, finding.code),
+                needle,
+              ) ||
+              (isActive && CostImpactLinks.matchesRef(finding, rawRef));
+          if (!matches) continue;
+          if (seenImpactIds.add(qualifiedId)) {
+            impacts.add((finding: finding, feature: feat));
+          }
+          matched = true;
+          break;
+        }
+        if (matched) break;
+      }
+      if (!matched) unresolved.add('Impact SI : $rawRef');
+    }
+
+    // 7. Déduction des features propriétaires depuis les dépendances liées
     // si item.featureIds est vide (cas fréquent des lots générés par l'IA ou saisis manuellement).
     final features = <SpecFeatureSpec>[];
     final seenFeatIds = <String>{};
@@ -1337,6 +1406,9 @@ class _ResolvedWbsTraceability {
       for (final e in tdds) {
         if (e.featureIds.length == 1) addFeatureById(e.featureIds.single);
       }
+      for (final e in impacts) {
+        addFeatureById(e.feature.id);
+      }
     } else {
       final inferredIds = <String>{
         for (final e in funcReqs) ...e.featureIds,
@@ -1345,6 +1417,7 @@ class _ResolvedWbsTraceability {
         for (final e in screens) ...e.featureIds,
         for (final e in qaFeats) ...e.featureIds,
         for (final e in tdds) ...e.featureIds,
+        for (final e in impacts) e.feature.id,
       };
       if (inferredIds.isNotEmpty) {
         for (final f in featurePool) {
@@ -1376,6 +1449,7 @@ class _ResolvedWbsTraceability {
       uxScreens: screens,
       qaFeatures: qaFeats,
       tddSuites: tdds,
+      impactFindings: impacts,
       unresolvedRefs: unresolved,
     );
   }
@@ -4045,7 +4119,10 @@ class _FeatureDependencySlice {
 
     // 2. Fermeture transitive en 2 passes sur les ateliers de la feature
     final matchedUxDocsById = <String, UxDocumentSpec>{};
-    final matchedImpactIds = <String>{};
+    final matchedImpactIds = <String>{
+      for (final entry in resolved.impactFindings)
+        if (entry.feature.id == feature.id) entry.finding.id,
+    };
 
     for (var pass = 0; pass < 2; pass++) {
       // Example Mapping -> objets, règles, fixtures

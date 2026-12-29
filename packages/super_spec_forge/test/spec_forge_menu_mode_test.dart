@@ -174,6 +174,24 @@ void main() {
     }
   });
 
+  testWidgets('la citation de Brandolini apparaît dans Cadrer, pas Spécifier', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    final quote = find.text(SpecLinksView.quoteText);
+    final author = find.text('— ${SpecLinksView.quoteAuthor}');
+
+    await tester.tap(key('nav-section-frame'));
+    await tester.pumpAndSettle();
+    expect(quote, findsOneWidget);
+    expect(author, findsOneWidget);
+
+    await tester.tap(key('nav-section-specify'));
+    await tester.pumpAndSettle();
+    expect(quote, findsNothing);
+    expect(author, findsNothing);
+  });
+
   testWidgets('Concevoir sépare les entrées API et Front', (tester) async {
     await pumpApp(tester, size: const Size(1600, 1200));
     await tester.tap(key('nav-section-design'));
@@ -214,6 +232,202 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FrontendScreensViewsView), findsOneWidget);
     expect(heading('Front'), findsOneWidget);
+  });
+
+  testWidgets('Dispatcher les objets métier permet de changer de FEAT', (
+    tester,
+  ) async {
+    final now = DateTime(2026);
+    final app = await pumpApp(
+      tester,
+      project: SpecForgeProject(
+        id: 'menu-project',
+        name: 'Projet menu',
+        initialIdea: 'Idée',
+        createdAt: now,
+        updatedAt: now,
+        activeFeatureId: 'empty',
+        initiatives: [
+          SpecInitiative(
+            id: 'orders',
+            code: 'INIT-01',
+            name: 'Commandes',
+            features: [
+              SpecFeatureSpec(id: 'empty', code: 'FEAT-01', name: 'À cadrer'),
+              SpecFeatureSpec(
+                id: 'sales',
+                code: 'FEAT-02',
+                name: 'Ventes',
+                businessObjects: [
+                  BusinessObjectSpec(
+                    id: 'sale',
+                    name: 'Vente',
+                    technicalName: 'Sale',
+                  ),
+                ],
+                businessRules: [
+                  BusinessRuleSpec(
+                    id: 'stock',
+                    code: 'RG-01',
+                    title: 'Vérifier le stock',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    await tester.tap(key('nav-section-design'));
+    await tester.pumpAndSettle();
+
+    final entry = key('nav-page-promote_to_design');
+    final label = find.text('Dispatcher les objets métier');
+    expect(find.descendant(of: entry, matching: label), findsOneWidget);
+
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    final breadcrumb = key('spec-forge-breadcrumb');
+    expect(
+      find.descendant(of: breadcrumb, matching: label),
+      findsOneWidget,
+    );
+    final switcher = find.descendant(
+      of: breadcrumb,
+      matching: key('spec-appbar-feature-switcher'),
+    );
+    expect(switcher, findsOneWidget);
+    expect(find.text('Aucun objet métier dans la FEAT active.'), findsOneWidget);
+
+    await tester.tap(switcher);
+    await tester.pumpAndSettle();
+    await tester.tap(key('spec-appbar-feature-item-sales'));
+    await settleWithDisk(tester);
+
+    expect(app.controller.project!.activeFeatureId, 'sales');
+    expect(key('promote-row-sale'), findsOneWidget);
+    expect(find.text('Vérifier le stock'), findsOneWidget);
+    expect(find.descendant(of: breadcrumb, matching: label), findsOneWidget);
+    expect(
+      find.descendant(of: switcher, matching: find.textContaining('FEAT-02')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Objets métier non dispatchés ouvre la FEAT et son objet', (
+    tester,
+  ) async {
+    final now = DateTime(2026);
+    final sale = BusinessObjectSpec(
+      id: 'sale',
+      name: 'Vente',
+      technicalName: 'Sale',
+    );
+    final project = SpecForgeProject(
+      id: 'dispatch',
+      name: 'Boutique',
+      initialIdea: 'Gérer les commandes et les retours',
+      createdAt: now,
+      updatedAt: now,
+      activeFeatureId: 'sales',
+      initiatives: [
+        SpecInitiative(
+          id: 'orders',
+          code: 'INIT-01',
+          name: 'Commandes',
+          features: [
+            SpecFeatureSpec(
+              id: 'sales',
+              code: 'FEAT-01',
+              name: 'Ventes',
+              businessObjects: [
+                sale,
+                BusinessObjectSpec(
+                  id: 'invoice',
+                  name: 'Facture',
+                  technicalName: 'Invoice',
+                ),
+              ],
+            ),
+            SpecFeatureSpec(
+              id: 'returns',
+              code: 'FEAT-02',
+              name: 'Retours',
+              businessObjects: [
+                sale,
+                BusinessObjectSpec(
+                  id: 'return',
+                  name: 'Retour',
+                  technicalName: 'Return',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    final catalog = SpecDesignPromoter.promote(
+      project: project,
+      catalog: DomainCatalog(
+        domains: [
+          FunctionalDomain(
+            id: 'sales',
+            domainCode: 'sales',
+            name: 'Ventes',
+            contracts: DomainContracts.parse('models:\n  Invoice: model\n'),
+          ),
+        ],
+      ),
+      choices: const [
+        ObjectPromotionChoice(
+          objectId: 'sale',
+          domainId: 'sales',
+          contractType: 'model',
+        ),
+      ],
+    ).updatedCatalog;
+    final app = await pumpApp(tester, project: project);
+    await tester.runAsync(() => app.controller.updateDomainCatalog(catalog));
+    await tester.pumpAndSettle();
+    await tester.tap(key('nav-section-design'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('nav-page-promote_to_design'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(key('spec-appbar-feature-switcher'));
+    await tester.pumpAndSettle();
+    final projectScope = key('spec-appbar-whole-project-scope-item');
+    expect(
+      find.descendant(
+        of: projectScope,
+        matching: find.text('Objets métier non dispatchés'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(projectScope);
+    await tester.pumpAndSettle();
+
+    expect(app.controller.project!.activeFeatureId, 'sales');
+    expect(find.text('FEAT-01 · Ventes'), findsOneWidget);
+    expect(find.text('FEAT-02 · Retours'), findsOneWidget);
+    expect(key('unpromoted-sales-sale'), findsNothing);
+    expect(key('unpromoted-sales-invoice'), findsOneWidget);
+    expect(key('unpromoted-returns-sale'), findsOneWidget);
+
+    await tester.tap(key('unpromoted-returns-return'));
+    await settleWithDisk(tester);
+
+    expect(app.controller.project!.activeFeatureId, 'returns');
+    expect(key('promote-detail-pane-return'), findsOneWidget);
+    expect(
+      tester.widget<Checkbox>(key('promote-check-return')).value,
+      isFalse,
+    );
+    expect(find.text('Objets métier non dispatchés'), findsNothing);
+    final reloaded = await tester.runAsync(
+      () => SpecProjectStore(tempDir).loadProject(project.id),
+    );
+    expect(reloaded!.activeFeatureId, 'returns');
   });
 
   testWidgets('le Retour d’une page ramène à sa rubrique', (tester) async {

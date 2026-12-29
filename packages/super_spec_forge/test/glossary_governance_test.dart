@@ -699,9 +699,11 @@ void main() {
         expect(find.textContaining('1 règle(s)'), findsOneWidget);
         expect(find.textContaining('Blocage'), findsOneWidget);
 
-        await tester.tap(
-          find.byKey(const ValueKey('design-link-glossary_governance')),
+        final governanceLink = find.byKey(
+          const ValueKey('design-link-glossary_governance'),
         );
+        await tester.ensureVisible(governanceLink);
+        await tester.tap(governanceLink);
         await tester.pumpAndSettle();
         expect(tapped?.id, 'glossary_governance');
       },
@@ -1041,9 +1043,9 @@ void main() {
           isGlossaryGovernanceScanning: true,
           activeProject: project,
         );
-        final govLoadingItem = loadingSections.first.items.firstWhere(
-          (i) => i.id == 'glossary_governance',
-        );
+        final govLoadingItem = loadingSections
+            .expand((section) => section.items)
+            .singleWhere((item) => item.id == 'glossary_governance');
         expect(govLoadingItem.subtitle, '2 règle(s) · Analyse… · Blocage');
 
         // Sous-titre final depuis le rapport pré-calculé.
@@ -1052,9 +1054,9 @@ void main() {
           glossaryGovernanceReport: asyncReport,
           activeProject: project,
         );
-        final govReadyItem = readySections.first.items.firstWhere(
-          (i) => i.id == 'glossary_governance',
-        );
+        final govReadyItem = readySections
+            .expand((section) => section.items)
+            .singleWhere((item) => item.id == 'glossary_governance');
         expect(govReadyItem.subtitle, '2 règle(s) · 8 violation(s) · Blocage');
       },
     );

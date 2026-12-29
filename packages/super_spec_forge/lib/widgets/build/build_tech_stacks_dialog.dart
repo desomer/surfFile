@@ -1483,61 +1483,71 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
           const Divider(height: 1),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                if (currentProfile != null)
-                  TextButton.icon(
-                    key: const ValueKey('tech-stack-delete-btn'),
-                    style: TextButton.styleFrom(foregroundColor: colors.error),
-                    onPressed: _saving ? null : _deleteCurrent,
-                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                    label: const Text('Supprimer'),
+                if (_feedback != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      _feedback!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                if (matchingPreset != null)
-                  TextButton.icon(
-                    key: const ValueKey('tech-stack-reset-preset-btn'),
-                    onPressed: _saving
-                        ? null
-                        : () => setState(() {
-                            _loadIntoForm(matchingPreset);
-                            _feedback =
-                                'Valeurs par défaut chargées (cliquez sur Enregistrer pour appliquer).';
-                          }),
-                    icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                    label: const Text('Rétablir le preset'),
-                  ),
-                TextButton.icon(
-                  key: const ValueKey('tech-stack-export-skill-btn'),
-                  onPressed: _saving
-                      ? null
-                      : () => unawaited(_exportClaudeSkills()),
-                  icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                  label: const Text('Export skill'),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _feedback == null
-                      ? const SizedBox.shrink()
-                      : Text(
-                          _feedback!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    if (currentProfile != null)
+                      TextButton.icon(
+                        key: const ValueKey('tech-stack-delete-btn'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.error,
                         ),
-                ),
-                const SizedBox(width: 12),
-                FilledButton.icon(
-                  key: const ValueKey('tech-stack-save-btn'),
-                  onPressed: _saving ? null : _saveCurrent,
-                  icon: const Icon(Icons.save_outlined, size: 18),
-                  label: Text(
-                    _creatingNew
-                        ? 'Créer la stack'
-                        : 'Enregistrer les modifications',
-                  ),
+                        onPressed: _saving ? null : _deleteCurrent,
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                        ),
+                        label: const Text('Supprimer'),
+                      ),
+                    if (matchingPreset != null)
+                      TextButton.icon(
+                        key: const ValueKey('tech-stack-reset-preset-btn'),
+                        onPressed: _saving
+                            ? null
+                            : () => setState(() {
+                                _loadIntoForm(matchingPreset);
+                                _feedback = 'Valeurs par défaut chargées (cliquez sur Enregistrer pour appliquer).';
+                              }),
+                        icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                        label: const Text('Rétablir le preset'),
+                      ),
+                    TextButton.icon(
+                      key: const ValueKey('tech-stack-export-skill-btn'),
+                      onPressed: _saving
+                          ? null
+                          : () => unawaited(_exportClaudeSkills()),
+                      icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                      label: const Text('Export skill'),
+                    ),
+                    FilledButton.icon(
+                      key: const ValueKey('tech-stack-save-btn'),
+                      onPressed: _saving ? null : _saveCurrent,
+                      icon: const Icon(Icons.save_outlined, size: 18),
+                      label: Text(
+                        _creatingNew
+                            ? 'Créer la stack'
+                            : 'Enregistrer les modifications',
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

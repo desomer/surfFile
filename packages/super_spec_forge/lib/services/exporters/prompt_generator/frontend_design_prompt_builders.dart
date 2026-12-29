@@ -709,6 +709,16 @@ abstract final class FrontendDesignPromptSections {
         );
       }
     }
+    if (screen.apiCalls.isNotEmpty) {
+      buf.writeln('  - Appels API (`apiCalls`) :');
+      for (final call in screen.apiCalls) {
+        buf.writeln(
+          '    - `${call.signature}` (${call.trigger.label.toLowerCase()})'
+          '${call.boundContractName.isEmpty ? '' : ' · contrat : `${call.boundContractName}`'}'
+          '${call.purpose.isEmpty ? '' : ' — ${call.purpose}'}',
+        );
+      }
+    }
     if (screen.formFields.isNotEmpty) {
       buf.writeln('  - Champs de formulaire (`formFields`) :');
       for (final f in screen.formFields) {

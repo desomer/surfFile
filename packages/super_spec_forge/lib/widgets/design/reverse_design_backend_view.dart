@@ -29,9 +29,9 @@ import '../../services/reverse_design_backend_importer.dart';
 import '../../services/reverse_import_history_store.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_mcp_server.dart';
-import '../spec_wizard_stepper.dart' show WizardStepBadge;
 import 'reverse_mcp_prompt_dialog.dart';
 import 'reverse_mcp_workspace_panel.dart';
+import 'reverse_wizard_widgets.dart';
 
 /// Callback invoquée lorsqu'un import Reverse Design Backend a réussi.
 typedef ReverseDesignBackendImportCallback =
@@ -1265,10 +1265,21 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
           onOpenMcpSettings: widget.onOpenMcpSettings,
         ),
         if (!isMcpMode)
-          _ReverseDesignBackendStepper(
-            currentStep: _currentStep,
-            onSelectStep: _selectStep,
-            itemCountForStep: _itemCountForStep,
+          ReverseWizardStepper(
+            keyPrefix: 'reverse-design-backend',
+            steps: [
+              for (final step in ReverseDesignBackendStep.values)
+                (
+                  name: step.name,
+                  stepNumber: step.stepNumber,
+                  shortLabel: step.shortLabel,
+                  subtitle: step.subtitle,
+                  itemCount: _itemCountForStep(step),
+                ),
+            ],
+            currentIndex: _currentStep.index,
+            onSelectStep: (i) =>
+                _selectStep(ReverseDesignBackendStep.values[i]),
             disabled: busy,
           ),
         Expanded(
@@ -1432,23 +1443,23 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
             spacing: 8,
             runSpacing: 8,
             children: const <Widget>[
-              _WizardTargetPill(
+              ReverseTargetPill(
                 icon: Icons.data_object_rounded,
                 label: 'Modèles & Contrats',
               ),
-              _WizardTargetPill(
+              ReverseTargetPill(
                 icon: Icons.diamond_outlined,
                 label: 'Catalogue des Value Objects',
               ),
-              _WizardTargetPill(
+              ReverseTargetPill(
                 icon: Icons.map_outlined,
                 label: 'Mapping sortant',
               ),
-              _WizardTargetPill(
+              ReverseTargetPill(
                 icon: Icons.check_circle_outline_rounded,
                 label: 'Cas d’usage & orchestration',
               ),
-              _WizardTargetPill(
+              ReverseTargetPill(
                 icon: Icons.hub_outlined,
                 label: 'Points d’entrée entrants',
               ),
@@ -1860,7 +1871,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
               fontWeight: FontWeight.w600,
             ),
           ),
-          _WizardImportCheckboxCard(
+          ReverseImportCheckboxCard(
             checkboxKey: const ValueKey('rev-be-toggle-models-contracts'),
             icon: Icons.data_object_rounded,
             title: '1. Modèles & Contrats',
@@ -1880,7 +1891,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
             onChanged: (v) =>
                 setState(() => _importModelsContracts = v ?? false),
           ),
-          _WizardImportCheckboxCard(
+          ReverseImportCheckboxCard(
             checkboxKey: const ValueKey('rev-be-toggle-value-objects'),
             icon: Icons.diamond_outlined,
             title: '2. Catalogue des Value Objects',
@@ -1898,7 +1909,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
             value: _importValueObjects && bundle.valueObjects.isNotEmpty,
             onChanged: (v) => setState(() => _importValueObjects = v ?? false),
           ),
-          _WizardImportCheckboxCard(
+          ReverseImportCheckboxCard(
             checkboxKey: const ValueKey('rev-be-toggle-outbound-mapping'),
             icon: Icons.map_outlined,
             title: '3. Mapping sortant',
@@ -1917,7 +1928,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
             onChanged: (v) =>
                 setState(() => _importOutboundMappings = v ?? false),
           ),
-          _WizardImportCheckboxCard(
+          ReverseImportCheckboxCard(
             checkboxKey: const ValueKey('rev-be-toggle-usecases'),
             icon: Icons.check_circle_outline_rounded,
             title: '4. Cas d’usage & orchestration',
@@ -1951,7 +1962,7 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
             onChanged: (v) =>
                 setState(() => _importUseCaseOrchestration = v ?? false),
           ),
-          _WizardImportCheckboxCard(
+          ReverseImportCheckboxCard(
             checkboxKey: const ValueKey('rev-be-toggle-inbound-endpoints'),
             icon: Icons.hub_outlined,
             title: '5. Points d’entrée entrants',
@@ -2552,313 +2563,4 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
       ),
     ],
   };
-}
-
-class _WizardTargetPill extends StatelessWidget {
-  const _WizardTargetPill({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: colors.secondaryContainer.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colors.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 15, color: colors.onSecondaryContainer),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: colors.onSecondaryContainer,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _WizardImportCheckboxCard extends StatelessWidget {
-  const _WizardImportCheckboxCard({
-    required this.checkboxKey,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.previewLabels,
-    required this.extraCount,
-    required this.enabled,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final Key checkboxKey;
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final List<String> previewLabels;
-  final int extraCount;
-  final bool enabled;
-  final bool value;
-  final ValueChanged<bool?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Opacity(
-      opacity: enabled ? 1.0 : 0.55,
-      child: Material(
-        color: value
-            ? colors.primaryContainer.withValues(alpha: 0.22)
-            : colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: value
-                ? colors.primary.withValues(alpha: 0.55)
-                : colors.outlineVariant,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: CheckboxListTile(
-          key: checkboxKey,
-          value: value,
-          onChanged: enabled ? onChanged : null,
-          controlAffinity: ListTileControlAffinity.leading,
-          secondary: Icon(icon, color: value ? colors.primary : colors.onSurfaceVariant),
-          title: Text(
-            title,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
-            children: [
-              Text(subtitle),
-              if (previewLabels.isNotEmpty)
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final label in previewLabels)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          label,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ),
-                    if (extraCount > 0)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          '+$extraCount autre(s)',
-                          style: theme.textTheme.labelSmall,
-                        ),
-                      ),
-                  ],
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ReverseDesignBackendStepper extends StatelessWidget {
-  const _ReverseDesignBackendStepper({
-    required this.currentStep,
-    required this.onSelectStep,
-    required this.itemCountForStep,
-    this.disabled = false,
-  });
-
-  final ReverseDesignBackendStep currentStep;
-  final ValueChanged<ReverseDesignBackendStep> onSelectStep;
-  final int Function(ReverseDesignBackendStep step) itemCountForStep;
-  final bool disabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    const steps = ReverseDesignBackendStep.values;
-    final isDark = theme.brightness == Brightness.dark;
-    final populatedBorderColor = isDark
-        ? Colors.green.shade400
-        : Colors.green.shade600;
-
-    return Container(
-      key: const ValueKey('reverse-design-backend-stepper'),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: [
-          for (var i = 0; i < steps.length; i++) ...[
-            if (i > 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Icon(
-                  Icons.chevron_right_rounded,
-                  size: 16,
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            Expanded(
-              child: Builder(
-                builder: (context) {
-                  final step = steps[i];
-                  final itemCount = itemCountForStep(step);
-                  final isActive = currentStep == step;
-                  final isPopulated = itemCount > 0;
-
-                  final Color bgColor;
-                  final Color borderColor;
-                  final Color fgColor;
-                  if (isActive) {
-                    bgColor = colors.primaryContainer;
-                    borderColor = isPopulated
-                        ? populatedBorderColor
-                        : colors.primary;
-                    fgColor = colors.onPrimaryContainer;
-                  } else if (isPopulated) {
-                    bgColor = colors.secondaryContainer.withValues(alpha: 0.6);
-                    borderColor = populatedBorderColor;
-                    fgColor = colors.onSecondaryContainer;
-                  } else {
-                    bgColor = colors.surface;
-                    borderColor = colors.outlineVariant;
-                    fgColor = colors.onSurfaceVariant;
-                  }
-
-                  return WizardStepBadge(
-                    badgeKey: ValueKey(
-                      'reverse-design-backend-step-badge-${step.name}',
-                    ),
-                    count: itemCount,
-                    isActive: isActive,
-                    child: InkWell(
-                      key: ValueKey(
-                        'reverse-design-backend-step-tile-${step.name}',
-                      ),
-                      onTap: disabled ? null : () => onSelectStep(step),
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: bgColor,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: borderColor,
-                            width: isPopulated
-                                ? (isActive ? 2.0 : 1.5)
-                                : (isActive ? 1.5 : 1.0),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 12,
-                              backgroundColor: isActive
-                                  ? colors.primary
-                                  : (isPopulated
-                                        ? colors.secondary
-                                        : colors.surfaceContainerHighest),
-                              child: isPopulated
-                                  ? Icon(
-                                      Icons.check_rounded,
-                                      size: 14,
-                                      color: isActive
-                                          ? colors.onPrimary
-                                          : colors.onSecondary,
-                                    )
-                                  : Text(
-                                      '${step.stepNumber}',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            color: isActive
-                                                ? colors.onPrimary
-                                                : colors.onSurfaceVariant,
-                                          ),
-                                    ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    step.shortLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelMedium
-                                        ?.copyWith(
-                                          fontWeight: isActive
-                                              ? FontWeight.w700
-                                              : FontWeight.w600,
-                                          color: fgColor,
-                                        ),
-                                  ),
-                                  Text(
-                                    step.subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      fontSize: 11,
-                                      color: fgColor.withValues(alpha: 0.78),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
 }

@@ -25,6 +25,8 @@ import '../models/cost/cost_run_item_spec.dart';
 import '../models/cost/cost_wbs_item_spec.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/event_storming_spec.dart';
+import '../models/impact_analysis_spec.dart';
+import '../models/implementation_state.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_fixture_spec.dart';
 import '../models/qa/qa_forge_spec.dart';
@@ -33,6 +35,8 @@ import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_vision.dart';
+import 'cost_impact_links.dart';
+import 'project_si_impact_aggregator.dart';
 import 'spec_storage_slug.dart';
 import 'ux_project_aggregator.dart';
 
@@ -138,6 +142,7 @@ class CostMutualizationReport {
     Map<String, List<String>> qaFeatureIdsMap = const <String, List<String>>{},
     Map<String, List<String>> tddSuiteFeatureIds =
         const <String, List<String>>{},
+    Map<String, List<String>> impactFeatureIds = const <String, List<String>>{},
     Map<String, List<String>> hotspotFeatureIds =
         const <String, List<String>>{},
     Map<String, String> featureCodeById = const <String, String>{},
@@ -162,6 +167,10 @@ class CostMutualizationReport {
        }),
        tddSuiteFeatureIds = Map<String, List<String>>.unmodifiable({
          for (final e in tddSuiteFeatureIds.entries)
+           e.key: List<String>.unmodifiable(e.value),
+       }),
+       impactFeatureIds = Map<String, List<String>>.unmodifiable({
+         for (final e in impactFeatureIds.entries)
            e.key: List<String>.unmodifiable(e.value),
        }),
        hotspotFeatureIds = Map<String, List<String>>.unmodifiable({
@@ -205,6 +214,9 @@ class CostMutualizationReport {
 
   /// Features propriétaires par identifiant projeté de suite TDD.
   final Map<String, List<String>> tddSuiteFeatureIds;
+
+  /// Features propriétaires par identifiant projeté (qualifié) d'impact SI.
+  final Map<String, List<String>> impactFeatureIds;
 
   /// Features propriétaires par identifiant projeté de hotspot Event Storming.
   final Map<String, List<String>> hotspotFeatureIds;
@@ -444,6 +456,13 @@ abstract final class CostProjectAggregator {
     final eventStormDocs = <EventStormDocument>[];
     final usedEsDocIds = <String>{};
     final hotspotFeatureIds = <String, List<String>>{};
+    final impactSummaries = <String>[];
+    final impactFindings = <ImpactFindingSpec>[];
+    final impactSimilarities = <ArchitectureSimilaritySpec>[];
+    final impactRisks = <String>[];
+    final impactFeatureIds = <String, List<String>>{};
+    final statesByArtifactId = <String, List<ImplementationState>>{};
+    final statesByObjectKey = <String, List<ImplementationState>>{};
 
     // 2. Consolidation canonique et déduplication des objets métiers mutualisés.
     final canonicalObjectsByKey = <String, _MutableObjectAggregate>{};
@@ -514,6 +533,7 @@ abstract final class CostProjectAggregator {
         }
       }
 
+      final requirementRemap = <String, String>{};
       for (final req in feat.cahierDesCharges.functionalRequirements) {
         final projectedId = usedReqIds.contains(req.id)
             ? _uniqueId('${req.id}_$featSlug', usedReqIds)
@@ -538,6 +558,11 @@ abstract final class CostProjectAggregator {
           ),
         );
         requirementFeatureIds[projectedId] = <String>[feat.id];
+        statesByArtifactId[projectedId] = [feat.implementationStateOf(req.id)];
+        requirementRemap[req.id.trim().toLowerCase()] = projectedId;
+        if (req.code.trim().isNotEmpty) {
+          requirementRemap[req.code.trim().toLowerCase()] = projectedId;
+        }
       }
 
       for (final uc in feat.cahierDesCharges.useCases) {
@@ -559,17 +584,26 @@ abstract final class CostProjectAggregator {
           nfrIndexByKey[key] = nonFunctionalReqs.length;
           nonFunctionalReqs.add(nfr.copyWith(id: projectedId));
           nfrFeatureIds[projectedId] = <String>[feat.id];
+          statesByArtifactId[projectedId] = [
+            feat.implementationStateOf(nfr.id),
+          ];
         } else {
           final existingId = nonFunctionalReqs[existingIdx].id;
           final list = nfrFeatureIds[existingId] ?? <String>[];
           if (!list.contains(feat.id)) list.add(feat.id);
           nfrFeatureIds[existingId] = list;
+          statesByArtifactId[existingId]?.add(
+            feat.implementationStateOf(nfr.id),
+          );
         }
       }
 
       for (final bo in feat.businessObjects) {
         rawObjectDeclarations++;
         final key = _canonicalObjectKey(bo);
+        (statesByObjectKey[key] ??= <ImplementationState>[]).add(
+          feat.implementationStateOf(bo.id),
+        );
         final agg = canonicalObjectsByKey[key];
         if (agg == null) {
           canonicalObjectsByKey[key] = _MutableObjectAggregate(
@@ -611,6 +645,40 @@ abstract final class CostProjectAggregator {
           if (!owners.contains(feat.id)) owners.add(feat.id);
           hotspotFeatureIds[hsKey] = owners;
         }
+      }
+
+      // Impacts SI : identifiants toujours qualifiés par FEAT (`IMP-001` se répète).
+      final impact = feat.impactAnalysis;
+      if (impact.summary.trim().isNotEmpty) {
+        impactSummaries.add('$featCode : ${impact.summary.trim()}');
+      }
+      for (final finding in impact.findings) {
+        final projectedId = CostImpactLinks.qualifiedId(feat.id, finding.id);
+        impactFindings.add(
+          finding.copyWith(
+            id: projectedId,
+            code: CostImpactLinks.qualifiedCode(featCode, finding.code),
+            linkedRequirementIds: [
+              for (final ref in finding.linkedRequirementIds)
+                requirementRemap[ref.trim().toLowerCase()] ?? ref,
+            ],
+          ),
+        );
+        impactFeatureIds[projectedId] = <String>[feat.id];
+        statesByArtifactId[projectedId] = [
+          feat.implementationStateOf(finding.id),
+        ];
+      }
+      for (final similarity in impact.similarities) {
+        impactSimilarities.add(
+          similarity.copyWith(
+            id: CostImpactLinks.qualifiedId(feat.id, similarity.id),
+            code: CostImpactLinks.qualifiedCode(featCode, similarity.code),
+          ),
+        );
+      }
+      for (final risk in impact.risks) {
+        impactRisks.add('$featCode : $risk');
       }
 
       for (final fix in feat.qaSpec.fixtures) {
@@ -726,7 +794,22 @@ abstract final class CostProjectAggregator {
       vision: consolidatedVision,
       cahierDesCharges: consolidatedCdc,
       eventStorming: EventStormingSpec(documents: eventStormDocs),
+      impactAnalysis: ImpactAnalysisSpec(
+        summary: impactSummaries.join('\n'),
+        findings: impactFindings,
+        similarities: impactSimilarities,
+        risks: impactRisks,
+        lastAnalyzedAt: activeFeat.impactAnalysis.lastAnalyzedAt,
+      ),
       businessObjects: [for (final o in canonicalObjects) o.canonicalObject],
+      implementationStates: {
+        for (final entry in statesByArtifactId.entries)
+          entry.key: ImplementationState.combine(entry.value),
+        for (final o in canonicalObjects)
+          o.canonicalObject.id: ImplementationState.combine(
+            statesByObjectKey[o.canonicalKey] ?? const [],
+          ),
+      },
       businessRules: rulesById.values.toList(),
       uxSpec: uxProjection.projectedProject.uxSpec,
       qaSpec: consolidatedQa,
@@ -763,6 +846,7 @@ abstract final class CostProjectAggregator {
       screenFeatureIds: screenFeatureIds,
       qaFeatureIdsMap: qaFeatureIdsMap,
       tddSuiteFeatureIds: tddSuiteFeatureIds,
+      impactFeatureIds: impactFeatureIds,
       hotspotFeatureIds: hotspotFeatureIds,
       featureCodeById: featureCodeById,
     );
@@ -865,6 +949,28 @@ abstract final class CostProjectAggregator {
       }
     }
 
+    // Suivi des actifs SI déjà portés par un lot d'impact dans `nextWbs`.
+    final assetKeyByImpactRef = <String, String>{
+      for (final finding
+          in projection.projectedProject.impactAnalysis.findings)
+        finding.id: ProjectSiImpactAggregator.assetKeyFor(finding),
+    };
+    String? singleAssetKeyOf(CostWbsItemSpec item) {
+      if (!CostImpactLinks.isPureImpactLot(item)) return null;
+      final keys = <String?>{
+        for (final ref in item.impactFindingIds) assetKeyByImpactRef[ref],
+      };
+      return keys.length == 1 ? keys.single : null;
+    }
+
+    final impactWbsIndexByAssetKey = <String, int>{};
+    for (var i = 0; i < nextWbs.length; i++) {
+      final assetKey = singleAssetKeyOf(nextWbs[i]);
+      if (assetKey != null) {
+        impactWbsIndexByAssetKey.putIfAbsent(assetKey, () => i);
+      }
+    }
+
     var importedFeatureCount = 0;
     var addedWbs = 0;
     var mergedDuplicateWbs = 0;
@@ -889,7 +995,16 @@ abstract final class CostProjectAggregator {
       );
 
       // --- 1. Consolidation WBS avec déduplication des objets métiers mutualisés ---
-      for (final rawItem in fc.wbsItems) {
+      for (final featureItem in fc.wbsItems) {
+        // Les références d'impact, locales à la FEAT, sont qualifiées pour le projet.
+        final rawItem = featureItem.impactFindingIds.isEmpty
+            ? featureItem
+            : featureItem.copyWith(
+                impactFindingIds: <String>{
+                  for (final ref in featureItem.impactFindingIds)
+                    _qualifyImpactRef(feat, ref),
+                }.toList(),
+              );
         final projectedIdHint = '${rawItem.id}_$featSlug';
         // Idempotence : ignorer un lot déjà consolidé depuis la même feature.
         final alreadyImported = nextWbs.any(
@@ -1064,6 +1179,40 @@ abstract final class CostProjectAggregator {
           }
         }
 
+        // Même actif SI impacté par plusieurs features : un seul lot, charge la plus forte.
+        final impactAssetKey = singleAssetKeyOf(rawItem);
+        final impactTargetIdx = impactAssetKey == null
+            ? null
+            : impactWbsIndexByAssetKey[impactAssetKey];
+        if (impactTargetIdx != null) {
+          final target = nextWbs[impactTargetIdx];
+          final heavier = rawItem.expectedDays > target.expectedDays
+              ? rawItem
+              : target;
+          final mergedFeatures = <String>{
+            ...target.featureIds,
+            ...itemFeatureIds,
+          }.toList();
+          nextWbs[impactTargetIdx] = target.copyWith(
+            impactFindingIds: <String>{
+              ...target.impactFindingIds,
+              ...rawItem.impactFindingIds,
+            }.toList(),
+            featureIds: mergedFeatures,
+            isSharedCore: target.isSharedCore || mergedFeatures.length > 1,
+            priority: rawItem.priority.index < target.priority.index
+                ? rawItem.priority
+                : target.priority,
+            tshirtSize: heavier.tshirtSize,
+            optimisticDays: heavier.optimisticDays,
+            mostLikelyDays: heavier.mostLikelyDays,
+            pessimisticDays: heavier.pessimisticDays,
+          );
+          mergedDuplicateWbs++;
+          savedDays += math.min(rawItem.expectedDays, target.expectedDays);
+          continue;
+        }
+
         // Ajout standard du lot WBS au niveau projet.
         final code = _nextCode('WBS', () => ++wbsCounter, usedWbsCodes);
         final id = _uniqueId(projectedIdHint, usedWbsIds);
@@ -1080,6 +1229,9 @@ abstract final class CostProjectAggregator {
         );
         final newIdx = nextWbs.length;
         nextWbs.add(newItem);
+        if (impactAssetKey != null) {
+          impactWbsIndexByAssetKey[impactAssetKey] = newIdx;
+        }
         if (newItem.discipline == CostDiscipline.dataModel) {
           for (final info in canonicalInfos) {
             dataModelWbsIndexByCanonicalKey.putIfAbsent(
@@ -1182,6 +1334,15 @@ abstract final class CostProjectAggregator {
       deduplicatedRiskCount: deduplicatedRisks,
       savedDaysFromDeduplication: savedDays,
     );
+  }
+
+  static String _qualifyImpactRef(SpecFeatureSpec feature, String ref) {
+    for (final finding in feature.impactAnalysis.findings) {
+      if (CostImpactLinks.matchesRef(finding, ref)) {
+        return CostImpactLinks.qualifiedId(feature.id, finding.id);
+      }
+    }
+    return ref;
   }
 
   static String _canonicalObjectKey(BusinessObjectSpec bo) {

@@ -4,6 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../models/implementation_state.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_page_visibility.dart';
@@ -12,6 +13,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../implementation_state_widgets.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
@@ -998,6 +1000,14 @@ class _RequirementsTab extends StatelessWidget {
                   onSelected: (_) =>
                       onPriorityChanged(priorityFilter == p ? null : p),
                 ),
+              if (prism.canEdit && filtered.isNotEmpty)
+                ImplementationStateChip(
+                  key: const ValueKey('spec-req-bulk-state'),
+                  controller: controller,
+                  artifactIds: [for (final r in filtered) r.id],
+                  state: ImplementationState.toCreate,
+                  groupLabel: 'État des ${filtered.length} affichée(s)',
+                ),
               if (cdc.modules.isNotEmpty ||
                   reqs.any((r) => r.moduleId.isEmpty))
                 DropdownButton<String?>(
@@ -1203,6 +1213,13 @@ class _RequirementsTab extends StatelessWidget {
                                             ReverseSpecArtifactKind.requirement,
                                         artifactId: req.id,
                                         registry: moderation,
+                                      ),
+                                      ImplementationStateChip(
+                                        key: ValueKey('spec-state-${req.id}'),
+                                        controller: controller,
+                                        artifactIds: [req.id],
+                                        state: project.implementationStateOf(req.id),
+                                        enabled: cardPrism.canEdit,
                                       ),
                                     ],
                                   ),
@@ -2251,6 +2268,13 @@ class _NfrTab extends StatelessWidget {
                                   kind: ReverseSpecArtifactKind.nfr,
                                   artifactId: enf.id,
                                   registry: moderation,
+                                ),
+                                ImplementationStateChip(
+                                  key: ValueKey('spec-state-${enf.id}'),
+                                  controller: controller,
+                                  artifactIds: [enf.id],
+                                  state: project.implementationStateOf(enf.id),
+                                  enabled: cardPrism.canEdit,
                                 ),
                               ],
                             ),

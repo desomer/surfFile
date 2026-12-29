@@ -480,6 +480,10 @@ void main() {
           'transverse_agents_mcp',
           'transverse_local_git',
           'transverse_prism_ui',
+          'reverse_backend_api',
+          'transverse_collab_workshops',
+          'transverse_moderation',
+          'transverse_si_impact',
         ]) {
           expect(
             find.byKey(ValueKey('solution-node-$nodeId')),
@@ -507,6 +511,37 @@ void main() {
           find.byKey(const ValueKey('solution-added-badge-user_story_wizard')),
           findsOneWidget,
         );
+
+        // Aucun bloc n'en recouvre un autre et tous tiennent dans le canvas.
+        final canvasRect = tester.getRect(
+          find.byKey(const ValueKey('solution-diagram-canvas')),
+        );
+        final nodeRects = <String, Rect>{
+          for (final node in SpecForgeSolutionCatalog.nodes)
+            node.id: tester.getRect(
+              find.byKey(ValueKey('solution-node-${node.id}')),
+            ),
+        };
+        for (final a in nodeRects.entries) {
+          expect(a.value.bottom, lessThan(canvasRect.bottom), reason: a.key);
+          for (final b in nodeRects.entries) {
+            if (a.key == b.key) continue;
+            expect(
+              a.value.overlaps(b.value),
+              isFalse,
+              reason: '${a.key} recouvre ${b.key}',
+            );
+          }
+        }
+
+        // Chaque bouton reprend le nom d'une page du menu.
+        for (final dest in SpecForgeSolutionDestination.values) {
+          expect(
+            SpecForgeNavSection.locate(dest.pageId),
+            isNotNull,
+            reason: '${dest.name} ne correspond à aucune page du menu',
+          );
+        }
 
         // Le studio de maquettes poussées est référencé sans jamais nommer SuperDesigner.
         for (final node in SpecForgeSolutionCatalog.nodes) {
@@ -815,6 +850,10 @@ void main() {
         for (final workshopId in const <String>[
           'enterprise_repositories',
           'reverse_spec_audit',
+          'reverse_backend_api',
+          'collab_party_elicitation',
+          'remaining_work_moderation',
+          'si_impact_review',
           'portfolio_slicing',
           'spec_forge_wizard',
           'ux_forge_wizard',

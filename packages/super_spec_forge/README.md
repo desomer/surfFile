@@ -17,6 +17,7 @@ les mêmes pages et le choix est mémorisé localement.
 Le nouveau menu ajoute :
 - **Recherche `Ctrl+K`** : pages, étapes, anciens noms et contenus indexés du workspace.
 - **Accueil** : prochaine action et avancement déduits des étapes suivies, raccourcis par rôle, pages récentes.
+- **Cadrer** : la citation d’Alberto Brandolini et son illustration figurent en bas de la rubrique, sauf en mode Light.
 - **Cadrer › Brief et découpage** : une étape 3 « Partages » réunit les objets métiers communs à plusieurs features. Chaque feature indique si elle a des écrans ; sans choix, elle suit le projet.
 - **Spécifier › Avancement du projet** : carte des features par étape (validé, en cours, décision attendue, à faire) ; un clic ouvre l'étape ou les décisions de la feature.
 - **Spécifier › Reste à faire** : questions ouvertes et impacts forts regroupés entre features, constats d'audit à compléter ou à ignorer un par un, remarques à ignorer en lot, et déclaration d'un projet sans écran.
@@ -357,6 +358,17 @@ Sous **Design → Pour le concepteur frontend**, trois ateliers interactifs stru
 - **Maquettes locales & Liens Figma structurés** (`FigmaNodeReference`, `FrontendMockupStore`) : extraction automatique de `fileKey` et `nodeId` depuis les URLs Figma (`?node-id=12-34` → `12:34`), statut de synchronisation (*Brouillon*, *Prêt pour dev*, *À mettre à jour*), captures externalisées sous `<workspace>/domains/mockups/` et analyse visuelle en 1 clic par l’agent IA (`FrontendDesignAiAgent`, nourri des ADR Acceptés).
 - **Pont direct vers Build & Figma MCP** : suivi des 4 jalons sur les **Composants UI**, **Écrans & Vues**, **Routes Front** et **Guards Navigation** dans **Build → Prompts agentiques**, génération de prompts unitaires par composant/écran/route/guard et injection automatique dans les prompts `frontPresentation`, `frontNavigation` et `boilerplate`.
 
+## Reverse Design Front (Web & mobile)
+
+**Design → Reverse Design → Reverse Front** récupère un front existant (Nuxt, Vue, Next.js, React, Angular, SvelteKit, Flutter, React Native, ou une autre technologie avec un guide générique) dans la conception Frontend d'un domaine :
+- **Audit** : le prompt (`buildReverseDesignFrontPrompt`) demande à un agent de lire le projet et d'écrire `index.json`, `screens.json` et `navigation.json` sous `reverse-design-front/`. La technologie choisie (`ReverseFrontFramework`) change seulement le guide de lecture du code (`reverse_front_reading_guides.dart`) ; le format JSON et l'import n'en dépendent pas. Pour en ajouter une, il suffit d'un guide et d'une valeur d'énumération.
+- **Contenu** : écrans, zones, formulaires, états, routes, guards, shells et **appels API de chaque écran** (`FrontendScreenDesignSpec.apiCalls`). Les composants et les styles ne sont pas audités. Les routes serveur du projet front (`server/api/` de Nuxt, `route.ts` de Next.js, `+server.ts` de SvelteKit…) sont signalées comme un BFF probable, à importer avec le Reverse API Backend.
+- **Contrôle** (`ReverseDesignFrontBundleLoader`, `ReverseEvidenceVerifier.verifyFront`) : erreurs localisées, références croisées et preuves comparées au code.
+- **Import** (`ReverseDesignFrontImporter`) : ajoute ce qui manque et complète les champs vides, sans jamais remplacer une valeur existante ; les écarts sont listés. L'applicatif Front est retrouvé par son code, ou créé.
+- **Lien écran → point d'entrée** (`FrontendApiCallResolver`) : recalculé à partir de la méthode et de la route, dans le même domaine. L'ordre d'import du front et du BFF est donc libre. Une différence de préfixe (`/api/home` et `/home`) est acceptée et signalée.
+- **MCP** : `prepare_reverse_design_front_audit`, `validate_and_preview_reverse_design_front_bundle` et `import_reverse_design_front_bundle`. `sections` limite l'import à certains volets ; `list_saved_reverse_imports`, `replay_reverse_import` et `list_changes_since_reverse_audit` prennent aussi en charge ces dossiers. Les éléments importés ne passent pas par la file de modération.
+- **Page** : pilotage MCP par défaut (6 scénarios, dont BFF + front enchaînés) ou parcours manuel en 3 étapes : prompt, contrôle (preuves, écrans et appels non reliés, choix des volets), cible et aperçu. Les briques visuelles sont partagées avec le Reverse API Backend (`reverse_wizard_widgets.dart`).
+
 ## Suivi Build par domaine
 
 L'onglet **Build** du `NavigationRail` s'ouvre sur une page d'actions dédiée
@@ -386,6 +398,7 @@ La sélection multiple d'items (`Value Objects`, `Modèles`, `Use Cases`, `Sagas
 - **Use Case** (2 prompts) : *UseCase / Saga — Implémentation* et *UseCase / Saga — Test unitaire*,
 - **Saga** (2 prompts) : *UseCase / Saga — Implémentation* et *UseCase / Saga — Test unitaire*,
 - **Outbound, Inbound, Boilerplate, Dev Tools, Check Integration & Playground** (en bas de liste, sans rattachement) : 2 prompts chacun (*Implémentation* & *Test unitaire*).
+- **Contrats & API, Agrégation, Downstream, Auth & Cache** (stack BFF, 2 prompts chacun) : ils reprennent les points d'entrée, DTO, cas d'usage et mappings sortants rattachés au BFF ciblé (à défaut, aux BFF du domaine) dans les ateliers backend. Les éléments sans service propriétaire sont inclus et signalés « à vérifier » ; une conception absente est signalée au lieu d'être inventée (`BffDesignPromptSections`).
 
 Chaque prompt démarre par un bloc de métadonnées ```` ```yaml ... ``` ````
 normalisé (`kind` `model-*` / `usecase-*` / `saga-*` / `outbound-*` / `inbound-*` / `boilerplate-*` / `dev-tools-*` / `check-integration-*` / `playground-*`, `name`, `title`,

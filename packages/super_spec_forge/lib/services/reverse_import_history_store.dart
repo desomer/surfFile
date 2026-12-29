@@ -21,7 +21,10 @@ enum ReverseImportKind {
   reverseSpec('Reverse Spec', 'reverse-spec'),
 
   /// Dossier d'audit Reverse Design — API Backend (`reverse-design-backend/`).
-  reverseDesignBackend('Reverse Design Backend', 'reverse-design-backend');
+  reverseDesignBackend('Reverse Design Backend', 'reverse-design-backend'),
+
+  /// Dossier d'audit Reverse Design Front (`reverse-design-front/`).
+  reverseDesignFront('Reverse Design Front', 'reverse-design-front');
 
   /// Construit une catégorie d'import Reverse.
   const ReverseImportKind(this.label, this.shortKey);
@@ -42,6 +45,7 @@ enum ReverseImportKind {
           return kind;
         }
       }
+      if (norm.contains('front')) return ReverseImportKind.reverseDesignFront;
       if (norm.contains('backend') || norm.contains('design')) {
         return ReverseImportKind.reverseDesignBackend;
       }

@@ -10,12 +10,17 @@ import '../models/cost/cost_run_item_spec.dart';
 import '../models/cost/cost_wbs_item_spec.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/event_storming_spec.dart';
+import '../models/impact_analysis_spec.dart';
+import '../models/implementation_state.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/tdd_suite_spec.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_screen_spec.dart';
+import 'cost_impact_links.dart';
+import 'cost_implementation_scope.dart';
 import 'cost_project_aggregator.dart';
+import 'project_si_impact_aggregator.dart';
 
 /// Résultat immuable d'un amorçage automatique FinOps sur un [SpecForgeProject].
 @immutable
@@ -68,6 +73,7 @@ class CostCoverageGaps {
     List<String> uxScreens = const <String>[],
     List<String> qaFeatures = const <String>[],
     List<String> tddSuites = const <String>[],
+    List<String> impactFindings = const <String>[],
     List<String> eventStormHotspots = const <String>[],
     this.missingRunBaseline = false,
   }) : functionalRequirements = List<String>.unmodifiable(
@@ -80,6 +86,7 @@ class CostCoverageGaps {
        uxScreens = List<String>.unmodifiable(uxScreens),
        qaFeatures = List<String>.unmodifiable(qaFeatures),
        tddSuites = List<String>.unmodifiable(tddSuites),
+       impactFindings = List<String>.unmodifiable(impactFindings),
        eventStormHotspots = List<String>.unmodifiable(eventStormHotspots);
 
   /// Exigences fonctionnelles (`EF-xxx` / `EXF-xxx`) non rattachées à un lot WBS.
@@ -100,7 +107,10 @@ class CostCoverageGaps {
   /// Suites TDD (`TDD-xxx`) non rattachées à un lot WBS.
   final List<String> tddSuites;
 
-  /// Hotspots Event Storming (`HS-xxx`) sans risque budgétaire EMV lié.
+  /// Impacts SI validés (`IMP-xxx`) dont la charge n'est portée par aucun lot WBS.
+  final List<String> impactFindings;
+
+  /// Hotspots Event Storming ouverts (`HS-xxx`) sans risque budgétaire EMV lié.
   final List<String> eventStormHotspots;
 
   /// Indique qu'aucun poste récurrent Run OPEX n'a encore été défini.
@@ -114,6 +124,7 @@ class CostCoverageGaps {
       uxScreens.length +
       qaFeatures.length +
       tddSuites.length +
+      impactFindings.length +
       eventStormHotspots.length;
 
   /// Vrai lorsqu'aucun artefact ni socle Run ne manque.
@@ -130,6 +141,7 @@ class CostCoverageGaps {
     'uxScreens': uxScreens,
     'qaFeatures': qaFeatures,
     'tddSuites': tddSuites,
+    'impactFindings': impactFindings,
     'eventStormHotspots': eventStormHotspots,
   };
 
@@ -146,6 +158,7 @@ class CostCoverageGaps {
           listEquals(other.uxScreens, uxScreens) &&
           listEquals(other.qaFeatures, qaFeatures) &&
           listEquals(other.tddSuites, tddSuites) &&
+          listEquals(other.impactFindings, impactFindings) &&
           listEquals(other.eventStormHotspots, eventStormHotspots) &&
           other.missingRunBaseline == missingRunBaseline;
 
@@ -157,6 +170,7 @@ class CostCoverageGaps {
     Object.hashAll(uxScreens),
     Object.hashAll(qaFeatures),
     Object.hashAll(tddSuites),
+    Object.hashAll(impactFindings),
     Object.hashAll(eventStormHotspots),
     missingRunBaseline,
   );
@@ -259,12 +273,14 @@ abstract final class CostAutoSeeder {
       required CostDiscipline discipline,
       required RequirementPriority priority,
       required CostTShirtSize size,
+      ImplementationState state = ImplementationState.toCreate,
       String moduleId = '',
       List<String> requirementIds = const <String>[],
       List<String> businessObjectIds = const <String>[],
       List<String> uxScreenIds = const <String>[],
       List<String> qaFeatureIds = const <String>[],
       List<String> tddSuiteIds = const <String>[],
+      List<String> impactFindingIds = const <String>[],
       List<String> featureIds = const <String>[],
       bool isSharedCore = false,
     }) {
@@ -276,12 +292,16 @@ abstract final class CostAutoSeeder {
 
       final id = _uniqueId('wbs_${_cleanToken(idHint)}', usedWbsIds);
       final profile = workingSpec.resolveProfileForDiscipline(discipline);
-      final preset = workingSpec.presetFor(size);
+      final preset = workingSpec.presetFor(
+        CostImplementationScope.sizeFor(size, state),
+      );
       return CostWbsItemSpec(
         id: id,
         code: code,
         title: title,
-        description: description,
+        description: state == ImplementationState.toModify
+            ? '$description [Évolution d’un existant : seule l’adaptation est chiffrée]'
+            : description,
         discipline: discipline,
         priority: priority,
         profileId: profile.id,
@@ -296,6 +316,7 @@ abstract final class CostAutoSeeder {
         uxScreenIds: uxScreenIds,
         qaFeatureIds: qaFeatureIds,
         tddSuiteIds: tddSuiteIds,
+        impactFindingIds: impactFindingIds,
         featureIds: featureIds,
         isSharedCore: isSharedCore,
         origin: 'seed',
@@ -304,7 +325,11 @@ abstract final class CostAutoSeeder {
 
     // 1. Exigences fonctionnelles -> lots Backend
     for (final req in project.cahierDesCharges.functionalRequirements) {
-      if (_isRequirementCovered(req, coveredReqRefs)) continue;
+      final state = project.implementationStateOf(req.id);
+      if (state == ImplementationState.existing ||
+          _isRequirementCovered(req, coveredReqRefs)) {
+        continue;
+      }
       final size = _sizeForFunctionalRequirement(req);
       final refCode = req.code.trim().isNotEmpty ? req.code.trim() : req.id;
       final featIds =
@@ -321,6 +346,7 @@ abstract final class CostAutoSeeder {
               ? req.description
               : 'Implémentation métier et règles associées à l’exigence $refCode.',
           discipline: CostDiscipline.backend,
+          state: state,
           priority: req.priority,
           size: size,
           moduleId: req.moduleId,
@@ -338,6 +364,8 @@ abstract final class CostAutoSeeder {
 
     // 2. Objets métiers -> lots Data & Modélisation (1 seul lot par objet canonique)
     for (final obj in project.businessObjects) {
+      final state = project.implementationStateOf(obj.id);
+      if (state == ImplementationState.existing) continue;
       final mutualInfo = mutualizationReport?.findCanonicalObject(obj.id) ??
           mutualizationReport?.findCanonicalObject(obj.technicalName);
       if (_isBusinessObjectCovered(obj, coveredObjRefs) ||
@@ -362,6 +390,7 @@ abstract final class CostAutoSeeder {
           title: 'Modèle & persistance — ${obj.name}',
           description: '$baseDesc$mutualSuffix',
           discipline: CostDiscipline.dataModel,
+          state: state,
           priority: RequirementPriority.must,
           size: size,
           businessObjectIds: <String>[obj.id],
@@ -383,7 +412,11 @@ abstract final class CostAutoSeeder {
 
     // 3. Écrans UX -> lots Frontend & UX/UI
     for (final screen in project.uxSpec.screens) {
-      if (_isScreenCovered(screen, coveredScreenRefs)) continue;
+      final state = CostImplementationScope.stateOfScreen(project, screen);
+      if (state == ImplementationState.existing ||
+          _isScreenCovered(screen, coveredScreenRefs)) {
+        continue;
+      }
       final size = _sizeForUxScreen(screen);
       final refCode = screen.code.trim().isNotEmpty
           ? screen.code.trim()
@@ -410,6 +443,7 @@ abstract final class CostAutoSeeder {
               ? screen.purpose
               : 'Réalisation de l’interface ${screen.pattern.label} et de ses états UX.',
           discipline: CostDiscipline.frontendUx,
+          state: state,
           priority: priority,
           size: size,
           moduleId: routeModuleId,
@@ -427,7 +461,11 @@ abstract final class CostAutoSeeder {
 
     // 4a. Features Gherkin -> lots QA, BDD & Tests
     for (final feature in project.qaSpec.features) {
-      if (_isFeatureCovered(feature, coveredFeatureRefs)) continue;
+      final state = CostImplementationScope.stateOfQaFeature(project, feature);
+      if (state == ImplementationState.existing ||
+          _isFeatureCovered(feature, coveredFeatureRefs)) {
+        continue;
+      }
       final size = _sizeForQaFeature(feature);
       final refCode = feature.code.trim().isNotEmpty
           ? feature.code.trim()
@@ -452,6 +490,7 @@ abstract final class CostAutoSeeder {
           description:
               'Automatisation de ${feature.scenarios.length} scénario(s) Gherkin BDD.',
           discipline: CostDiscipline.qaTesting,
+          state: state,
           priority: priority,
           size: size,
           moduleId: feature.moduleId,
@@ -469,13 +508,20 @@ abstract final class CostAutoSeeder {
 
     // 4b. Suites TDD -> lots QA, BDD & Tests
     for (final suite in project.qaSpec.tddSuites) {
-      if (_isTddSuiteCovered(suite, coveredTddRefs)) continue;
-      final size = _sizeForTddSuite(suite);
+      if (CostImplementationScope.isTddSuiteDone(project, suite) ||
+          _isTddSuiteCovered(suite, coveredTddRefs)) {
+        continue;
+      }
+      final remainingCases = CostImplementationScope.remainingTestCases(
+        project,
+        suite,
+      );
+      final size = _sizeForTddCaseCount(remainingCases.length);
       final refCode = suite.code.trim().isNotEmpty
           ? suite.code.trim()
           : suite.id;
       final caseReqIds = <String>[
-        for (final tc in suite.cases) ...tc.requirementIds,
+        for (final tc in remainingCases) ...tc.requirementIds,
       ];
       final priority = _priorityFromLinkedRequirements(
         project,
@@ -493,7 +539,7 @@ abstract final class CostAutoSeeder {
           title: title,
           description: suite.description.isNotEmpty
               ? suite.description
-              : 'Implémentation de ${suite.cases.length} cas unitaire(s) TDD (${suite.layer.label}).',
+              : 'Implémentation de ${remainingCases.length} cas unitaire(s) TDD (${suite.layer.label}).',
           discipline: CostDiscipline.qaTesting,
           priority: priority,
           size: size,
@@ -517,7 +563,11 @@ abstract final class CostAutoSeeder {
           enf.category != NonFunctionalCategory.compliance) {
         continue;
       }
-      if (_isNonFunctionalCovered(enf, coveredReqRefs)) continue;
+      final state = project.implementationStateOf(enf.id);
+      if (state == ImplementationState.existing ||
+          _isNonFunctionalCovered(enf, coveredReqRefs)) {
+        continue;
+      }
       final refCode = enf.code.trim().isNotEmpty ? enf.code.trim() : enf.id;
       final size =
           (enf.targetMetric.trim().isNotEmpty &&
@@ -538,6 +588,7 @@ abstract final class CostAutoSeeder {
             if (enf.targetMetric.isNotEmpty) 'Cible : ${enf.targetMetric}',
           ].join(' — '),
           discipline: CostDiscipline.devSecOps,
+          state: state,
           priority: RequirementPriority.must,
           size: size,
           requirementIds: <String>[refCode],
@@ -552,7 +603,62 @@ abstract final class CostAutoSeeder {
       addedWbs++;
     }
 
-    // 6. Socle Run OPEX par défaut (uniquement lorsque runItems est vide)
+    // 6. Impacts SI validés -> 1 lot par actif SI, calibré sur le constat le plus lourd
+    final impactsByAsset = <String, List<ImpactFindingSpec>>{};
+    for (final finding in project.impactAnalysis.findings) {
+      if (!CostImpactLinks.requiresCosting(finding, project) ||
+          CostImpactLinks.isCovered(
+            finding,
+            nextWbsList,
+            project.businessObjects,
+          )) {
+        continue;
+      }
+      (impactsByAsset[ProjectSiImpactAggregator.assetKeyFor(finding)] ??=
+              <ImpactFindingSpec>[])
+          .add(finding);
+    }
+    for (final findings in impactsByAsset.values) {
+      final heaviest = findings.reduce(
+        (a, b) =>
+            CostImpactLinks.sizeFor(b)!.index >
+                CostImpactLinks.sizeFor(a)!.index
+            ? b
+            : a,
+      );
+      final priority = findings
+          .map(
+            (f) => _priorityFromLinkedRequirements(
+              project,
+              f.linkedRequirementIds,
+              fallback: RequirementPriority.must,
+            ),
+          )
+          .reduce((a, b) => b.index < a.index ? b : a);
+      final featIds = <String>{
+        for (final f in findings)
+          ...?mutualizationReport?.impactFeatureIds[f.id],
+      }.toList();
+      nextWbsList.add(
+        buildSeededWbs(
+          idHint: 'impact_${heaviest.targetKind.name}_${heaviest.targetName}',
+          title: 'Impact SI — ${heaviest.targetName}',
+          description: [
+            for (final f in findings) _describeImpact(f),
+            'Inclut l’adaptation de l’existant, les contrats d’échange, la non-régression et la coordination avec l’équipe propriétaire.',
+          ].join('\n'),
+          discipline: CostImpactLinks.disciplineFor(heaviest),
+          priority: priority,
+          size: CostImpactLinks.sizeFor(heaviest)!,
+          impactFindingIds: <String>[for (final f in findings) f.id],
+          featureIds: featIds,
+          isSharedCore: featIds.length > 1,
+        ),
+      );
+      addedWbs++;
+    }
+
+    // 7. Socle Run OPEX par défaut (uniquement lorsque runItems est vide)
     var addedRun = 0;
     if (nextRunList.isEmpty) {
       final usedRunIds = <String>{};
@@ -661,7 +767,7 @@ abstract final class CostAutoSeeder {
       }
     }
 
-    // 7. Hotspots Event Storming -> Risques budgétaires EMV
+    // 8. Hotspots Event Storming ouverts -> Risques budgétaires EMV
     final usedRiskIds = <String>{for (final r in nextRiskList) r.id};
     final usedRiskCodes = <String>{
       for (final r in nextRiskList) r.code.trim().toUpperCase(),
@@ -684,6 +790,7 @@ abstract final class CostAutoSeeder {
     for (final entry in project.eventStorming.allHotspots) {
       final doc = entry.document;
       final hs = entry.hotspot;
+      if (hs.isResolved) continue;
       final idLower = hs.id.trim().toLowerCase();
       final qualifiedLower = '${doc.id}:${hs.id}'.toLowerCase();
       if (coveredHotspots.contains(idLower) ||
@@ -723,9 +830,8 @@ abstract final class CostAutoSeeder {
           impactDays: impactDays,
           fixedCostImpact: 0.0,
           profileId: defaultRiskProfileId,
-          mitigation: hs.isResolved
-              ? 'Hotspot résolu (${hs.owner.isEmpty ? 'atelier' : hs.owner}).'
-              : 'Atelier de cadrage ciblé${hs.owner.isEmpty ? '' : ' avec ${hs.owner}'}.',
+          mitigation:
+              'Atelier de cadrage ciblé${hs.owner.isEmpty ? '' : ' avec ${hs.owner}'}.',
           linkedHotspotId: hs.id,
           linkedRequirementIds: reqRefs,
           featureIds:
@@ -782,7 +888,9 @@ abstract final class CostAutoSeeder {
 
     final uncoveredReqs = <String>[
       for (final req in project.cahierDesCharges.functionalRequirements)
-        if (!_isRequirementCovered(req, coveredReqRefs))
+        if (project.implementationStateOf(req.id) !=
+                ImplementationState.existing &&
+            !_isRequirementCovered(req, coveredReqRefs))
           req.code.trim().isNotEmpty
               ? '${req.code.trim()} (${req.priority.code}) — ${req.title}'
               : '${req.id} (${req.priority.code}) — ${req.title}',
@@ -793,6 +901,8 @@ abstract final class CostAutoSeeder {
         if ((enf.category == NonFunctionalCategory.security ||
                 enf.category == NonFunctionalCategory.scalability ||
                 enf.category == NonFunctionalCategory.compliance) &&
+            project.implementationStateOf(enf.id) !=
+                ImplementationState.existing &&
             !_isNonFunctionalCovered(enf, coveredReqRefs))
           enf.code.trim().isNotEmpty
               ? '${enf.code.trim()} (${enf.category.label}) — ${enf.title}'
@@ -801,13 +911,17 @@ abstract final class CostAutoSeeder {
 
     final uncoveredObjs = <String>[
       for (final obj in project.businessObjects)
-        if (!_isBusinessObjectCovered(obj, coveredObjRefs))
+        if (project.implementationStateOf(obj.id) !=
+                ImplementationState.existing &&
+            !_isBusinessObjectCovered(obj, coveredObjRefs))
           '${obj.technicalName} (${obj.name})',
     ];
 
     final uncoveredScreens = <String>[
       for (final screen in project.uxSpec.screens)
-        if (!_isScreenCovered(screen, coveredScreenRefs))
+        if (CostImplementationScope.stateOfScreen(project, screen) !=
+                ImplementationState.existing &&
+            !_isScreenCovered(screen, coveredScreenRefs))
           screen.code.trim().isNotEmpty
               ? '${screen.code.trim()} — ${screen.name}'
               : '${screen.id} — ${screen.name}',
@@ -815,7 +929,9 @@ abstract final class CostAutoSeeder {
 
     final uncoveredFeatures = <String>[
       for (final feature in project.qaSpec.features)
-        if (!_isFeatureCovered(feature, coveredFeatureRefs))
+        if (CostImplementationScope.stateOfQaFeature(project, feature) !=
+                ImplementationState.existing &&
+            !_isFeatureCovered(feature, coveredFeatureRefs))
           feature.code.trim().isNotEmpty
               ? '${feature.code.trim()} — ${feature.title}'
               : '${feature.id} — ${feature.title}',
@@ -823,15 +939,28 @@ abstract final class CostAutoSeeder {
 
     final uncoveredSuites = <String>[
       for (final suite in project.qaSpec.tddSuites)
-        if (!_isTddSuiteCovered(suite, coveredTddRefs))
+        if (!CostImplementationScope.isTddSuiteDone(project, suite) &&
+            !_isTddSuiteCovered(suite, coveredTddRefs))
           suite.code.trim().isNotEmpty
               ? '${suite.code.trim()} — ${suite.name}'
               : '${suite.id} — ${suite.name}',
     ];
 
+    final uncoveredImpacts = <String>[
+      for (final finding in project.impactAnalysis.findings)
+        if (CostImpactLinks.requiresCosting(finding, project) &&
+            !CostImpactLinks.isCovered(
+              finding,
+              cost.wbsItems,
+              project.businessObjects,
+            ))
+          '${CostImpactLinks.refLabel(finding)} (${finding.actionType.label}, ${finding.impactLevel.label}) — ${finding.targetName}',
+    ];
+
     final uncoveredHotspots = <String>[
       for (final entry in project.eventStorming.allHotspots)
-        if (!coveredHotspots.contains(entry.hotspot.id.trim().toLowerCase()) &&
+        if (entry.hotspot.isOpen &&
+            !coveredHotspots.contains(entry.hotspot.id.trim().toLowerCase()) &&
             !coveredHotspots.contains(
               '${entry.document.id}:${entry.hotspot.id}'.toLowerCase(),
             ))
@@ -845,9 +974,22 @@ abstract final class CostAutoSeeder {
       uxScreens: uncoveredScreens,
       qaFeatures: uncoveredFeatures,
       tddSuites: uncoveredSuites,
+      impactFindings: uncoveredImpacts,
       eventStormHotspots: uncoveredHotspots,
       missingRunBaseline: cost.runItems.isEmpty,
     );
+  }
+
+  static String _describeImpact(ImpactFindingSpec finding) {
+    final details = <String>[
+      if (finding.proposedChanges.trim().isNotEmpty)
+        finding.proposedChanges.trim()
+      else if (finding.rationale.trim().isNotEmpty)
+        finding.rationale.trim(),
+    ];
+    return '${CostImpactLinks.refLabel(finding)} — ${finding.actionType.label}, '
+        'impact ${finding.impactLevel.label.toLowerCase()}'
+        '${details.isEmpty ? '' : ' : ${details.join(' ')}'}';
   }
 
   static bool _isRequirementCovered(
@@ -942,8 +1084,7 @@ abstract final class CostAutoSeeder {
     return CostTShirtSize.l;
   }
 
-  static CostTShirtSize _sizeForTddSuite(TddTestSuiteSpec suite) {
-    final count = suite.cases.length;
+  static CostTShirtSize _sizeForTddCaseCount(int count) {
     if (count <= 3) return CostTShirtSize.xs;
     if (count <= 7) return CostTShirtSize.s;
     if (count <= 14) return CostTShirtSize.m;

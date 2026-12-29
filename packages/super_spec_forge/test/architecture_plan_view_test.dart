@@ -13,12 +13,14 @@ import 'package:super_spec_forge/models/c4_architecture_spec.dart';
 import 'package:super_spec_forge/models/context_map_spec.dart';
 import 'package:super_spec_forge/models/domain_catalog.dart';
 import 'package:super_spec_forge/models/domain_contracts.dart';
+import 'package:super_spec_forge/models/spec_forge_prism.dart';
 import 'package:super_spec_forge/models/spec_forge_project.dart';
 import 'package:super_spec_forge/models/spec_forge_stage.dart';
 import 'package:super_spec_forge/models/system_capability.dart';
 import 'package:super_spec_forge/models/usecase_orchestration_spec.dart';
 import 'package:super_spec_forge/services/domain_catalog_store.dart';
 import 'package:super_spec_forge/services/spec_forge_controller.dart';
+import 'package:super_spec_forge/services/spec_forge_prism_controller.dart';
 import 'package:super_spec_forge/services/spec_project_store.dart';
 import 'package:super_spec_forge/widgets/design/context_map/c4_model_tab.dart';
 import 'package:super_spec_forge/widgets/design/context_map/capability_map_tab.dart';
@@ -26,6 +28,7 @@ import 'package:super_spec_forge/widgets/design/plan/architecture_plan_view.dart
 import 'package:super_spec_forge/widgets/design/plan/plan_history_controller.dart';
 import 'package:super_spec_forge/widgets/design/plan/plan_nested_canvas.dart';
 import 'package:super_spec_forge/widgets/design_links_view.dart';
+import 'package:super_spec_forge/widgets/spec_forge_prism_scope.dart';
 import 'package:super_spec_forge/widgets/spec_forge_tooltip.dart';
 
 class _MemProjectStore extends SpecProjectStore {
@@ -690,6 +693,12 @@ void main() {
         await tester.binding.setSurfaceSize(const Size(1280, 860));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
+        final expertPrism = SpecForgePrismController(
+          initialPrism: const SpecForgePrism(infoLevel: SpecForgeInfoLevel.expert),
+          persist: false,
+        );
+        addTearDown(expertPrism.dispose);
+
         var catalog = _samplePlanCatalog().copyWith(
           c4Architecture: C4ArchitectureSpec(
             containers: const [
@@ -717,10 +726,13 @@ void main() {
                       ),
                     ),
                     Expanded(
-                      child: C4ModelTab(
-                        catalog: catalog,
-                        onCatalogChanged: (next) async =>
-                            setState(() => catalog = next),
+                      child: SpecForgePrismScope(
+                        controller: expertPrism,
+                        child: C4ModelTab(
+                          catalog: catalog,
+                          onCatalogChanged: (next) async =>
+                              setState(() => catalog = next),
+                        ),
                       ),
                     ),
                   ],

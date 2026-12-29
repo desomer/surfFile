@@ -10,6 +10,7 @@ import '../models/event_storming_spec.dart';
 import '../models/example_mapping_spec.dart';
 import '../models/feature_object_sync_baseline.dart';
 import '../models/impact_analysis_spec.dart';
+import '../models/implementation_state.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
@@ -340,6 +341,8 @@ abstract final class SpecPatchApplier {
       next = next.copyWith(businessRules: merged);
       summaries.add('${merged.length} règle(s) de gestion');
     }
+
+    next = _applyImplementationStates(next, patch);
 
     if (patch['coherenceIssues'] is List) {
       final aiIssues = [
@@ -980,6 +983,75 @@ abstract final class SpecPatchApplier {
           ? _stringList(map['outOfScope'])
           : null,
     );
+  }
+
+  /// Reporte les `implementationState` portés par les exigences, objets métiers et
+  /// impacts du patch, sans toucher aux artefacts qui n'en précisent pas.
+  static SpecForgeProject _applyImplementationStates(
+    SpecForgeProject project,
+    Map<String, Object?> patch,
+  ) {
+    final cdc = patch['cahierDesCharges'];
+    final impact = patch['impactAnalysis'] ?? patch['impact_analysis'];
+    final states = <String, ImplementationState>{};
+
+    void collect(Object? rawItems, Map<String, List<String>> refsById) {
+      if (rawItems is! List) return;
+      for (final item in rawItems) {
+        if (item is! Map) continue;
+        final state = ImplementationState.tryFromJson(
+          item['implementationState'],
+        );
+        if (state == null) continue;
+        // L'identifiant d'abord ; sinon le code ou le nom (rapprochement par l'IA).
+        final refs = [
+          for (final key in const ['id', 'code', 'technicalName', 'title', 'name'])
+            if (item[key] case final String value when value.trim().isNotEmpty)
+              value.trim().toLowerCase(),
+        ];
+        for (final ref in refs) {
+          final id = refsById.entries
+              .where((e) => e.value.contains(ref))
+              .firstOrNull
+              ?.key;
+          if (id != null) {
+            states[id] = state;
+            break;
+          }
+        }
+      }
+    }
+
+    List<String> keys(List<String> values) => [
+      for (final value in values)
+        if (value.trim().isNotEmpty) value.trim().toLowerCase(),
+    ];
+
+    if (cdc is Map) {
+      collect(cdc['functionalRequirements'], {
+        for (final r in project.cahierDesCharges.functionalRequirements)
+          r.id: keys([r.id, r.code, r.title]),
+      });
+      collect(cdc['nonFunctionalRequirements'], {
+        for (final n in project.cahierDesCharges.nonFunctionalRequirements)
+          n.id: keys([n.id, n.code, n.title]),
+      });
+    }
+    collect(patch['businessObjects'], {
+      for (final o in project.businessObjects)
+        o.id: keys([o.id, o.technicalName, o.name]),
+    });
+    if (impact is Map) {
+      collect(impact['findings'], {
+        for (final f in project.impactAnalysis.findings)
+          f.id: keys([f.id, f.code]),
+      });
+    }
+    return states.isEmpty
+        ? project
+        : project.copyWith(
+            implementationStates: {...project.implementationStates, ...states},
+          );
   }
 
   static SpecCahierDesCharges _applyCdcPatch(

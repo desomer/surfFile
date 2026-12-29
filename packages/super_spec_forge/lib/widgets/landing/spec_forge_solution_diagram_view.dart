@@ -599,7 +599,7 @@ class _SpecForgeSolutionDiagramViewState
               ),
             ),
           ),
-          // Libellé du socle transverse au-dessus des 3 cartes inférieures.
+          // Libellé du socle transverse au-dessus des cartes inférieures.
           Positioned(
             left: layout.outerPad,
             top: SpecForgeSolutionCatalog.transverseDividerY + 10,
@@ -1419,6 +1419,9 @@ class _SolutionResponsiveLayout {
       'transverse_agents_mcp',
       'transverse_local_git',
       'transverse_prism_ui',
+      'transverse_collab_workshops',
+      'transverse_moderation',
+      'transverse_si_impact',
     ];
 
     final rects = <String, Rect>{};
@@ -1438,7 +1441,7 @@ class _SolutionResponsiveLayout {
       if (node.lane == SolutionPersonaLane.transverse) {
         final index = transverseOrder.indexOf(node.id);
         final safeIndex = index < 0 ? 0 : index;
-        final left = outerPad + safeIndex * (transverseCardWidth + transverseGap);
+        final left = outerPad + safeIndex % 3 * (transverseCardWidth + transverseGap);
         rects[node.id] = Rect.fromLTWH(
           left,
           base.top,

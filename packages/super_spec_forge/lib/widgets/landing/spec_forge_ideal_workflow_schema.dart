@@ -56,7 +56,6 @@ class IdealWorkflowStepSpec {
     required this.artifacts,
     required this.icon,
     required this.destination,
-    required this.actionLabel,
   });
 
   /// Identifiant unique de l'étape.
@@ -85,9 +84,6 @@ class IdealWorkflowStepSpec {
 
   /// Destination SpecForge ouverte lors du clic sur le raccourci de l'étape.
   final SpecForgeSolutionDestination destination;
-
-  /// Libellé court du bouton d'accès direct.
-  final String actionLabel;
 }
 
 /// Schéma visuel du workflow idéal IA-first :
@@ -116,11 +112,10 @@ class SpecForgeIdealWorkflowSchema extends StatelessWidget {
       title: 'Reverse des sources Git',
       aiTag: 'IA · Prompts Reverse',
       summary:
-          'Import Reverse Spec (métier, Bounded Contexts, règles RG-xxx) et Reverse Backend (modèles DDD, Value Objects, contrats Inbound/Outbound) depuis vos dépôts Git existants.',
+          'Import du métier existant (Reverse spec, Bounded Contexts, règles RG-xxx) et d’une API existante (modèles DDD, Value Objects, contrats Inbound/Outbound) depuis vos dépôts Git existants.',
       artifacts: <String>['Dépôts Git', 'Reverse Spec', 'Inbound / Outbound'],
       icon: Icons.history_edu_outlined,
       destination: SpecForgeSolutionDestination.specReverseSpec,
-      actionLabel: 'Reverse Spec',
     ),
     IdealWorkflowStepSpec(
       id: 'generate_adr',
@@ -133,7 +128,6 @@ class SpecForgeIdealWorkflowSchema extends StatelessWidget {
       artifacts: <String>['Registre MADR', 'ADR Acceptés', 'Garde-fous IA'],
       icon: Icons.gavel_rounded,
       destination: SpecForgeSolutionDestination.designAdr,
-      actionLabel: 'Registre ADR',
     ),
     IdealWorkflowStepSpec(
       id: 'architect_hub_mapping',
@@ -146,7 +140,6 @@ class SpecForgeIdealWorkflowSchema extends StatelessWidget {
       artifacts: <String>['Context Map & C4', 'Plan IcePanel', 'SQLite Hybride'],
       icon: Icons.architecture_rounded,
       destination: SpecForgeSolutionDestination.designContextMap,
-      actionLabel: 'Architect Hub',
     ),
     IdealWorkflowStepSpec(
       id: 'spec_project_evolution',
@@ -155,11 +148,10 @@ class SpecForgeIdealWorkflowSchema extends StatelessWidget {
       title: 'Spécification Projet / Évolution',
       aiTag: 'IA · Wizards guidés',
       summary:
-          'Cadrage IA-first d’un nouveau projet ou d’une évolution Delta (vN → vN+1) : Initiatives & Features, Wizard Spec 9 étapes, Event Storming, UX et scénarios QA BDD/TDD.',
-      artifacts: <String>['Wizard Spec', 'Mode Delta', 'UX & BDD/TDD'],
+          'Cadrage IA-first d’un nouveau projet ou d’une évolution Delta (vN → vN+1) : Brief et découpage, Besoin métier en 9 étapes, Event Storming, Parcours et écrans, Scénarios de test BDD/TDD.',
+      artifacts: <String>['Besoin métier', 'Mode Delta', 'UX & BDD/TDD'],
       icon: Icons.auto_awesome_rounded,
       destination: SpecForgeSolutionDestination.specWizard,
-      actionLabel: 'Wizard Spec',
     ),
     IdealWorkflowStepSpec(
       id: 'detailed_impact_analysis',
@@ -172,7 +164,6 @@ class SpecForgeIdealWorkflowSchema extends StatelessWidget {
       artifacts: <String>['Impact SI', 'Similitudes', 'ADR applicables'],
       icon: Icons.radar_rounded,
       destination: SpecForgeSolutionDestination.specSiImpact,
-      actionLabel: 'Impact sur le SI',
     ),
     IdealWorkflowStepSpec(
       id: 'cost_and_build',
@@ -185,7 +176,6 @@ class SpecForgeIdealWorkflowSchema extends StatelessWidget {
       artifacts: <String>['PERT & TCO', 'User Stories', 'OpenSpec & Prompts'],
       icon: Icons.euro_rounded,
       destination: SpecForgeSolutionDestination.specCostWizard,
-      actionLabel: 'Chiffrage & TCO',
     ),
   ];
 
@@ -926,12 +916,15 @@ class _IdealWorkflowStepCardState extends State<_IdealWorkflowStepCard> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            step.actionLabel,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: accent,
+                          Flexible(
+                            child: Text(
+                              step.destination.menuLabel,
+                              textAlign: TextAlign.end,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: accent,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 3),

@@ -522,7 +522,7 @@ class SpecLinksView extends StatelessWidget {
             subtitle: project == null
                 ? 'Ouvrez d’abord un projet / évolution'
                 : (project.businessObjects.isEmpty
-                      ? 'Définissez au moins un objet métier'
+                      ? 'Aucun objet métier dans la FEAT active'
                       : '${project.businessObjects.length} objet(s) · ${project.businessRules.length} RG'),
             tooltip: project != null
                 ? 'Ouvrir la page de promotion des objets métier vers Design pour « ${project.name} »'

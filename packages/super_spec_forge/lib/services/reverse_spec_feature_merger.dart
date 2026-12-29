@@ -16,6 +16,7 @@ import '../models/business_rule_spec.dart';
 import '../models/event_storming_spec.dart';
 import '../models/example_mapping_spec.dart';
 import '../models/impact_analysis_spec.dart';
+import '../models/implementation_state.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
@@ -370,7 +371,23 @@ abstract final class ReverseSpecFeatureMerger {
       ),
     );
 
+    // Ce que l'audit constate dans le code existe ; une évolution prévue le reste.
+    final mergedIds = <String>{
+      for (final r in cahierDesCharges.functionalRequirements) r.id,
+      for (final n in cahierDesCharges.nonFunctionalRequirements) n.id,
+      for (final o in businessObjects) o.id,
+      for (final f in findings) f.id,
+    };
+    final implementationStates = <String, ImplementationState>{
+      ...existing.implementationStates,
+      for (final entry in imported.implementationStates.entries)
+        if (existing.implementationStateOf(refs[entry.key] ?? entry.key) !=
+            ImplementationState.toModify)
+          refs[entry.key] ?? entry.key: entry.value,
+    }..removeWhere((id, _) => !mergedIds.contains(id));
+
     final merged = existing.copyWith(
+      implementationStates: implementationStates,
       vision: vision,
       cahierDesCharges: cahierDesCharges,
       eventStorming: existing.eventStorming.copyWith(documents: eventStormDocs),
@@ -577,6 +594,7 @@ abstract final class ReverseSpecFeatureMerger {
       ..remove('businessObjects')
       ..remove('objectSyncBaselines')
       ..remove('reverseSpecModeration')
+      ..remove('implementationStates')
       ..remove('coherenceIssues')
       ..remove('stageStates');
     final elsewhere = jsonEncode(json);

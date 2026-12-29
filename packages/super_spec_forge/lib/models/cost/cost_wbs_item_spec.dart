@@ -29,6 +29,7 @@ class CostWbsItemSpec {
     List<String> uxScreenIds = const <String>[],
     List<String> qaFeatureIds = const <String>[],
     List<String> tddSuiteIds = const <String>[],
+    List<String> impactFindingIds = const <String>[],
     List<String> featureIds = const <String>[],
     this.isSharedCore = false,
     this.origin = 'manual',
@@ -37,6 +38,7 @@ class CostWbsItemSpec {
        uxScreenIds = List<String>.unmodifiable(uxScreenIds),
        qaFeatureIds = List<String>.unmodifiable(qaFeatureIds),
        tddSuiteIds = List<String>.unmodifiable(tddSuiteIds),
+       impactFindingIds = List<String>.unmodifiable(impactFindingIds),
        featureIds = List<String>.unmodifiable(featureIds);
 
   /// Identifiant technique unique du poste WBS.
@@ -92,6 +94,10 @@ class CostWbsItemSpec {
 
   /// Identifiants ou codes des suites TDD (`TDD-xxx`) couvertes.
   final List<String> tddSuiteIds;
+
+  /// Identifiants ou codes des impacts SI (`IMP-xxx`) dont ce lot porte la charge
+  /// (qualifiés par leur FEAT en chiffrage consolidé projet).
+  final List<String> impactFindingIds;
 
   /// Identifiants ou codes des features (`SpecFeatureSpec.id` / `FEAT-xx`) concernées
   /// par ce lot en chiffrage consolidé projet (vide en chiffrage mono-feature).
@@ -183,6 +189,7 @@ class CostWbsItemSpec {
     List<String>? uxScreenIds,
     List<String>? qaFeatureIds,
     List<String>? tddSuiteIds,
+    List<String>? impactFindingIds,
     List<String>? featureIds,
     bool? isSharedCore,
     String? origin,
@@ -205,6 +212,7 @@ class CostWbsItemSpec {
     uxScreenIds: uxScreenIds ?? this.uxScreenIds,
     qaFeatureIds: qaFeatureIds ?? this.qaFeatureIds,
     tddSuiteIds: tddSuiteIds ?? this.tddSuiteIds,
+    impactFindingIds: impactFindingIds ?? this.impactFindingIds,
     featureIds: featureIds ?? this.featureIds,
     isSharedCore: isSharedCore ?? this.isSharedCore,
     origin: origin ?? this.origin,
@@ -230,6 +238,7 @@ class CostWbsItemSpec {
     'uxScreenIds': uxScreenIds,
     'qaFeatureIds': qaFeatureIds,
     'tddSuiteIds': tddSuiteIds,
+    if (impactFindingIds.isNotEmpty) 'impactFindingIds': impactFindingIds,
     if (featureIds.isNotEmpty) 'featureIds': featureIds,
     if (isSharedCore) 'isSharedCore': isSharedCore,
     'origin': origin,
@@ -335,6 +344,7 @@ class CostWbsItemSpec {
       uxScreenIds: _stringList(raw['uxScreenIds']),
       qaFeatureIds: _stringList(raw['qaFeatureIds']),
       tddSuiteIds: _stringList(raw['tddSuiteIds']),
+      impactFindingIds: _stringList(raw['impactFindingIds']),
       featureIds: _stringList(raw['featureIds']),
       isSharedCore:
           raw['isSharedCore'] is bool ? raw['isSharedCore'] as bool : false,
@@ -366,6 +376,7 @@ class CostWbsItemSpec {
           listEquals(other.uxScreenIds, uxScreenIds) &&
           listEquals(other.qaFeatureIds, qaFeatureIds) &&
           listEquals(other.tddSuiteIds, tddSuiteIds) &&
+          listEquals(other.impactFindingIds, impactFindingIds) &&
           listEquals(other.featureIds, featureIds) &&
           other.isSharedCore == isSharedCore &&
           other.origin == origin;
@@ -390,6 +401,7 @@ class CostWbsItemSpec {
     Object.hashAll(uxScreenIds),
     Object.hashAll(qaFeatureIds),
     Object.hashAll(tddSuiteIds),
+    Object.hashAll(impactFindingIds),
     Object.hashAll(featureIds),
     isSharedCore,
     origin,

@@ -255,8 +255,8 @@ class SpecForgeJourney {
     if (!promotedFeatureIds.contains(_feature.id) &&
         _feature.businessObjects.isNotEmpty) {
       return const SpecForgeNextAction(
-        title: 'Reprendre les objets métier',
-        detail: 'Concevoir › Reprendre les objets métier',
+        title: SpecForgeNavSection.promoteToDesignLabel,
+        detail: 'Concevoir › ${SpecForgeNavSection.promoteToDesignLabel}',
         pageId: 'promote_to_design',
       );
     }

@@ -378,6 +378,8 @@ void main() {
 
       final fixture = await _buildTestFixture();
       final controller = fixture.controller;
+      addTearDown(controller.dispose);
+      await controller.goToStage(SpecForgeStage.lexicon);
 
       await tester.pumpWidget(
         MaterialApp(

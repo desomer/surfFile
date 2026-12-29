@@ -9,6 +9,7 @@ import '../../../models/business_object_model_preferences.dart';
 import '../../../models/company_glossary.dart';
 import '../../../models/domain_catalog.dart';
 import '../../spec_storage_slug.dart';
+import 'bff_design_prompt_sections.dart';
 import 'frontend_design_prompt_builders.dart';
 import 'prompt_evolution_sections.dart';
 import 'prompt_generator_models.dart';
@@ -317,6 +318,7 @@ BuildHexaPromptSpec buildDomainStackSectionPrompt({
   required BuildHexaPromptRole role,
   required PromptMetadataDates dates,
   required BuildTechStackProfile techStack,
+  DomainCatalog? catalog,
   Microservice? targetService,
   String? targetApplicationId,
   List<BuildDesignItem> selectedItems = const <BuildDesignItem>[],
@@ -402,6 +404,15 @@ BuildHexaPromptSpec buildDomainStackSectionPrompt({
     buf.writeln('- $objective');
   }
 
+  BffDesignPromptSections.writeSection(
+    buf,
+    domain: domain,
+    section: section,
+    role: role,
+    catalog: catalog,
+    targetService: targetService,
+    modelPreferences: modelPreferences,
+  );
   if (section == BuildTechStackSection.frontPresentation) {
     FrontendDesignPromptSections.writeDomainFrontendPresentationSection(
       buf,
@@ -454,6 +465,7 @@ BuildItemPromptGroup buildDomainStackSectionGroup({
   required BuildTechStackSection section,
   required PromptMetadataDates dates,
   required BuildTechStackProfile techStack,
+  DomainCatalog? catalog,
   Microservice? targetService,
   String? targetApplicationId,
   List<BuildDesignItem> selectedItems = const <BuildDesignItem>[],
@@ -475,6 +487,7 @@ BuildItemPromptGroup buildDomainStackSectionGroup({
         role: BuildHexaPromptRole.implementation,
         dates: dates,
         techStack: techStack,
+        catalog: catalog,
         targetService: targetService,
         targetApplicationId: targetApplicationId,
         selectedItems: selectedItems,
@@ -488,6 +501,7 @@ BuildItemPromptGroup buildDomainStackSectionGroup({
         role: BuildHexaPromptRole.unitTest,
         dates: dates,
         techStack: techStack,
+        catalog: catalog,
         targetService: targetService,
         targetApplicationId: targetApplicationId,
         selectedItems: selectedItems,

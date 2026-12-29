@@ -206,7 +206,7 @@ enum SpecForgeNavSection {
       SpecForgeNavPage(
         SpecForgeNavArea.spec,
         'promote_to_design',
-        'Reprendre les objets métier',
+        promoteToDesignLabel,
         expertTerm: 'Promotion vers Design',
         group: designApiGroup,
       ),
@@ -451,6 +451,12 @@ enum SpecForgeNavSection {
         expertTerm: 'Reverse API Backend',
       ),
       SpecForgeNavPage(
+        SpecForgeNavArea.design,
+        'reverse_design_front',
+        'Importer un front existant',
+        expertTerm: 'Reverse Front',
+      ),
+      SpecForgeNavPage(
         SpecForgeNavArea.git,
         'git_workspace',
         'Versions',
@@ -575,6 +581,9 @@ enum SpecForgeNavSection {
 
   /// Groupe de conception qui porte le sélecteur de domaine.
   static const String designApiGroup = 'API';
+
+  /// Libellé de l'affectation des objets métier dans le nouveau menu.
+  static const String promoteToDesignLabel = 'Dispatcher les objets métier';
 
   /// Pages disposant de leur propre chat IA, piloté par le prisme.
   static const Set<String> pagesWithChat = <String>{

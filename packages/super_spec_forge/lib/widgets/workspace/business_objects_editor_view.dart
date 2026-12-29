@@ -19,6 +19,7 @@ import '../../models/business_object_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/feature_object_sync_baseline.dart';
 import '../../models/glossary_governance.dart';
+import '../../models/implementation_state.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
@@ -34,6 +35,7 @@ import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../implementation_state_widgets.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_focus_highlight.dart';
@@ -2184,7 +2186,15 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
             colors: colors,
             showTechnicalInfo: showTechnicalInfo,
             syncBadge: syncBadge,
-            badgeSignature: badgeSignature,
+            badgeSignature: '$badgeSignature|${project.implementationStateOf(obj.id).name}',
+            stateChip: ImplementationStateChip(
+              key: ValueKey('spec-state-${obj.id}'),
+              controller: widget.controller,
+              artifactIds: [obj.id],
+              state: project.implementationStateOf(obj.id),
+              enabled: canEdit,
+              compact: true,
+            ),
             moderationEntry: project.activeFeature.reverseSpecModeration
                 .entryFor(
                   ReverseSpecArtifactKind.businessObject,
@@ -2798,6 +2808,9 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     );
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     var aggregateRoot = existing?.aggregateRoot ?? true;
+    var implementationState = existing == null
+        ? ImplementationState.toCreate
+        : project.implementationStateOf(existing.id);
 
     final govCatalog = widget.controller.glossaryGovernance;
     final guardActive =
@@ -2951,6 +2964,26 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                     value: aggregateRoot,
                     onChanged: (v) => setDialogState(() => aggregateRoot = v),
                   ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<ImplementationState>(
+                    key: const ValueKey('spec-object-state-field'),
+                    initialValue: implementationState,
+                    decoration: const InputDecoration(
+                      labelText: 'État dans le SI',
+                      helperText: 'Seul l’écart à réaliser est chiffré.',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final state in ImplementationState.values)
+                        DropdownMenuItem(
+                          value: state,
+                          child: Text(state.label),
+                        ),
+                    ],
+                    onChanged: (v) => setDialogState(
+                      () => implementationState = v ?? implementationState,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -2998,7 +3031,13 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         obj,
       );
       await widget.controller.updateProject(
-        project.copyWith(businessObjects: list),
+        project.copyWith(
+          businessObjects: list,
+          implementationStates: {
+            ...project.implementationStates,
+            obj.id: implementationState,
+          },
+        ),
       );
     }
 
@@ -3309,6 +3348,7 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
     required this.colors,
     required this.syncBadge,
     required this.badgeSignature,
+    required this.stateChip,
     required this.onSelectObject,
     required this.onToggleExpanded,
     this.moderationEntry,
@@ -3329,6 +3369,7 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
   final ColorScheme colors;
   final Widget syncBadge;
   final String badgeSignature;
+  final Widget stateChip;
   final VoidCallback onSelectObject;
   final VoidCallback onToggleExpanded;
   final ReverseSpecModerationEntry? moderationEntry;
@@ -3543,7 +3584,13 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
                         },
                       ),
                       const SizedBox(height: 4),
-                      Row(children: [Flexible(child: syncBadge)]),
+                      Row(
+                        children: [
+                          stateChip,
+                          const SizedBox(width: 6),
+                          Flexible(child: syncBadge),
+                        ],
+                      ),
                     ],
                   ),
                 ),

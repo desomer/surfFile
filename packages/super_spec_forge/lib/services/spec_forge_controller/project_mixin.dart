@@ -59,6 +59,22 @@ mixin _SpecForgeProjectMixin
     return imported;
   }
 
+  /// Marque les artefacts [artifactIds] (exigences, objets métiers, impacts SI) de
+  /// la feature active comme étant dans l'état de réalisation [state].
+  Future<void> setImplementationState(
+    Iterable<String> artifactIds,
+    ImplementationState state,
+  ) async {
+    final current = _project;
+    if (current == null) return;
+    final next = <String, ImplementationState>{
+      ...current.implementationStates,
+      for (final id in artifactIds) id: state,
+    };
+    if (mapEquals(next, current.implementationStates)) return;
+    await updateProject(current.copyWith(implementationStates: next));
+  }
+
   /// Met à jour le statut de modération d'un artefact (Reverse Spec ou IA)
   /// dans le projet actif (niveau projet et/ou niveau feature active, ou
   /// feature [featureId] si renseignée).

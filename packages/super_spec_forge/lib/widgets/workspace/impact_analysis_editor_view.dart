@@ -12,6 +12,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../services/impact_analysis_engine.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../implementation_state_widgets.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
@@ -599,6 +600,12 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                         artifactId: f.id,
                         registry: moderation,
                       ),
+                      stateChip: ImplementationStateChip(
+                        key: ValueKey('spec-state-${f.id}'),
+                        controller: widget.controller,
+                        artifactIds: [f.id],
+                        state: project.implementationStateOf(f.id),
+                      ),
                       onAccept: () => _setFindingStatus(
                         project,
                         f,
@@ -986,6 +993,7 @@ class _ImpactFindingCard extends StatelessWidget {
     required this.finding,
     this.moderationEntry,
     this.moderationBadge,
+    this.stateChip,
     required this.onAccept,
     required this.onReject,
     required this.onReset,
@@ -996,6 +1004,7 @@ class _ImpactFindingCard extends StatelessWidget {
   final ImpactFindingSpec finding;
   final ReverseSpecModerationEntry? moderationEntry;
   final Widget? moderationBadge;
+  final Widget? stateChip;
   final VoidCallback onAccept;
   final VoidCallback onReject;
   final VoidCallback onReset;
@@ -1068,6 +1077,7 @@ class _ImpactFindingCard extends StatelessWidget {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 ?moderationBadge,
+                                ?stateChip,
                                 if (finding.code.isNotEmpty)
                                   Text(
                                     finding.code,

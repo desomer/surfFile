@@ -161,7 +161,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
           question:
               'Pouvons-nous personnaliser les prompts Build pour nos propres frameworks et conventions internes ?',
           answer:
-              'Oui. L’éditeur de Stacks techniques vous permet de cloner les profils fournis (TypeScript/NestJS, Flutter Clean/Riverpod, Nuxt) ou de créer les vôtres sur les 9 couches d’architecture (arborescence {{domain}}/{{module}}, règles Markdown d’implémentation et de test, et documentation IA globale).',
+              'Oui. L’éditeur de Stacks techniques vous permet de cloner les profils fournis (TypeScript/NestJS, Flutter Clean/Riverpod, Nuxt) ou de créer les vôtres couche par couche (arborescence {{domain}}/{{module}}, règles Markdown d’implémentation et de test, et documentation IA globale).',
         ),
         (
           question:
@@ -173,7 +173,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
           question:
               'Peut-on l’utiliser sur un projet purement Backend / API sans interface graphique ?',
           answer:
-              'Absolument. Chaque étape optionnelle s’adapte à la typologie du projet : le Wizard BDD/TDD, la modélisation DDD, les exports OpenAPI/AsyncAPI, les Sagas et les prompts Hexagonaux couvrent intégralement les microservices, APIs et BFF sans imposer de couche UI.',
+              'Absolument. Chaque étape optionnelle s’adapte à la typologie du projet : les Scénarios de test (BDD/TDD), la modélisation DDD, les exports OpenAPI/AsyncAPI, les Sagas et les prompts Hexagonaux couvrent intégralement les microservices, APIs et BFF sans imposer de couche UI.',
         ),
       ];
 
@@ -577,9 +577,9 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
           'Questions IA en langage métier',
           'Cadrage & Acteurs',
           'Cahier d’exigence MoSCoW',
-          'Wizard UX & Parcours',
-          'Wizard User Stories (SPIDR / INVEST)',
-          'Audit Go / No-Go & FinOps',
+          'Parcours et écrans (UX)',
+          'User stories (SPIDR / INVEST)',
+          'Cohérence, décision & Estimation des coûts',
         ],
       ),
       SpecForgeRole.architect => (
@@ -605,7 +605,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
           'SuperCode DSL & JSON Schema 2020-12',
           'Couche Domain 8 onglets & Sagas',
           'Suites TDD & Gherkin .feature',
-          'Prompts Hexagonaux 9 couches & Delta',
+          'Prompts Hexagonaux par couche & Delta',
         ],
       ),
     };

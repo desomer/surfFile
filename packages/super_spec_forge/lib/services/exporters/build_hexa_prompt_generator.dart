@@ -226,6 +226,7 @@ abstract final class BuildHexaPromptGenerator {
               section: section,
               dates: dates,
               techStack: effectiveStack,
+              catalog: effectiveCatalog,
               targetService: targetService,
               selectedItems: selectedItems,
               glossary: glossary,

@@ -877,7 +877,10 @@ class SpecMcpServerController extends ChangeNotifier {
 2. **Workflow Reverse Design Backend (`reverse-design-backend/`)** :
    - Appelle `prepare_reverse_design_backend_audit` pour récupérer les VO, contrats, systèmes, Use Cases et règles Spec existants ; lis toutes les parties des consignes (`promptId` + `part`) avant d'auditer.
    - Écris les 6 fichiers JSON sous `reverse-design-backend/`, valide et prévisualise les conflits via `validate_and_preview_reverse_design_backend_bundle`, corrige toute erreur signalée, puis importe via `import_reverse_design_backend_bundle`.
-3. **Rejeu sans ré-analyse IA & Synchronisation disque lors du CRUD direct** :
+3. **Workflow Reverse Design Front (`reverse-design-front/`)** :
+   - Appelle `prepare_reverse_design_front_audit` avec `framework` (lu dans `package.json` ou `pubspec.yaml`), écris les 3 fichiers JSON, corrige les `errors` de `validate_and_preview_reverse_design_front_bundle` jusqu'à `valid: true`, puis importe via `import_reverse_design_front_bundle`.
+   - L'import ne remplace rien : présente les `keptDifferences` à l'utilisateur. Les `pendingApiCalls` se relient d'eux-mêmes une fois le BFF importé dans le même domaine.
+4. **Rejeu sans ré-analyse IA & Synchronisation disque lors du CRUD direct** :
    - Consulte `list_saved_reverse_imports` pour retrouver les dossiers déjà importés et `replay_reverse_import` pour les rejouer sans IA.
    - Après toute création/modification/suppression unitaire (`upsert_design_*`, `delete_design_*`, `upsert_spec_business_rule`), vérifie `syncedDirectories` dans la réponse. Si aucun dossier n'a été synchronisé automatiquement (`sync_reverse_design_backend_directory` / `sync_reverse_spec_directory`), mets à jour les fichiers JSON dans `linkedImportDirectories` puis valide via `validate_and_preview_*`.
 ''';

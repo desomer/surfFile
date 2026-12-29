@@ -549,6 +549,14 @@ class DesignLinksView extends StatefulWidget {
           tooltip:
               'Piloter via MCP l’audit d’un dépôt backend, la validation stricte et le pré-remplissage des 5 assistants backend (ou en mode manuel JSON)',
         ),
+        DesignLinkItem(
+          id: 'reverse_design_front',
+          label: 'Reverse Front',
+          icon: Icons.web_rounded,
+          subtitle: 'Web & mobile · Écrans, appels API, routes & guards',
+          tooltip:
+              'Auditer un front existant et pré-remplir ses écrans, sa navigation et leurs liens vers les points d’entrée du BFF',
+        ),
       ],
     ),
   ];
@@ -1385,6 +1393,14 @@ class DesignLinksView extends StatefulWidget {
             subtitle: 'Pilotage MCP · Modèles, VO, Outbound, Use Cases & API',
             tooltip:
                 'Piloter via MCP l’audit d’un dépôt backend, la validation stricte et le pré-remplissage des 5 assistants backend (ou en mode manuel JSON)',
+          ),
+          DesignLinkItem(
+            id: 'reverse_design_front',
+            label: 'Reverse Front',
+            icon: Icons.web_rounded,
+            subtitle: 'Web & mobile · Écrans, appels API, routes & guards',
+            tooltip:
+                'Auditer un front existant et pré-remplir ses écrans, sa navigation et leurs liens vers les points d’entrée du BFF',
           ),
         ],
       ),

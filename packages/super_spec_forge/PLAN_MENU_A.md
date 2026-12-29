@@ -28,7 +28,7 @@ Référence visuelle : maquette « Menu proposition A » du canevas « SuperSpec
 | `project_audit` | Revue & Audit projet / évolution | Évaluer › Cohérence et décision |
 | `si_impact` | Impact sur le SI | Évaluer › Impact sur le SI |
 | `cost_wizard` | Estimation de coût IT | Évaluer › Estimation des coûts |
-| `promote_to_design` | Promouvoir les objets métier | Concevoir › Reprendre les objets métier |
+| `promote_to_design` | Promouvoir les objets métier | Concevoir › Dispatcher les objets métier |
 | `models_contracts` | Modèles & Contrats | Concevoir › Modèles et contrats |
 | `value_objects` | Catalogue des Value Objects | Concevoir › Value Objects |
 | `usecase_orchestration` | Cas d'usage & orchestration | Concevoir › Cas d'usage |
@@ -80,7 +80,7 @@ Tous ces éléments sont représentés dans la maquette A.
 | Bouton Retour | Conservé à gauche du fil d'Ariane : il ramène à la page d'origine, ce que le fil ne sait pas faire |
 | Bouton « Menu Spec / Design… » | Retiré, le menu est permanent |
 | Indicateur d'enregistrement | Conservé à droite du fil d'Ariane |
-| Sélecteur de feature | Dans l’en-tête de Spécifier, seule rubrique dont toutes les pages en dépendent ; conservé dans la barre des ateliers |
+| Sélecteur de feature | Dans l’en-tête de Spécifier et dans le fil d’Ariane des ateliers concernés. Dans Concevoir › Dispatcher les objets métier, l’option « Objets métier non dispatchés » liste les objets sans promotion Design dans toutes les FEAT du projet ; cliquer sur un objet ouvre sa FEAT dans l’atelier. |
 | Portée « Tout le projet » (coûts) | Conservée dans la page Estimation |
 | Raccourci Lexique et son compteur | Conservé dans les pages Spécifier ; la page est aussi dans Cadrer |
 | Renommer le projet | Retiré de la barre ; reste dans Mes projets, Trouver un projet et Brief et découpage |

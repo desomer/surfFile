@@ -12,6 +12,7 @@ import 'event_storming_spec.dart';
 import 'example_mapping_spec.dart';
 import 'feature_object_sync_baseline.dart';
 import 'impact_analysis_spec.dart';
+import 'implementation_state.dart';
 import 'qa/qa_forge_spec.dart';
 import 'reverse_spec_moderation.dart';
 import 'spec_cahier_des_charges.dart';
@@ -96,6 +97,8 @@ class SpecFeatureSpec {
     QaForgeSpec? qaSpec,
     CostForgeSpec? costSpec,
     ReverseSpecModerationRegistry? reverseSpecModeration,
+    Map<String, ImplementationState> implementationStates =
+        const <String, ImplementationState>{},
   }) : disabledSpecStages = _normalizeDisabledSpecStages(disabledSpecStages),
        currentStage = _normalizeCurrentStage(
          currentStage,
@@ -120,7 +123,10 @@ class SpecFeatureSpec {
        qaSpec = qaSpec ?? QaForgeSpec.empty,
        costSpec = costSpec ?? CostForgeSpec.empty,
        reverseSpecModeration =
-           reverseSpecModeration ?? ReverseSpecModerationRegistry.empty;
+           reverseSpecModeration ?? ReverseSpecModerationRegistry.empty,
+       implementationStates = Map<String, ImplementationState>.unmodifiable(
+         implementationStates,
+       );
 
   /// Identifiant stable de la feature initiale créée par défaut pour un projet.
   static const String defaultFeatureId = 'feat_initial';
@@ -348,6 +354,27 @@ class SpecFeatureSpec {
 
   /// Registre de provenance et modération des artefacts importés par Reverse Spec.
   final ReverseSpecModerationRegistry reverseSpecModeration;
+
+  /// État de réalisation des exigences, objets métiers et impacts SI, par
+  /// identifiant d'artefact (absent = [ImplementationState.toCreate]).
+  final Map<String, ImplementationState> implementationStates;
+
+  /// État de réalisation de l'artefact [artifactId].
+  ImplementationState implementationStateOf(String artifactId) =>
+      implementationStates[artifactId] ?? ImplementationState.toCreate;
+
+  /// Retourne une copie où les artefacts issus d'un audit Reverse sont marqués
+  /// existants (features enregistrées avant l'apparition des états).
+  SpecFeatureSpec withInferredImplementationStates([
+    ReverseSpecModerationRegistry? moderation,
+  ]) => copyWith(
+    implementationStates: ImplementationState.inferFromReverse(
+      moderation: moderation ?? reverseSpecModeration,
+      cahierDesCharges: cahierDesCharges,
+      businessObjects: businessObjects,
+      impactFindings: impactAnalysis.findings,
+    ),
+  );
 
   /// Vrai si cette feature est la feature racine historique persistée à la racine du projet.
   bool get usesProjectRootStorage => id == defaultFeatureId;
@@ -627,6 +654,7 @@ class SpecFeatureSpec {
     QaForgeSpec? qaSpec,
     CostForgeSpec? costSpec,
     ReverseSpecModerationRegistry? reverseSpecModeration,
+    Map<String, ImplementationState>? implementationStates,
   }) => SpecFeatureSpec(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -654,6 +682,7 @@ class SpecFeatureSpec {
     costSpec: costSpec ?? this.costSpec,
     reverseSpecModeration:
         reverseSpecModeration ?? this.reverseSpecModeration,
+    implementationStates: implementationStates ?? this.implementationStates,
   );
 
   /// Sérialise uniquement les métadonnées légères de la feature (pour `feature.json`).
@@ -673,6 +702,11 @@ class SpecFeatureSpec {
       'disabledSpecStages': [for (final s in disabledSpecStages) s.name],
     if (reverseSpecModeration.isNotEmpty)
       'reverseSpecModeration': reverseSpecModeration.toJson(),
+    if (implementationStates.isNotEmpty)
+      'implementationStates': <String, Object?>{
+        for (final entry in implementationStates.entries)
+          entry.key: entry.value.name,
+      },
   };
 
   /// Sérialise la feature complète (métadonnées + livrables des 4 wizards) en JSON.
@@ -768,7 +802,10 @@ class SpecFeatureSpec {
       ),
     );
     feature.validate();
-    return feature;
+    final states = ImplementationState.tryParseMap(raw['implementationStates']);
+    return states == null
+        ? feature.withInferredImplementationStates()
+        : feature.copyWith(implementationStates: states);
   }
 
   /// Désérialise une table JSON d'empreintes de synchronisation d'objets métiers (`objectId -> baseline`).
@@ -856,7 +893,8 @@ class SpecFeatureSpec {
       screensScope == other.screensScope &&
       currentStage == other.currentStage &&
       setEquals(disabledSpecStages, other.disabledSpecStages) &&
-      reverseSpecModeration == other.reverseSpecModeration;
+      reverseSpecModeration == other.reverseSpecModeration &&
+      mapEquals(implementationStates, other.implementationStates);
 
   @override
   bool operator ==(Object other) =>
