@@ -173,6 +173,26 @@ enum TddExpectedOutcomeKind {
   }
 }
 
+/// Présence du test dans le code, constatée par un audit Reverse.
+enum TddTestPresence {
+  /// Le test existe déjà dans le dépôt audité.
+  existing('Test existant'),
+
+  /// Aucun test ne couvre ce comportement : il reste à écrire.
+  missing('À écrire');
+
+  /// Construit une présence de test.
+  const TddTestPresence(this.label);
+
+  /// Libellé lisible en français.
+  final String label;
+
+  /// Lit une présence, ou `null` si elle n'est pas renseignée.
+  static TddTestPresence? tryFromJson(Object? raw) => raw is String
+      ? values.where((p) => p.name == raw.trim().toLowerCase()).firstOrNull
+      : null;
+}
+
 /// Cas de test atomique structuré en `Arrange / Act / Assert` dans l'ordre Red → Green → Refactor.
 @immutable
 class TddTestCaseSpec {
@@ -191,6 +211,8 @@ class TddTestCaseSpec {
     List<String> businessRuleIds = const <String>[],
     List<String> requirementIds = const <String>[],
     List<String> screenIds = const <String>[],
+    this.presence,
+    this.testRef = '',
   }) : businessRuleIds = List<String>.unmodifiable(businessRuleIds),
        requirementIds = List<String>.unmodifiable(requirementIds),
        screenIds = List<String>.unmodifiable(screenIds);
@@ -234,6 +256,12 @@ class TddTestCaseSpec {
   /// Identifiants ou codes des écrans UX (`SCR-xxx`) concernés.
   final List<String> screenIds;
 
+  /// Présence du test dans le code (`null` pour un cas conçu dans SpecForge).
+  final TddTestPresence? presence;
+
+  /// Emplacement du test existant (ex. `src/sale.spec.ts (refuse …)`).
+  final String testRef;
+
   /// Vérifie les invariants du cas de test TDD.
   void validate() {
     if (id.trim().isEmpty) {
@@ -266,6 +294,8 @@ class TddTestCaseSpec {
     List<String>? businessRuleIds,
     List<String>? requirementIds,
     List<String>? screenIds,
+    TddTestPresence? presence,
+    String? testRef,
   }) => TddTestCaseSpec(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -280,6 +310,8 @@ class TddTestCaseSpec {
     businessRuleIds: businessRuleIds ?? this.businessRuleIds,
     requirementIds: requirementIds ?? this.requirementIds,
     screenIds: screenIds ?? this.screenIds,
+    presence: presence ?? this.presence,
+    testRef: testRef ?? this.testRef,
   );
 
   /// Sérialise le cas de test TDD en JSON.
@@ -297,6 +329,8 @@ class TddTestCaseSpec {
     'businessRuleIds': businessRuleIds,
     'requirementIds': requirementIds,
     'screenIds': screenIds,
+    if (presence != null) 'presence': presence!.name,
+    if (testRef.isNotEmpty) 'testRef': testRef,
   };
 
   /// Désérialise un cas de test TDD depuis JSON avec valeurs de repli tolérantes.
@@ -348,6 +382,10 @@ class TddTestCaseSpec {
       businessRuleIds: _stringList(raw['businessRuleIds']),
       requirementIds: _stringList(raw['requirementIds']),
       screenIds: _stringList(raw['screenIds']),
+      presence: TddTestPresence.tryFromJson(raw['presence']),
+      testRef: raw['testRef'] is String
+          ? (raw['testRef'] as String).trim()
+          : '',
     );
     testCase.validate();
     return testCase;
@@ -369,7 +407,9 @@ class TddTestCaseSpec {
           other.expectedErrorMessage == expectedErrorMessage &&
           listEquals(other.businessRuleIds, businessRuleIds) &&
           listEquals(other.requirementIds, requirementIds) &&
-          listEquals(other.screenIds, screenIds);
+          listEquals(other.screenIds, screenIds) &&
+          other.presence == presence &&
+          other.testRef == testRef;
 
   @override
   int get hashCode => Object.hash(
@@ -386,6 +426,8 @@ class TddTestCaseSpec {
     Object.hashAll(businessRuleIds),
     Object.hashAll(requirementIds),
     Object.hashAll(screenIds),
+    presence,
+    testRef,
   );
 }
 

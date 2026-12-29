@@ -131,6 +131,8 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
   String? _selectedId;
   late final TabController _tabController;
   final Set<String> _collapsedUseCaseIds = <String>{};
+  final ScrollController _useCasesScroll = ScrollController();
+  int _revealedHighlight = -1;
   final Set<String> _collapsedUseCaseSectionKeys = <String>{};
   final Set<String> _collapsedSagaIds = <String>{};
   final Set<String> _collapsedSagaSectionKeys = <String>{};
@@ -194,7 +196,37 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
     _tabController
       ..removeListener(_onTabChanged)
       ..dispose();
+    _useCasesScroll.dispose();
     super.dispose();
+  }
+
+  /// Rend visible le cas d'usage visé par un lien : replie les autres, puis
+  /// avance dans la liste, qui ne construit que les cartes proches de l'écran.
+  void _revealHighlightedUseCase(List<ApplicationUseCaseSpec> visible) {
+    final revision = widget.controller.focusHighlightRevision;
+    final target = widget.controller.focusHighlightTargetKey;
+    if (revision == _revealedHighlight || target == null) return;
+    final index = visible.indexWhere((uc) => 'usecase:${uc.id}' == target);
+    if (index < 0) return;
+    _revealedHighlight = revision;
+    _collapsedUseCaseIds
+      ..addAll([for (final uc in visible) uc.id])
+      ..remove(visible[index].id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_scrollToUseCase(index, visible.length));
+    });
+  }
+
+  Future<void> _scrollToUseCase(int index, int count) async {
+    // Première approche proportionnelle, affinée tant que la carte manque.
+    for (var attempt = 0; attempt < 8; attempt++) {
+      if (!mounted || !_useCasesScroll.hasClients) return;
+      final position = _useCasesScroll.position;
+      final wanted = position.maxScrollExtent * index / count;
+      if ((position.pixels - wanted).abs() < 1) return;
+      _useCasesScroll.jumpTo(wanted);
+      await WidgetsBinding.instance.endOfFrame;
+    }
   }
 
   FunctionalDomain? _resolveSelectedDomain() {
@@ -890,6 +922,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
       for (final uc in spec.useCases)
         if (uc.matchesService(selectedServiceId)) uc,
     ];
+    _revealHighlightedUseCase(visibleUseCases);
     final allCollapsed =
         visibleUseCases.isNotEmpty &&
         visibleUseCases.every((uc) => _collapsedUseCaseIds.contains(uc.id));
@@ -988,6 +1021,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       'ou créez-en un manuellement.',
                 )
               : ListView.separated(
+                  controller: _useCasesScroll,
                   padding: const EdgeInsets.all(16),
                   itemCount: visibleUseCases.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 14),
@@ -1542,6 +1576,11 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
     final concurrencyCtrl = TextEditingController(
       text: existing?.concurrencyAndIdempotency ?? '',
     );
+    final objectsCtrl = TextEditingController(
+      text: (existing?.usedObjects ?? const <UseCaseObjectUsage>[])
+          .map((u) => u.toLine())
+          .join('\n'),
+    );
     final refsCtrl = TextEditingController(
       text: (existing?.linkedSpecRefs ?? const []).join(', '),
     );
@@ -1588,6 +1627,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
           acCtrl,
           nonGoalsCtrl,
           concurrencyCtrl,
+          objectsCtrl,
           refsCtrl,
         ],
         child: StatefulBuilder(
@@ -1822,6 +1862,15 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     ),
                   ),
                   TextFormField(
+                    key: const ValueKey('usecase-form-objects-field'),
+                    controller: objectsCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Objets utilisés (1 par ligne, ex. Order : lecture, écriture)',
+                    ),
+                  ),
+                  TextFormField(
                     controller: refsCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Références Spec liées (EXF-xxx, RG-xxx)',
@@ -1913,6 +1962,10 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     nonGoals: _splitLines(nonGoalsCtrl.text),
                     concurrencyAndIdempotency: concurrencyCtrl.text.trim(),
                     linkedSpecRefs: _splitCommasOrLines(refsCtrl.text),
+                    usedObjects: UseCaseObjectUsage.merge(const [], [
+                      for (final line in _splitLines(objectsCtrl.text))
+                        UseCaseObjectUsage.parseLine(line),
+                    ]),
                     designPatterns: designPatterns,
                     states: states,
                     serviceId: selectedServiceId ??
@@ -2904,6 +2957,7 @@ class _UseCaseCard extends StatelessWidget {
                         children: [
                           if (useCase.boundedContext.isNotEmpty ||
                               useCase.targetAggregate.isNotEmpty ||
+                              useCase.usedObjects.isNotEmpty ||
                               useCase.linkedSpecRefs.isNotEmpty)
                             Wrap(
                               spacing: 8,
@@ -2918,6 +2972,12 @@ class _UseCaseCard extends StatelessWidget {
                                   Text(
                                     'Agrégat : ${useCase.targetAggregate}',
                                     style: theme.textTheme.labelMedium,
+                                  ),
+                                for (final usage in useCase.usedObjects)
+                                  _PillBadge(
+                                    label: usage.toLine(),
+                                    background: colors.surfaceContainerHighest,
+                                    foreground: colors.onSurfaceVariant,
                                   ),
                                 for (final ref in useCase.linkedSpecRefs)
                                   _PillBadge(

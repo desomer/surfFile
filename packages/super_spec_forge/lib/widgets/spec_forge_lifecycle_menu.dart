@@ -111,17 +111,7 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
                       else
                         const SizedBox.shrink()
                     else
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
-                        child: Text(
-                          scope.label,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                color: colors.onSurfaceVariant,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                      ),
+                      _buildHeading(context, scope.label),
                     for (final section in SpecForgeNavSection.values)
                       if (section.scope == scope)
                         ..._buildSection(context, section, collapsed),
@@ -132,6 +122,23 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
             const Divider(height: 1),
             _buildFooter(context, collapsed),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeading(BuildContext context, String label, {double left = 12}) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(left, 14, 12, 4),
+      child: Semantics(
+        header: true,
+        child: Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
     );
@@ -215,7 +222,10 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
         onTap: () => widget.onOpenSection(section),
       ),
       if (active && !collapsed)
-        for (final page in section.pages)
+        for (final (index, page) in section.pages.indexed) ...[
+          if (page.group case final group?
+              when index == 0 || section.pages[index - 1].group != group)
+            _buildHeading(context, group, left: 30),
           _MenuTile(
             tileKey: ValueKey('nav-page-${page.id}'),
             label: page.label,
@@ -236,6 +246,7 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
             emphasized: page.id == widget.activePageId,
             onTap: () => widget.onOpenPage(page),
           ),
+        ],
     ];
   }
 
@@ -631,7 +642,9 @@ class SpecForgeLifecycleSectionView extends StatelessWidget {
         DesignLinkSection(
           id: '${section.name}-${entry.key ?? 'pages'}',
           title: entry.key ?? 'Pages',
-          domainSelector: entry.key == 'Backend' ? selector : null,
+          domainSelector: entry.key == SpecForgeNavSection.designApiGroup
+              ? selector
+              : null,
           items: entry.value,
         ),
     ];
@@ -745,52 +758,107 @@ class SpecForgeLifecycleSectionView extends StatelessWidget {
 /// Élément du fil d'Ariane ; [onTap] est `null` pour la page courante.
 typedef SpecForgeCrumb = ({String label, VoidCallback? onTap});
 
+/// Construit le sélecteur inséré après le premier élément du fil d'Ariane ;
+/// [maxLabelWidth] est la largeur restante pour son libellé.
+typedef SpecForgeCrumbSelectorBuilder =
+    Widget Function(BuildContext context, double maxLabelWidth);
+
 /// Fil d'Ariane cliquable de la barre d'application.
 class SpecForgeBreadcrumb extends StatelessWidget {
   /// Crée le fil d'Ariane depuis [crumbs].
-  const SpecForgeBreadcrumb({required this.crumbs, super.key});
+  const SpecForgeBreadcrumb({required this.crumbs, this.selector, super.key});
 
   /// Éléments, du plus général au plus précis.
   final List<SpecForgeCrumb> crumbs;
 
+  /// Sélecteur optionnel (feature active) placé après le premier élément.
+  final SpecForgeCrumbSelectorBuilder? selector;
+
+  /// Largeur des parties fixes du sélecteur (icônes, marges, bordure).
+  static const double selectorChromeWidth = 64;
+
+  static const double _chevronWidth = 16;
+  static const double _crumbPadding = 12;
+
+  /// Largeur de [text] rendu sur une ligne avec [style].
+  static double textWidth(BuildContext context, String text, TextStyle? style) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  TextStyle? _crumbStyle(TextStyle? style, int index) => style?.copyWith(
+    fontWeight: index == crumbs.length - 1 ? FontWeight.w700 : FontWeight.w400,
+  );
+
+  Widget _crumb(TextStyle? style, int index) {
+    final crumb = crumbs[index];
+    return InkWell(
+      key: ValueKey('nav-crumb-$index'),
+      borderRadius: BorderRadius.circular(6),
+      onTap: crumb.onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: _crumbPadding / 2,
+          vertical: 6,
+        ),
+        child: Text(crumb.label, style: _crumbStyle(style, index)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.titleSmall;
-    return Align(
+    final selector = this.selector;
+    Widget row(double maxLabelWidth) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (index, _) in crumbs.indexed) ...[
+          if (index > 0) const Icon(Icons.chevron_right_rounded, size: 16),
+          _crumb(style, index),
+          if (index == 0 && selector != null) ...[
+            const Icon(Icons.chevron_right_rounded, size: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: selector(context, maxLabelWidth),
+            ),
+          ],
+        ],
+      ],
+    );
+    Widget scroller(double maxLabelWidth) => Align(
       alignment: Alignment.centerLeft,
       child: SingleChildScrollView(
         key: const ValueKey('spec-forge-breadcrumb'),
         scrollDirection: Axis.horizontal,
         // Garde la page courante visible lorsque le fil dépasse la largeur.
         reverse: true,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (index, crumb) in crumbs.indexed) ...[
-              if (index > 0) const Icon(Icons.chevron_right_rounded, size: 16),
-              InkWell(
-                key: ValueKey('nav-crumb-$index'),
-                borderRadius: BorderRadius.circular(6),
-                onTap: crumb.onTap,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 6,
-                  ),
-                  child: Text(
-                    crumb.label,
-                    style: style?.copyWith(
-                      fontWeight: index == crumbs.length - 1
-                          ? FontWeight.w700
-                          : FontWeight.w400,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
+        child: row(maxLabelWidth),
       ),
+    );
+    if (selector == null) return scroller(0);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        var crumbsWidth = _chevronWidth * crumbs.length + 8;
+        for (final (index, crumb) in crumbs.indexed) {
+          crumbsWidth +=
+              textWidth(context, crumb.label, _crumbStyle(style, index)) +
+              _crumbPadding;
+        }
+        final remaining =
+            constraints.maxWidth - crumbsWidth - selectorChromeWidth;
+        return scroller(remaining.clamp(0.0, 480.0));
+      },
     );
   }
 }

@@ -40,6 +40,7 @@ class ValueObjectsCatalogView extends StatefulWidget {
     required this.onManageDomains,
     this.initialDomainId,
     this.initialScope,
+    this.initialValueObjectId,
     this.onDomainChanged,
     this.pickAttachments,
     this.pasteAttachments,
@@ -62,6 +63,9 @@ class ValueObjectsCatalogView extends StatefulWidget {
 
   /// Portée présélectionnée (`domain` par défaut si au moins un domaine existe, sinon `shared`).
   final ValueObjectScope? initialScope;
+
+  /// Value Object sélectionné et rendu visible à l'ouverture.
+  final String? initialValueObjectId;
 
   /// Notifie le parent d'un changement de domaine.
   final ValueChanged<String?>? onDomainChanged;
@@ -87,6 +91,8 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
   String? _selectedDomainId;
   late ValueObjectScope _scope;
   String? _selectedVoId;
+  final ScrollController _listScroll = ScrollController();
+  final GlobalKey _selectedItemKey = GlobalKey();
   String _searchQuery = '';
   ValueObjectKind? _kindFilter;
 
@@ -101,6 +107,39 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
     _scope =
         widget.initialScope ??
         (domains.isEmpty ? ValueObjectScope.shared : ValueObjectScope.domain);
+    _selectedVoId = widget.initialValueObjectId;
+    if (_selectedVoId != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_revealSelected()),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _listScroll.dispose();
+    super.dispose();
+  }
+
+  /// Avance dans la liste, qui ne construit que les cartes proches de l'écran,
+  /// jusqu'à celle du Value Object sélectionné.
+  Future<void> _revealSelected() async {
+    while (mounted && _listScroll.hasClients) {
+      final item = _selectedItemKey.currentContext;
+      if (item != null && item.mounted) {
+        await Scrollable.ensureVisible(item, alignment: 0.3);
+        return;
+      }
+      final position = _listScroll.position;
+      if (position.pixels >= position.maxScrollExtent) return;
+      _listScroll.jumpTo(
+        math.min(
+          position.pixels + position.viewportDimension,
+          position.maxScrollExtent,
+        ),
+      );
+      await WidgetsBinding.instance.endOfFrame;
+    }
   }
 
   @override
@@ -667,6 +706,12 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
     final selectedVo =
         filteredVos.where((v) => v.id == _selectedVoId).firstOrNull ??
         scopeVos.where((v) => v.id == _selectedVoId).firstOrNull ??
+        // Ouvert par un lien alors qu'un autre service est filtré.
+        (effectiveScope == ValueObjectScope.domain
+            ? selectedDomain?.valueObjects
+                  .where((v) => v.id == _selectedVoId)
+                  .firstOrNull
+            : null) ??
         filteredVos.firstOrNull;
 
     final domainCount = selectedDomain?.valueObjects.length ?? 0;
@@ -905,6 +950,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
         : const <ValueObjectSpec>[];
 
     return ListView(
+      controller: _listScroll,
       padding: const EdgeInsets.all(10),
       children: [
         if (filteredVos.isEmpty)
@@ -920,6 +966,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
         else
           for (final vo in filteredVos)
             Builder(
+              key: selectedVo?.id == vo.id ? _selectedItemKey : null,
               builder: (context) {
                 final isSelected = selectedVo?.id == vo.id;
                 final usageCount = ValueObjectPrimitiveDetector.findUsages(

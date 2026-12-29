@@ -62,6 +62,7 @@ RÈGLES D’ARCHITECTURE OBLIGATOIRES :
   - Une `query` ne modifie aucun état et lit directement un Read Model ou une projection via un port de lecture dédié.
 - **Frontière transactionnelle** : un Use Case = une transaction atomique sur un seul Agrégat. Dès qu’une opération coordonne plusieurs Agrégats ou plusieurs Bounded Contexts, modélise une **Saga** (`sagas`) en plus des Use Cases unitaires.
 - **Ports Entrants vs Ports Sortants** : sépare explicitement le port entrant (`inboundPort`, ex. `UpdateProductPriceUseCase`) et les ports sortants (`outboundPorts` : Repositories, services externes, bus d’événements, horloge/générateur d’ID). Réutilise prioritairement les noms de modèles, méthodes Domain et `repositoryPortName` déjà définis dans le domaine.
+- **Objets utilisés** : renseigne `usedObjects` avec le nom technique exact de chaque modèle, composant, DTO ou message manipulé et ses accès (`input`, `output`, `read`, `write`).
 - **Traçabilité, Concurrence & Design Patterns** : renseigne `linkedSpecRefs` (`EXF-xxx`, `RG-xxx`, `UC-xxx`), `concurrencyAndIdempotency` (verrou optimiste / clé d’idempotence) et, lorsque pertinent, `designPatterns` (catalogue Refactoring Guru : `strategy`, `command`, `chain-of-responsibility`, `decorator`, `adapter`, `state`, `memento`, `mediator`, `observer`, `factory-method`, `builder`, `facade`, `proxy`, etc.) pour guider l’implémentation des Use Cases et des Sagas.
 - **10 SECTIONS OBLIGATOIRES POUR CHAQUE USE CASE** :
   1. `businessGoal` : Objectif métier clair en français.
@@ -179,6 +180,7 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
       "nonGoals": ["La création d'un produit.", "La gestion des devises."],
       "concurrencyAndIdempotency": "Verrou optimiste sur version de l’agrégat Product.",
       "linkedSpecRefs": ["EXF-001", "RG-003"],
+      "usedObjects": [{ "object": "Product", "access": ["read", "write"] }],
       "designPatterns": [
         { "pattern": "strategy", "rationale": "Encapsuler les règles de tarification ou validation" }
       ]

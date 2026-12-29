@@ -20,6 +20,7 @@ Le nouveau menu ajoute :
 - **Cadrer › Brief et découpage** : une étape 3 « Partages » réunit les objets métiers communs à plusieurs features. Chaque feature indique si elle a des écrans ; sans choix, elle suit le projet.
 - **Spécifier › Avancement du projet** : carte des features par étape (validé, en cours, décision attendue, à faire) ; un clic ouvre l'étape ou les décisions de la feature.
 - **Spécifier › Reste à faire** : questions ouvertes et impacts forts regroupés entre features, constats d'audit à compléter ou à ignorer un par un, remarques à ignorer en lot, et déclaration d'un projet sans écran.
+- **Concevoir** : **API** regroupe la reprise des objets métier, les modèles et contrats, les Value Objects, les cas d’usage, les entrées et les sorties. **Front** regroupe les écrans et formulaires, la navigation et les accès, et le design system.
 - **Assistant** : chat de la page s'il existe, sinon questions transverses à droite.
 - **Affichage** : réglages du prisme, taille de l'interface et visibilité de la page.
 - **Relais** : indique qui a la main sur chaque feature (Produit, Architecte, Dev), sans bloquer de droits. Il est enregistré dans `feature.json` (`handoff`) et suit donc Git.
@@ -288,6 +289,9 @@ sélectionné. L’IA génère une arborescence multi-fichiers :
   centralisé d’étapes paramétrées réutilisables, exigences `DOIT`/`SHALL` et
   scénarios atomiques `GIVEN`/`WHEN`/`THEN` couvrant cas vide, nominal, limite,
   refus et erreur).
+  Ce fichier porte aussi les **suites TDD** (`tddSuites[]`) : tests déjà présents
+  dans le dépôt (`status: "existing"`) et tests à écrire (`"missing"`), importés à
+  l'étape QA 3 et complétés au réimport sans écraser les modifications.
 
 Le prompt demande à l’IA de s’organiser en **sous-agents** : un coordinateur
 cartographie le dépôt et fige les identifiants/slugs des contextes, puis délègue
@@ -463,3 +467,12 @@ Depuis la racine du dépôt :
 
 L'installateur généré est créé dans `..\..\build\installer\SuperSpecForge-<version>-windows-x64-setup.exe` (à partir du script [SuperSpecForge.iss](../../installer/SuperSpecForge.iss)) et installe l'application dans `%LOCALAPPDATA%\Programs\SuperSpecForge` sans élévation.
 
+### Modèles et contrats
+
+En lecture seule, le catalogue reste consultable et filtrable sans le volet
+d'édition YAML. En mode édition, le volet reste disponible, à la demande en
+niveau Light.
+
+#### Onglet « Utilisé par »
+
+La fiche d'un objet réunit ses règles de gestion, les cas d'usage qui le manipulent, ses objets parents et ses objets liés (`ContractUsagesTab`, calculé par `ContractUsageResolver`). Le Reverse Design Backend alimente les cas d'usage par `useCases[].usedObjects` (`[{"object": "SaleData", "access": ["read", "write"]}]`, accès `input`, `output`, `read` ou `write`). Sans ce champ, les liens sont déduits de l'agrégat cible, des entrées et sorties, des routes, des ports de persistance et des règles citées.

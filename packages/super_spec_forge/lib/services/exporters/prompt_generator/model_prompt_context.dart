@@ -99,10 +99,7 @@ class ModelPromptContext {
     final relatedObjects = <BusinessObjectSpec>[
       if (contracts != null)
         for (final entry in refTargets.entries)
-          if (contracts.entryById(entry.key) case final otherNode?)
-            contracts
-                .objectFor(otherNode)
-                .copyWith(technicalName: entry.value),
+          ?_relatedObjectFor(contracts, entry.key, entry.value),
     ];
     final now = DateTime.now().toUtc();
     final resolutionProject = SpecForgeProject(
@@ -155,6 +152,25 @@ class ModelPromptContext {
       availableValueObjects: availableValueObjects,
       referencedValueObjects: referencedValueObjects,
     );
+  }
+
+  /// Objets liés déjà résolus par [DomainContracts] (immuable) : évite de
+  /// recalculer `objectFor` + `copyWith` pour chaque modèle d'un gros domaine.
+  static final Expando<Map<String, BusinessObjectSpec?>> _relatedCache =
+      Expando<Map<String, BusinessObjectSpec?>>('modelPromptRelatedObjects');
+
+  static BusinessObjectSpec? _relatedObjectFor(
+    DomainContracts contracts,
+    String entryId,
+    String technicalName,
+  ) {
+    final cache = _relatedCache[contracts] ??= <String, BusinessObjectSpec?>{};
+    return cache.putIfAbsent('$entryId\u0000$technicalName', () {
+      final node = contracts.entryById(entryId);
+      return node == null
+          ? null
+          : contracts.objectFor(node).copyWith(technicalName: technicalName);
+    });
   }
 
   static List<ResolvedValueObject> _collectReferencedValueObjects(

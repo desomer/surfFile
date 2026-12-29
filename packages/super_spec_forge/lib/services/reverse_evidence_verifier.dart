@@ -181,6 +181,13 @@ abstract final class ReverseEvidenceVerifier {
         use(e.evidenceIds, e.name);
       }
     }
+    for (final bdd in bundle.bddFilesByBcId.values) {
+      for (final suite in bdd.tddSuites) {
+        for (final testCase in suite.cases) {
+          use(testCase.evidenceIds, '${suite.name} / ${testCase.title}');
+        }
+      }
+    }
     return ReverseEvidenceCitations(
       evidence: bundle.evidenceById.values.toList(),
       usedBy: usedBy,

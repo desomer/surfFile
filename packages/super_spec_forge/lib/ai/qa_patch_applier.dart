@@ -1109,6 +1109,10 @@ abstract final class QaPatchApplier {
             requirementIds: map.containsKey('requirementIds')
                 ? incoming.requirementIds
                 : prev.requirementIds,
+            presence: incoming.presence ?? prev.presence,
+            testRef: map.containsKey('testRef')
+                ? incoming.testRef
+                : prev.testRef,
             screenIds: map.containsKey('screenIds')
                 ? incoming.screenIds
                 : prev.screenIds,

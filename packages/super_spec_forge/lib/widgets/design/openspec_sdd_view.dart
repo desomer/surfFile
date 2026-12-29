@@ -125,6 +125,75 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
   String? _exportStatus;
   bool _exportIsError = false;
 
+  // Générations coûteuses mémorisées : une sélection (clic sur un fichier ou
+  // une étape) ne doit pas régénérer tout le bundle / dossier.
+  List<Object?>? _bundleInputs;
+  OpenSpecSddBundle? _bundleCache;
+  List<Object?>? _dossierInputs;
+  TechnicalDossierDocument? _dossierCache;
+
+  static bool _sameInputs(List<Object?>? previous, List<Object?> next) {
+    if (previous == null || previous.length != next.length) return false;
+    for (var i = 0; i < next.length; i++) {
+      if (!identical(previous[i], next[i])) return false;
+    }
+    return true;
+  }
+
+  OpenSpecSddBundle _bundleFor(
+    DomainCatalog catalog,
+    FunctionalDomain domain,
+    Microservice? selectedService,
+    SpecForgeProject? project,
+  ) {
+    final adrCatalog = widget.controller.adrCatalog;
+    final inputs = <Object?>[
+      catalog,
+      domain,
+      selectedService,
+      project,
+      adrCatalog,
+    ];
+    final cached = _bundleCache;
+    if (cached != null && _sameInputs(_bundleInputs, inputs)) return cached;
+    _bundleInputs = inputs;
+    return _bundleCache = OpenSpecSddExporter.buildBundle(
+      domain: domain,
+      catalog: catalog,
+      adrCatalog: adrCatalog,
+      activeProject: project,
+      selectedService: selectedService,
+      generatedAt: widget.nowProvider?.call(),
+    );
+  }
+
+  TechnicalDossierDocument _dossierFor(
+    DomainCatalog catalog,
+    FunctionalDomain domain,
+    Microservice? selectedService,
+    SpecForgeProject? project,
+  ) {
+    final adrCatalog = widget.controller.adrCatalog;
+    final inputs = <Object?>[
+      catalog,
+      domain,
+      selectedService,
+      project,
+      adrCatalog,
+    ];
+    final cached = _dossierCache;
+    if (cached != null && _sameInputs(_dossierInputs, inputs)) return cached;
+    _dossierInputs = inputs;
+    return _dossierCache = TechnicalDossierExporter.buildDossier(
+      domain: domain,
+      catalog: catalog,
+      adrCatalog: adrCatalog,
+      activeProject: project,
+      selectedService: selectedService,
+      generatedAt: widget.nowProvider?.call(),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -573,14 +642,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
   ) {
     _syncDefaultExportDir(domain, selectedService);
 
-    final dossier = TechnicalDossierExporter.buildDossier(
-      domain: domain,
-      catalog: catalog,
-      adrCatalog: widget.controller.adrCatalog,
-      activeProject: project,
-      selectedService: selectedService,
-      generatedAt: widget.nowProvider?.call(),
-    );
+    final dossier = _dossierFor(catalog, domain, selectedService, project);
 
     final selectedSection = _selectedDossierSectionId == _allDossierSectionId
         ? null
@@ -1322,14 +1384,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
   ) {
     _syncDefaultExportDir(domain, selectedService);
 
-    final bundle = OpenSpecSddExporter.buildBundle(
-      domain: domain,
-      catalog: catalog,
-      adrCatalog: widget.controller.adrCatalog,
-      activeProject: project,
-      selectedService: selectedService,
-      generatedAt: widget.nowProvider?.call(),
-    );
+    final bundle = _bundleFor(catalog, domain, selectedService, project);
 
     final selectedEntry =
         bundle.files.where((f) => f.id == _selectedFileId).firstOrNull ??

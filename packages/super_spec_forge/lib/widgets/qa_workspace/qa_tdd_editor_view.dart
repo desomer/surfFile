@@ -1248,6 +1248,23 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                               ? colors.onErrorContainer
                               : colors.onTertiaryContainer,
                         ),
+                        if (testCase.presence case final presence?)
+                          Tooltip(
+                            message: testCase.testRef.isEmpty
+                                ? 'Aucun test ne couvre ce cas dans le code audité'
+                                : testCase.testRef,
+                            child: _TddBadge(
+                              key: ValueKey(
+                                'qa-tdd-case-presence-${testCase.id}',
+                              ),
+                              icon: presence == TddTestPresence.existing
+                                  ? Icons.task_alt_rounded
+                                  : Icons.edit_note_rounded,
+                              label: presence.label,
+                              backgroundColor: colors.surfaceContainerHighest,
+                              foregroundColor: colors.onSurfaceVariant,
+                            ),
+                          ),
                       ],
                     ),
                     Wrap(
@@ -1535,6 +1552,7 @@ class _AaaBlock extends StatelessWidget {
 
 class _TddBadge extends StatelessWidget {
   const _TddBadge({
+    super.key,
     required this.label,
     required this.backgroundColor,
     required this.foregroundColor,
@@ -1915,6 +1933,8 @@ class _TddCaseFormDialogState extends State<_TddCaseFormDialog> {
       businessRuleIds: _selectedRuleIds.toList(),
       requirementIds: _selectedReqIds.toList(),
       screenIds: _selectedScreenIds.toList(),
+      presence: widget.existing?.presence,
+      testRef: widget.existing?.testRef ?? '',
     );
     Navigator.of(context).pop(spec);
   }

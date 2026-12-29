@@ -1,4 +1,5 @@
-/// Onglet « RG » d'une fiche modèle/contrat dans Design › Modèles & Contrats :
+/// Règles de gestion d'une fiche modèle/contrat dans Design › Modèles & Contrats
+/// (première section de l'onglet « Utilisé par » et onglet « RG » de la couche Domain) :
 /// consultation, filtrage, création/édition des règles de gestion (`RG-xxx`)
 /// du contrat, synchronisation depuis la Spec et vers les invariants de la
 /// couche Domain ([ContractBusinessRulesTab]).
@@ -35,6 +36,7 @@ class ContractBusinessRulesTab extends StatefulWidget {
     required this.object,
     this.showSyncToDomainButton = true,
     this.subtitle,
+    this.embedded = false,
     super.key,
   });
 
@@ -58,6 +60,10 @@ class ContractBusinessRulesTab extends StatefulWidget {
 
   /// Sous-titre explicatif optionnel affiché sous l'en-tête.
   final String? subtitle;
+
+  /// Affiche toutes les règles à la suite, sans défilement propre, pour les
+  /// insérer dans une page qui défile déjà.
+  final bool embedded;
 
   @override
   State<ContractBusinessRulesTab> createState() =>
@@ -375,6 +381,35 @@ class _ContractBusinessRulesTabState extends State<ContractBusinessRulesTab> {
       widget.entry.type,
     );
     final hasActiveRules = designRules.any((r) => r.active);
+    final emptyState = Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      designRules.isEmpty
+                          ? 'Aucune règle de gestion définie pour ${widget.entry.name}.\n'
+                                'Ajoutez une règle manuellement, demandez à l’assistant IA à gauche\n'
+                                'ou importez les règles liées depuis la Spec.'
+                          : 'Aucune règle de gestion ne correspond aux filtres sélectionnés.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                );
+    Widget ruleCard(BusinessRuleSpec rule) => _ContractRuleCard(
+                    rule: rule,
+                    onToggleActive: () => unawaited(
+                      _toggleActive(rule),
+                    ),
+                    onOpenDetail: () => unawaited(
+                      _openRuleDetail(rule),
+                    ),
+                    onEdit: () => unawaited(
+                      _editRuleDialog(existing: rule),
+                    ),
+                    onDelete: () => unawaited(_deleteRule(rule)),
+                  );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -564,42 +599,26 @@ class _ContractBusinessRulesTabState extends State<ContractBusinessRulesTab> {
             ),
           ),
         const Divider(height: 1),
-        Expanded(
-          child: filtered.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      designRules.isEmpty
-                          ? 'Aucune règle de gestion définie pour ${widget.entry.name}.\n'
-                                'Ajoutez une règle manuellement, demandez à l’assistant IA à gauche\n'
-                                'ou importez les règles liées depuis la Spec.'
-                          : 'Aucune règle de gestion ne correspond aux filtres sélectionnés.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
+        if (widget.embedded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: filtered.isEmpty
+                  ? [emptyState]
+                  : [for (final rule in filtered) ruleCard(rule)],
+            ),
+          )
+        else
+          Expanded(
+            child: filtered.isEmpty
+                ? emptyState
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, index) => ruleCard(filtered[index]),
                   ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) => _ContractRuleCard(
-                    rule: filtered[index],
-                    onToggleActive: () => unawaited(
-                      _toggleActive(filtered[index]),
-                    ),
-                    onOpenDetail: () => unawaited(
-                      _openRuleDetail(filtered[index]),
-                    ),
-                    onEdit: () => unawaited(
-                      _editRuleDialog(existing: filtered[index]),
-                    ),
-                    onDelete: () => unawaited(_deleteRule(filtered[index])),
-                  ),
-                ),
-        ),
+          ),
       ],
     );
   }

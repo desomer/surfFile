@@ -56,6 +56,7 @@ class ReverseKeptDifference {
     'actorId',
     'actorIds',
     'moduleId',
+    'order',
   };
 
   static String? _identity(Object? item) {

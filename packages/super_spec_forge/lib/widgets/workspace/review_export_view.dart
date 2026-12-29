@@ -801,7 +801,11 @@ class _CoherenceTab extends StatelessWidget {
                 ),
               ),
               child: ListTile(
-                leading: Icon(icon, color: tint),
+                leading: Tooltip(
+                  message:
+                      '${issue.severity.name} (${issue.severity.label}) : ${issue.description}',
+                  child: Icon(icon, color: tint),
+                ),
                 title: Text(
                   cardShowTech
                       ? '${issue.code} · ${issue.title}'

@@ -798,6 +798,7 @@ class AttributeInspectorPane extends StatelessWidget {
     this.diffReferenceLabel,
     this.onOpenDiffDialog,
     this.onOpenReferencedObject,
+    this.onOpenValueObject,
     super.key,
   });
 
@@ -851,6 +852,9 @@ class AttributeInspectorPane extends StatelessWidget {
 
   /// Action optionnelle pour ouvrir l'objet métier référencé par cet attribut.
   final ValueChanged<BusinessObjectSpec>? onOpenReferencedObject;
+
+  /// Action optionnelle pour ouvrir le Value Object de cet attribut.
+  final ValueChanged<ResolvedValueObject>? onOpenValueObject;
 
   @override
   Widget build(BuildContext context) {
@@ -1189,6 +1193,7 @@ class AttributeInspectorPane extends StatelessWidget {
                 valueObjectId: attribute.valueObjectId,
                 availableValueObjects: availableValueObjects,
                 showTechnicalDetails: showTechnicalDetails,
+                onOpen: onOpenValueObject,
               ),
             ] else if (canEdit &&
                 showTechnicalDetails &&
@@ -1860,11 +1865,13 @@ class _ValueObjectSummaryCard extends StatelessWidget {
     required this.valueObjectId,
     required this.availableValueObjects,
     this.showTechnicalDetails = true,
+    this.onOpen,
   });
 
   final String valueObjectId;
   final List<ResolvedValueObject> availableValueObjects;
   final bool showTechnicalDetails;
+  final ValueChanged<ResolvedValueObject>? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -1929,6 +1936,16 @@ class _ValueObjectSummaryCard extends StatelessWidget {
                   Chip(
                     visualDensity: VisualDensity.compact,
                     label: Text(vo.kind.label),
+                  ),
+                if (onOpen case final open?)
+                  TextButton.icon(
+                    key: const ValueKey('spec-attr-inspector-open-vo-btn'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => open(resolved),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                    label: const Text('Ouvrir'),
                   ),
               ],
             ),

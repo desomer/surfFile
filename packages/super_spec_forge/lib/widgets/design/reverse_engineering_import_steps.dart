@@ -838,6 +838,11 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
                         context,
                         '${bddFile?.scenariosCount ?? 0} scénario(s) BDD',
                       ),
+                      if (bddFile != null && bddFile.tddCasesCount > 0)
+                        _miniStatChip(
+                          context,
+                          '${bddFile.tddCasesCount} cas TDD',
+                        ),
                       if (bc.exposedApis.isNotEmpty)
                         _miniStatChip(
                           context,
@@ -1123,6 +1128,13 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
                   selected: options.importBddGherkin,
                   onSelected: (v) =>
                       onOptionsChanged(options.copyWith(importBddGherkin: v)),
+                ),
+                FilterChip(
+                  key: const ValueKey('reverse-engineering-opt-tdd-suites'),
+                  label: const Text('QA · Suites TDD'),
+                  selected: options.importTddSuites,
+                  onSelected: (v) =>
+                      onOptionsChanged(options.copyWith(importTddSuites: v)),
                 ),
                 FilterChip(
                   key: const ValueKey('reverse-engineering-opt-design-catalog'),
@@ -1588,6 +1600,8 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
               _previewTag(context, '${counts.flows} flux ES'),
               _previewTag(context, '${counts.bddRequirements} exigence(s)'),
               _previewTag(context, '${counts.bddScenarios} scénario(s) BDD'),
+              if (counts.tddCases > 0)
+                _previewTag(context, '${counts.tddCases} cas TDD'),
               if (counts.openQuestions > 0)
                 _previewTag(context, '${counts.openQuestions} question(s)'),
             ],

@@ -19,12 +19,14 @@ import '../models/impact_analysis_spec.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
+import '../models/qa/tdd_suite_spec.dart';
 import '../models/reverse_spec_moderation.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/spec_vision.dart';
+import 'project_wizard_moderation_tracker.dart';
 import 'reverse_kept_difference.dart';
 import 'reverse_spec_attribute_catalog.dart';
 
@@ -131,8 +133,11 @@ abstract final class ReverseSpecFeatureMerger {
 
     // Clés de modération des éléments ajoutés ou enrichis par cette fusion.
     final touched = <String>{};
-    void touch(ReverseSpecArtifactKind kind, String id) =>
-        touched.add(ReverseSpecModerationRegistry.keyFor(kind, id));
+    final touchedKinds = <ReverseSpecArtifactKind>{};
+    void touch(ReverseSpecArtifactKind kind, String id) {
+      touched.add(ReverseSpecModerationRegistry.keyFor(kind, id));
+      touchedKinds.add(kind);
+    }
 
     final keptDifferences = <ReverseKeptDifference>[];
     T noting<T>(
@@ -354,6 +359,13 @@ abstract final class ReverseSpecFeatureMerger {
       source.qaSpec,
       rejected: rejected,
       touch: touch,
+      touchedKinds: touchedKinds,
+      mergeSuite: (kept, incoming) => noting(
+        _mergeTddSuite(kept, incoming),
+        incoming,
+        kept.name,
+        (s) => s.toJson(),
+      ),
     );
 
     final merged = existing.copyWith(
@@ -373,12 +385,17 @@ abstract final class ReverseSpecFeatureMerger {
       qaSpec: qaSpec,
       stageStates: <SpecForgeStage, SpecStageState>{
         for (final stage in SpecFeatureSpec.featureScopedStages)
-          stage:
-              existing.stageStateFor(stage).status == SpecStageStatus.notStarted
-              ? existing
-                    .stageStateFor(stage)
-                    .copyWith(status: source.stageStateFor(stage).status)
-              : existing.stageStateFor(stage),
+          stage: existing
+              .stageStateFor(stage)
+              .copyWith(
+                status: _stageStatus(
+                  existing.stageStateFor(stage).status,
+                  source.stageStateFor(stage).status,
+                  changed: ProjectWizardModerationTracker.specKindsForStage(
+                    stage,
+                  ).any(touchedKinds.contains),
+                ),
+              ),
       },
       reverseSpecModeration: registry.mergeOverwriting(
         source.reverseSpecModeration.whereEntries(
@@ -1083,13 +1100,29 @@ abstract final class ReverseSpecFeatureMerger {
     );
   }
 
+  /// Statut d'une étape après fusion : une étape non commencée prend celui de
+  /// l'import, une étape validée est rouverte si l'import y a changé un élément.
+  static SpecStageStatus _stageStatus(
+    SpecStageStatus current,
+    SpecStageStatus imported, {
+    required bool changed,
+  }) => switch (current) {
+    SpecStageStatus.notStarted => imported,
+    SpecStageStatus.validated when changed => SpecStageStatus.inProgress,
+    _ => current,
+  };
+
   static QaForgeSpec _mergeQa(
     QaForgeSpec kept,
     QaForgeSpec incoming, {
     required bool Function(ReverseSpecArtifactKind, String) rejected,
     required void Function(ReverseSpecArtifactKind, String) touch,
+    required Set<ReverseSpecArtifactKind> touchedKinds,
+    required TddTestSuiteSpec Function(TddTestSuiteSpec, TddTestSuiteSpec)
+    mergeSuite,
   }) {
     if (!incoming.hasContent) return kept;
+    final suiteCodes = _codes(kept.tddSuites.map((s) => s.code));
     final fixtureCodes = _codes(kept.fixtures.map((f) => f.code));
     final featureCodes = _codes(kept.features.map((f) => f.code));
     return kept.copyWith(
@@ -1137,6 +1170,17 @@ abstract final class ReverseSpecFeatureMerger {
         },
         onEnriched: (f) => touch(ReverseSpecArtifactKind.gherkinFeature, f.id),
       ),
+      tddSuites: _mergeList<TddTestSuiteSpec>(
+        kept.tddSuites,
+        incoming.tddSuites,
+        id: (s) => s.id,
+        keys: (s) => [s.name],
+        skip: (s) => rejected(ReverseSpecArtifactKind.tddSuite, s.id),
+        prepare: (s) => s.copyWith(code: _uniqueCode(s.code, 'TDD', suiteCodes)),
+        combine: mergeSuite,
+        onAdded: (s) => touch(ReverseSpecArtifactKind.tddSuite, s.id),
+        onEnriched: (s) => touch(ReverseSpecArtifactKind.tddSuite, s.id),
+      ),
       stepCatalog: _mergeList(
         kept.stepCatalog,
         incoming.stepCatalog,
@@ -1145,12 +1189,60 @@ abstract final class ReverseSpecFeatureMerger {
       ),
       stageStates: <QaForgeStage, QaStageState>{
         for (final stage in QaForgeStage.values)
-          stage: kept.stageStateFor(stage).status == SpecStageStatus.notStarted
-              ? kept
-                    .stageStateFor(stage)
-                    .copyWith(status: incoming.stageStateFor(stage).status)
-              : kept.stageStateFor(stage),
+          // Évalué après les listes ci-dessus, qui remplissent `touchedKinds`.
+          stage: kept
+              .stageStateFor(stage)
+              .copyWith(
+                status: _stageStatus(
+                  kept.stageStateFor(stage).status,
+                  incoming.stageStateFor(stage).status,
+                  changed: ProjectWizardModerationTracker.qaKindsForStage(
+                    stage,
+                  ).any(touchedKinds.contains),
+                ),
+              ),
       },
+    );
+  }
+
+  /// Ajoute les cas inconnus et complète les champs vides des autres. Seule la
+  /// présence du test dans le code, simple constat, suit toujours l'audit.
+  static TddTestSuiteSpec _mergeTddSuite(
+    TddTestSuiteSpec kept,
+    TddTestSuiteSpec incoming,
+  ) {
+    final codes = _codes(kept.cases.map((c) => c.code));
+    var order = kept.cases.fold<int>(0, (m, c) => c.order > m ? c.order : m);
+    return kept.copyWith(
+      targetObjectId: _keep(kept.targetObjectId, incoming.targetObjectId),
+      moduleId: _keep(kept.moduleId, incoming.moduleId),
+      description: _keep(kept.description, incoming.description),
+      cases: _mergeList<TddTestCaseSpec>(
+        kept.cases,
+        incoming.cases,
+        id: (c) => c.id,
+        keys: (c) => [c.title],
+        prepare: (c) => c.copyWith(
+          code: _uniqueCode(c.code, 'TC', codes),
+          order: ++order,
+        ),
+        combine: (current, next) => current.copyWith(
+          arrange: _keep(current.arrange, next.arrange),
+          act: _keep(current.act, next.act),
+          assertExpected: _keep(current.assertExpected, next.assertExpected),
+          expectedErrorMessage: _keep(
+            current.expectedErrorMessage,
+            next.expectedErrorMessage,
+          ),
+          businessRuleIds: _keepAll(
+            current.businessRuleIds,
+            next.businessRuleIds,
+          ),
+          requirementIds: _keepAll(current.requirementIds, next.requirementIds),
+          presence: next.presence,
+          testRef: next.presence == null ? null : next.testRef,
+        ),
+      ),
     );
   }
 

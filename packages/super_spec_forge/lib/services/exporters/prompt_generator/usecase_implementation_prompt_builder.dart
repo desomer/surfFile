@@ -159,6 +159,12 @@ String _formatBody({
       '- **Agrégat / Read Model cible** : `${useCase.targetAggregate}`',
     );
   }
+  if (useCase.usedObjects.isNotEmpty) {
+    buf.writeln(
+      '- **Objets manipulés** : '
+      '${useCase.usedObjects.map((u) => u.toLine()).join(' ; ')}',
+    );
+  }
   if (useCase.businessGoal.isNotEmpty) {
     buf.writeln('- **Objectif métier** : ${useCase.businessGoal}');
   }

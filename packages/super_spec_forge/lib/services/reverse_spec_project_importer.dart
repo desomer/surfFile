@@ -17,6 +17,7 @@ import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_fixture_spec.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
+import '../models/qa/tdd_suite_spec.dart';
 import '../models/reverse_spec_bundle.dart';
 import '../models/reverse_spec_moderation.dart';
 import '../models/spec_cahier_des_charges.dart';
@@ -50,6 +51,8 @@ class ReverseSpecImportStats {
     this.openQuestionsCount = 0,
     this.qaFixturesCount = 0,
     this.gherkinScenariosCount = 0,
+    this.tddExistingCasesCount = 0,
+    this.tddMissingCasesCount = 0,
     this.moderationPendingCount = 0,
     this.mergedInitiativesCount = 0,
     this.mergedFeaturesCount = 0,
@@ -101,6 +104,12 @@ class ReverseSpecImportStats {
 
   /// Nombre de scénarios Gherkin BDD injectés.
   final int gherkinScenariosCount;
+
+  /// Nombre de tests unitaires existants repris dans les suites TDD.
+  final int tddExistingCasesCount;
+
+  /// Nombre de tests unitaires à écrire proposés dans les suites TDD.
+  final int tddMissingCasesCount;
 
   /// Nombre total d'artefacts marqués « À modérer » (Reverse Spec).
   final int moderationPendingCount;
@@ -425,6 +434,8 @@ abstract final class ReverseSpecProjectImporter {
     var totalOpenQuestions = importedLexicon.ambiguousTerms.length;
     var totalQaFixtures = 0;
     var totalGherkinScenarios = 0;
+    var totalTddExisting = 0;
+    var totalTddMissing = 0;
     var totalPendingModeration = mergedProjectModeration.pendingCount;
 
     final createdInitiatives = <SpecInitiative>[];
@@ -644,6 +655,13 @@ abstract final class ReverseSpecProjectImporter {
         totalOpenQuestions += built.openQuestionsCount;
         totalQaFixtures += built.qaFixturesCount;
         totalGherkinScenarios += built.gherkinScenariosCount;
+        for (final suite in built.feature.qaSpec.tddSuites) {
+          for (final testCase in suite.cases) {
+            testCase.presence == TddTestPresence.existing
+                ? totalTddExisting++
+                : totalTddMissing++;
+          }
+        }
 
         final matchedId = existingFeatureIdByPlan[featPlan];
         final matched = matchedId == null ? null : mergedFeaturesById[matchedId];
@@ -747,7 +765,10 @@ abstract final class ReverseSpecProjectImporter {
         lexicon: mergedLexicon,
         lexiconStageState: mergedLexicon == existingProject.lexicon
             ? existingProject.lexiconStageState
-            : lexiconStageState,
+            : existingProject.lexiconStageState.copyWith(
+                status: lexiconStageState.status,
+                stageSummary: lexiconStageState.stageSummary,
+              ),
         reverseSpecModeration: mergedProjectModeration,
         reverseSpecAuditReport: mergedAuditReport,
         initiatives: <SpecInitiative>[
@@ -829,6 +850,8 @@ abstract final class ReverseSpecProjectImporter {
         openQuestionsCount: totalOpenQuestions,
         qaFixturesCount: totalQaFixtures,
         gherkinScenariosCount: totalGherkinScenarios,
+        tddExistingCasesCount: totalTddExisting,
+        tddMissingCasesCount: totalTddMissing,
         moderationPendingCount: isMerge
             ? finalProject.reverseSpecModeration.pendingCount +
                   finalProject.allFeatures.fold<int>(
@@ -1032,6 +1055,7 @@ abstract final class ReverseSpecProjectImporter {
     int openQuestions,
     int bddRequirements,
     int bddScenarios,
+    int tddCases,
   })
   previewCountsForFeature(
     ReverseSpecBundle bundle,
@@ -1045,6 +1069,7 @@ abstract final class ReverseSpecProjectImporter {
     final questionIds = <String>{};
     var bddReqs = 0;
     var bddScns = 0;
+    var tddCases = 0;
 
     for (final bcId in bcIds) {
       final ctx = bundle.contextFilesByBcId[bcId];
@@ -1119,6 +1144,9 @@ abstract final class ReverseSpecProjectImporter {
             questionIds.add(q.id);
           }
         }
+        for (final suite in _scopedTddSuites(bundle, bdd, sourceFeatIds)) {
+          tddCases += suite.cases.length;
+        }
         for (final req in scopedBddReqs) {
           bddReqs++;
           bddScns += req.scenarios.length;
@@ -1151,6 +1179,7 @@ abstract final class ReverseSpecProjectImporter {
       openQuestions: questionIds.length,
       bddRequirements: bddReqs,
       bddScenarios: bddScns,
+      tddCases: tddCases,
     );
   }
 
@@ -1840,6 +1869,7 @@ abstract final class ReverseSpecProjectImporter {
     final specModules = <SpecModule>[];
     final functionalRequirements = <FunctionalRequirement>[];
     final gherkinFeatures = <GherkinFeatureSpec>[];
+    final exfCodeByReqId = <String, String>{};
     final seenModuleIds = <String>{};
     var exfSeq = 1;
     var bddFeatSeq = 1;
@@ -1876,6 +1906,7 @@ abstract final class ReverseSpecProjectImporter {
             final exfCode = 'EXF-${exfSeq.toString().padLeft(3, '0')}';
             final exfId = _safeId('exf', '${bcId}_${req.id}');
             if (options.importSpecifications) {
+              exfCodeByReqId['$bcId|${req.id}'] = exfCode;
               functionalRequirements.add(
                 FunctionalRequirement(
                   id: exfId,
@@ -2217,7 +2248,20 @@ abstract final class ReverseSpecProjectImporter {
         options.importBddGherkin && gherkinFeatures.isNotEmpty
         ? _stripUnresolvedStepCatalogIds(gherkinFeatures, validCatalogIds)
         : gherkinFeatures;
+    final tddSuites = options.importTddSuites
+        ? _buildTddSuites(
+            bundle: bundle,
+            bcIds: bcIds,
+            sourceFeatIds: sourceFeatIds,
+            reverseObjIdToSpecId: reverseObjIdToSpecId,
+            reverseRuleIdToCode: reverseRuleIdToCode,
+            exfCodeByReqId: exfCodeByReqId,
+            withModules: options.importSpecifications,
+            onTrack: trackModeration,
+          )
+        : const <TddTestSuiteSpec>[];
     final hasQaContent =
+        tddSuites.isNotEmpty ||
         qaFixtures.isNotEmpty ||
         sanitizedGherkinFeatures.isNotEmpty ||
         importedStepCatalog.isNotEmpty;
@@ -2225,7 +2269,10 @@ abstract final class ReverseSpecProjectImporter {
         ? QaForgeSpec(
             currentStage: sanitizedGherkinFeatures.isNotEmpty
                 ? QaForgeStage.gherkinFeatures
-                : QaForgeStage.testFixtures,
+                : (qaFixtures.isEmpty && tddSuites.isNotEmpty
+                      ? QaForgeStage.tddSuites
+                      : QaForgeStage.testFixtures),
+            tddSuites: tddSuites,
             fixtures: qaFixtures,
             features: sanitizedGherkinFeatures,
             stepCatalog: importedStepCatalog,
@@ -2237,7 +2284,9 @@ abstract final class ReverseSpecProjectImporter {
                       (stage == QaForgeStage.testFixtures &&
                               qaFixtures.isNotEmpty) ||
                           (stage == QaForgeStage.gherkinFeatures &&
-                              sanitizedGherkinFeatures.isNotEmpty)
+                              sanitizedGherkinFeatures.isNotEmpty) ||
+                          (stage == QaForgeStage.tddSuites &&
+                              tddSuites.isNotEmpty)
                       ? SpecStageStatus.inProgress
                       : SpecStageStatus.notStarted,
                   stageSummary: switch (stage) {
@@ -2246,6 +2295,8 @@ abstract final class ReverseSpecProjectImporter {
                     QaForgeStage.gherkinFeatures
                         when sanitizedGherkinFeatures.isNotEmpty =>
                       '${sanitizedGherkinFeatures.length} feature(s) BDD et ${importedStepCatalog.length} étape(s) de catalogue importée(s) depuis l’audit.',
+                    QaForgeStage.tddSuites when tddSuites.isNotEmpty =>
+                      '${tddSuites.length} suite(s) TDD importée(s) depuis l’audit.',
                     _ => '',
                   },
                 ),
@@ -2917,6 +2968,111 @@ abstract final class ReverseSpecProjectImporter {
       exposedApisCount: exposedApisCount,
     );
     return report.hasContent ? report : null;
+  }
+
+  static List<ReverseSpecTddSuite> _scopedTddSuites(
+    ReverseSpecBundle bundle,
+    ReverseSpecBddFile bdd,
+    Set<String> sourceFeatIds,
+  ) => sourceFeatIds.isEmpty
+      ? bdd.tddSuites
+      : [
+          for (final suite in bdd.tddSuites)
+            if (bundle.featureIdsOfTddSuite(suite).any(sourceFeatIds.contains))
+              suite,
+        ];
+
+  /// Construit les suites TDD de l'étape QA 3. Les identifiants ne dépendent pas
+  /// du rang : un réimport retrouve les mêmes suites et les mêmes cas.
+  static List<TddTestSuiteSpec> _buildTddSuites({
+    required ReverseSpecBundle bundle,
+    required List<String> bcIds,
+    required Set<String> sourceFeatIds,
+    required Map<String, String> reverseObjIdToSpecId,
+    required Map<String, String> reverseRuleIdToCode,
+    required Map<String, String> exfCodeByReqId,
+    required bool withModules,
+    required void Function({
+      required ReverseSpecArtifactKind kind,
+      required String id,
+      String assessment,
+      String? sourceContext,
+      List<String> evidenceIds,
+    })
+    onTrack,
+  }) {
+    final suites = <TddTestSuiteSpec>[];
+    for (final bcId in bcIds) {
+      final bdd = bundle.bddFilesByBcId[bcId];
+      if (bdd == null) continue;
+      for (final suite in _scopedTddSuites(bundle, bdd, sourceFeatIds)) {
+        final cases = <TddTestCaseSpec>[];
+        for (final (i, source) in suite.cases.indexed) {
+          final test = bundle.testEvidenceOf(source);
+          final presence =
+              TddTestPresence.tryFromJson(source.status) ??
+              (test == null
+                  ? TddTestPresence.missing
+                  : TddTestPresence.existing);
+          cases.add(
+            TddTestCaseSpec(
+              id: _safeId('tc', source.id),
+              code: 'TC-${(i + 1).toString().padLeft(3, '0')}',
+              order: i + 1,
+              title: source.title,
+              arrange: source.arrange,
+              act: source.act,
+              outcomeKind: source.outcomeKind.isEmpty
+                  ? (source.expectedErrorMessage.isEmpty
+                        ? TddExpectedOutcomeKind.returnsValue
+                        : TddExpectedOutcomeKind.rejectsWithError)
+                  : TddExpectedOutcomeKind.fromJson(source.outcomeKind),
+              assertExpected: source.assertExpected,
+              expectedErrorMessage: source.expectedErrorMessage,
+              businessRuleIds: [
+                for (final id in source.businessRuleIds)
+                  reverseRuleIdToCode[id] ?? id,
+              ],
+              requirementIds: [
+                for (final id in source.requirementIds)
+                  ?exfCodeByReqId['$bcId|$id'],
+              ],
+              presence: presence,
+              // Sans les lignes : elles bougent à chaque modification du
+              // fichier et rouvriraient la modération sans raison.
+              testRef: presence == TddTestPresence.existing && test != null
+                  ? '${test.path}${test.symbol.isEmpty ? '' : ' (${test.symbol})'}'
+                  : '',
+            ),
+          );
+        }
+        final id = _safeId('tdd', '${bcId}_${suite.id}');
+        suites.add(
+          TddTestSuiteSpec(
+            id: id,
+            code: 'TDD-${(suites.length + 1).toString().padLeft(3, '0')}',
+            name: suite.name,
+            layer: TddTargetLayer.fromJson(suite.layer),
+            targetObjectId: reverseObjIdToSpecId[suite.targetObjectId] ?? '',
+            moduleId: withModules ? _safeId('mod', bcId) : '',
+            description: suite.description,
+            cases: cases,
+          ),
+        );
+        onTrack(
+          kind: ReverseSpecArtifactKind.tddSuite,
+          id: id,
+          assessment: cases.any((c) => c.presence == TddTestPresence.missing)
+              ? 'inferred'
+              : 'observed',
+          sourceContext: bundle.boundedContextById(bcId)?.name ?? bdd.slug,
+          evidenceIds: {
+            for (final source in suite.cases) ...source.evidenceIds,
+          }.toList(growable: false),
+        );
+      }
+    }
+    return suites;
   }
 
   static List<QaFixtureSpec> _buildQaFixturesFromBdd({

@@ -208,63 +208,63 @@ enum SpecForgeNavSection {
         'promote_to_design',
         'Reprendre les objets métier',
         expertTerm: 'Promotion vers Design',
-        group: 'Reprise',
+        group: designApiGroup,
       ),
       SpecForgeNavPage(
         SpecForgeNavArea.design,
         'models_contracts',
         'Modèles et contrats',
         expertTerm: 'DTO, messages & DSL',
-        group: 'Backend',
+        group: designApiGroup,
       ),
       SpecForgeNavPage(
         SpecForgeNavArea.design,
         'value_objects',
         'Value Objects',
         expertTerm: 'Shared Kernel',
-        group: 'Backend',
+        group: designApiGroup,
       ),
       SpecForgeNavPage(
         SpecForgeNavArea.design,
         'usecase_orchestration',
         'Cas d’usage',
         expertTerm: 'Orchestration & sagas',
-        group: 'Backend',
+        group: designApiGroup,
       ),
       SpecForgeNavPage(
         SpecForgeNavArea.design,
         'inbound_entry_points',
         'Entrées',
         expertTerm: 'API REST & événements',
-        group: 'Backend',
+        group: designApiGroup,
       ),
       SpecForgeNavPage(
         SpecForgeNavArea.design,
         'outbound_mapping',
         'Sorties',
         expertTerm: 'Mapping sortant',
-        group: 'Backend',
+        group: designApiGroup,
       ),
       SpecForgeNavPage(
         SpecForgeNavArea.design,
         'front_presentation',
         'Écrans et formulaires',
         expertTerm: 'Vues & états',
-        group: 'Frontend',
+        group: 'Front',
       ),
       SpecForgeNavPage(
         SpecForgeNavArea.design,
         'front_navigation',
         'Navigation et accès',
         expertTerm: 'Shell & guards',
-        group: 'Frontend',
+        group: 'Front',
       ),
       SpecForgeNavPage(
         SpecForgeNavArea.design,
         'front_design_system',
         'Design system',
         expertTerm: 'Tokens & composants',
-        group: 'Frontend',
+        group: 'Front',
       ),
     ],
   ),
@@ -572,6 +572,9 @@ enum SpecForgeNavSection {
 
   /// Pages de la rubrique, dans leur ordre d'affichage.
   final List<SpecForgeNavPage> pages;
+
+  /// Groupe de conception qui porte le sélecteur de domaine.
+  static const String designApiGroup = 'API';
 
   /// Pages disposant de leur propre chat IA, piloté par le prisme.
   static const Set<String> pagesWithChat = <String>{

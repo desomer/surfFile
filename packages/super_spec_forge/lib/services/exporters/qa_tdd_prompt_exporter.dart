@@ -376,10 +376,17 @@ abstract final class QaTddPromptExporter {
         ];
         final refsSuffix = refs.isEmpty ? '' : ' · couvre ${refs.join(', ')}';
 
+        buf.writeln(
+          '${tc.order}. **$tcCode — ${tc.title}** [${tc.outcomeKind.label}]$refsSuffix',
+        );
+        if (tc.presence case final presence?) {
+          buf.writeln(
+            presence == TddTestPresence.existing
+                ? '   - **Test déjà présent** : ne le réécris pas, garde-le vert${tc.testRef.isEmpty ? '' : ' (`${tc.testRef}`)'}'
+                : '   - **Test à écrire** : absent du code audité',
+          );
+        }
         buf
-          ..writeln(
-            '${tc.order}. **$tcCode — ${tc.title}** [${tc.outcomeKind.label}]$refsSuffix',
-          )
           ..writeln(
             '   - **Arrange** : ${tc.arrange.trim().isEmpty ? 'Initialiser le contexte de test' : tc.arrange.trim()}$fixtureSuffix',
           )

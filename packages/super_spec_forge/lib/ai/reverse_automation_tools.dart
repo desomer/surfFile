@@ -384,6 +384,10 @@ abstract final class ReverseAutomationToolExecutor {
           'importBusinessRules': <String, Object?>{'type': 'boolean'},
           'importQaFixtures': <String, Object?>{'type': 'boolean'},
           'importBddGherkin': <String, Object?>{'type': 'boolean'},
+          'importTddSuites': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Importe les suites TDD (tests existants et à écrire) dans l’étape QA 3 (true par défaut).',
+          },
         },
       },
     ),
@@ -1032,6 +1036,8 @@ abstract final class ReverseAutomationToolExecutor {
                       0,
                   'bddScenariosCount':
                       bundle.bddFilesByBcId[bc.id]?.scenariosCount ?? 0,
+                  'tddCasesCount':
+                      bundle.bddFilesByBcId[bc.id]?.tddCasesCount ?? 0,
                 },
             ],
             'defaultPlan': <String, Object?>{
@@ -2348,6 +2354,8 @@ abstract final class ReverseAutomationToolExecutor {
           'businessRulesCount': result.stats.businessRulesCount,
           'requirementsCount': result.stats.requirementsCount,
           'gherkinScenariosCount': result.stats.gherkinScenariosCount,
+          'tddExistingCasesCount': result.stats.tddExistingCasesCount,
+          'tddMissingCasesCount': result.stats.tddMissingCasesCount,
           'moderationPendingCount': result.stats.moderationPendingCount,
         },
         if (result.stats.divergentRuleCodes.isNotEmpty)
@@ -2984,6 +2992,7 @@ abstract final class ReverseAutomationToolExecutor {
     importBusinessRules: args['importBusinessRules'] != false,
     importQaFixtures: args['importQaFixtures'] != false,
     importBddGherkin: args['importBddGherkin'] != false,
+    importTddSuites: args['importTddSuites'] != false,
     importDesignCatalog: args['importDesignCatalog'] != false,
     importInboundEndpoints: args['importInboundEndpoints'] == true,
   );

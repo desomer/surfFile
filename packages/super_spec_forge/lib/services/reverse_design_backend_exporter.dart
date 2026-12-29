@@ -492,6 +492,8 @@ abstract final class ReverseDesignBackendExporter {
           'concurrencyAndIdempotency': uc.concurrencyAndIdempotency,
         if (fnCodes.isNotEmpty) 'applicationFunctionCodes': fnCodes,
         if (uc.linkedSpecRefs.isNotEmpty) 'linkedSpecRefs': uc.linkedSpecRefs,
+        if (uc.usedObjects.isNotEmpty)
+          'usedObjects': [for (final u in uc.usedObjects) u.toJson()],
         'assessment': _str(prev?['assessment']).isNotEmpty
             ? _str(prev?['assessment'])
             : 'observed',

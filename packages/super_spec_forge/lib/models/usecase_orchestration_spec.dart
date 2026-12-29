@@ -651,6 +651,144 @@ class BoundedContextUseCaseMap {
   );
 }
 
+/// Façon dont un Use Case manipule un objet métier ou un contrat.
+enum UseCaseObjectAccess {
+  /// Reçu en entrée du Use Case.
+  input('Entrée'),
+
+  /// Retourné par le Use Case.
+  output('Sortie'),
+
+  /// Lu ou chargé.
+  read('Lecture'),
+
+  /// Créé, modifié ou supprimé.
+  write('Écriture');
+
+  const UseCaseObjectAccess(this.label);
+
+  /// Libellé français.
+  final String label;
+
+  /// Lit un accès, ou `null` si la valeur est inconnue.
+  static UseCaseObjectAccess? tryFromJson(Object? raw) =>
+      switch ('$raw'.trim().toLowerCase()) {
+        'input' || 'entrée' || 'entree' => input,
+        'output' || 'sortie' => output,
+        'read' || 'lecture' => read,
+        'write' || 'create' || 'update' || 'delete' ||
+        'écriture' || 'ecriture' => write,
+        _ => null,
+      };
+}
+
+/// Objet du domaine (modèle, composant, DTO, message) manipulé par un Use Case.
+@immutable
+class UseCaseObjectUsage {
+  /// Crée l'usage de l'objet nommé [object].
+  UseCaseObjectUsage({
+    required this.object,
+    Iterable<UseCaseObjectAccess> access = const <UseCaseObjectAccess>[],
+  }) : access = List<UseCaseObjectAccess>.unmodifiable([
+         for (final value in UseCaseObjectAccess.values)
+           if (access.contains(value)) value,
+       ]);
+
+  /// Nom technique de l'objet dans « Modèles et contrats ».
+  final String object;
+
+  /// Accès constatés (vide si non précisés).
+  final List<UseCaseObjectAccess> access;
+
+  /// Vérifie que l'objet est nommé.
+  void validate() {
+    if (object.trim().isEmpty) {
+      throw const FormatException('UseCaseObjectUsage.object requis.');
+    }
+  }
+
+  /// Copie modifiée.
+  UseCaseObjectUsage copyWith({
+    String? object,
+    Iterable<UseCaseObjectAccess>? access,
+  }) => UseCaseObjectUsage(
+    object: object ?? this.object,
+    access: access ?? this.access,
+  );
+
+  /// Sérialise l'usage.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'object': object,
+    if (access.isNotEmpty) 'access': [for (final a in access) a.name],
+  };
+
+  /// Lit une liste d'usages (objets JSON ou simples noms) ; deux lignes sur le
+  /// même objet réunissent leurs accès.
+  static List<UseCaseObjectUsage> listFromJson(Object? raw) => merge(
+    const <UseCaseObjectUsage>[],
+    [
+      if (raw is List)
+        for (final item in raw)
+          if (item is Map)
+            UseCaseObjectUsage(
+              object: '${item['object'] ?? item['name'] ?? ''}'.trim(),
+              access: _cleanStringList(item['access'])
+                  .map(UseCaseObjectAccess.tryFromJson)
+                  .nonNulls,
+            )
+          else if (item is String)
+            UseCaseObjectUsage(object: item.trim()),
+    ],
+  );
+
+  /// Réunit [first] et [second] par nom d'objet, sans perdre d'accès.
+  static List<UseCaseObjectUsage> merge(
+    List<UseCaseObjectUsage> first,
+    List<UseCaseObjectUsage> second,
+  ) {
+    final byName = <String, UseCaseObjectUsage>{};
+    for (final usage in [...first, ...second]) {
+      if (usage.object.trim().isEmpty) continue;
+      byName.update(
+        usage.object.trim().toLowerCase(),
+        (known) => known.copyWith(access: [...known.access, ...usage.access]),
+        ifAbsent: () => usage,
+      );
+    }
+    return byName.values.toList();
+  }
+
+  /// Lit une ligne de formulaire `Objet : lecture, écriture`.
+  factory UseCaseObjectUsage.parseLine(String line) {
+    final separator = line.indexOf(':');
+    return UseCaseObjectUsage(
+      object: (separator < 0 ? line : line.substring(0, separator)).trim(),
+      access: separator < 0
+          ? const <UseCaseObjectAccess>[]
+          : line
+                .substring(separator + 1)
+                .split(',')
+                .map(UseCaseObjectAccess.tryFromJson)
+                .nonNulls,
+    );
+  }
+
+  /// Ligne de formulaire, relue par [UseCaseObjectUsage.parseLine].
+  String toLine() => access.isEmpty
+      ? object
+      : '$object : ${access.map((a) => a.label.toLowerCase()).join(', ')}';
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UseCaseObjectUsage &&
+          other.object == object &&
+          listEquals(other.access, access);
+
+  @override
+  int get hashCode => Object.hash(object, Object.hashAll(access));
+}
+
 /// Spécification détaillée d'un Use Case de la couche applicative (10 sections
 /// + métadonnées CQRS, agrégat, ports, événements et traçabilité).
 @immutable
@@ -679,6 +817,7 @@ class ApplicationUseCaseSpec {
     List<String> nonGoals = const <String>[],
     this.concurrencyAndIdempotency = '',
     List<String> linkedSpecRefs = const <String>[],
+    List<UseCaseObjectUsage> usedObjects = const <UseCaseObjectUsage>[],
     List<AppliedDesignPattern> designPatterns =
         const <AppliedDesignPattern>[],
     Map<ContractStage, ContractStatus> states =
@@ -703,6 +842,7 @@ class ApplicationUseCaseSpec {
        linkedSpecRefs = List<String>.unmodifiable(
          _dedupStrings(linkedSpecRefs),
        ),
+       usedObjects = List<UseCaseObjectUsage>.unmodifiable(usedObjects),
        designPatterns = List<AppliedDesignPattern>.unmodifiable(
          deduplicateDesignPatterns(designPatterns),
        ),
@@ -774,6 +914,9 @@ class ApplicationUseCaseSpec {
   /// Références vers le cahier des charges (`EXF-xxx`, `RG-xxx`, `UC-xxx`).
   final List<String> linkedSpecRefs;
 
+  /// Objets du domaine manipulés, au-delà de l'agrégat cible.
+  final List<UseCaseObjectUsage> usedObjects;
+
   /// Design patterns de développement (Refactoring Guru) recommandés.
   final List<AppliedDesignPattern> designPatterns;
 
@@ -818,6 +961,9 @@ class ApplicationUseCaseSpec {
     for (final scenario in scenarios) {
       scenario.validate();
     }
+    for (final usage in usedObjects) {
+      usage.validate();
+    }
     for (final pattern in designPatterns) {
       pattern.validate();
     }
@@ -847,6 +993,7 @@ class ApplicationUseCaseSpec {
     List<String>? nonGoals,
     String? concurrencyAndIdempotency,
     List<String>? linkedSpecRefs,
+    List<UseCaseObjectUsage>? usedObjects,
     List<AppliedDesignPattern>? designPatterns,
     Map<ContractStage, ContractStatus>? states,
     String? serviceId,
@@ -875,6 +1022,7 @@ class ApplicationUseCaseSpec {
     concurrencyAndIdempotency:
         concurrencyAndIdempotency ?? this.concurrencyAndIdempotency,
     linkedSpecRefs: linkedSpecRefs ?? this.linkedSpecRefs,
+    usedObjects: usedObjects ?? this.usedObjects,
     designPatterns: designPatterns ?? this.designPatterns,
     states: states ?? this.states,
     serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
@@ -904,6 +1052,8 @@ class ApplicationUseCaseSpec {
     'nonGoals': nonGoals,
     'concurrencyAndIdempotency': concurrencyAndIdempotency,
     'linkedSpecRefs': linkedSpecRefs,
+    if (usedObjects.isNotEmpty)
+      'usedObjects': [for (final u in usedObjects) u.toJson()],
     if (designPatterns.isNotEmpty)
       'designPatterns': [for (final p in designPatterns) p.toJson()],
     if (states.isNotEmpty)
@@ -973,6 +1123,7 @@ class ApplicationUseCaseSpec {
       concurrencyAndIdempotency:
           (raw['concurrencyAndIdempotency'] as String?)?.trim() ?? '',
       linkedSpecRefs: _cleanStringList(raw['linkedSpecRefs']),
+      usedObjects: UseCaseObjectUsage.listFromJson(raw['usedObjects']),
       designPatterns: parseAppliedDesignPatterns(
         raw['designPatterns'] ?? raw['patterns'],
       ),
@@ -1011,6 +1162,7 @@ class ApplicationUseCaseSpec {
           listEquals(other.nonGoals, nonGoals) &&
           other.concurrencyAndIdempotency == concurrencyAndIdempotency &&
           listEquals(other.linkedSpecRefs, linkedSpecRefs) &&
+          listEquals(other.usedObjects, usedObjects) &&
           listEquals(other.designPatterns, designPatterns) &&
           mapEquals(other.states, states) &&
           other.serviceId == serviceId;
@@ -1039,6 +1191,7 @@ class ApplicationUseCaseSpec {
     Object.hashAll(nonGoals),
     concurrencyAndIdempotency,
     Object.hashAll(linkedSpecRefs),
+    Object.hashAll(usedObjects),
     Object.hashAll(designPatterns),
     Object.hashAllUnordered([
       for (final e in states.entries) Object.hash(e.key, e.value),

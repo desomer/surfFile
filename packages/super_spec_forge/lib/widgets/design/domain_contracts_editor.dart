@@ -22,6 +22,7 @@ import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
+import 'domain_contracts_filter.dart';
 
 const _repo = 'domain_contracts';
 
@@ -93,6 +94,12 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
   final _source = JsonTextBinding(repositoryId: _repo, path: 'source');
   final _error = JsonTextBinding(repositoryId: _repo, path: 'error');
   final _byPath = <String, JsonNode>{};
+  final _treeController = SuperTreeViewController();
+  final _searchController = TextEditingController();
+  DomainContractsFilter _filter = DomainContractsFilter.empty;
+
+  /// Entrées affichées et total avant filtrage, par ID de rubrique.
+  final _groupCounts = <String, ({int visible, int total})>{};
   int _treeRevision = 0;
   Timer? _sourceSyncTimer;
   int _sourceSyncRevision = 0;
@@ -116,18 +123,38 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
 
   List<Map<String, Object?>> _tree() {
     _byPath.clear();
+    _groupCounts.clear();
     final filterServiceId = widget.selectedServiceId;
-    Map<String, Object?> row(JsonNode node, String path) {
-      _byPath[path] = node;
-      final children = node.parent == null && filterServiceId != null
+    final visible = <JsonNode, List<JsonNode>>{};
+    for (final group in widget.document.groups) {
+      final scoped = [
+        for (final child in group.children)
+          if ((widget.document.details[child.id] ?? ContractDetails.defaults)
+              .matchesService(filterServiceId))
+            child,
+      ];
+      final matching = _filter.isActive
           ? [
-              for (final child in node.children)
-                if ((widget.document.details[child.id] ??
-                        ContractDetails.defaults)
-                    .matchesService(filterServiceId))
+              for (final child in scoped)
+                if (_filter.matches(
+                  widget.document,
+                  child,
+                  drift: widget.specDriftReport,
+                ))
                   child,
             ]
-          : node.children;
+          : scoped;
+      _groupCounts[group.id] = (
+        visible: matching.length,
+        total: scoped.length,
+      );
+      // Une rubrique sans résultat n'apporte rien pendant une recherche.
+      if (!_filter.isActive || matching.isNotEmpty) visible[group] = matching;
+    }
+
+    Map<String, Object?> row(JsonNode node, String path) {
+      _byPath[path] = node;
+      final children = node.parent == null ? visible[node]! : node.children;
       return {
         'name': node.name,
         'type': node.type,
@@ -141,9 +168,25 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
     }
 
     return [
-      for (final (i, group) in widget.document.groups.indexed)
+      for (final (i, group) in visible.keys.indexed)
         row(group, 'nodes[$i]'),
     ];
+  }
+
+  void _applyFilter(DomainContractsFilter next) {
+    if (next == _filter) return;
+    setState(() {
+      _filter = next;
+      _treeRevision++;
+      unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
+    });
+    // Une rubrique repliée masquerait ses résultats.
+    _treeController.expandAll();
+  }
+
+  void _resetFilter() {
+    _searchController.clear();
+    _applyFilter(DomainContractsFilter.empty);
   }
 
   @override
@@ -173,6 +216,8 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
     }
     if (oldWidget.document != widget.document ||
         oldWidget.selectedServiceId != widget.selectedServiceId ||
+        (_filter.domainLayers.isNotEmpty &&
+            oldWidget.specDriftReport != widget.specDriftReport) ||
         !listEquals(oldWidget.backendServices, widget.backendServices)) {
       _treeRevision++;
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
@@ -200,6 +245,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
   @override
   void dispose() {
     _sourceSyncTimer?.cancel();
+    _searchController.dispose();
     _hoveredRow.dispose();
     _specDriftNotifier.dispose();
     _store.dispose();
@@ -336,7 +382,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
             config: SuperCodeConfig(
               binding: _source,
               errorBinding: _error,
-              readOnly: _saving || !canEdit,
+              readOnly: _saving,
               style: SuperCodeStyle(
                 theme: theme.brightness == Brightness.dark
                     ? SuperCodeTheme.monokaiSublime
@@ -358,6 +404,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                 width: math.max(960, bounds.maxWidth),
                 child: SuperTreeView(
                   id: 'domain-contracts-tree',
+                  treeController: _treeController,
                   renderToken: _treeRevision,
                   config: SuperTreeViewConfig(
                     binding: JsonTextBinding(
@@ -439,10 +486,13 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                           _byPath[JsonListScope.maybeOf(context)?.nodePath];
                       if (node == null) return const SizedBox.shrink();
                       if (node.parent == null) {
+                        final counts = _groupCounts[node.id];
                         return Align(
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            '${node.children.length} entrée(s)',
+                            _filter.isActive && counts != null
+                                ? '${counts.visible} / ${counts.total} entrée(s)'
+                                : '${node.children.length} entrée(s)',
                             style: theme.textTheme.bodySmall,
                           ),
                         );
@@ -684,11 +734,13 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
         ),
       ],
     );
-    final hideCodePane = isLight && !_forceShowDslInLight;
+    final visibleCount = _groupCounts.values.fold(0, (n, c) => n + c.visible);
+    final totalCount = _groupCounts.values.fold(0, (n, c) => n + c.total);
+    final hideCodePane = !canEdit || (isLight && !_forceShowDslInLight);
     final effectiveTree = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (isLight)
+        if (isLight && canEdit)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
             child: Row(
@@ -730,7 +782,30 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
               ),
             ),
           ),
-        Expanded(child: tree),
+        if (totalCount > 0 || _filter.isActive)
+          DomainContractsFilterBar(
+            filter: _filter,
+            searchController: _searchController,
+            availableTypes: {
+              for (final group in widget.document.groups)
+                for (final entry in group.children) entry.type,
+            },
+            visibleCount: visibleCount,
+            totalCount: totalCount,
+            onChanged: _applyFilter,
+            onReset: _resetFilter,
+          ),
+        Expanded(
+          child: _filter.isActive && visibleCount == 0
+              ? const Center(
+                  child: Text(
+                    'Aucun modèle ou contrat ne correspond aux filtres.',
+                    key: ValueKey('domain-contracts-filter-empty'),
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              : tree,
+        ),
       ],
     );
 

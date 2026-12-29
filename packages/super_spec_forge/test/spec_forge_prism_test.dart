@@ -679,7 +679,7 @@ void main() {
     );
 
     testWidgets(
-      'DomainContractsEditor hides YAML DSL pane in Light with on-demand toggle and shows Expert bar',
+      'DomainContractsEditor shows the DSL on demand in Light and hides it in Reader mode',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1280, 800);
         tester.view.devicePixelRatio = 1.0;
@@ -747,10 +747,34 @@ void main() {
         );
         expect(find.byIcon(Icons.edit_outlined), findsWidgets);
 
-        // Mode Lecteur : masque les icônes de modification sur les lignes de contrat.
+        // Mode Lecteur : le catalogue reste visible sans éditeur ni poignée.
+        final codePane = find.byKey(
+          const ValueKey('domain-contracts-code-pane'),
+        );
+        final splitHandle = find.byKey(
+          const ValueKey('domain-contracts-split-handle'),
+        );
         prismController.setInteractionMode(SpecForgeInteractionMode.reader);
         await tester.pumpAndSettle();
         expect(find.byIcon(Icons.edit_outlined), findsNothing);
+        expect(codePane, findsNothing);
+        expect(splitHandle, findsNothing);
+        expect(find.text('Order'), findsOneWidget);
+
+        prismController.setInfoLevel(SpecForgeInfoLevel.normal);
+        await tester.pumpAndSettle();
+        expect(codePane, findsNothing);
+
+        prismController.setInfoLevel(SpecForgeInfoLevel.light);
+        await tester.pumpAndSettle();
+        expect(codePane, findsNothing);
+        expect(toggleBtn, findsNothing);
+
+        prismController.setInteractionMode(SpecForgeInteractionMode.editor);
+        await tester.pumpAndSettle();
+        expect(toggleBtn, findsOneWidget);
+        expect(codePane, findsOneWidget);
+        expect(splitHandle, findsOneWidget);
       },
     );
 
@@ -2088,6 +2112,12 @@ void main() {
 
         // Anomalie métier affichée sans le code technique COH-BIZ-001 ; diagnostics techniques repliés dans le bandeau.
         expect(find.text('Exigence sans critère d’acceptation'), findsOneWidget);
+        expect(
+          find.byTooltip(
+            'warning (Attention) : Précisez les critères mesurables de cette exigence.',
+          ),
+          findsOneWidget,
+        );
         expect(find.textContaining('COH-BIZ-001'), findsNothing);
         expect(find.text('Convention technique de nommage'), findsNothing);
         expect(

@@ -12,6 +12,7 @@ import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/glossary_governance.dart';
 import '../../models/reverse_spec_moderation.dart';
+import '../../models/value_object_spec.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
@@ -41,6 +42,10 @@ class ModelsContractsView extends StatefulWidget {
     required this.onBack,
     required this.onManageDomains,
     this.initialDomainId,
+    this.initialEntryId,
+    this.initiallyShowUsages = false,
+    this.onOpenUseCase,
+    this.onOpenValueObject,
     this.onOpenValueObjectsCatalog,
     this.onOpenEntryChanged,
     this.navigationController,
@@ -66,6 +71,19 @@ class ModelsContractsView extends StatefulWidget {
 
   /// Identifiant optionnel du domaine sélectionné à l'ouverture de la vue.
   final String? initialDomainId;
+
+  /// Fiche ouverte d'emblée (retour depuis une autre page Design).
+  final String? initialEntryId;
+
+  /// Ouvre [initialEntryId] sur l'onglet « Utilisé par ».
+  final bool initiallyShowUsages;
+
+  /// Ouvre un cas d'usage du domaine courant.
+  final void Function(String domainId, String useCaseId)? onOpenUseCase;
+
+  /// Ouvre un Value Object utilisé par le domaine courant.
+  final void Function(String domainId, ResolvedValueObject valueObject)?
+  onOpenValueObject;
 
   /// Ouvre directement le Catalogue des Value Objects sur le domaine courant.
   final ValueChanged<String?>? onOpenValueObjectsCatalog;
@@ -154,13 +172,19 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
   /// 0 = liste des modèles et contrats, 1 = fiche de [_openId], 2 = couche Domain.
   int _level = 0;
   double _codeFraction = DomainContractsEditor.defaultCodeFraction;
-  final _pages = PageController();
+  late final PageController _pages;
+
+  /// Fiches quittées en suivant un lien « Utilisé par », pour y revenir.
+  final List<String> _entryHistory = <String>[];
 
   @override
   void initState() {
     super.initState();
     _selectedId =
         widget.initialDomainId ?? widget.controller.activeDesignDomainId;
+    _openId = widget.initialEntryId;
+    _level = _openId == null ? 0 : 1;
+    _pages = PageController(initialPage: _level);
     widget.navigationController?._attach(this, _level, _handleBackFromShell);
   }
 
@@ -174,6 +198,7 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
     if (widget.initialDomainId != null &&
         widget.initialDomainId != oldWidget.initialDomainId) {
       _selectedId = widget.initialDomainId;
+      _entryHistory.clear();
       _level = 0;
       _openId = null;
       widget.navigationController?._attach(this, _level, _handleBackFromShell);
@@ -198,6 +223,10 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
         domains.firstOrNull;
     final document = selected?.contracts ?? DomainContracts.empty;
     final opened = document.entryById(_openId);
+    if (_level == 1 && _entryHistory.isNotEmpty) {
+      _goTo(1, domainId: selected?.id, entryId: _entryHistory.removeLast());
+      return;
+    }
     _goTo(
       _level - 1,
       domainId: _level > 1 ? selected?.id : null,
@@ -208,6 +237,7 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
   /// Seul point de navigation : remonter sous la liste sort vers le menu.
   void _goTo(int level, {String? domainId, String? entryId}) {
     if (level < 0) return widget.onBack();
+    if (level == 0) _entryHistory.clear();
     setState(() {
       _level = level;
       _openId = entryId ?? _openId;
@@ -296,6 +326,7 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
             }
             setState(() {
               if (changed) {
+                _entryHistory.clear();
                 _level = 0;
                 _openId = null;
               }
@@ -447,6 +478,21 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
                           domainId: selected.id,
                           entryId: opened.id,
                         ),
+                        initiallyShowUsages: widget.initiallyShowUsages,
+                        onOpenEntry: (entryId) {
+                          _entryHistory.add(opened.id);
+                          _goTo(1, domainId: selected.id, entryId: entryId);
+                        },
+                        onOpenValueObject: widget.onOpenValueObject == null
+                            ? null
+                            : (valueObject) => widget.onOpenValueObject!(
+                                selected.id,
+                                valueObject,
+                              ),
+                        onOpenUseCase: widget.onOpenUseCase == null
+                            ? null
+                            : (useCaseId) =>
+                                  widget.onOpenUseCase!(selected.id, useCaseId),
                         onOpenValueObjectsCatalog:
                             widget.onOpenValueObjectsCatalog == null
                             ? null

@@ -2218,6 +2218,7 @@ abstract final class DesignArchitectureToolExecutor {
                 'outboundPorts': uc.outboundPorts,
                 'emittedEvents': uc.emittedEvents,
                 'linkedSpecRefs': uc.linkedSpecRefs,
+                'usedObjects': [for (final u in uc.usedObjects) u.toJson()],
               },
           });
         }

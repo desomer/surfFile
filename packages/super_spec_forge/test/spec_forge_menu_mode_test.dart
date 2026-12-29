@@ -174,6 +174,48 @@ void main() {
     }
   });
 
+  testWidgets('Concevoir sépare les entrées API et Front', (tester) async {
+    await pumpApp(tester, size: const Size(1600, 1200));
+    await tester.tap(key('nav-section-design'));
+    await tester.pumpAndSettle();
+
+    Finder heading(String label) =>
+        find.descendant(of: lifecycleMenu, matching: find.text(label));
+    final rows = <Finder>[
+      heading('API'),
+      key('nav-page-promote_to_design'),
+      key('nav-page-models_contracts'),
+      key('nav-page-value_objects'),
+      key('nav-page-usecase_orchestration'),
+      key('nav-page-inbound_entry_points'),
+      key('nav-page-outbound_mapping'),
+      heading('Front'),
+      key('nav-page-front_presentation'),
+      key('nav-page-front_navigation'),
+      key('nav-page-front_design_system'),
+    ];
+    for (final row in rows) {
+      expect(row, findsOneWidget);
+    }
+    final positions = rows.map((row) => tester.getTopLeft(row).dy).toList();
+    expect(positions, orderedEquals([...positions]..sort()));
+
+    for (final label in ['API', 'Front']) {
+      expect(
+        find.descendant(
+          of: key('nav-cards-design-false'),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+      );
+    }
+
+    await tester.tap(key('nav-page-front_presentation'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FrontendScreensViewsView), findsOneWidget);
+    expect(heading('Front'), findsOneWidget);
+  });
+
   testWidgets('le Retour d’une page ramène à sa rubrique', (tester) async {
     await pumpApp(tester);
     await tester.tap(key('nav-section-specify'));
@@ -661,7 +703,10 @@ void main() {
     await pumpApp(tester, size: const Size(2000, 1800));
     final body = tester.getTopLeft(lifecycleMenu).dy;
     expect(tester.getTopLeft(key('spec-forge-home-view')).dy, body);
-    expect(tester.getTopLeft(key('home-hero-title')).dy, lessThan(body + 100));
+    expect(
+      tester.getTopLeft(key('nav-feature-switcher')).dy,
+      lessThan(body + 100),
+    );
   });
 
   testWidgets('le compteur Git ne recouvre pas « Outils »', (tester) async {
@@ -744,7 +789,11 @@ void main() {
     ) async {
       final app = await pumpApp(tester, project: manyFeatures());
       final trigger = key('nav-feature-switcher');
-      expect(trigger, findsNothing);
+      expect(
+        find.descendant(of: trigger, matching: find.text(longName)),
+        findsOneWidget,
+      );
+      expect(find.text('Feature en cours'), findsOneWidget);
       await tester.tap(key('nav-section-specify'));
       await tester.pumpAndSettle();
       expect(find.text('La main est à Produit'), findsOneWidget);
@@ -786,6 +835,41 @@ void main() {
       expect(find.byType(ProjectInitiativesView), findsOneWidget);
       // Cette page déborde déjà avec la police de test à cette largeur.
       tester.takeException();
+    });
+
+    testWidgets('remplace la feature du fil d’Ariane, libellé si la place', (
+      tester,
+    ) async {
+      Future<String> labelAt(double width) async {
+        await pumpApp(tester, project: manyFeatures(), size: Size(width, 900));
+        await tester.tap(key('nav-section-specify'));
+        await tester.pumpAndSettle();
+        await tester.tap(key('nav-link-wizard'));
+        await tester.pumpAndSettle();
+        final switcher = key('spec-appbar-feature-switcher');
+        expect(
+          find.descendant(
+            of: key('spec-forge-breadcrumb'),
+            matching: switcher,
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: key('nav-crumb-1'),
+            matching: find.textContaining('FEAT-01'),
+          ),
+          findsNothing,
+        );
+        return tester
+            .widget<Text>(key('spec-appbar-feature-switcher-label'))
+            .data!;
+      }
+
+      // La police de test est large : il faut une fenêtre très large.
+      expect(await labelAt(2400), 'FEAT-01 · $longName');
+      expect(await labelAt(1100), 'FEAT-01');
+      expect(tester.takeException(), isNull);
     });
   });
 

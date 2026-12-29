@@ -459,6 +459,11 @@ abstract final class QaMarkdownExporter {
           ..writeln(
             '- **Assert** _(${tc.outcomeKind.label})_ : ${tc.assertExpected.trim().isEmpty ? '—' : tc.assertExpected.trim()}',
           );
+        if (tc.presence case final presence?) {
+          buf.writeln(
+            '- **Présence dans le code** : ${presence.label}${tc.testRef.isEmpty ? '' : ' (`${tc.testRef}`)'}',
+          );
+        }
         if (tc.expectedErrorMessage.trim().isNotEmpty) {
           buf.writeln(
             '- **Erreur attendue** : « ${tc.expectedErrorMessage.trim()} »',

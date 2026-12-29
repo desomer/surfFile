@@ -326,7 +326,27 @@ $existingContextGuidance
    - `GIVEN` : `une commande brouillon "CMD-2024-001" pour l'acheteur "Dupont"`
    - `WHEN` : `l'acheteur "Dupont" soumet la commande "CMD-2024-001"`
    - `THEN` : `la commande "CMD-2024-001" a le statut "soumise"`
-10. Termine par une vérification croisée de tous les fichiers écrits sous
+10. **Suites TDD (`bdd/<slug-bc>.bdd.json -> tddSuites[]`)** : relève les tests
+    unitaires et d'intégration du dépôt, puis les manques.
+    - **Tests existants (`status: "existing"`)** : lis les fichiers de test et
+      traduis chaque test qui vérifie un comportement métier en un cas
+      `arrange` / `act` / `assertExpected`, avec les valeurs exactes du test. Sa
+      preuve est le fichier de test (`evidence.kind: "test"`, nom du test dans
+      `symbol`). Regroupe les tests paramétrés d'un même comportement en un cas.
+      Ignore les tests purement techniques (câblage, instantanés, mocks).
+    - **Tests manquants (`status: "missing"`)** : pour chaque règle micro et
+      chaque transition d'état que tu n'as retrouvée dans aucun test, ajoute un
+      cas à écrire, déduit du code qui l'implémente (preuve
+      `"implementation"`) : le succès, chaque refus et les valeurs de part et
+      d'autre de chaque seuil. Ne dis jamais qu'un test existe sans l'avoir lu.
+    - **Une suite par unité testée** (objet, service ou calcul), rattachée à ses
+      `featureIds` ; cas ordonnés du plus simple au plus contraignant. Un cas
+      vérifie un seul comportement et n'invente aucun résultat : une valeur
+      attendue inconnue devient une `openQuestion`.
+    - Les tests ne sont jamais exécutés : un test existant n'est pas un test qui
+      réussit. Si les fichiers de test sont hors périmètre ou illisibles,
+      dis-le dans `coverage` et ne conclus pas qu'ils manquent.
+11. Termine par une vérification croisée de tous les fichiers écrits sous
     `$normalizedOutputDir/`, des références d'IDs, des doublons, de la discipline
     BDD et de la couverture. Ne coupe pas arbitrairement l'inventaire aux premiers
     résultats. Si le budget est insuffisant, rends des fichiers JSON valides avec
@@ -373,6 +393,8 @@ environnement le permet.
      d'étapes dans `$normalizedOutputDir/bdd/step-catalog.json` (réutilisation
      mot pour mot, paramètres typés), puis écrit chaque
      `$normalizedOutputDir/bdd/<slug-bc>.bdd.json` conforme aux 15 règles BDD ;
+   - **Tests & TDD** : lit les fichiers de test, remplit `tddSuites` (étape 10)
+     et confronte chaque cas `missing` à l'ensemble des tests lus ;
    - **Vérificateur (relecture indépendante face au code)** : confié en mode
      `multiAgent` à un ou plusieurs sous-agents qui **n'ont pas rédigé** les
      fichiers JSON audités (en mode `sequential`, une passe dédiée de relecture
@@ -447,7 +469,7 @@ français ; conserve les noms techniques exacts du code.
   préfixes `dom-`, `bc-`, `sys-`, `init-`, `feat-`, `persona-`, `role-`,
   `actor-`, `cap-`, `appfn-`, `obj-`, `rg-`, `evt-`, `es-`, `flow-`, `ev-`,
   `q-`, `api-`, `rel-`, `dep-`, `c4-`, `c4rel-`, `ccflow-`, `xref-`, `term-`,
-  `step-`, `bdd-cap-`, `req-`, `scn-`. Conserve les mêmes `id` d'un fichier à
+  `step-`, `bdd-cap-`, `req-`, `scn-`, `tdd-`, `tc-`. Conserve les mêmes `id` d'un fichier à
   l'autre et lors d'une reprise.
 - Toutes les références `*Id` / `*Ids` doivent résoudre un `id` existant du bon
   tableau (notamment `boundedContextId`, `emittedEventIds`, `triggeredByEventIds`,
@@ -668,6 +690,17 @@ Format : `super_spec_forge.reverse_engineering.bdd`, `schemaVersion: 1`.
   `"AND"` ou `"BUT"`), `stepCatalogId` (pointant vers `bdd/step-catalog.json`),
   `text` (phrase instanciée mot pour mot à partir du `pattern` du catalogue) et
   `arguments` (objet des valeurs exactes injectées).
+- `tddSuites[]` (à la racine, voir étape 10) porte `id` (`tdd-...`), `name`,
+  `layer` (`"calculationFormula"`, `"domainValidation"`, `"stateMachine"`,
+  `"permissionPolicy"`, `"schemaContract"` ou `"uiBehavior"`),
+  `targetObjectId` (`obj-...` ou `null`), `featureIds` (non vide),
+  `description` et `cases[]`.
+- Chaque élément de `cases` porte `id` (`tc-...`, stable d'un audit à l'autre),
+  `title`, `status` (`"existing"` ou `"missing"`), `arrange`, `act`,
+  `outcomeKind` (`"returnsValue"`, `"mutatesState"`, `"rejectsWithError"`,
+  `"allowsAction"` ou `"deniesAction"`), `assertExpected`,
+  `expectedErrorMessage` (message exact ou `null`), `businessRuleIds`,
+  `requirementIds` (`req-...` du même fichier) et `evidenceIds`.
 
 Exemple de forme pour `$normalizedOutputDir/bdd/gestion-commandes.bdd.json` :
 <!-- EXAMPLE:bdd-context.json -->
@@ -691,6 +724,9 @@ $_bddContextExample
    explicites, une réutilisation effective du catalogue d'étapes, et que chaque
    règle micro est couverte par au moins un scénario (sinon justifiée dans
    `openQuestions`).
+   Vérifie aussi que chaque règle micro a au moins un cas dans `tddSuites`, que
+   chaque cas `existing` cite un fichier de test réellement lu et qu'aucun cas
+   `missing` ne correspond à un test existant.
 5. Vérifie la **granularité des initiatives et features** (2 à 6 initiatives
    globales, 2 à 6 features par Bounded Context sauf justification explicite dans
    `audit.summary`, aucun mapping 1:1 endpoint = feature, regroupement des CRUD,
@@ -1124,8 +1160,47 @@ const _bddContextExample = r'''{
       ]
     }
   ],
+  "tddSuites": [
+    {
+      "id": "tdd-ordering-submit",
+      "name": "Soumission d'une commande",
+      "layer": "stateMachine",
+      "targetObjectId": "obj-order",
+      "featureIds": ["feat-order-lifecycle"],
+      "description": "Transition brouillon vers soumise et contrôle de propriété.",
+      "cases": [
+        {
+          "id": "tc-ordering-submit-draft",
+          "title": "Passe une commande brouillon au statut soumise",
+          "status": "existing",
+          "arrange": "Commande CMD-2024-001 au statut brouillon, propriétaire Dupont",
+          "act": "submitOrder(CMD-2024-001, acteur Dupont)",
+          "outcomeKind": "mutatesState",
+          "assertExpected": "Le statut de la commande vaut soumise",
+          "expectedErrorMessage": null,
+          "businessRuleIds": ["rg-submit-order"],
+          "requirementIds": ["req-ordering-submit"],
+          "evidenceIds": ["ev-order-submit-test"]
+        },
+        {
+          "id": "tc-ordering-submit-other-buyer",
+          "title": "Refuse la soumission par un autre acheteur",
+          "status": "missing",
+          "arrange": "Commande CMD-2024-002 au statut brouillon, propriétaire Dupont",
+          "act": "submitOrder(CMD-2024-002, acteur Martin)",
+          "outcomeKind": "rejectsWithError",
+          "assertExpected": "Le statut de la commande reste brouillon",
+          "expectedErrorMessage": "Seul le propriétaire peut soumettre la commande",
+          "businessRuleIds": ["rg-order-ownership"],
+          "requirementIds": ["req-ordering-refuse-other-buyer"],
+          "evidenceIds": ["ev-order-submit"]
+        }
+      ]
+    }
+  ],
   "evidence": [
-    {"id":"ev-order-submit","path":"src/orders/submit_order.dart","symbol":"submitOrder","startLine":10,"endLine":25,"kind":"implementation","summary":"Contrôle de propriété puis soumission"}
+    {"id":"ev-order-submit","path":"src/orders/submit_order.dart","symbol":"submitOrder","startLine":10,"endLine":25,"kind":"implementation","summary":"Contrôle de propriété puis soumission"},
+    {"id":"ev-order-submit-test","path":"test/orders/submit_order_test.dart","symbol":"soumet une commande brouillon","startLine":12,"endLine":24,"kind":"test","summary":"Vérifie le passage au statut soumise"}
   ],
   "openQuestions": []
 }''';

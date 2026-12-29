@@ -25,11 +25,16 @@ class SpecForgeHomeView extends StatelessWidget {
     required this.onOpenProject,
     required this.onHandoff,
     required this.onSelectRole,
+    this.featureSelector,
     super.key,
   });
 
   /// Avancement du projet ouvert.
   final SpecForgeJourney? journey;
+
+  /// Sélecteur de la feature en cours, affiché en tête lorsqu'un projet est
+  /// ouvert.
+  final Widget? featureSelector;
 
   /// Projets récents du workspace.
   final List<SpecProjectSummary> recentProjects;
@@ -156,6 +161,11 @@ class SpecForgeHomeView extends StatelessWidget {
     final prism = SpecForgePrismScope.of(context);
     final hero = _heroFor(current, prism);
     return <Widget>[
+      if (featureSelector case final selector?) ...[
+        const _Title('Feature en cours'),
+        Align(alignment: Alignment.centerLeft, child: selector),
+        const SizedBox(height: 20),
+      ],
       _Hero(
         caption: 'À faire maintenant',
         title: hero.title,

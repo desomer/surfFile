@@ -448,4 +448,108 @@ void main() {
       'F / EXF-001 acceptanceCriteria',
     ]);
   });
+
+  group('Avancement après import', () {
+    const coded = {
+      ContractStage.design: ContractStatus.done,
+      ContractStage.code: ContractStatus.done,
+    };
+    ReverseDesignBackendBundle bundle([String assessment = 'observed']) {
+      final extra = <String, Object?>{'assessment': assessment};
+      return _bundle(
+        contracts: [
+          {..._model('Order'), ...extra},
+        ],
+        useCases: [_useCase('UC-001', 'CreateOrder', extra)],
+        calls: [
+          {
+            'group': 'stripe',
+            'method': 'POST',
+            'path': '/charges',
+            'title': 'Payer',
+            ...extra,
+          },
+        ],
+        endpoints: [
+          {
+            'group': 'orders',
+            'method': 'POST',
+            'path': '/orders',
+            'title': 'Créer',
+            ...extra,
+          },
+        ],
+      );
+    }
+
+    Map<String, Map<ContractStage, ContractStatus>> states(
+      DomainCatalog catalog,
+    ) {
+      final domain = catalog.domains.single;
+      return {
+        'contrat': domain
+            .contracts!
+            .details[_node(domain.contracts!, 'Order').id]!
+            .states,
+        'cas': domain.useCaseOrchestration!.useCases.single.states,
+        'sortie': domain.outboundMappings!
+            .detailsFor(domain.outboundMappings!.calls.single.id)
+            .states,
+        'entrée': domain.inboundEndpoints!
+            .detailsFor(domain.inboundEndpoints!.endpoints.single.id)
+            .states,
+      };
+    }
+
+    test('ce qui est observé dans le code est conçu et codé', () {
+      final result = _import(DomainCatalog.empty, bundle());
+      expect(states(result.catalog).values, everyElement(coded));
+    });
+
+    test('ce qui est seulement déduit reste à faire', () {
+      final result = _import(DomainCatalog.empty, bundle('inferred'));
+      expect(states(result.catalog).values, everyElement(isEmpty));
+    });
+
+    test('un réimport complète un avancement vide sans rouvrir la revue, '
+        'et garde celui du projet', () {
+      final empty = _import(DomainCatalog.empty, bundle('inferred')).catalog;
+      final filled = _import(empty, bundle());
+      expect(states(filled.catalog).values, everyElement(coded));
+
+      const mine = {ContractStage.code: ContractStatus.inProgress};
+      final edited = _withDomain(filled.catalog, (domain) {
+        final uc = domain.useCaseOrchestration!;
+        final outbound = domain.outboundMappings!;
+        final call = outbound.calls.single.id;
+        return domain.copyWith(
+          useCaseOrchestration: uc.copyWith(
+            useCases: [uc.useCases.single.copyWith(states: mine)],
+          ),
+          outboundMappings: outbound.withDetails(
+            call,
+            outbound.detailsFor(call).copyWith(states: mine),
+          ),
+        );
+      });
+      for (final strategy in ReverseDesignConflictStrategy.values) {
+        final again = states(_import(edited, bundle(), strategy).catalog);
+        expect(again['cas'], mine, reason: strategy.name);
+        expect(again['sortie'], mine, reason: strategy.name);
+        expect(again['contrat'], coded, reason: strategy.name);
+      }
+    });
+
+    test('l’avancement seul ne rouvre pas la modération', () {
+      final empty = _import(DomainCatalog.empty, bundle('inferred')).catalog;
+      final approved = empty.copyWith(
+        reverseSpecModeration: empty.reverseSpecModeration.approveAllForKinds(
+          ReverseSpecArtifactKind.values.toSet(),
+        ),
+      );
+      final again = _import(approved, bundle()).catalog;
+      expect(states(again).values, everyElement(coded));
+      expect(again.reverseSpecModeration.pendingCount, 0);
+    });
+  });
 }

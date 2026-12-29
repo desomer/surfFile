@@ -425,7 +425,8 @@ class _ReverseSpecImportReportPanelState
         '${stats.featuresCount - stats.mergedFeaturesCount} feature(s) ajoutée(s), '
         '${stats.mergedFeaturesCount} complétée(s), '
         '${stats.businessRulesCount} règle(s) et '
-        '${stats.gherkinScenariosCount} scénario(s) BDD dans l’audit.',
+        '${stats.gherkinScenariosCount} scénario(s) BDD dans l’audit.'
+        '${stats.tddExistingCasesCount + stats.tddMissingCasesCount == 0 ? '' : ' Tests unitaires : ${stats.tddExistingCasesCount} existant(s), ${stats.tddMissingCasesCount} à écrire.'}',
         key: const ValueKey('reverse-spec-report-summary'),
       ),
       if (added.isNotEmpty)

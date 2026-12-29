@@ -535,6 +535,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   /// Sélection et filtre de l'arbre de chaque fiche, indexés par `domaine/entrée`.
   final Map<String, ({List<String> attributePath, String filter})>
   _domainModelFocus = {};
+  bool _showDomainModelSubObjects = false;
 
   /// `domaine/entrée` dont le tour IA de la couche Domain est en cours.
   String? _sendingDomainLayerKey;

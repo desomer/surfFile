@@ -325,9 +325,114 @@ abstract final class ReverseSpecBundleValidator {
           }
         }
       }
+      _checkTddSuites(
+        bundle,
+        bdd,
+        featureIds: featureIds,
+        ruleIds: ruleIds,
+        objectIds: objectIds,
+        requireRefs: requireRefs,
+        error: error,
+        warn: warn,
+      );
     }
 
     return ReverseSpecValidationReport(errors: errors, warnings: warnings);
+  }
+
+  /// Contrôle les suites TDD : liens, preuve des tests dits existants et règles
+  /// micro sans aucun cas. Un audit antérieur, sans suites, n'est pas signalé.
+  static void _checkTddSuites(
+    ReverseSpecBundle bundle,
+    ReverseSpecBddFile bdd, {
+    required Set<String> featureIds,
+    required Set<String> ruleIds,
+    required Set<String> objectIds,
+    required void Function(
+      String path,
+      String field,
+      Iterable<String> ids,
+      Set<String> known, {
+      bool blocking,
+    })
+    requireRefs,
+    required void Function(String path, String message) error,
+    required void Function(String path, String message) warn,
+  }) {
+    if (bdd.tddSuites.isEmpty) return;
+    final requirementIds = <String>{
+      for (final capability in bdd.capabilities)
+        for (final requirement in capability.requirements) requirement.id,
+    };
+    final suiteIds = <String>{};
+    for (final suite in bdd.tddSuites) {
+      final path = '${bdd.sourcePath}#${suite.id}';
+      if (!suiteIds.add(suite.id)) {
+        error(path, 'Identifiant de suite TDD en double.');
+      }
+      requireRefs(path, 'featureIds', suite.featureIds, featureIds);
+      requireRefs(path, 'targetObjectId', [suite.targetObjectId], objectIds);
+      if (featureIds.isNotEmpty &&
+          bundle.featureIdsOfTddSuite(suite).isEmpty) {
+        error(
+          path,
+          'Suite sans `featureIds` ni règle rattachée à une feature : elle ne serait pas importée.',
+        );
+      }
+      if (suite.cases.isEmpty) warn(path, 'Suite TDD sans aucun cas.');
+      final caseIds = <String>{};
+      for (final testCase in suite.cases) {
+        final casePath = '$path/${testCase.id}';
+        if (!caseIds.add(testCase.id)) {
+          error(casePath, 'Identifiant de cas en double dans la suite.');
+        }
+        requireRefs(
+          casePath,
+          'businessRuleIds',
+          testCase.businessRuleIds,
+          ruleIds,
+        );
+        requireRefs(
+          casePath,
+          'requirementIds',
+          testCase.requirementIds,
+          requirementIds,
+        );
+        _checkEvidence(bundle, casePath, testCase.evidenceIds, warn);
+        if (!const {'existing', 'missing'}.contains(testCase.status)) {
+          warn(casePath, '`status` doit valoir "existing" ou "missing".');
+        } else if (testCase.status == 'existing' &&
+            bundle.testEvidenceOf(testCase) == null) {
+          warn(
+            casePath,
+            'Test dit existant sans preuve `kind: "test"` : cite le fichier de test, ou passe `status` à "missing".',
+          );
+        }
+        if (testCase.act.isEmpty ||
+            (testCase.assertExpected.isEmpty &&
+                testCase.expectedErrorMessage.isEmpty)) {
+          warn(casePath, 'Cas sans `act` ou sans résultat attendu.');
+        }
+      }
+    }
+    final covered = <String>{
+      for (final suite in bdd.tddSuites)
+        for (final testCase in suite.cases) ...testCase.businessRuleIds,
+    };
+    final rules =
+        bundle.contextFilesByBcId[bdd.boundedContextId]?.businessRules ??
+        const <ReverseSpecBusinessRule>[];
+    final uncovered = <String>[
+      for (final rule in rules)
+        if (rule.level == 'micro' && !covered.contains(rule.id))
+          rule.code.trim().isEmpty ? rule.id : rule.code,
+    ];
+    if (uncovered.isNotEmpty) {
+      warn(
+        '${bdd.sourcePath}#tddSuites',
+        '${uncovered.length} règle(s) micro sans cas TDD, existant ou à écrire : ${uncovered.take(20).join(', ')}${uncovered.length > 20 ? ', …' : ''}.',
+      );
+    }
   }
 
   /// Signale les transitions perdues à l'import et les incohérences d'états.

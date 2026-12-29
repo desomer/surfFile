@@ -994,6 +994,15 @@ abstract final class DesignEvolutionAnalyzer {
         ),
       );
     }
+    if (!listEquals(previous.usedObjects, current.usedObjects)) {
+      changes.add(
+        const ArtifactChangeEntry(
+          category: 'Métadonnée',
+          summary: '~ Objets utilisés mis à jour',
+          impact: SemVerBump.patch,
+        ),
+      );
+    }
     if (!listEquals(previous.linkedSpecRefs, current.linkedSpecRefs)) {
       changes.add(
         const ArtifactChangeEntry(

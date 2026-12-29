@@ -103,6 +103,17 @@ mixin _SpecForgeDesignDomainsMixin
     attributePath: List.unmodifiable(attributePath),
   );
 
+  /// Vrai si l'arbre des fiches affiche aussi les attributs des sous-objets
+  /// (réglage commun à toutes les fiches, le temps de la session).
+  bool get showDomainModelSubObjects => _showDomainModelSubObjects;
+
+  /// Affiche ou masque les attributs des sous-objets dans l'arbre des fiches.
+  void setShowDomainModelSubObjects(bool value) {
+    if (_showDomainModelSubObjects == value) return;
+    _showDomainModelSubObjects = value;
+    notifyListeners();
+  }
+
   /// Met à jour le filtre de l'arbre de la fiche du modèle [entryId].
   void setDomainModelFilter(String domainId, String entryId, String query) =>
       _setDomainModelFocus(domainId, entryId, filter: query);

@@ -2951,6 +2951,133 @@ class ReverseSpecBddCapability {
   }
 }
 
+/// Cas de test unitaire relevé ou proposé par l'audit (`tddSuites[].cases[]`).
+@immutable
+class ReverseSpecTddCase {
+  /// Construit un cas de test audité.
+  ReverseSpecTddCase({
+    required this.id,
+    required this.title,
+    this.status = '',
+    this.arrange = '',
+    this.act = '',
+    this.outcomeKind = '',
+    this.assertExpected = '',
+    this.expectedErrorMessage = '',
+    List<String> businessRuleIds = const <String>[],
+    List<String> requirementIds = const <String>[],
+    List<String> evidenceIds = const <String>[],
+  }) : businessRuleIds = List<String>.unmodifiable(businessRuleIds),
+       requirementIds = List<String>.unmodifiable(requirementIds),
+       evidenceIds = List<String>.unmodifiable(evidenceIds);
+
+  /// Identifiant (`tc-...`).
+  final String id;
+
+  /// Comportement unitaire vérifié.
+  final String title;
+
+  /// `existing` (test présent dans le dépôt) ou `missing` (à écrire).
+  final String status;
+
+  /// Préparation du contexte.
+  final String arrange;
+
+  /// Opération testée.
+  final String act;
+
+  /// Nature du résultat (`returnsValue`, `rejectsWithError`…).
+  final String outcomeKind;
+
+  /// Résultat exact vérifié.
+  final String assertExpected;
+
+  /// Message ou code d'erreur attendu en cas de rejet.
+  final String expectedErrorMessage;
+
+  /// Règles métier vérifiées.
+  final List<String> businessRuleIds;
+
+  /// Exigences BDD vérifiées (`req-...`).
+  final List<String> requirementIds;
+
+  /// Preuves : le test existant, ou le code qui reste à tester.
+  final List<String> evidenceIds;
+
+  /// Désérialise depuis JSON.
+  factory ReverseSpecTddCase.fromJson(Object? raw) {
+    final map = raw is Map ? raw : const <Object?, Object?>{};
+    final title = _str(map['title']).isEmpty
+        ? _str(map['name'])
+        : _str(map['title']);
+    return ReverseSpecTddCase(
+      id: _str(map['id']).isEmpty ? 'tc_${title.hashCode.abs()}' : _str(map['id']),
+      title: title.isEmpty ? 'Cas de test' : title,
+      status: _str(map['status']).toLowerCase(),
+      arrange: _str(map['arrange']),
+      act: _str(map['act']),
+      outcomeKind: _str(map['outcomeKind']),
+      assertExpected: _str(map['assertExpected']),
+      expectedErrorMessage: _str(map['expectedErrorMessage']),
+      businessRuleIds: _strList(map['businessRuleIds']),
+      requirementIds: _strList(map['requirementIds']),
+      evidenceIds: _strList(map['evidenceIds']),
+    );
+  }
+}
+
+/// Suite de tests unitaires auditée (`bdd/<slug-bc>.bdd.json -> tddSuites[]`).
+@immutable
+class ReverseSpecTddSuite {
+  /// Construit une suite de tests auditée.
+  ReverseSpecTddSuite({
+    required this.id,
+    required this.name,
+    this.layer = '',
+    this.targetObjectId = '',
+    this.description = '',
+    List<String> featureIds = const <String>[],
+    List<ReverseSpecTddCase> cases = const <ReverseSpecTddCase>[],
+  }) : featureIds = List<String>.unmodifiable(featureIds),
+       cases = List<ReverseSpecTddCase>.unmodifiable(cases);
+
+  /// Identifiant (`tdd-...`).
+  final String id;
+
+  /// Nom de l'unité testée.
+  final String name;
+
+  /// Nature testée (`calculationFormula`, `domainValidation`, `stateMachine`…).
+  final String layer;
+
+  /// Objet métier visé (`obj-...`).
+  final String targetObjectId;
+
+  /// Périmètre de la suite.
+  final String description;
+
+  /// Features qui portent la suite.
+  final List<String> featureIds;
+
+  /// Cas de test, dans l'ordre d'écriture conseillé.
+  final List<ReverseSpecTddCase> cases;
+
+  /// Désérialise depuis JSON.
+  factory ReverseSpecTddSuite.fromJson(Object? raw) {
+    final map = raw is Map ? raw : const <Object?, Object?>{};
+    final name = _str(map['name']);
+    return ReverseSpecTddSuite(
+      id: _str(map['id']).isEmpty ? 'tdd_${name.hashCode.abs()}' : _str(map['id']),
+      name: name.isEmpty ? 'Suite TDD' : name,
+      layer: _str(map['layer']),
+      targetObjectId: _str(map['targetObjectId']),
+      description: _str(map['description']),
+      featureIds: _strList(map['featureIds']),
+      cases: _parseList(map['cases'], ReverseSpecTddCase.fromJson),
+    );
+  }
+}
+
 /// Fichier BDD complet d'un Bounded Context (`bdd/<slug-bc>.bdd.json`).
 @immutable
 class ReverseSpecBddFile {
@@ -2961,10 +3088,12 @@ class ReverseSpecBddFile {
     required this.sourcePath,
     List<ReverseSpecBddCapability> capabilities =
         const <ReverseSpecBddCapability>[],
+    List<ReverseSpecTddSuite> tddSuites = const <ReverseSpecTddSuite>[],
     List<ReverseSpecEvidence> evidence = const <ReverseSpecEvidence>[],
     List<ReverseSpecOpenQuestion> openQuestions =
         const <ReverseSpecOpenQuestion>[],
   }) : capabilities = List<ReverseSpecBddCapability>.unmodifiable(capabilities),
+       tddSuites = List<ReverseSpecTddSuite>.unmodifiable(tddSuites),
        evidence = List<ReverseSpecEvidence>.unmodifiable(evidence),
        openQuestions = List<ReverseSpecOpenQuestion>.unmodifiable(openQuestions);
 
@@ -2980,6 +3109,9 @@ class ReverseSpecBddFile {
   /// Capacités et leurs exigences/scénarios BDD.
   final List<ReverseSpecBddCapability> capabilities;
 
+  /// Suites de tests unitaires existantes ou à écrire.
+  final List<ReverseSpecTddSuite> tddSuites;
+
   /// Preuves locales au fichier BDD.
   final List<ReverseSpecEvidence> evidence;
 
@@ -2991,6 +3123,10 @@ class ReverseSpecBddFile {
     0,
     (sum, cap) => sum + cap.requirements.length,
   );
+
+  /// Nombre total de cas de test unitaires dans ce fichier.
+  int get tddCasesCount =>
+      tddSuites.fold<int>(0, (sum, suite) => sum + suite.cases.length);
 
   /// Nombre total de scénarios dans ce fichier BDD.
   int get scenariosCount => capabilities.fold<int>(
@@ -3023,6 +3159,7 @@ class ReverseSpecBddFile {
         map['capabilities'],
         ReverseSpecBddCapability.fromJson,
       ),
+      tddSuites: _parseList(map['tddSuites'], ReverseSpecTddSuite.fromJson),
       evidence: _parseList(map['evidence'], ReverseSpecEvidence.fromJson),
       openQuestions: _parseList(
         map['openQuestions'],
@@ -3263,6 +3400,27 @@ class ReverseSpecBundle {
       if (evidenceById[id] case final ev?) ev.compactRef,
   ];
 
+  /// Features qui portent [suite], à défaut celles des règles qu'elle vérifie.
+  Set<String> featureIdsOfTddSuite(ReverseSpecTddSuite suite) {
+    if (suite.featureIds.isNotEmpty) return suite.featureIds.toSet();
+    final ruleIds = <String>{
+      for (final testCase in suite.cases) ...testCase.businessRuleIds,
+    };
+    return <String>{
+      for (final ctx in contextFilesByBcId.values)
+        for (final rule in ctx.businessRules)
+          if (ruleIds.contains(rule.id)) ...rule.featureIds,
+    };
+  }
+
+  /// Première preuve de nature `test` citée par [testCase], s'il y en a une.
+  ReverseSpecEvidence? testEvidenceOf(ReverseSpecTddCase testCase) => testCase
+      .evidenceIds
+      .map((id) => evidenceById[id])
+      .nonNulls
+      .where((evidence) => evidence.kind == 'test')
+      .firstOrNull;
+
   /// Retourne les identifiants de Bounded Contexts voisins liés aux [selectedBcIds]
   /// (via `contextMapRelations`, `dependencies` ou `crossContextReferences`) qui
   /// ne figurent pas encore dans [selectedBcIds].
@@ -3464,6 +3622,7 @@ class ReverseSpecImportOptions {
     this.importBusinessRules = true,
     this.importQaFixtures = true,
     this.importBddGherkin = true,
+    this.importTddSuites = true,
     this.importDesignCatalog = true,
     this.importInboundEndpoints = false,
     this.acceptedAuditRuleKeys = const <String>{},
@@ -3503,6 +3662,9 @@ class ReverseSpecImportOptions {
   /// Alimenter le Wizard BDD / Gherkin (QA étape 2 + catalogue d'étapes).
   final bool importBddGherkin;
 
+  /// Alimenter l'étape QA 3 (Suites TDD existantes et à écrire).
+  final bool importTddSuites;
+
   /// Fusionner de manière non destructive l'urbanisme (Domaines, Bounded Contexts,
   /// Context Map DDD, Dépendances, Applicatifs, Capabilities, Modèle C4) dans
   /// le Catalogue Design (`DomainCatalog`).
@@ -3530,6 +3692,7 @@ class ReverseSpecImportOptions {
     'importBusinessRules': importBusinessRules,
     'importQaFixtures': importQaFixtures,
     'importBddGherkin': importBddGherkin,
+    'importTddSuites': importTddSuites,
     'importDesignCatalog': importDesignCatalog,
     'importInboundEndpoints': importInboundEndpoints,
   };
@@ -3547,6 +3710,7 @@ class ReverseSpecImportOptions {
     bool? importBusinessRules,
     bool? importQaFixtures,
     bool? importBddGherkin,
+    bool? importTddSuites,
     bool? importDesignCatalog,
     bool? importInboundEndpoints,
     Set<String>? acceptedAuditRuleKeys,
@@ -3562,6 +3726,7 @@ class ReverseSpecImportOptions {
     importBusinessRules: importBusinessRules ?? this.importBusinessRules,
     importQaFixtures: importQaFixtures ?? this.importQaFixtures,
     importBddGherkin: importBddGherkin ?? this.importBddGherkin,
+    importTddSuites: importTddSuites ?? this.importTddSuites,
     importDesignCatalog: importDesignCatalog ?? this.importDesignCatalog,
     importInboundEndpoints:
         importInboundEndpoints ?? this.importInboundEndpoints,

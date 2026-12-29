@@ -711,6 +711,64 @@ abstract final class BusinessObjectOperations {
     return result;
   }
 
+  /// Déplie dans [nodes] les objets référencés : chaque nœud de référence ou de
+  /// relation reçoit pour enfants les attributs de l'objet visé, pris dans
+  /// [rootNodes] (toutes les racines de `buildTreeNodes`).
+  ///
+  /// Un objet déjà ouvert plus haut ([openObjectIds]) n'est pas redéplié : une
+  /// référence circulaire s'arrête là.
+  static List<Map<String, Object?>> expandReferencedNodes(
+    List<Map<String, Object?>> nodes, {
+    required List<Map<String, Object?>> rootNodes,
+    required Set<String> openObjectIds,
+  }) {
+    final rootsByName = <Object?, Map<String, Object?>>{
+      for (final root in rootNodes) root['name']: root,
+    };
+    List<Map<String, Object?>> childrenOf(Map<String, Object?>? node) => [
+      if (node?['children'] case final List<Object?> children)
+        ...children.whereType<Map<String, Object?>>(),
+    ];
+
+    List<Map<String, Object?>> expand(
+      List<Map<String, Object?>> level,
+      Set<String> open,
+      String idPrefix,
+    ) => [
+      for (final node in level)
+        () {
+          final id = '$idPrefix${node['id']}';
+          var children = childrenOf(node);
+          var nextOpen = open;
+          final isLink =
+              node['attrType'] == BusinessAttributeType.reference.name ||
+              '${node['relationId'] ?? ''}'.isNotEmpty;
+          if (isLink) {
+            final target = rootsByName[node['type']];
+            final targetId = '${target?['objectId'] ?? ''}';
+            if (target != null && !open.contains(targetId)) {
+              children = [
+                for (final child in childrenOf(target))
+                  // Un objet vide porte un champ `id` fictif, sans identifiant.
+                  if ('${child['attributeId'] ?? ''}'.isNotEmpty ||
+                      '${child['relationId'] ?? ''}'.isNotEmpty)
+                    child,
+              ];
+              nextOpen = {...open, targetId};
+            }
+          }
+          return <String, Object?>{
+            ...node,
+            'id': id,
+            if (children.isNotEmpty)
+              'children': expand(children, nextOpen, isLink ? '$id/' : idPrefix),
+          };
+        }(),
+    ];
+
+    return expand(nodes, openObjectIds, '');
+  }
+
   /// Parse une source YAML « JSON Schemas Light » vers une liste d'objets métiers
   /// en conservant les métadonnées des objets [existing].
   static List<BusinessObjectSpec> applyYamlSource(

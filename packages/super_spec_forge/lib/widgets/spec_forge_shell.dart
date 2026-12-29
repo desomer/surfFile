@@ -32,6 +32,7 @@ import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_forge_spec.dart';
 import '../models/ux/ux_screen_spec.dart';
 import '../models/architecture_plan_graph.dart';
+import '../models/value_object_spec.dart';
 import '../services/ai_provider_settings_controller.dart';
 import '../services/cost_project_aggregator.dart';
 import '../services/gemini_fallback_api_key_controller.dart';
@@ -458,6 +459,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   String? _activeRunLinkId;
   String? _initialRunTaskId;
   String? _initialModelsDomainId;
+  String? _initialModelsEntryId;
+  bool _initialModelsShowUsages = false;
+  ResolvedValueObject? _initialValueObject;
   String? _initialAdrId;
   String? _initialPlanBoundedContextId;
   String? _initialServiceId;
@@ -718,7 +722,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     return label == null ? 'Retour' : 'Retour à $label';
   }
 
-  void _pushCurrentDesignBackTarget() {
+  void _pushCurrentDesignBackTarget({bool showEntryUsages = false}) {
     final currentLinkId = _activeDesignLinkId;
     if (currentLinkId == null) return;
     if (_designBackStack.length >= 20) {
@@ -753,6 +757,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         adrId: currentLinkId == 'architecture_decisions' ? _initialAdrId : null,
         serviceId: serviceId,
         contextMapStage: contextMapStage,
+        entryId: currentLinkId == 'models_contracts'
+            ? _designDetail?.entryId
+            : null,
+        showEntryUsages: showEntryUsages,
       ),
     );
   }
@@ -772,7 +780,17 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _initialDesignSearchQuery = null;
       _initialDesignProtocolFilter = null;
       _initialContextMapStage = entry.contextMapStage;
-      _designDetail = null;
+      _initialModelsEntryId = entry.entryId;
+      _initialModelsShowUsages = entry.showEntryUsages;
+      _initialValueObject = null;
+      final domainId = entry.domainId;
+      _designDetail = entry.entryId == null || domainId == null
+          ? null
+          : (
+              workspace: widget.controller.store,
+              domainId: domainId,
+              entryId: entry.entryId,
+            );
       _modelsNavController.reset();
       _inboundNavController.reset();
       _outboundNavController.reset();
@@ -790,14 +808,19 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     String? initialProtocolFilter,
     ContextMapWizardStage? initialContextMapStage,
     bool pushCurrentToBackStack = false,
+    bool returnToEntryUsages = false,
+    ResolvedValueObject? initialValueObject,
   }) => setState(() {
     if (pushCurrentToBackStack && id != null && _activeDesignLinkId != null) {
-      _pushCurrentDesignBackTarget();
+      _pushCurrentDesignBackTarget(showEntryUsages: returnToEntryUsages);
     } else {
       _designBackStack.clear();
     }
     _activeDesignLinkId = id;
     _initialModelsDomainId = initialDomainId;
+    _initialModelsEntryId = null;
+    _initialModelsShowUsages = false;
+    _initialValueObject = initialValueObject;
     _initialAdrId = initialAdrId;
     _initialPlanBoundedContextId = initialBoundedContextId;
     _initialServiceId = initialServiceId;
@@ -1347,6 +1370,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
 
   Widget _buildLifecycleHome(SpecForgeProject? project) => SpecForgeHomeView(
     journey: project == null ? null : _readJourney(project),
+    featureSelector: project == null ? null : _buildFeatureSelector(project),
     recentProjects: widget.controller.recentProjects,
     recentPages: <SpecForgeNavPage>[
       for (final id in _effectiveMenuModeController.recentPageIds)
@@ -1756,6 +1780,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     isMcpRunning: _effectiveMcpServerController.isRunning,
   );
 
+  /// Sélecteur de la feature active, partagé par l'accueil et « Spécifier ».
+  Widget _buildFeatureSelector(SpecForgeProject project) => SizedBox(
+    width: 380,
+    child: SpecForgeFeatureSelector(
+      project: project,
+      onSelected: widget.controller.isSending
+          ? null
+          : (feature) =>
+                unawaited(widget.controller.selectActiveFeature(feature.id)),
+      onManage: () =>
+          _openLifecyclePage(SpecForgeNavSection.locate('initiatives')!.page),
+    ),
+  );
+
   /// Feature active de « Spécifier », seule rubrique dont toutes les pages en
   /// dépendent, et métier qui a la main dessus.
   Widget _buildFeatureHeader(SpecForgeProject project) => Wrap(
@@ -1763,20 +1801,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     runSpacing: 4,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
-      SizedBox(
-        width: 380,
-        child: SpecForgeFeatureSelector(
-          project: project,
-          onSelected: widget.controller.isSending
-              ? null
-              : (feature) => unawaited(
-                  widget.controller.selectActiveFeature(feature.id),
-                ),
-          onManage: () => _openLifecyclePage(
-            SpecForgeNavSection.locate('initiatives')!.page,
-          ),
-        ),
-      ),
+      _buildFeatureSelector(project),
       TextButton(
         key: const ValueKey('nav-handoff'),
         onPressed: () => _openLifecycleSection(SpecForgeNavSection.home),
@@ -1843,10 +1868,66 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     ),
   );
 
+  bool _showsAppBarFeatureSwitcher(
+    SpecForgeProject project,
+    SpecForgePrism prism,
+  ) =>
+      (_activeSpecLinkId != 'wizard' ||
+          _isSpecWizardNotionVisible(
+            SpecWizardNotions.appbarFeatureSwitcher,
+            prism,
+          )) &&
+      (_activeSpecLinkId != 'qa_wizard' ||
+          _isQaWizardNotionVisible(QaWizardNotions.appbarFeatureSwitcher, prism));
+
+  /// Sélecteur de feature active des wizards ; [maxLabelWidth] (fil d'Ariane)
+  /// affiche le libellé complet de la feature si la place le permet.
+  Widget _buildAppBarFeatureSwitcher(
+    SpecForgeProject project, {
+    double? maxLabelWidth,
+  }) {
+    final isCost = _activeSpecLinkId == 'cost_wizard';
+    final scopedCount = CostProjectAggregator.scopedFeatures(project).length;
+    return _ActiveFeatureAppBarMenu(
+      project: project,
+      disabled: widget.controller.isSending,
+      maxLabelWidth: maxLabelWidth,
+      isWholeProjectSelected:
+          isCost &&
+          widget.controller.effectiveCostScopeMode ==
+              CostWorkspaceScopeMode.wholeProject,
+      wholeProjectOptionLabel:
+          isCost &&
+              (project.totalFeatureCount > 1 || project.hasProjectCostContent)
+          ? 'Tout le projet ($scopedCount FEAT — objets mutualisés)'
+          : null,
+      wholeProjectPillLabel: 'Projet ($scopedCount)',
+      onSelectWholeProject: isCost
+          ? () => widget.controller.setCostScopeMode(
+              CostWorkspaceScopeMode.wholeProject,
+            )
+          : null,
+      onManagePortfolio: () => setState(() {
+        _activeSpecLinkId = 'initiatives';
+        _wizardOpenedFromInitiatives = false;
+        _lexiconReturnSpecLinkId = null;
+      }),
+      onSelectFeature: (featureId) async {
+        if (_activeSpecLinkId == 'cost_wizard') {
+          widget.controller.setCostScopeMode(
+            CostWorkspaceScopeMode.activeFeature,
+          );
+        }
+        await widget.controller.selectActiveFeature(featureId);
+      },
+    );
+  }
+
   List<SpecForgeCrumb> _buildLifecycleCrumbs(
     _LifecycleLocation location,
-    SpecForgeProject? project,
-  ) {
+    SpecForgeProject? project, {
+    bool withFeature = true,
+  }) {
     final section = location.section;
     final page = location.page;
     final isProjectScope = section.scope == SpecForgeNavScope.project;
@@ -1872,7 +1953,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           onTap: () => _openLifecycleSection(SpecForgeNavSection.home),
         ),
       // « Reste à faire » couvre tout le projet, pas la feature active.
-      if (section == SpecForgeNavSection.specify &&
+      if (withFeature &&
+          section == SpecForgeNavSection.specify &&
           page?.area != SpecForgeNavArea.remainingWork &&
           project != null)
         (label: project.activeFeature.displayLabel, onTap: null),
@@ -2512,6 +2594,14 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           _lifecycleSection = lifecycle.section;
           if (lifecycle.page != null) _showLifecycleRoadmap = false;
         }
+        // En menu cycle de vie, le sélecteur de feature prend la place de la
+        // feature dans le fil d'Ariane.
+        final showsFeatureCrumbSelector =
+            lifecycle != null &&
+            _selectedRailIndex == 0 &&
+            project != null &&
+            _isWizardSpecLink(_activeSpecLinkId) &&
+            _showsAppBarFeatureSwitcher(project, prism);
 
         return SpecAiServiceScope(
           aiService: widget.controller.aiService,
@@ -2586,7 +2676,15 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                                   crumbs: _buildLifecycleCrumbs(
                                     lifecycle,
                                     project,
+                                    withFeature: !showsFeatureCrumbSelector,
                                   ),
+                                  selector: showsFeatureCrumbSelector
+                                      ? (context, maxLabelWidth) =>
+                                            _buildAppBarFeatureSwitcher(
+                                              project,
+                                              maxLabelWidth: maxLabelWidth,
+                                            )
+                                      : null,
                                 )
                               : Text(
                                   _appBarTitle(project),
@@ -2621,53 +2719,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                       if (_selectedRailIndex == 0 &&
                           project != null &&
                           _isWizardSpecLink(_activeSpecLinkId)) ...[
-                        if ((_activeSpecLinkId != 'wizard' ||
-                                _isSpecWizardNotionVisible(
-                                  SpecWizardNotions.appbarFeatureSwitcher,
-                                  prism,
-                                )) &&
-                            (_activeSpecLinkId != 'qa_wizard' ||
-                                _isQaWizardNotionVisible(
-                                  QaWizardNotions.appbarFeatureSwitcher,
-                                  prism,
-                                ))) ...[
-                          _ActiveFeatureAppBarMenu(
-                            project: project,
-                            disabled: widget.controller.isSending,
-                            isWholeProjectSelected:
-                                _activeSpecLinkId == 'cost_wizard' &&
-                                widget.controller.effectiveCostScopeMode ==
-                                    CostWorkspaceScopeMode.wholeProject,
-                            wholeProjectOptionLabel:
-                                _activeSpecLinkId == 'cost_wizard' &&
-                                    (project.totalFeatureCount > 1 ||
-                                        project.hasProjectCostContent)
-                                ? 'Tout le projet (${CostProjectAggregator.scopedFeatures(project).length} FEAT — objets mutualisés)'
-                                : null,
-                            wholeProjectPillLabel:
-                                'Projet (${CostProjectAggregator.scopedFeatures(project).length})',
-                            onSelectWholeProject:
-                                _activeSpecLinkId == 'cost_wizard'
-                                ? () => widget.controller.setCostScopeMode(
-                                    CostWorkspaceScopeMode.wholeProject,
-                                  )
-                                : null,
-                            onManagePortfolio: () => setState(() {
-                              _activeSpecLinkId = 'initiatives';
-                              _wizardOpenedFromInitiatives = false;
-                              _lexiconReturnSpecLinkId = null;
-                            }),
-                            onSelectFeature: (featureId) async {
-                              if (_activeSpecLinkId == 'cost_wizard') {
-                                widget.controller.setCostScopeMode(
-                                  CostWorkspaceScopeMode.activeFeature,
-                                );
-                              }
-                              await widget.controller.selectActiveFeature(
-                                featureId,
-                              );
-                            },
-                          ),
+                        if (lifecycle == null &&
+                            _showsAppBarFeatureSwitcher(project, prism)) ...[
+                          _buildAppBarFeatureSwitcher(project),
                           const SizedBox(width: 4),
                         ],
                         if ((_activeSpecLinkId != 'wizard' ||
@@ -3597,6 +3651,27 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
+        initialEntryId: _initialModelsEntryId,
+        initiallyShowUsages: _initialModelsShowUsages,
+        onOpenValueObject: (domainId, valueObject) => _selectDesignPage(
+          'value_objects',
+          initialDomainId: domainId,
+          initialValueObject: valueObject,
+          pushCurrentToBackStack: true,
+        ),
+        onOpenUseCase: (domainId, useCaseId) {
+          widget.controller.setUseCaseOrchestrationActiveTab(
+            domainId,
+            UseCaseOrchestrationTab.useCases,
+          );
+          widget.controller.triggerFocusHighlight('usecase:$useCaseId');
+          _selectDesignPage(
+            'usecase_orchestration',
+            initialDomainId: domainId,
+            pushCurrentToBackStack: true,
+            returnToEntryUsages: true,
+          );
+        },
         onBack: _popDesignBackTarget,
         onManageDomains: () => _selectDesignPage(
           'domain_management',
@@ -3620,6 +3695,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
+        initialScope: _initialValueObject?.scope,
+        initialValueObjectId: _initialValueObject?.spec.id,
         onBack: _popDesignBackTarget,
         onManageDomains: () => _selectDesignPage(
           'domain_management',
@@ -6091,6 +6168,8 @@ class _DesignBackNavigationEntry {
     this.adrId,
     this.serviceId,
     this.contextMapStage,
+    this.entryId,
+    this.showEntryUsages = false,
   });
 
   final String designLinkId;
@@ -6099,6 +6178,8 @@ class _DesignBackNavigationEntry {
   final String? adrId;
   final String? serviceId;
   final ContextMapWizardStage? contextMapStage;
+  final String? entryId;
+  final bool showEntryUsages;
 }
 
 class _ActiveFeatureAppBarMenu extends StatelessWidget {
@@ -6111,6 +6192,7 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
     this.wholeProjectOptionLabel,
     this.wholeProjectPillLabel,
     this.onSelectWholeProject,
+    this.maxLabelWidth,
   });
 
   final SpecForgeProject project;
@@ -6122,14 +6204,44 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
   final String? wholeProjectPillLabel;
   final VoidCallback? onSelectWholeProject;
 
+  /// Largeur disponible pour le libellé complet de la feature ; `null` garde
+  /// le code seul.
+  final double? maxLabelWidth;
+
   static const String _manageActionValue = '__manage_portfolio__';
   static const String _wholeProjectActionValue = '__whole_project_scope__';
+
+  /// Largeur en deçà de laquelle un libellé complet tronqué cède la place au code.
+  static const double _minFullLabelWidth = 180;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final activeFeat = project.activeFeature;
+    final labelStyle = theme.textTheme.labelMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+      color: isWholeProjectSelected
+          ? colors.onPrimaryContainer
+          : colors.onSecondaryContainer,
+    );
+    final compactLabel = isWholeProjectSelected
+        ? (wholeProjectPillLabel ?? 'Tout le projet')
+        : (activeFeat.code.trim().isNotEmpty
+              ? activeFeat.code.trim()
+              : activeFeat.name);
+    final available = maxLabelWidth;
+    final showFullLabel =
+        available != null &&
+        !isWholeProjectSelected &&
+        activeFeat.displayLabel != compactLabel &&
+        (available >= _minFullLabelWidth ||
+            SpecForgeBreadcrumb.textWidth(
+                  context,
+                  activeFeat.displayLabel,
+                  labelStyle,
+                ) <=
+                available);
     final showWholeProject =
         wholeProjectOptionLabel != null && onSelectWholeProject != null;
     final maxMenuWidth = (MediaQuery.sizeOf(context).width - 32).clamp(
@@ -6255,21 +6367,15 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 160),
+              constraints: BoxConstraints(
+                maxWidth: showFullLabel ? available : 160,
+              ),
               child: Text(
-                isWholeProjectSelected
-                    ? (wholeProjectPillLabel ?? 'Tout le projet')
-                    : (activeFeat.code.trim().isNotEmpty
-                          ? activeFeat.code.trim()
-                          : activeFeat.name),
+                showFullLabel ? activeFeat.displayLabel : compactLabel,
+                key: const ValueKey('spec-appbar-feature-switcher-label'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: isWholeProjectSelected
-                      ? colors.onPrimaryContainer
-                      : colors.onSecondaryContainer,
-                ),
+                style: labelStyle,
               ),
             ),
             const SizedBox(width: 2),

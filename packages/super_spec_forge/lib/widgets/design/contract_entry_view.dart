@@ -34,8 +34,8 @@ import '../workspace/business_objects/business_object_inspector_panes.dart';
 import '../workspace/business_objects/business_object_tree_models.dart';
 import '../workspace/json_schema_viewer_dialog.dart';
 import '../workspace/markdown_viewer_dialog.dart';
-import 'contract_business_rules_tab.dart';
 import 'contract_model_chat_pane.dart';
+import 'contract_usages_tab.dart';
 import 'iteration_snapshot_dialogs.dart';
 import 'value_object_editor_dialog.dart';
 
@@ -158,6 +158,10 @@ class ContractEntryView extends StatefulWidget {
     required this.entry,
     this.onOpenDomainLayer,
     this.onOpenValueObjectsCatalog,
+    this.onOpenEntry,
+    this.onOpenUseCase,
+    this.onOpenValueObject,
+    this.initiallyShowUsages = false,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -185,6 +189,18 @@ class ContractEntryView extends StatefulWidget {
 
   /// Ouvre le Catalogue des Value Objects contextualisé sur [domainId].
   final VoidCallback? onOpenValueObjectsCatalog;
+
+  /// Ouvre la fiche d'un autre objet du même domaine.
+  final ValueChanged<String>? onOpenEntry;
+
+  /// Ouvre un cas d'usage du même domaine.
+  final ValueChanged<String>? onOpenUseCase;
+
+  /// Ouvre un Value Object dans son catalogue.
+  final ValueChanged<ResolvedValueObject>? onOpenValueObject;
+
+  /// Ouvre la fiche sur l'onglet « Utilisé par ».
+  final bool initiallyShowUsages;
 
   /// Remplacent les accès fichiers et presse-papiers du chat (tests).
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -279,6 +295,16 @@ class _ContractEntryViewState extends State<ContractEntryView> {
   bool _showFilterBar = false;
   String? _syncedFilter;
   List<String> _syncedFocus = const [];
+  bool _syncedShowSubObjects = false;
+  final _treeController = SuperTreeViewController();
+
+  /// Cible du type de chaque nœud de l'arbre, indexée comme les nœuds.
+  Map<String, ({String attributeId, String objectName, String valueObjectId})>
+  _links = const {};
+
+  /// Nœud sélectionné à l'intérieur d'un sous-objet déplié. Le chemin porté par
+  /// le contrôleur ne désigne que les attributs de l'objet affiché.
+  String? _nestedNodePath;
   final ValueNotifier<String> _yamlErrorNotifier = ValueNotifier<String>('');
   late final CodeEditorConfig _codeEditorConfig;
   String _yamlText = '';
@@ -349,11 +375,15 @@ class _ContractEntryViewState extends State<ContractEntryView> {
   }
 
   String? get _selectedNodePath {
+    if (_nestedNodePath != null) return _nestedNodePath;
     final path = _focusPath;
     if (path.isEmpty) return null;
     for (final MapEntry(key: nodePath, value: target)
         in _model.targets.entries) {
-      if (_samePath(target.attributePath, path)) return nodePath;
+      if (target.objectId == _model.object.id &&
+          _samePath(target.attributePath, path)) {
+        return nodePath;
+      }
     }
     return null;
   }
@@ -385,14 +415,17 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     final voSpecs = _valueObjectSpecs;
     final voHash = Object.hashAll(voSpecs);
     final modelPrefs = widget.controller.modelPreferences;
+    final showSubObjects = widget.controller.showDomainModelSubObjects;
     if (!forceYaml &&
         identical(document, _syncedDocument) &&
         !entryChanged &&
         filter == _syncedFilter &&
         voHash == _syncedVoHash &&
+        showSubObjects == _syncedShowSubObjects &&
         modelPrefs == _syncedModelPreferences) {
       if (!_samePath(_focusPath, _syncedFocus)) {
         _syncedFocus = _focusPath;
+        _nestedNodePath = null;
         if (_registered) _highlightSelection();
       }
       return;
@@ -403,6 +436,8 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     _syncedFocus = _focusPath;
     _syncedVoHash = voHash;
     _syncedModelPreferences = modelPrefs;
+    _syncedShowSubObjects = showSubObjects;
+    _nestedNodePath = null;
 
     // Même projet temporaire que l'agent IA : l'objet et, comme cibles des
     // références / de l'héritage, les autres entrées du domaine.
@@ -420,26 +455,44 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     // Sans attribut (propre ni hérité), le DSL écrirait un `id` fictif : l'arbre reste vide.
     if (effectiveAttrs.isNotEmpty) {
       try {
-        final root = SpecSchemaDslBridge.buildTreeNodes(
+        final roots = SpecSchemaDslBridge.buildTreeNodes(
           project,
           valueObjects: voSpecs,
-        ).where((node) => node['objectId'] == object.id).firstOrNull;
-        nodes = BusinessObjectOperations.filterTreeNodes([
+        );
+        final root = roots
+            .where((node) => node['objectId'] == object.id)
+            .firstOrNull;
+        final own = [
           if (root?['children'] case final List children)
             for (final child in children)
               if (child is Map<String, Object?>) child,
-        ], filter);
+        ];
+        nodes = BusinessObjectOperations.filterTreeNodes(
+          showSubObjects
+              ? BusinessObjectOperations.expandReferencedNodes(
+                  own,
+                  rootNodes: roots,
+                  openObjectIds: {object.id},
+                )
+              : own,
+          filter,
+        );
       } on FormatException catch (e) {
         error = e.message;
       }
     }
 
     final targets = <String, BusinessObjectTreeSelectionTarget>{};
+    final links =
+        <
+          String,
+          ({String attributeId, String objectName, String valueObjectId})
+        >{};
     void index(Map<String, Object?> node, String nodePath) {
       final relationId = (node['relationId'] as String?) ?? '';
       targets[nodePath] = BusinessObjectTreeSelectionTarget(
         nodePath: nodePath,
-        objectId: object.id,
+        objectId: '${node['objectId']}',
         relationId: relationId,
         attributePath: [
           if (node['attributePath'] case final List path)
@@ -455,6 +508,16 @@ class _ContractEntryViewState extends State<ContractEntryView> {
         typeIcon: (node['typeIcon'] as String?) ?? 'value',
         displayType: (node['displayType'] as String?) ?? '',
       );
+      final isReference =
+          relationId.isNotEmpty ||
+          node['attrType'] == BusinessAttributeType.reference.name;
+      links[nodePath] = (
+        attributeId: '${node['attributeId'] ?? ''}',
+        objectName: isReference ? '${node['type']}' : '',
+        valueObjectId: node['isValueObject'] == true
+            ? '${node['valueObjectId'] ?? ''}'
+            : '',
+      );
       if (node['children'] case final List children) {
         for (final (i, child) in children.indexed) {
           if (child is Map<String, Object?>) {
@@ -468,6 +531,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
       index(node, 'nodes[$i]');
     }
     _model = (project: project, object: object, targets: targets, error: error);
+    _links = links;
     _repositoryPreview = _computeRepositoryPreview(
       document: document,
       entry: entry,
@@ -515,6 +579,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
   }
 
   void _clearSelection() {
+    _nestedNodePath = null;
     _syncedFocus = const [];
     widget.controller.focusDomainModelAttribute(
       widget.domainId,
@@ -799,6 +864,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
             ),
             trailing: DefaultTabController(
               length: 4,
+              initialIndex: widget.initiallyShowUsages ? 1 : 0,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -810,7 +876,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                       ),
                       Tab(
                         key: ValueKey('contract-model-rg-tab'),
-                        text: 'RG',
+                        text: 'Utilisé par',
                       ),
                       Tab(
                         key: ValueKey('contract-model-repository-tab'),
@@ -841,13 +907,14 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                             child: _buildInspector(),
                           ),
                         ),
-                        ContractBusinessRulesTab(
-                          key: const ValueKey('contract-model-rg-pane'),
+                        ContractUsagesTab(
+                          key: const ValueKey('contract-model-usages-pane'),
                           controller: widget.controller,
                           domainId: widget.domainId,
                           document: document,
                           entry: entry,
-                          object: document.effectiveObjectFor(entry),
+                          onOpenEntry: widget.onOpenEntry,
+                          onOpenUseCase: widget.onOpenUseCase,
                         ),
                         _buildRepositoryTab(),
                         _buildYamlSourceTab(colors, theme),
@@ -1245,7 +1312,12 @@ class _ContractEntryViewState extends State<ContractEntryView> {
         builder: (context, bounds) => JsonRepositoryScope(
           store: _store,
           child: SuperTreeView(
+            // Un autre objet ou un autre réglage repart d'un arbre déplié.
+            key: ValueKey(
+              'contract-model-tree-${entry.id}-$_syncedShowSubObjects',
+            ),
             id: 'contract-model-tree',
+            treeController: _treeController,
             config: SuperTreeViewConfig(
               binding: const JsonTextBinding(
                 repositoryId: _repo,
@@ -1263,8 +1335,13 @@ class _ContractEntryViewState extends State<ContractEntryView> {
               },
             ),
             onNodeSelected: (nodePath) {
-              final path =
-                  _model.targets[nodePath]?.attributePath ?? const <String>[];
+              final target = _model.targets[nodePath];
+              final isNested =
+                  target != null && target.objectId != _model.object.id;
+              _nestedNodePath = isNested ? nodePath : null;
+              final path = isNested || target == null
+                  ? const <String>[]
+                  : target.attributePath;
               // Déjà surligné par l'arbre : _sync ne doit pas le resélectionner.
               _syncedFocus = path;
               widget.controller.focusDomainModelAttribute(
@@ -1330,7 +1407,8 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                   colors,
                   theme.brightness,
                 );
-                return SuperValue(
+                final target = _targetOf(meta);
+                final typeValue = SuperValue(
                   id: 'contract-tree-node-type',
                   config: SuperValueConfig(
                     mode: SuperValueMode.display,
@@ -1340,6 +1418,55 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                     binding: const JsonTextBinding(
                       repositoryId: _repo,
                       path: 'nodes[?].displayType',
+                    ),
+                  ),
+                );
+                if (target == null) return typeValue;
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: Tooltip(
+                    message: 'Ouvrir ${target.name}',
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        key: ValueKey(
+                          'contract-tree-open-ref-'
+                          '${meta!.objectId == _model.object.id ? '' : '${meta.nodePath}-'}'
+                          '${meta.isRelation ? meta.relationId : meta.attributePath.join('_')}',
+                        ),
+                        borderRadius: BorderRadius.circular(4),
+                        onTap: target.open,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 4,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  meta.displayType,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: visual.fgColor,
+                                    decoration: TextDecoration.underline,
+                                    decorationColor: visual.fgColor.withValues(
+                                      alpha: 0.65,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.open_in_new_rounded,
+                                size: 12,
+                                color: visual.fgColor,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 );
@@ -1373,6 +1500,41 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                     ),
                   ),
                 ),
+                IconButton(
+                  key: const ValueKey('contract-model-sub-objects-toggle'),
+                  tooltip: _syncedShowSubObjects
+                      ? 'Masquer les attributs des sous-objets'
+                      : 'Afficher les attributs des sous-objets',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 18,
+                  isSelected: _syncedShowSubObjects,
+                  color: _syncedShowSubObjects
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
+                  onPressed: () =>
+                      widget.controller.setShowDomainModelSubObjects(
+                        !_syncedShowSubObjects,
+                      ),
+                  icon: const Icon(Icons.schema_outlined),
+                ),
+                if (_syncedShowSubObjects) ...[
+                  IconButton(
+                    key: const ValueKey('contract-model-expand-all'),
+                    tooltip: 'Tout déplier',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    onPressed: _treeController.expandAll,
+                    icon: const Icon(Icons.unfold_more_rounded),
+                  ),
+                  IconButton(
+                    key: const ValueKey('contract-model-collapse-all'),
+                    tooltip: 'Tout replier',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    onPressed: _treeController.collapseAll,
+                    icon: const Icon(Icons.unfold_less_rounded),
+                  ),
+                ],
                 IconButton(
                   key: const ValueKey('contract-model-filter-toggle'),
                   tooltip: 'Filtrer les attributs',
@@ -1435,7 +1597,86 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     return nodePath == null ? null : _model.targets[nodePath];
   }
 
+  /// Fiche ouverte par le type d'un nœud de l'arbre (objet référencé, relation
+  /// ou Value Object), ou `null` si le nœud ne mène nulle part.
+  ({String name, VoidCallback open})? _targetOf(
+    BusinessObjectTreeSelectionTarget? meta,
+  ) {
+    if (meta == null) return null;
+    final link = _links[meta.nodePath];
+    if (link == null) return null;
+    if (link.valueObjectId.isNotEmpty) {
+      final openValueObject = widget.onOpenValueObject;
+      final resolved = widget.controller.domainCatalog.findValueObject(
+        link.valueObjectId,
+        domainId: widget.domainId,
+      );
+      if (openValueObject == null || resolved == null) return null;
+      return (
+        name: resolved.spec.technicalName,
+        open: () => openValueObject(resolved),
+      );
+    }
+    final openEntry = widget.onOpenEntry;
+    final target = _model.project.businessObjects
+        .where((o) => o.technicalName == link.objectName)
+        .firstOrNull;
+    if (openEntry == null || target == null || target.id == widget.entry.id) {
+      return null;
+    }
+    final targetEntry = _effectiveDocument.entryById(target.id);
+    if (targetEntry == null) return null;
+    return (
+      name: DomainContracts.technicalNameOf(targetEntry),
+      open: () => openEntry(targetEntry.id),
+    );
+  }
+
+  /// Attribut d'un sous-objet déplié, en lecture seule : il se modifie dans la
+  /// fiche de l'objet qui le porte.
+  Widget? _buildNestedInspector() {
+    final target = _model.targets[_nestedNodePath];
+    final link = _links[_nestedNodePath];
+    if (target == null || link == null) return null;
+    final document = _effectiveDocument;
+    final owner = document.entryById(target.objectId);
+    if (owner == null) return null;
+    final object = document.effectiveObjectFor(owner);
+    // Un attribut hérité n'a pas de chemin dans l'arbre.
+    final path = target.attributePath.isEmpty
+        ? [link.attributeId]
+        : target.attributePath;
+    final attribute = BusinessObjectOperations.findAttributeByPath(
+      object.attributes,
+      path,
+    );
+    if (attribute == null) return null;
+    final openEntry = widget.onOpenEntry;
+    return AttributeInspectorPane(
+      key: ValueKey('contract-nested-inspector-$_nestedNodePath'),
+      project: _model.project,
+      object: object,
+      attribute: attribute,
+      attributePath: path,
+      readOnly: true,
+      onBackToObject: openEntry == null
+          ? _clearSelection
+          : () => openEntry(owner.id),
+      onEditAttribute: null,
+      onAddChildAttribute: null,
+      onDeleteAttribute: null,
+      onExtractToSeparateObject: null,
+      availableValueObjects: _resolvedValueObjects,
+      onOpenReferencedObject: openEntry == null
+          ? null
+          : (target) => openEntry(target.id),
+      onOpenValueObject: widget.onOpenValueObject,
+    );
+  }
+
   Widget _buildInspector() {
+    final nested = _buildNestedInspector();
+    if (nested != null) return nested;
     final object = _model.object;
     final path = _focusPath;
     final attribute = path.isEmpty
@@ -1459,6 +1700,10 @@ class _ContractEntryViewState extends State<ContractEntryView> {
         onExtractToSeparateObject: null,
         availableValueObjects: _resolvedValueObjects,
         onPromoteToValueObject: () => _promoteAttribute(attribute, path),
+        onOpenReferencedObject: widget.onOpenEntry == null
+            ? null
+            : (target) => widget.onOpenEntry!(target.id),
+        onOpenValueObject: widget.onOpenValueObject,
       );
     }
     final document = _effectiveDocument;

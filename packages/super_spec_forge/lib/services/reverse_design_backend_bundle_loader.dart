@@ -2034,6 +2034,7 @@ abstract final class ReverseDesignBackendBundleLoader {
     'applicationFunctionCodes',
     'linkedCapabilityCodes',
     'linkedSpecRefs',
+    'usedObjects',
     'assessment',
     'evidenceRefs',
     'evidenceIds',
@@ -2834,6 +2835,12 @@ abstract final class ReverseDesignBackendBundleLoader {
       }
       final rawUcs = source['useCases'];
       if (rawUcs is List) {
+        // Un audit antérieur à `usedObjects` n'en a aucun : rien à signaler.
+        final useCasesDeclareObjects = rawUcs.any(
+          (item) =>
+              item is Map &&
+              UseCaseObjectUsage.listFromJson(item['usedObjects']).isNotEmpty,
+        );
         final seenUcCodes = <String>{};
         final seenUcNames = <String>{};
         for (var i = 0; i < rawUcs.length; i++) {
@@ -2882,6 +2889,14 @@ abstract final class ReverseDesignBackendBundleLoader {
               ),
             );
           }
+          _checkUsedObjects(
+            item['usedObjects'],
+            path: '$uPath/usedObjects',
+            useCaseLabel: code.isEmpty ? name : code,
+            requiresUsage: useCasesDeclareObjects,
+            contractTechLower: contractTechLower,
+            issues: issues,
+          );
         }
       }
       final rawSagas = source['sagas'];
@@ -2922,6 +2937,17 @@ abstract final class ReverseDesignBackendBundleLoader {
           }
         }
       }
+    }
+
+    // Sans `usedObjects` (audit antérieur), l'usage réel n'est pas connu.
+    if (orchestration.useCases.any((uc) => uc.usedObjects.isNotEmpty)) {
+      _checkOrphanComponents(
+        contracts: contracts,
+        orchestration: orchestration,
+        endpointFiles: [inboundMap, outboundMap],
+        contractsPath: contractsPath,
+        issues: issues,
+      );
     }
 
     // 7. Inbound Endpoints : clés inconnues, doublons `(method, path)` et DSL.
@@ -2991,6 +3017,112 @@ abstract final class ReverseDesignBackendBundleLoader {
               );
             }
           }
+        }
+      }
+    }
+  }
+
+  /// Signale les composants qu'aucun objet, aucune route ni aucun Use Case
+  /// n'utilise : il leur manque un parent, ou ils sont morts dans le code.
+  static void _checkOrphanComponents({
+    required List<ReverseDesignBackendContractEntry> contracts,
+    required UseCaseOrchestrationSpec orchestration,
+    required List<Map<String, Object?>?> endpointFiles,
+    required String contractsPath,
+    required List<ReverseDesignValidationIssue> issues,
+  }) {
+    final used = <String>{
+      for (final uc in orchestration.useCases) ...[
+        uc.targetAggregate.toLowerCase(),
+        for (final usage in uc.usedObjects) usage.object.toLowerCase(),
+      ],
+    };
+    void visit(String owner, List<BusinessAttribute> attributes) {
+      for (final attribute in attributes) {
+        final target = attribute.referenceObjectId.toLowerCase();
+        if (target != owner) used.add(target);
+        visit(owner, attribute.children);
+      }
+    }
+
+    for (final contract in contracts) {
+      visit(contract.technicalName.toLowerCase(), contract.object.attributes);
+      used.add((contract.object.extendsObjectId ?? '').toLowerCase());
+      for (final relation in contract.object.relations) {
+        used
+          ..add(relation.targetObjectId.toLowerCase())
+          ..add(contract.technicalName.toLowerCase());
+      }
+    }
+    final identifier = RegExp('[A-Za-z_][A-Za-z0-9_-]*');
+    for (final file in endpointFiles) {
+      for (final match in identifier.allMatches(jsonEncode(file))) {
+        used.add(match.group(0)!.toLowerCase());
+      }
+    }
+    final orphans = <String>[
+      for (final contract in contracts)
+        if ((contract.contractType == 'component' ||
+                contract.contractType == 'part') &&
+            (contract.object.extendsObjectId ?? '').isEmpty &&
+            !used.contains(contract.technicalName.toLowerCase()))
+          contract.technicalName,
+    ];
+    if (orphans.isEmpty) return;
+    issues.add(
+      ReverseDesignValidationIssue(
+        severity: ReverseDesignValidationSeverity.warning,
+        category: ReverseDesignValidationCategory.reference,
+        path: '$contractsPath#/contracts',
+        message:
+            '${orphans.length} composant(s) sans objet parent ni utilisation : '
+            '${orphans.take(15).join(', ')}${orphans.length > 15 ? '…' : ''}.',
+      ),
+    );
+  }
+
+  /// Vérifie les objets qu'un Use Case déclare manipuler.
+  static void _checkUsedObjects(
+    Object? raw, {
+    required String path,
+    required String useCaseLabel,
+    required bool requiresUsage,
+    required Set<String> contractTechLower,
+    required List<ReverseDesignValidationIssue> issues,
+  }) {
+    void warn(String message, {String? unresolved}) => issues.add(
+      ReverseDesignValidationIssue(
+        severity: ReverseDesignValidationSeverity.warning,
+        category: ReverseDesignValidationCategory.reference,
+        path: path,
+        message: message,
+        unresolvedTargetName: unresolved,
+        referenceKind: unresolved == null ? null : 'contract',
+      ),
+    );
+    final usages = UseCaseObjectUsage.listFromJson(raw);
+    if (usages.isEmpty) {
+      if (requiresUsage) {
+        warn('Aucun objet utilisé déclaré pour « $useCaseLabel ».');
+      }
+      return;
+    }
+    for (final usage in usages) {
+      if (!contractTechLower.contains(usage.object.toLowerCase())) {
+        warn(
+          'Objet utilisé introuvable « ${usage.object} » dans « $useCaseLabel ».',
+          unresolved: usage.object,
+        );
+      }
+    }
+    if (raw is! List) return;
+    for (final item in raw.whereType<Map<Object?, Object?>>()) {
+      for (final access in _stringList(item['access'])) {
+        if (UseCaseObjectAccess.tryFromJson(access) == null) {
+          warn(
+            'Accès « $access » inconnu pour « ${item['object']} » dans '
+            '« $useCaseLabel » (input, output, read ou write).',
+          );
         }
       }
     }

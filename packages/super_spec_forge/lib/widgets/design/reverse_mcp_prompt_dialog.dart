@@ -190,7 +190,8 @@ List<ReverseMcpPromptTemplate> buildReverseMcpPromptTemplates({
       '   - **Relations** : `name`, `cardinality` (`0:1`, `1:1`, `1:N`, `N:1`, `N:M`), `required` et `attribute` porteur, d’après le code.\n'
       '   - **Cycle de vie** : états `{name, label, description, isInitial, isTerminal}` et `lifecycleTransitions` `{fromState, toState, trigger, guardSummary}` prouvés par le code ; `isTerminal` seulement si le code interdit d’en sortir, sinon `openQuestion`.\n'
       '   - **Tableaux** : `estimatedMaxRows` uniquement si le code fixe une limite.\n'
-      '   - **BDD** : aucune mention d’interface, un seul fait par étape, chaque règle micro couverte par au moins un scénario.';
+      '   - **BDD** : aucune mention d’interface, un seul fait par étape, chaque règle micro couverte par au moins un scénario.\n'
+      '   - **TDD** : `tddSuites` reprend les tests du dépôt (`status: "existing"`, preuve `kind: "test"`) et liste ceux qui manquent (`status: "missing"`) pour chaque règle micro et transition d’état.';
   const backendKeyRules =
       '   Points de contrôle (détail dans les consignes) :\n'
       '   - **Preuves** : chaque élément porte `assessment` et s’appuie sur du code réel ; aucun endpoint, champ ou saga supposé.\n'
