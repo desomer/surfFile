@@ -531,6 +531,49 @@ void main() {
       HttpOverrides.global = previousHttpOverrides;
     });
 
+    test('les écritures MCP simultanées sont toutes conservées', () async {
+      final backendDir = await _writeSampleBackendDir(repoDir);
+      await mcpController.setAllowReverseAutomationTools(true);
+      await mcpController.setConfirmReverseImports(false);
+      expect(await mcpController.start(), isTrue);
+      Future<Map<String, Object?>> call(
+        String name,
+        Map<String, Object?> arguments,
+      ) async =>
+          (await _mcpPost(mcpController.mcpEndpointUrl, {
+                'jsonrpc': '2.0',
+                'id': 1,
+                'method': 'tools/call',
+                'params': {'name': name, 'arguments': arguments},
+              })).json['result']
+              as Map<String, Object?>;
+      await call('import_reverse_design_backend_bundle', {
+        'directoryOrFilePath': backendDir.path,
+        'newDomainName': 'Commandes',
+        'newDomainCode': 'orders',
+      });
+      final results = await Future.wait([
+        for (var i = 0; i < 8; i++)
+          call('upsert_design_use_case_or_saga', {
+            'domainIdOrCode': 'orders',
+            'kind': 'useCase',
+            'syncSavedDirectory': false,
+            'payload': {'code': 'UC-10$i', 'name': 'Parallel$i', 'title': 'P$i'},
+          }),
+      ]);
+      expect(results.every((r) => r['isError'] == false), isTrue);
+      expect(
+        specController
+            .domainCatalog
+            .domains
+            .single
+            .useCaseOrchestration!
+            .useCases
+            .map((u) => u.name),
+        containsAll([for (var i = 0; i < 8; i++) 'Parallel$i']),
+      );
+    });
+
     test(
       'interrupteur dédié allowReverseAutomationTools, prompts MCP et préparation',
       () async {

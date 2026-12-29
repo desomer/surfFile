@@ -116,6 +116,19 @@ class ReverseImportApprovalController extends ChangeNotifier {
 
   static const int _maxFinished = 20;
 
+  Future<void> _lastWrite = Future<void>.value();
+
+  /// Exécute [action] une fois terminées les écritures déjà demandées.
+  ///
+  /// Un outil lit le catalogue, le modifie puis l'enregistre : deux exécutions
+  /// simultanées partiraient du même état et la dernière effacerait l'autre.
+  /// Ne pas imbriquer deux appels : le second attendrait le premier.
+  Future<T> runExclusive<T>(Future<T> Function() action) {
+    final result = _lastWrite.then((_) => action());
+    _lastWrite = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
   final List<ReverseImportApprovalTicket> _tickets =
       <ReverseImportApprovalTicket>[];
   int _hosts = 0;
@@ -211,7 +224,9 @@ class ReverseImportApprovalController extends ChangeNotifier {
     try {
       outcome = ReverseImportApprovalOutcome(
         status: ReverseImportApprovalStatus.accepted,
-        data: await ticket._onAccepted(options ?? ticket.options),
+        data: await runExclusive(
+          () => ticket._onAccepted(options ?? ticket.options),
+        ),
       );
     } on Object catch (error) {
       outcome = ReverseImportApprovalOutcome(

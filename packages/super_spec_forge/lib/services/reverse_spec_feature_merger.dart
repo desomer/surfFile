@@ -25,6 +25,7 @@ import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/spec_vision.dart';
+import 'reverse_kept_difference.dart';
 import 'reverse_spec_attribute_catalog.dart';
 
 /// Résultat de la fusion d'une feature importée dans une feature existante.
@@ -37,7 +38,12 @@ class ReverseSpecFeatureMergeResult {
     Map<String, String> keptFoldableObjects = const <String, String>{},
     List<ReverseSpecRuleDivergence> ruleDivergences =
         const <ReverseSpecRuleDivergence>[],
-  }) : divergentRuleCodes = List<String>.unmodifiable(divergentRuleCodes),
+    List<ReverseKeptDifference> keptDifferences =
+        const <ReverseKeptDifference>[],
+  }) : keptDifferences = List<ReverseKeptDifference>.unmodifiable(
+         keptDifferences,
+       ),
+       divergentRuleCodes = List<String>.unmodifiable(divergentRuleCodes),
        keptFoldableObjects = Map<String, String>.unmodifiable(
          keptFoldableObjects,
        ),
@@ -57,6 +63,10 @@ class ReverseSpecFeatureMergeResult {
 
   /// Règles décrites autrement par l'audit, avec la version retenue.
   final List<ReverseSpecRuleDivergence> ruleDivergences;
+
+  /// Valeurs du projet conservées bien que l'audit en propose d'autres (hors
+  /// règles de gestion, voir [ruleDivergences]).
+  final List<ReverseKeptDifference> keptDifferences;
 }
 
 /// Règle dont la version du projet et celle de l'audit diffèrent.
@@ -124,6 +134,22 @@ abstract final class ReverseSpecFeatureMerger {
     void touch(ReverseSpecArtifactKind kind, String id) =>
         touched.add(ReverseSpecModerationRegistry.keyFor(kind, id));
 
+    final keptDifferences = <ReverseKeptDifference>[];
+    T noting<T>(
+      T merged,
+      T incoming,
+      String name,
+      Map<String, Object?> Function(T) toJson,
+    ) {
+      ReverseKeptDifference.collect(
+        '${existing.name} / $name',
+        kept: toJson(merged),
+        audit: toJson(incoming),
+        out: keptDifferences,
+      );
+      return merged;
+    }
+
     // 2) Vision
     final personas = _mergeList<SpecPersona>(
       existing.vision.personas,
@@ -131,7 +157,18 @@ abstract final class ReverseSpecFeatureMerger {
       id: (p) => p.id,
       keys: (p) => [p.name],
       skip: (p) => rejected(ReverseSpecArtifactKind.persona, p.id),
+      combine: (kept, incoming) => noting(
+        kept.copyWith(
+          role: _keep(kept.role, incoming.role),
+          goals: _keepAll(kept.goals, incoming.goals),
+          painPoints: _keepAll(kept.painPoints, incoming.painPoints),
+        ),
+        incoming,
+        kept.name,
+        (p) => p.toJson(),
+      ),
       onAdded: (p) => touch(ReverseSpecArtifactKind.persona, p.id),
+      onEnriched: (p) => touch(ReverseSpecArtifactKind.persona, p.id),
     );
     final vision = existing.vision.copyWith(
       ideaSummary: _keep(existing.vision.ideaSummary, source.vision.ideaSummary),
@@ -160,7 +197,22 @@ abstract final class ReverseSpecFeatureMerger {
         id: (r) => r.id,
         keys: (r) => [r.title],
         skip: (r) => rejected(ReverseSpecArtifactKind.requirement, r.id),
+        combine: (kept, incoming) => noting(
+          kept.copyWith(
+            description: _keep(kept.description, incoming.description),
+            moduleId: _keep(kept.moduleId, incoming.moduleId),
+            actorIds: _keepAll(kept.actorIds, incoming.actorIds),
+            acceptanceCriteria: _keepAll(
+              kept.acceptanceCriteria,
+              incoming.acceptanceCriteria,
+            ),
+          ),
+          incoming,
+          kept.code,
+          (r) => r.toJson(),
+        ),
         onAdded: (r) => touch(ReverseSpecArtifactKind.requirement, r.id),
+        onEnriched: (r) => touch(ReverseSpecArtifactKind.requirement, r.id),
       ),
       useCases: _mergeList<UseCaseSpec>(
         cdc.useCases,
@@ -168,7 +220,26 @@ abstract final class ReverseSpecFeatureMerger {
         id: (u) => u.id,
         keys: (u) => [u.title],
         skip: (u) => rejected(ReverseSpecArtifactKind.useCase, u.id),
+        combine: (kept, incoming) => noting(
+          kept.copyWith(
+            actorId: _keep(kept.actorId, incoming.actorId),
+            preconditions: _keepAll(kept.preconditions, incoming.preconditions),
+            mainFlow: _keepAll(kept.mainFlow, incoming.mainFlow),
+            alternativeFlows: _keepAll(
+              kept.alternativeFlows,
+              incoming.alternativeFlows,
+            ),
+            postconditions: _keepAll(
+              kept.postconditions,
+              incoming.postconditions,
+            ),
+          ),
+          incoming,
+          kept.title,
+          (u) => u.toJson(),
+        ),
         onAdded: (u) => touch(ReverseSpecArtifactKind.useCase, u.id),
+        onEnriched: (u) => touch(ReverseSpecArtifactKind.useCase, u.id),
       ),
     );
 
@@ -206,7 +277,12 @@ abstract final class ReverseSpecFeatureMerger {
       id: (o) => o.id,
       keys: (o) => [o.technicalName, o.name],
       skip: (o) => rejected(ReverseSpecArtifactKind.businessObject, o.id),
-      combine: _mergeBusinessObject,
+      combine: (kept, incoming) => noting(
+        _mergeBusinessObject(kept, incoming),
+        incoming,
+        kept.name,
+        (o) => o.toJson(),
+      ),
       onAdded: (o) => touch(ReverseSpecArtifactKind.businessObject, o.id),
       onEnriched: (o) => touch(ReverseSpecArtifactKind.businessObject, o.id),
     );
@@ -315,6 +391,7 @@ abstract final class ReverseSpecFeatureMerger {
       divergentRuleCodes: divergentRuleCodes,
       keptFoldableObjects: keptFoldable,
       ruleDivergences: ruleDivergences,
+      keptDifferences: keptDifferences,
     );
   }
 
@@ -1081,6 +1158,9 @@ abstract final class ReverseSpecFeatureMerger {
 
   static String _keep(String kept, String incoming) =>
       kept.trim().isNotEmpty ? kept : incoming;
+
+  static List<String> _keepAll(List<String> kept, List<String> incoming) =>
+      kept.isNotEmpty ? kept : incoming;
 
   static Set<String> _codes(Iterable<String> raw) => {
     for (final code in raw) code.trim().toUpperCase(),

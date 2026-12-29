@@ -8,8 +8,6 @@
 /// ([ReverseDesignBackendImporter]).
 library;
 
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:shortid/shortid.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
@@ -30,6 +28,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/usecase_orchestration_spec.dart';
 import '../models/value_object_spec.dart';
+import 'reverse_kept_difference.dart';
 import 'reverse_spec_feature_merger.dart';
 import 'reverse_spec_project_importer.dart';
 import 'spec_design_promoter.dart';
@@ -409,38 +408,6 @@ class ReverseDesignBackendImportStats {
   }
 }
 
-/// Valeur Design conservée par `smartMerge` alors que l'audit en propose une autre.
-@immutable
-class ReverseDesignKeptDifference {
-  /// Crée une différence conservée.
-  const ReverseDesignKeptDifference({
-    required this.artifactName,
-    required this.field,
-    required this.keptValue,
-    required this.auditValue,
-  });
-
-  /// Contrat, Value Object, cas d'usage, Saga ou règle concerné.
-  final String artifactName;
-
-  /// Chemin du champ (ex. `attributes.offset.constraints`).
-  final String field;
-
-  /// Valeur restée dans le catalogue Design (vide si absente).
-  final String keptValue;
-
-  /// Valeur proposée par l'audit et non appliquée.
-  final String auditValue;
-
-  /// Sérialise la différence pour les outils MCP.
-  Map<String, Object?> toJson() => <String, Object?>{
-    'artifact': artifactName,
-    'field': field,
-    'kept': keptValue,
-    'audit': auditValue,
-  };
-}
-
 /// Résultat validé d'un import Reverse Design Backend dans le [DomainCatalog].
 @immutable
 class ReverseDesignBackendImportResult {
@@ -452,10 +419,10 @@ class ReverseDesignBackendImportResult {
     this.resolvedServiceId,
     required this.stats,
     List<String> warnings = const <String>[],
-    List<ReverseDesignKeptDifference> keptDifferences =
-        const <ReverseDesignKeptDifference>[],
+    List<ReverseKeptDifference> keptDifferences =
+        const <ReverseKeptDifference>[],
   }) : warnings = List<String>.unmodifiable(warnings),
-       keptDifferences = List<ReverseDesignKeptDifference>.unmodifiable(
+       keptDifferences = List<ReverseKeptDifference>.unmodifiable(
          keptDifferences,
        );
 
@@ -478,7 +445,7 @@ class ReverseDesignBackendImportResult {
   final List<String> warnings;
 
   /// Valeurs que `smartMerge` a laissées telles quelles malgré un audit différent.
-  final List<ReverseDesignKeptDifference> keptDifferences;
+  final List<ReverseKeptDifference> keptDifferences;
 }
 
 /// Moteur pur de fusion d'un [ReverseDesignBackendBundle] dans [DomainCatalog].
@@ -628,13 +595,14 @@ abstract final class ReverseDesignBackendImporter {
     if (options.importUseCaseOrchestration) {
       final orch =
           targetDomain?.useCaseOrchestration ?? UseCaseOrchestrationSpec.empty;
-      for (final uc in bundle.orchestration.useCases) {
-        final exists = orch.useCases.any(
-          (e) =>
-              e.name.toLowerCase() == uc.name.toLowerCase() ||
-              (uc.code.isNotEmpty &&
-                  e.code.toLowerCase() == uc.code.toLowerCase()),
-        );
+      final ucPlan = _alignItems(
+        orch.useCases,
+        bundle.orchestration.useCases,
+        name: (e) => e.name,
+        code: (e) => e.code,
+      );
+      for (final (i, uc) in bundle.orchestration.useCases.indexed) {
+        final exists = ucPlan.indexes[i] >= 0;
         if (exists) {
           ucConflicting++;
           conflicts.add(
@@ -647,13 +615,14 @@ abstract final class ReverseDesignBackendImporter {
           ucToAdd++;
         }
       }
-      for (final saga in bundle.orchestration.sagas) {
-        final exists = orch.sagas.any(
-          (e) =>
-              e.name.toLowerCase() == saga.name.toLowerCase() ||
-              (saga.code.isNotEmpty &&
-                  e.code.toLowerCase() == saga.code.toLowerCase()),
-        );
+      final sagaPlan = _alignItems(
+        orch.sagas,
+        bundle.orchestration.sagas,
+        name: (e) => e.name,
+        code: (e) => e.code,
+      );
+      for (final (i, saga) in bundle.orchestration.sagas.indexed) {
+        final exists = sagaPlan.indexes[i] >= 0;
         if (exists) {
           sagasConflicting++;
           conflicts.add(
@@ -920,12 +889,29 @@ abstract final class ReverseDesignBackendImporter {
     final warnings = <String>[...bundle.warnings];
     final strategy = options.effectiveConflictStrategy;
     final reverseDesignModerationEntries = <ReverseSpecModerationEntry>[];
-    final keptDifferences = <ReverseDesignKeptDifference>[];
+    final keptDifferences = <ReverseKeptDifference>[];
     void noteKept(
       String artifact,
       Map<String, Object?> kept,
       Map<String, Object?> audit,
-    ) => _collectKeptDifferences(artifact, '', kept, audit, keptDifferences);
+    ) => ReverseKeptDifference.collect(
+      artifact,
+      kept: kept,
+      audit: audit,
+      out: keptDifferences,
+    );
+
+    final overwriting = strategy == ReverseDesignConflictStrategy.overwriteExisting;
+    final skippedRejected = <String>[];
+    final replacedSchemas = <String>[];
+    // Un élément rejeté en modération puis supprimé n'est jamais réintroduit.
+    bool isRejected(ReverseSpecArtifactKind kind, String id, String name) {
+      final rejected =
+          existing.reverseSpecModeration.entryFor(kind, id)?.status ==
+          ReverseSpecModerationStatus.rejected;
+      if (rejected) skippedRejected.add(name);
+      return rejected;
+    }
 
     // 1. Résoudre ou créer le domaine cible.
     var domains = List<FunctionalDomain>.from(existing.domains);
@@ -1132,6 +1118,7 @@ abstract final class ReverseDesignBackendImporter {
           if (existingIdx != null) {
             if (strategy == ReverseDesignConflictStrategy.overwriteExisting) {
               final nextVo = entry.spec.copyWith(
+                version: sharedVos[existingIdx].version,
                 id: sharedVos[existingIdx].id,
                 clearServiceId: true,
               );
@@ -1175,6 +1162,13 @@ abstract final class ReverseDesignBackendImporter {
               }
             }
           } else {
+            if (isRejected(
+              ReverseSpecArtifactKind.valueObject,
+              entry.spec.id,
+              entry.spec.technicalName,
+            )) {
+              continue;
+            }
             final safeId = _ensureUniqueId(entry.spec.id, usedIds);
             final created = entry.spec.copyWith(
               id: safeId,
@@ -1204,6 +1198,9 @@ abstract final class ReverseDesignBackendImporter {
             if (strategy == ReverseDesignConflictStrategy.overwriteExisting) {
               final nextVo = scopedSpec.copyWith(
                 id: domainVos[existingIdx].id,
+                version: domainVos[existingIdx].version,
+                serviceId:
+                    scopedSpec.serviceId ?? domainVos[existingIdx].serviceId,
               );
               domainVos[existingIdx] = nextVo;
               domainVosImported++;
@@ -1245,6 +1242,13 @@ abstract final class ReverseDesignBackendImporter {
               }
             }
           } else {
+            if (isRejected(
+              ReverseSpecArtifactKind.valueObject,
+              scopedSpec.id,
+              scopedSpec.technicalName,
+            )) {
+              continue;
+            }
             final safeId = _ensureUniqueId(scopedSpec.id, usedIds);
             final created = scopedSpec.copyWith(id: safeId);
             domainVos.add(created);
@@ -1304,13 +1308,40 @@ abstract final class ReverseDesignBackendImporter {
     var businessRulesImported = 0;
     var specBaselinesLinked = 0;
 
+    // Règles renumérotées : code d'audit -> règle réellement enregistrée.
+    final auditRules =
+        <String, List<({String title, String id, String code})>>{};
+
     if (options.importModelsContracts && bundle.contracts.isNotEmpty) {
       var contractsDoc = targetDomain.contracts ?? DomainContracts.empty;
+      final removedIdByTechLower = <String, String>{
+        for (final node in _withDescendants(contractsDoc.removed))
+          DomainContracts.technicalNameOf(node).toLowerCase(): node.id,
+      };
+      final incomingContracts = <ReverseDesignBackendContractEntry>[
+        for (final entry in bundle.contracts)
+          if (_findContractEntryByTechName(contractsDoc, entry.technicalName) !=
+                  null ||
+              !isRejected(
+                ReverseSpecArtifactKind.domainContract,
+                removedIdByTechLower[entry.technicalName.toLowerCase()] ?? '',
+                entry.technicalName,
+              ))
+            entry,
+      ];
+      final usedRuleCodes = <String>{
+        for (final rules in contractsDoc.businessRules.values)
+          for (final rule in rules) rule.code.toLowerCase(),
+        for (final entry in bundle.contracts)
+          for (final rule in entry.businessRules) rule.code.toLowerCase(),
+      };
+      // Une même règle portée par plusieurs contrats garde un code commun.
+      final newCodeByRule = <String, String>{};
 
       // Passe 1 : insérer les entrées manquantes dans la source YAML.
       final newlyCreatedTechLower = <String>{};
 
-      for (final entry in bundle.contracts) {
+      for (final entry in incomingContracts) {
         final techLower = entry.technicalName.toLowerCase();
         final existingNode = _findContractEntryByTechName(
           contractsDoc,
@@ -1346,7 +1377,7 @@ abstract final class ReverseDesignBackendImporter {
 
       // Mettre à jour ContractDetails (et lier `specOrigin` si applicable).
       final nextDetails = Map<String, ContractDetails>.of(contractsDoc.details);
-      for (final entry in bundle.contracts) {
+      for (final entry in incomingContracts) {
         final techLower = entry.technicalName.toLowerCase();
         final node = nodeByTechLower[techLower];
         if (node == null) continue;
@@ -1367,11 +1398,11 @@ abstract final class ReverseDesignBackendImporter {
           }
         }
 
-        if (isNew ||
-            strategy == ReverseDesignConflictStrategy.overwriteExisting) {
+        if (isNew || overwriting) {
           nextDetails[node.id] = currentDetail.copyWith(
             title: entry.title,
-            version: entry.version,
+            // La version SemVer d'un contrat existant est gérée côté Design.
+            version: isNew ? entry.version : currentDetail.version,
             serviceId: normalizedServiceId ?? currentDetail.serviceId,
             specOrigin: nextSpecOrigin,
           );
@@ -1401,7 +1432,7 @@ abstract final class ReverseDesignBackendImporter {
               bool alreadyCounted,
             })
           >{};
-      for (final entry in bundle.contracts) {
+      for (final entry in incomingContracts) {
         final techLower = entry.technicalName.toLowerCase();
         final node = nodeByTechLower[techLower];
         if (node == null) continue;
@@ -1520,20 +1551,29 @@ abstract final class ReverseDesignBackendImporter {
                 rule.copyWith(targetObjectIds: <String>[node.id]),
             ],
             strategy: strategy,
+            freeCode: (rule) => newCodeByRule.putIfAbsent(
+              '${rule.code}|${rule.title}'.toLowerCase(),
+              () => _freeCode(rule.code, usedRuleCodes),
+            ),
           );
-          if (strategy == ReverseDesignConflictStrategy.smartMerge) {
-            for (final rule in entry.businessRules) {
-              final kept = mergedRules.rules
-                  .where((r) => r.code.toLowerCase() == rule.code.toLowerCase())
-                  .firstOrNull;
-              if (kept != null) {
-                noteKept(
-                  '${entry.technicalName} / ${rule.code}',
-                  kept.toJson(),
-                  rule.toJson(),
-                );
-              }
+          for (var i = 0; i < entry.businessRules.length; i++) {
+            final rule = entry.businessRules[i];
+            final saved = mergedRules.saved[i];
+            auditRules.putIfAbsent(rule.code.toLowerCase(), () => []).add((
+              title: rule.title.trim().toLowerCase(),
+              id: saved.id,
+              code: saved.code,
+            ));
+            if (strategy == ReverseDesignConflictStrategy.smartMerge) {
+              noteKept(
+                '${entry.technicalName} / ${saved.code}',
+                saved.toJson(),
+                rule.toJson(),
+              );
             }
+          }
+          for (final recoded in mergedRules.recoded) {
+            warnings.add('${entry.technicalName} : $recoded');
           }
           if (mergedRules.addedOrUpdated > 0) {
             contractsDoc = contractsDoc.withBusinessRules(
@@ -1631,6 +1671,42 @@ abstract final class ReverseDesignBackendImporter {
     var sagasImported = 0;
     var cartographyImported = 0;
 
+    final knownOrch =
+        targetDomain.useCaseOrchestration ?? UseCaseOrchestrationSpec.empty;
+    final useCasePlan = _alignItems<ApplicationUseCaseSpec>(
+      knownOrch.useCases,
+      bundle.orchestration.useCases,
+      name: (uc) => uc.name,
+      code: (uc) => uc.code,
+      overwriting: overwriting,
+    );
+    final sagaPlan = _alignItems<OrchestrationSagaSpec>(
+      knownOrch.sagas,
+      bundle.orchestration.sagas,
+      name: (saga) => saga.name,
+      code: (saga) => saga.code,
+      overwriting: overwriting,
+    );
+    // Référence sûre d'un cas d'usage ou d'une règle dont le code a changé.
+    final useCaseRefs = <String, String>{
+      for (var i = 0; i < bundle.orchestration.useCases.length; i++)
+        if (useCasePlan.codes[i].toLowerCase() !=
+            bundle.orchestration.useCases[i].code.toLowerCase())
+          bundle.orchestration.useCases[i].code.toLowerCase():
+              useCasePlan.indexes[i] >= 0
+              ? knownOrch.useCases[useCasePlan.indexes[i]].id
+              : bundle.orchestration.useCases[i].name,
+    };
+    final renumberedRules = <String, ({String id, String code})>{
+      for (final MapEntry(key: auditCode, value: saved) in auditRules.entries)
+        if (saved.any((r) => r.code.toLowerCase() != auditCode) &&
+            saved.map((r) => r.title).toSet().length == 1)
+          auditCode: (id: saved.first.id, code: saved.first.code),
+    };
+    final ruleRefs = <String, String>{
+      for (final e in renumberedRules.entries) e.key: e.value.id,
+    };
+
     if (options.importUseCaseOrchestration &&
         (bundle.orchestration.cartography.isNotEmpty ||
             bundle.orchestration.useCases.isNotEmpty ||
@@ -1641,7 +1717,17 @@ abstract final class ReverseDesignBackendImporter {
       final mergedCarto = List<BoundedContextUseCaseMap>.from(
         currentOrch.cartography,
       );
-      for (final item in bundle.orchestration.cartography) {
+      for (final rawItem in bundle.orchestration.cartography) {
+        final item = rawItem.copyWith(
+          useCaseCodes: [
+            for (final code in rawItem.useCaseCodes)
+              useCasePlan.codeByAuditCode[code.toLowerCase()] ?? code,
+          ],
+          sagaCodes: [
+            for (final code in rawItem.sagaCodes)
+              sagaPlan.codeByAuditCode[code.toLowerCase()] ?? code,
+          ],
+        );
         final idx = mergedCarto.indexWhere(
           (c) =>
               c.boundedContext.toLowerCase() ==
@@ -1683,22 +1769,54 @@ abstract final class ReverseDesignBackendImporter {
       final mergedUseCases = List<ApplicationUseCaseSpec>.from(
         currentOrch.useCases,
       );
+      warnings
+        ..addAll(useCasePlan.notes.map((n) => 'Cas d’usage : $n'))
+        ..addAll(sagaPlan.notes.map((n) => 'Saga : $n'));
+      for (final MapEntry(key: i, value: code)
+          in useCasePlan.recodedExisting.entries) {
+        mergedUseCases[i] = mergedUseCases[i].copyWith(code: code);
+      }
+      final usedUseCaseIds = <String>{for (final uc in mergedUseCases) uc.id};
       final persistedUseCaseIdByBundleId = <String, String>{};
-      for (final uc in bundle.orchestration.useCases) {
+      for (var i = 0; i < bundle.orchestration.useCases.length; i++) {
+        final uc = bundle.orchestration.useCases[i];
         final provenance = bundle.useCaseProvenanceById[uc.id];
-        final scopedUc = normalizedServiceId == null
-            ? uc
-            : uc.copyWith(serviceId: normalizedServiceId);
-        final idx = mergedUseCases.indexWhere(
-          (existingUc) =>
-              existingUc.name.toLowerCase() == scopedUc.name.toLowerCase() ||
-              (scopedUc.code.isNotEmpty &&
-                  existingUc.code.toLowerCase() == scopedUc.code.toLowerCase()),
+        final scopedUc = uc.copyWith(
+          code: useCasePlan.codes[i],
+          serviceId: normalizedServiceId ?? uc.serviceId,
+          businessRules: [
+            for (final text in uc.businessRules)
+              _replaceRuleCodes(text, renumberedRules),
+          ],
         );
+        final idx = useCasePlan.indexes[i] >= 0
+            ? useCasePlan.indexes[i]
+            : mergedUseCases.indexWhere(
+                (e) => e.name.toLowerCase() == scopedUc.name.toLowerCase(),
+              );
+        if (idx < 0 &&
+            isRejected(
+              ReverseSpecArtifactKind.useCaseOrchestration,
+              uc.id,
+              uc.name,
+            )) {
+          continue;
+        }
         if (idx >= 0) {
           persistedUseCaseIdByBundleId[uc.id] = mergedUseCases[idx].id;
           if (strategy == ReverseDesignConflictStrategy.overwriteExisting) {
-            final updated = scopedUc.copyWith(id: mergedUseCases[idx].id);
+            // L'audit ignore l'avancement et la version tenus côté Design.
+            final current = mergedUseCases[idx];
+            final updated = scopedUc.copyWith(
+              id: current.id,
+              version: current.version,
+              states: current.states,
+              serviceId: scopedUc.serviceId ?? current.serviceId,
+              designPatterns: _keepList(
+                scopedUc.designPatterns,
+                current.designPatterns,
+              ),
+            );
             mergedUseCases[idx] = updated;
             useCasesImported++;
             reverseDesignModerationEntries.add(
@@ -1734,13 +1852,16 @@ abstract final class ReverseDesignBackendImporter {
             }
           }
         } else {
-          mergedUseCases.add(scopedUc);
-          persistedUseCaseIdByBundleId[uc.id] = scopedUc.id;
+          final added = scopedUc.copyWith(
+            id: _ensureUniqueId(scopedUc.id, usedUseCaseIds),
+          );
+          mergedUseCases.add(added);
+          persistedUseCaseIdByBundleId[uc.id] = added.id;
           useCasesImported++;
           reverseDesignModerationEntries.add(
             ReverseSpecModerationEntry(
               artifactKind: ReverseSpecArtifactKind.useCaseOrchestration,
-              artifactId: scopedUc.id,
+              artifactId: added.id,
               origin: ReverseSpecModerationOrigin.reverseDesign,
               changeKind: ReverseSpecChangeKind.added,
               assessment:
@@ -1753,21 +1874,44 @@ abstract final class ReverseDesignBackendImporter {
       }
 
       final mergedSagas = List<OrchestrationSagaSpec>.from(currentOrch.sagas);
-      for (final saga in bundle.orchestration.sagas) {
+      for (final MapEntry(key: i, value: code)
+          in sagaPlan.recodedExisting.entries) {
+        mergedSagas[i] = mergedSagas[i].copyWith(code: code);
+      }
+      final usedSagaIds = <String>{for (final saga in mergedSagas) saga.id};
+      for (var i = 0; i < bundle.orchestration.sagas.length; i++) {
+        final saga = bundle.orchestration.sagas[i];
         final provenance = bundle.sagaProvenanceById[saga.id];
-        final scopedSaga = normalizedServiceId == null
-            ? saga
-            : saga.copyWith(serviceId: normalizedServiceId);
-        final idx = mergedSagas.indexWhere(
-          (existingSaga) =>
-              existingSaga.name.toLowerCase() == scopedSaga.name.toLowerCase() ||
-              (scopedSaga.code.isNotEmpty &&
-                  existingSaga.code.toLowerCase() ==
-                      scopedSaga.code.toLowerCase()),
+        final scopedSaga = saga.copyWith(
+          code: sagaPlan.codes[i],
+          serviceId: normalizedServiceId ?? saga.serviceId,
         );
+        final idx = sagaPlan.indexes[i] >= 0
+            ? sagaPlan.indexes[i]
+            : mergedSagas.indexWhere(
+                (e) => e.name.toLowerCase() == scopedSaga.name.toLowerCase(),
+              );
+        if (idx < 0 &&
+            isRejected(
+              ReverseSpecArtifactKind.orchestrationSaga,
+              saga.id,
+              saga.name,
+            )) {
+          continue;
+        }
         if (idx >= 0) {
           if (strategy == ReverseDesignConflictStrategy.overwriteExisting) {
-            final updated = scopedSaga.copyWith(id: mergedSagas[idx].id);
+            final current = mergedSagas[idx];
+            final updated = scopedSaga.copyWith(
+              id: current.id,
+              version: current.version,
+              states: current.states,
+              serviceId: scopedSaga.serviceId ?? current.serviceId,
+              designPatterns: _keepList(
+                scopedSaga.designPatterns,
+                current.designPatterns,
+              ),
+            );
             mergedSagas[idx] = updated;
             sagasImported++;
             reverseDesignModerationEntries.add(
@@ -1803,12 +1947,15 @@ abstract final class ReverseDesignBackendImporter {
             }
           }
         } else {
-          mergedSagas.add(scopedSaga);
+          final added = scopedSaga.copyWith(
+            id: _ensureUniqueId(scopedSaga.id, usedSagaIds),
+          );
+          mergedSagas.add(added);
           sagasImported++;
           reverseDesignModerationEntries.add(
             ReverseSpecModerationEntry(
               artifactKind: ReverseSpecArtifactKind.orchestrationSaga,
-              artifactId: scopedSaga.id,
+              artifactId: added.id,
               origin: ReverseSpecModerationOrigin.reverseDesign,
               changeKind: ReverseSpecChangeKind.added,
               assessment:
@@ -1931,6 +2078,13 @@ abstract final class ReverseDesignBackendImporter {
           '${DomainOutboundMappings.openApiPathOf(call)}',
       };
       final importedBundleSignatures = <String>{};
+      final removedCallIdBySignature = <String, String>{
+        for (final node in _withDescendants(outboundDoc.removed))
+          if (node.children.isEmpty)
+            '${DomainOutboundMappings.methodOf(node)} '
+                    '${DomainOutboundMappings.openApiPathOf(node)}':
+                node.id,
+      };
 
       for (final call in bundle.outboundCalls) {
         final openApiPath = Yaml2JsonSchemasParser.parseEndpointUrl(
@@ -1952,6 +2106,14 @@ abstract final class ReverseDesignBackendImporter {
             strategy == ReverseDesignConflictStrategy.skipExisting) {
           continue;
         }
+        if (!alreadyExisted &&
+            isRejected(
+              ReverseSpecArtifactKind.outboundCall,
+              removedCallIdBySignature[sig] ?? '',
+              sig,
+            )) {
+          continue;
+        }
         try {
           final previousDoc = outboundDoc;
           final previousNode = alreadyExisted
@@ -1970,7 +2132,9 @@ abstract final class ReverseDesignBackendImporter {
           final applied = OutboundMappingsAiAgent.applyPatch(
             outboundDoc,
             <String, Object?>{
-              'calls': <Object?>[call.rawPatchItem],
+              'calls': <Object?>[
+                _remapLinks(call.rawPatchItem, useCaseRefs, ruleRefs),
+              ],
             },
             domain: targetDomain,
             catalog: intermediateCatalog,
@@ -1994,10 +2158,18 @@ abstract final class ReverseDesignBackendImporter {
             if (alreadyExisted &&
                 previousDetail != null &&
                 strategy == ReverseDesignConflictStrategy.smartMerge) {
+              final audited = nextDetail;
               nextDetail = _preserveOutboundSmartMergeCustomizations(
                 previous: previousDetail,
-                updated: nextDetail,
+                updated: audited,
               );
+              noteKept(sig, nextDetail.toJson(), audited.toJson());
+              if (previousDetail.requestSource.trim() !=
+                      nextDetail.requestSource.trim() ||
+                  previousDetail.responsesSource.trim() !=
+                      nextDetail.responsesSource.trim()) {
+                replacedSchemas.add(sig);
+              }
             }
             if (normalizedServiceId != null &&
                 (nextDetail.serviceId == null ||
@@ -2171,6 +2343,13 @@ abstract final class ReverseDesignBackendImporter {
           '${DomainInboundEndpoints.openApiPathOf(ep)}',
       };
 
+      final removedEndpointIdBySignature = <String, String>{
+        for (final node in _withDescendants(inboundDoc.removed))
+          if (node.children.isEmpty)
+            '${DomainInboundEndpoints.methodOf(node)} '
+                    '${DomainInboundEndpoints.openApiPathOf(node)}':
+                node.id,
+      };
       for (final ep in bundle.inboundEndpoints) {
         final sig =
             '${ep.method} '
@@ -2178,6 +2357,14 @@ abstract final class ReverseDesignBackendImporter {
         final alreadyExisted = existingSignatures.contains(sig);
         if (alreadyExisted &&
             strategy == ReverseDesignConflictStrategy.skipExisting) {
+          continue;
+        }
+        if (!alreadyExisted &&
+            isRejected(
+              ReverseSpecArtifactKind.inboundEndpoint,
+              removedEndpointIdBySignature[sig] ?? '',
+              sig,
+            )) {
           continue;
         }
         try {
@@ -2198,7 +2385,9 @@ abstract final class ReverseDesignBackendImporter {
           final applied = InboundEndpointsAiAgent.applyPatch(
             inboundDoc,
             <String, Object?>{
-              'endpoints': <Object?>[ep.rawPatchItem],
+              'endpoints': <Object?>[
+                _remapLinks(ep.rawPatchItem, useCaseRefs, ruleRefs),
+              ],
             },
             domain: targetDomain,
             catalog: intermediateCatalog,
@@ -2220,10 +2409,18 @@ abstract final class ReverseDesignBackendImporter {
             if (alreadyExisted &&
                 previousDetail != null &&
                 strategy == ReverseDesignConflictStrategy.smartMerge) {
+              final audited = detail;
               detail = _preserveInboundSmartMergeCustomizations(
                 previous: previousDetail,
-                updated: detail,
+                updated: audited,
               );
+              noteKept(sig, detail.toJson(), audited.toJson());
+              if (previousDetail.requestSource.trim() !=
+                      detail.requestSource.trim() ||
+                  previousDetail.responsesSource.trim() !=
+                      detail.responsesSource.trim()) {
+                replacedSchemas.add(sig);
+              }
             }
             if (normalizedServiceId != null &&
                 (detail.serviceId == null ||
@@ -2265,6 +2462,20 @@ abstract final class ReverseDesignBackendImporter {
 
     domains[targetIndex] = targetDomain;
 
+    String sample(List<String> names) =>
+        '${names.take(8).join(', ')}${names.length > 8 ? ', …' : ''}';
+    if (skippedRejected.isNotEmpty) {
+      warnings.add(
+        '${skippedRejected.length} élément(s) rejeté(s) en modération non '
+        'réintroduit(s) : ${sample(skippedRejected)}.',
+      );
+    }
+    if (replacedSchemas.isNotEmpty) {
+      warnings.add(
+        'Schéma de requête ou de réponse mis à jour depuis l’audit pour '
+        '${replacedSchemas.length} route(s) : ${sample(replacedSchemas)}.',
+      );
+    }
     if (keptDifferences.isNotEmpty) {
       final names = <String>{for (final d in keptDifferences) d.artifactName};
       warnings.add(
@@ -2508,106 +2719,6 @@ abstract final class ReverseDesignBackendImporter {
     ];
   }
 
-  /// Champs sans valeur d'audit : identité, réglages propres au Design ou
-  /// valeurs par défaut que l'audit n'a pas forcément énoncées.
-  static const Set<String> _untrackedDifferenceKeys = <String>{
-    'id',
-    'code',
-    'name',
-    'technicalName',
-    'title',
-    'version',
-    'serviceId',
-    'states',
-    'aggregateRoot',
-    'valueObject',
-    'relations',
-    'targetObjectIds',
-    'category',
-    'priority',
-    'active',
-  };
-
-  static String? _differenceIdentity(Object? item) {
-    if (item is! Map) return null;
-    for (final key in const <String>['code', 'name', 'step', 'title']) {
-      final value = item[key];
-      if (value is String && value.trim().isNotEmpty) return value.trim();
-    }
-    return null;
-  }
-
-  /// Relève dans [out] ce que [audit] énonce et que [kept] ne reprend pas.
-  static void _collectKeptDifferences(
-    String artifactName,
-    String path,
-    Map<Object?, Object?> kept,
-    Map<Object?, Object?> audit,
-    List<ReverseDesignKeptDifference> out,
-  ) {
-    String show(Object? value) => switch (value) {
-      null => '',
-      final String text => text,
-      _ => jsonEncode(value),
-    };
-    for (final MapEntry(:key, value: audited) in audit.entries) {
-      if (_untrackedDifferenceKeys.contains(key)) continue;
-      if (audited == null ||
-          (audited is String && audited.trim().isEmpty) ||
-          (audited is Iterable && audited.isEmpty) ||
-          (audited is Map && audited.isEmpty)) {
-        continue;
-      }
-      final current = kept[key];
-      final field = path.isEmpty ? '$key' : '$path.$key';
-      if (audited is List && audited.any((e) => e is Map)) {
-        final keptItems = current is List ? current : const <Object?>[];
-        for (final item in audited) {
-          final identity = _differenceIdentity(item);
-          if (identity == null) continue;
-          final match = keptItems
-              .where(
-                (e) =>
-                    _differenceIdentity(e)?.toLowerCase() ==
-                    identity.toLowerCase(),
-              )
-              .firstOrNull;
-          if (match is Map) {
-            _collectKeptDifferences(
-              artifactName,
-              '$field.$identity',
-              match,
-              item as Map,
-              out,
-            );
-          }
-        }
-        continue;
-      }
-      final bool same;
-      if (audited is List) {
-        final known = {
-          if (current is List)
-            for (final e in current) show(e).trim().toLowerCase(),
-        };
-        same = audited.every(
-          (e) => known.contains(show(e).trim().toLowerCase()),
-        );
-      } else {
-        same = show(current).trim() == show(audited).trim();
-      }
-      if (same) continue;
-      out.add(
-        ReverseDesignKeptDifference(
-          artifactName: artifactName,
-          field: field,
-          keptValue: show(current),
-          auditValue: show(audited),
-        ),
-      );
-    }
-  }
-
   static BusinessObjectSpec _smartMergeBusinessObject(
     BusinessObjectSpec existing,
     BusinessObjectSpec incoming,
@@ -2616,9 +2727,23 @@ abstract final class ReverseDesignBackendImporter {
       existing.attributes,
       incoming.attributes,
     );
-    // Au réimport par technicalName, remplacer les relations par celles du
-    // nouveau fichier afin de supprimer les anciennes relations obsolètes.
-    final mergedRels = incoming.relations;
+    // Les relations d'un ancien import sont remplacées par celles du nouveau
+    // fichier ; celles ajoutées à la main sont conservées.
+    final importedRelationId = RegExp(
+      '^rel_${RegExp.escape(existing.technicalName.toLowerCase())}_\\d+\$',
+    );
+    final incomingRelNames = <String>{
+      for (final rel in incoming.relations) rel.name.toLowerCase(),
+    };
+    final incomingRelIds = <String>{for (final rel in incoming.relations) rel.id};
+    final mergedRels = <BusinessRelation>[
+      ...incoming.relations,
+      for (final rel in existing.relations)
+        if (!importedRelationId.hasMatch(rel.id) &&
+            !incomingRelIds.contains(rel.id) &&
+            !incomingRelNames.contains(rel.name.toLowerCase()))
+          rel,
+    ];
     final lifecycle = ReverseSpecFeatureMerger.mergeLifecycle(
       existing,
       incoming,
@@ -3055,57 +3180,260 @@ abstract final class ReverseDesignBackendImporter {
     return '${lines.join('\n')}\n';
   }
 
-  static ({List<BusinessRuleSpec> rules, int addedOrUpdated})
+  /// Fusionne les règles d'un contrat. `saved[i]` est la version enregistrée de
+  /// `incoming[i]`, et `recoded` décrit les codes attribués ou rapprochés.
+  static ({
+    List<BusinessRuleSpec> rules,
+    List<BusinessRuleSpec> saved,
+    List<String> recoded,
+    int addedOrUpdated,
+  })
   _mergeBusinessRules({
     required List<BusinessRuleSpec> existing,
     required List<BusinessRuleSpec> incoming,
     required ReverseDesignConflictStrategy strategy,
+    required String Function(BusinessRuleSpec rule) freeCode,
   }) {
+    final overwriting =
+        strategy == ReverseDesignConflictStrategy.overwriteExisting;
+    final plan = _alignItems<BusinessRuleSpec>(
+      existing,
+      incoming,
+      name: (r) => r.title,
+      code: (r) => r.code,
+      overwriting: overwriting,
+      freeCode: freeCode,
+    );
     final merged = List<BusinessRuleSpec>.from(existing);
+    for (final MapEntry(key: i, value: code) in plan.recodedExisting.entries) {
+      merged[i] = merged[i].copyWith(code: code);
+    }
     final usedIds = <String>{for (final r in existing) r.id};
-    var count = 0;
-    for (final rule in incoming) {
-      final idx = merged.indexWhere(
-        (r) =>
-            r.code.toLowerCase() == rule.code.toLowerCase() ||
-            r.title.toLowerCase() == rule.title.toLowerCase(),
-      );
-      if (idx >= 0) {
-        if (strategy == ReverseDesignConflictStrategy.overwriteExisting) {
-          merged[idx] = rule.copyWith(id: merged[idx].id);
-          count++;
-        } else if (strategy == ReverseDesignConflictStrategy.smartMerge) {
-          final cur = merged[idx];
-          final enriched = cur.copyWith(
-            description: cur.description.trim().isEmpty
-                ? rule.description
-                : cur.description,
-            trigger: cur.trigger.trim().isEmpty ? rule.trigger : cur.trigger,
-            condition: cur.condition.trim().isEmpty
-                ? rule.condition
-                : cur.condition,
-            effect: cur.effect.trim().isEmpty ? rule.effect : cur.effect,
-            errorMessage: cur.errorMessage.trim().isEmpty
-                ? rule.errorMessage
-                : cur.errorMessage,
-            targetAttributes: _mergeUniqueStrings(
-              cur.targetAttributes,
-              rule.targetAttributes,
-            ),
-          );
-          if (enriched != cur) {
-            merged[idx] = enriched;
-            count++;
-          }
-        }
-      } else {
+    final savedIndexes = <int>[];
+    var count = plan.recodedExisting.length;
+    for (var i = 0; i < incoming.length; i++) {
+      final rule = incoming[i].copyWith(code: plan.codes[i]);
+      final idx = plan.indexes[i] >= 0
+          ? plan.indexes[i]
+          : merged.indexWhere(
+              (r) => r.title.toLowerCase() == rule.title.toLowerCase(),
+            );
+      if (idx < 0) {
         // L'id d'audit dépend du rang de la règle : une règle insérée peut
         // reprendre celui d'une règle déjà importée.
+        savedIndexes.add(merged.length);
         merged.add(rule.copyWith(id: _ensureUniqueId(rule.id, usedIds)));
         count++;
+        continue;
+      }
+      savedIndexes.add(idx);
+      final cur = merged[idx];
+      if (overwriting) {
+        // Le détail rédigé dans SpecForge n'existe pas dans l'audit.
+        merged[idx] = rule.copyWith(
+          id: cur.id,
+          active: cur.active,
+          parentRuleCode: _keepText(rule.parentRuleCode, cur.parentRuleCode),
+          examples: _keepList(rule.examples, cur.examples),
+          detailedSpec: _keepText(rule.detailedSpec, cur.detailedSpec),
+          detailAttachments: cur.detailAttachments,
+          detailChatMessages: cur.detailChatMessages,
+        );
+        count++;
+      } else if (strategy == ReverseDesignConflictStrategy.smartMerge) {
+        final enriched = cur.copyWith(
+          description: _keepText(cur.description, rule.description),
+          trigger: _keepText(cur.trigger, rule.trigger),
+          condition: _keepText(cur.condition, rule.condition),
+          effect: _keepText(cur.effect, rule.effect),
+          errorMessage: _keepText(cur.errorMessage, rule.errorMessage),
+          targetAttributes: _mergeUniqueStrings(
+            cur.targetAttributes,
+            rule.targetAttributes,
+          ),
+        );
+        if (enriched != cur) {
+          merged[idx] = enriched;
+          count++;
+        }
       }
     }
-    return (rules: merged, addedOrUpdated: count);
+    return (
+      rules: merged,
+      saved: [for (final i in savedIndexes) merged[i]],
+      recoded: plan.notes,
+      addedOrUpdated: count,
+    );
+  }
+
+  /// Rapproche [incoming] de [existing] par nom, puis par code.
+  ///
+  /// Un code seul ne suffit pas quand l'audit décrit ailleurs l'élément qui le
+  /// portait : l'audit a été renuméroté et il s'agit d'un nouvel élément.
+  static ({
+    /// Rang dans [existing] de chaque élément d'audit, `-1` s'il est nouveau.
+    List<int> indexes,
+
+    /// Code à enregistrer pour chaque élément d'audit.
+    List<String> codes,
+
+    /// Codes à redonner aux éléments existants évincés par un écrasement.
+    Map<int, String> recodedExisting,
+
+    /// Code d'audit (minuscules) -> code enregistré, s'ils diffèrent.
+    Map<String, String> codeByAuditCode,
+    List<String> notes,
+  })
+  _alignItems<T>(
+    List<T> existing,
+    List<T> incoming, {
+    required String Function(T) name,
+    required String Function(T) code,
+    bool overwriting = false,
+    String Function(T)? freeCode,
+  }) {
+    String key(String raw) => raw.trim().toLowerCase();
+    final incomingNames = <String>{for (final i in incoming) key(name(i))};
+    final indexes = <int>[
+      for (final item in incoming)
+        key(name(item)).isEmpty
+            ? -1
+            : existing.indexWhere((e) => key(name(e)) == key(name(item))),
+    ];
+    final claimed = indexes.toSet();
+    final notes = <String>[];
+    for (var i = 0; i < incoming.length; i++) {
+      final wanted = key(code(incoming[i]));
+      if (indexes[i] >= 0 || wanted.isEmpty) continue;
+      final index = existing.indexed
+          .where(
+            (e) =>
+                key(code(e.$2)) == wanted &&
+                !claimed.contains(e.$1) &&
+                !incomingNames.contains(key(name(e.$2))),
+          )
+          .firstOrNull
+          ?.$1;
+      if (index == null) continue;
+      indexes[i] = index;
+      claimed.add(index);
+      notes.add(
+        '« ${name(incoming[i])} » rapproché de « ${name(existing[index])} » '
+        'par son seul code ${code(incoming[i])}, à vérifier.',
+      );
+    }
+
+    final used = <String>{
+      for (final e in existing) key(code(e)),
+      for (final i in incoming) key(code(i)),
+    };
+    final kept = <String>{for (final e in existing) key(code(e))};
+    final codes = <String>[];
+    for (var i = 0; i < incoming.length; i++) {
+      final audited = code(incoming[i]);
+      if (audited.trim().isEmpty || overwriting) {
+        codes.add(
+          audited.trim().isEmpty && indexes[i] >= 0
+              ? code(existing[indexes[i]])
+              : audited,
+        );
+      } else if (indexes[i] >= 0) {
+        final current = code(existing[indexes[i]]);
+        codes.add(current.trim().isEmpty ? audited : current);
+      } else if (kept.add(key(audited))) {
+        codes.add(audited);
+      } else {
+        final next =
+            freeCode?.call(incoming[i]) ?? _freeCode(audited, used);
+        codes.add(next);
+        notes.add(
+          '« ${name(incoming[i])} » enregistré sous $next, car $audited '
+          'désigne déjà un autre élément.',
+        );
+      }
+    }
+
+    final recodedExisting = <int, String>{};
+    if (overwriting) {
+      final audited = <String>{for (final i in incoming) key(code(i))};
+      for (final (i, item) in existing.indexed) {
+        if (claimed.contains(i) ||
+            key(code(item)).isEmpty ||
+            !audited.contains(key(code(item)))) {
+          continue;
+        }
+        final next = _freeCode(code(item), used);
+        recodedExisting[i] = next;
+        notes.add(
+          '« ${name(item)} », absent de l’audit, passe de ${code(item)} à $next.',
+        );
+      }
+    }
+    return (
+      indexes: indexes,
+      codes: codes,
+      recodedExisting: recodedExisting,
+      codeByAuditCode: <String, String>{
+        for (var i = 0; i < incoming.length; i++)
+          if (key(code(incoming[i])) != key(codes[i]))
+            key(code(incoming[i])): codes[i],
+      },
+      notes: notes,
+    );
+  }
+
+  /// Prochain code libre de la même série que [code] (`UC-007` → `UC-008`),
+  /// aussitôt réservé dans [used] (codes en minuscules).
+  static String _freeCode(String code, Set<String> used) {
+    final match = RegExp(r'^(.*?)(\d+)$').firstMatch(code.trim());
+    final prefix = match?.group(1) ?? '${code.trim()}-';
+    final digits = match?.group(2) ?? '1';
+    for (var n = int.parse(digits) + 1; ; n++) {
+      final candidate = '$prefix${n.toString().padLeft(digits.length, '0')}';
+      if (used.add(candidate.toLowerCase())) return candidate;
+    }
+  }
+
+  static String _replaceRuleCodes(
+    String text,
+    Map<String, ({String id, String code})> renumbered,
+  ) {
+    if (renumbered.isEmpty) return text;
+    final codes = renumbered.keys.map(RegExp.escape).join('|');
+    // Une seule passe : un code remplacé ne doit pas l'être une seconde fois.
+    return text.replaceAllMapped(
+      RegExp('(?<![\\w-])(?:$codes)(?![\\w-])', caseSensitive: false),
+      (m) => renumbered[m.group(0)!.toLowerCase()]!.code,
+    );
+  }
+
+  static Map<String, Object?> _remapLinks(
+    Map<String, Object?> item,
+    Map<String, String> useCaseRefs,
+    Map<String, String> ruleRefs,
+  ) {
+    Object? remap(Object? raw, Map<String, String> refs) => switch (raw) {
+      final String ref => refs[ref.trim().toLowerCase()] ?? ref,
+      final List<Object?> list => [for (final e in list) remap(e, refs)],
+      _ => raw,
+    };
+    return <String, Object?>{
+      for (final e in item.entries)
+        e.key: switch (e.key) {
+          'linkedUseCaseCodes' ||
+          'linkedUseCaseIds' => remap(e.value, useCaseRefs),
+          'linkedBusinessRuleCodes' ||
+          'linkedBusinessRuleIds' => remap(e.value, ruleRefs),
+          _ => e.value,
+        },
+    };
+  }
+
+  static Iterable<JsonNode> _withDescendants(Iterable<JsonNode> nodes) sync* {
+    for (final node in nodes) {
+      yield node;
+      yield* _withDescendants(node.children);
+    }
   }
 
   static BusinessObjectSpec _dedupeInheritedOnSmartMerge({
@@ -3182,39 +3510,70 @@ abstract final class ReverseDesignBackendImporter {
     return true;
   }
 
+  /// Complète [previous] depuis l'audit. Seuls les schémas de requête et de
+  /// réponse, qui décrivent le contrat technique réel, suivent l'audit.
   static OutboundCallDetails _preserveOutboundSmartMergeCustomizations({
     required OutboundCallDetails previous,
     required OutboundCallDetails updated,
   }) {
+    // Les identifiants existants sont gardés : l'import en génère de nouveaux.
     List<OutboundFieldMappingRule> mergeFieldRules(
-      List<OutboundFieldMappingRule> prevRules,
-      List<OutboundFieldMappingRule> nextRules,
+      List<OutboundFieldMappingRule> kept,
+      List<OutboundFieldMappingRule> audited,
     ) {
-      final seenKeys = <String>{
-        for (final r in nextRules)
-          '${r.sourcePath.trim().toLowerCase()}->${r.targetPath.trim().toLowerCase()}',
-      };
+      String key(OutboundFieldMappingRule r) =>
+          '${r.sourcePath.trim().toLowerCase()}->${r.targetPath.trim().toLowerCase()}';
+      final known = <String>{for (final r in kept) key(r)};
       return <OutboundFieldMappingRule>[
-        ...nextRules,
-        for (final r in prevRules)
-          if (seenKeys.add(
-            '${r.sourcePath.trim().toLowerCase()}->${r.targetPath.trim().toLowerCase()}',
-          ))
-            r,
+        ...kept,
+        for (final r in audited)
+          if (!known.contains(key(r))) r,
       ];
     }
 
-    final seenErrCodes = <String>{
-      for (final e in updated.errorMappings)
+    final knownErrors = <String>{
+      for (final e in previous.errorMappings)
         e.externalStatusOrCode.trim().toLowerCase(),
     };
-    final mergedErrors = <OutboundErrorMappingRule>[
-      ...updated.errorMappings,
-      for (final e in previous.errorMappings)
-        if (seenErrCodes.add(e.externalStatusOrCode.trim().toLowerCase())) e,
-    ];
-
-    return updated.copyWith(
+    return previous.copyWith(
+      title: _keepText(previous.title, updated.title),
+      description: _keepText(previous.description, updated.description),
+      operationId: _keepText(previous.operationId, updated.operationId),
+      tags: _keepList(previous.tags, updated.tags),
+      targetServiceId: previous.targetServiceId ?? updated.targetServiceId,
+      outboundPortName: _keepText(
+        previous.outboundPortName,
+        updated.outboundPortName,
+      ),
+      outboundPortMethod: _keepText(
+        previous.outboundPortMethod,
+        updated.outboundPortMethod,
+      ),
+      requestDomainEntryId:
+          previous.requestDomainEntryId ?? updated.requestDomainEntryId,
+      responseDomainEntryId:
+          previous.responseDomainEntryId ?? updated.responseDomainEntryId,
+      asyncProtocol: _keepText(previous.asyncProtocol, updated.asyncProtocol),
+      messageName: _keepText(previous.messageName, updated.messageName),
+      contentType: _keepText(previous.contentType, updated.contentType),
+      correlationId: _keepText(previous.correlationId, updated.correlationId),
+      graphqlEndpoint: _keepText(
+        previous.graphqlEndpoint,
+        updated.graphqlEndpoint,
+      ),
+      requestSource: updated.requestSource,
+      responsesSource: updated.responsesSource,
+      requestPropertyMeta: _mergePropertyMeta(
+        previous.requestPropertyMeta,
+        updated.requestPropertyMeta,
+      ),
+      responsePropertyMeta: _mergePropertyMeta(
+        previous.responsePropertyMeta,
+        updated.responsePropertyMeta,
+      ),
+      resilience: previous.resilience == OutboundResiliencePolicy.defaults
+          ? updated.resilience
+          : previous.resilience,
       serviceId: previous.serviceId ?? updated.serviceId,
       requestMappings: mergeFieldRules(
         previous.requestMappings,
@@ -3224,7 +3583,12 @@ abstract final class ReverseDesignBackendImporter {
         previous.responseMappings,
         updated.responseMappings,
       ),
-      errorMappings: mergedErrors,
+      errorMappings: <OutboundErrorMappingRule>[
+        ...previous.errorMappings,
+        for (final e in updated.errorMappings)
+          if (!knownErrors.contains(e.externalStatusOrCode.trim().toLowerCase()))
+            e,
+      ],
       linkedUseCaseIds: _mergeUniqueStrings(
         previous.linkedUseCaseIds,
         updated.linkedUseCaseIds,
@@ -3236,10 +3600,51 @@ abstract final class ReverseDesignBackendImporter {
     );
   }
 
+  static Map<String, EndpointPropertyMeta> _mergePropertyMeta(
+    Map<String, EndpointPropertyMeta> kept,
+    Map<String, EndpointPropertyMeta> audited,
+  ) => <String, EndpointPropertyMeta>{
+    ...audited,
+    for (final e in kept.entries)
+      e.key: EndpointPropertyMeta(
+        description: _keepText(
+          e.value.description,
+          audited[e.key]?.description ?? '',
+        ),
+        example: _keepText(e.value.example, audited[e.key]?.example ?? ''),
+        format: _keepText(e.value.format, audited[e.key]?.format ?? ''),
+        deprecated: e.value.deprecated,
+      ),
+  };
+
+  /// Même politique que [_preserveOutboundSmartMergeCustomizations].
   static EndpointDetails _preserveInboundSmartMergeCustomizations({
     required EndpointDetails previous,
     required EndpointDetails updated,
-  }) => updated.copyWith(
+  }) => previous.copyWith(
+    title: _keepText(previous.title, updated.title),
+    description: _keepText(previous.description, updated.description),
+    operationId: _keepText(previous.operationId, updated.operationId),
+    security: _keepText(previous.security, updated.security),
+    tags: _keepList(previous.tags, updated.tags),
+    asyncProtocol: _keepText(previous.asyncProtocol, updated.asyncProtocol),
+    messageName: _keepText(previous.messageName, updated.messageName),
+    contentType: _keepText(previous.contentType, updated.contentType),
+    correlationId: _keepText(previous.correlationId, updated.correlationId),
+    graphqlEndpoint: _keepText(
+      previous.graphqlEndpoint,
+      updated.graphqlEndpoint,
+    ),
+    requestSource: updated.requestSource,
+    responsesSource: updated.responsesSource,
+    requestPropertyMeta: _mergePropertyMeta(
+      previous.requestPropertyMeta,
+      updated.requestPropertyMeta,
+    ),
+    responsePropertyMeta: _mergePropertyMeta(
+      previous.responsePropertyMeta,
+      updated.responsePropertyMeta,
+    ),
     serviceId: previous.serviceId ?? updated.serviceId,
     linkedUseCaseIds: _mergeUniqueStrings(
       previous.linkedUseCaseIds,

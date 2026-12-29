@@ -1605,7 +1605,7 @@ abstract final class ReverseAutomationToolExecutor {
               },
             );
           }
-          return await _executeReverseDesignBackendImport(
+          Future<VibeToolResult> execute() => _executeReverseDesignBackendImport(
             callId: call.id,
             toolName: call.name,
             bundle: bundle,
@@ -1620,6 +1620,8 @@ abstract final class ReverseAutomationToolExecutor {
                 onSelectActiveDesignBackendService,
             onRecordReverseImport: onRecordReverseImport,
           );
+          return await (reverseImportApprovals?.runExclusive(execute) ??
+              execute());
         }
       } on Object catch (error) {
         return VibeToolResult.error(
@@ -2809,6 +2811,12 @@ abstract final class ReverseAutomationToolExecutor {
                 'audit': _ruleVersionJson(d.audited),
               },
           ],
+        if (stats.keptDifferences.isNotEmpty) ...<String, Object?>{
+          'keptDifferencesCount': stats.keptDifferences.length,
+          'keptDifferences': [
+            for (final d in stats.keptDifferences.take(_maxIssues)) d.toJson(),
+          ],
+        },
         if (stats.absentFromAudit.isNotEmpty)
           'absentFromAudit': stats.absentFromAudit,
       };

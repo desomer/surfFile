@@ -348,6 +348,7 @@ export 'services/reverse_spec_attribute_catalog.dart';
 export 'services/reverse_spec_bundle_loader.dart';
 export 'services/reverse_spec_bundle_validator.dart';
 export 'services/reverse_spec_design_importer.dart';
+export 'services/reverse_kept_difference.dart';
 export 'services/reverse_spec_feature_merger.dart';
 export 'services/reverse_spec_import_preview.dart';
 export 'services/reverse_spec_object_folding.dart';

@@ -27,6 +27,7 @@ import '../models/spec_lexicon.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/spec_vision.dart';
 import 'reverse_spec_attribute_catalog.dart';
+import 'reverse_kept_difference.dart';
 import 'reverse_spec_feature_merger.dart';
 import 'reverse_spec_object_folding.dart';
 import 'spec_coherence_analyzer.dart';
@@ -58,6 +59,7 @@ class ReverseSpecImportStats {
     this.foldedObjects = const <String, String>{},
     this.keptFoldableObjects = const <String, String>{},
     this.ruleDivergences = const <ReverseSpecRuleDivergence>[],
+    this.keptDifferences = const <ReverseKeptDifference>[],
     this.absentFromAudit = const <String, List<String>>{},
   });
 
@@ -130,6 +132,9 @@ class ReverseSpecImportStats {
 
   /// Règles décrites autrement par l'audit, à arbitrer.
   final List<ReverseSpecRuleDivergence> ruleDivergences;
+
+  /// Autres valeurs du projet conservées malgré un audit différent.
+  final List<ReverseKeptDifference> keptDifferences;
 
   /// Éléments issus d'un import précédent que cet audit ne retrouve plus, par
   /// nature (`features`, `objects`, `rules`). Rien n'est supprimé.
@@ -571,6 +576,7 @@ abstract final class ReverseSpecProjectImporter {
     final foldedObjects = <String, String>{};
     final keptFoldableObjects = <String, String>{};
     final ruleDivergences = <ReverseSpecRuleDivergence>[];
+    final keptDifferences = <ReverseKeptDifference>[];
     final isolatedObjects = _assignIsolatedObjects(
       bundle,
       plan,
@@ -650,6 +656,7 @@ abstract final class ReverseSpecProjectImporter {
           );
           keptFoldableObjects.addAll(outcome.keptFoldableObjects);
           ruleDivergences.addAll(outcome.ruleDivergences);
+          keptDifferences.addAll(outcome.keptDifferences);
           mergedFeaturesById[matched.id] = outcome.feature;
           divergentRuleCodes.addAll(outcome.divergentRuleCodes);
           mergedFeaturesCount++;
@@ -798,6 +805,7 @@ abstract final class ReverseSpecProjectImporter {
         },
         keptFoldableObjects: keptFoldableObjects,
         ruleDivergences: ruleDivergences,
+        keptDifferences: keptDifferences,
         absentFromAudit: isMerge
             ? _absentFromAudit(
                 existingProject,

@@ -915,7 +915,20 @@ class SpecMcpServerController extends ChangeNotifier {
       final registry = _buildLiveToolRegistry(
         onlyEnabled: !bypassEnabledCheck,
       );
-      result = await registry.execute(call);
+      // Ces deux outils peuvent attendre l'accord de l'utilisateur : ils
+      // réservent eux-mêmes la file au moment d'écrire.
+      final reservesQueueItself =
+          _config.confirmReverseImports &&
+          const <String>{
+            'import_reverse_spec_bundle',
+            'replay_reverse_import',
+          }.contains(toolName);
+      final writes =
+          mutatingOrUiToolNames.contains(toolName) ||
+          reverseAutomationMutatingToolNames.contains(toolName);
+      result = writes && !reservesQueueItself
+          ? await approvals.runExclusive(() => registry.execute(call))
+          : await registry.execute(call);
     }
 
     stopwatch.stop();

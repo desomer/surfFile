@@ -492,6 +492,16 @@ class _ReverseSpecImportReportPanelState
             ),
           ),
       ],
+      if (stats.keptDifferences.isNotEmpty)
+        section(
+          'kept-differences',
+          Icons.difference_outlined,
+          '${stats.keptDifferences.length} valeur(s) de l’audit non appliquée(s) : le projet en contient déjà une autre',
+          [
+            for (final d in stats.keptDifferences)
+              '${d.artifactName} — ${d.field} : ${d.auditValue}',
+          ],
+        ),
       if (stats.absentFromAudit.isNotEmpty)
         section(
           'absent',
