@@ -187,6 +187,46 @@ void main() {
       expect(key('spec-progress-feature-f1'), findsNothing);
     });
 
+    testWidgets('le menu montre décisions et avancement', (tester) async {
+      await open(tester);
+      String text(String value) => tester.widget<Text>(key(value)).data!;
+      SpecForgeSectionProgress mark(String value) =>
+          tester.widget<SpecForgeProgressMark>(key(value)).progress;
+
+      expect(text('nav-project-progress'), '2 / 18');
+      // Validée mais en attente de décision, l'étape Exemples ne compte pas.
+      expect(text('nav-page-progress-wizard'), '1 / 8');
+      expect(find.byTooltip('1 étape validée sur 8 pour F1'), findsOneWidget);
+      expect(
+        mark('nav-page-progress-ux_wizard'),
+        SpecForgeSectionProgress.todo,
+      );
+      expect(mark('nav-progress-frame'), SpecForgeSectionProgress.done);
+      expect(mark('nav-progress-specify'), SpecForgeSectionProgress.inProgress);
+      expect(mark('nav-progress-build'), SpecForgeSectionProgress.todo);
+      expect(key('nav-progress-deliver'), findsNothing);
+      expect(key('nav-decisions-count'), findsOneWidget);
+
+      // Sans écran, la page n'a plus d'avancement à montrer.
+      await tapAndSettle(tester, 'spec-progress-feature-f2');
+      expect(text('nav-page-progress-wizard'), '1 / 7');
+      expect(key('nav-page-progress-ux_wizard'), findsNothing);
+
+      // La décision reste visible quand la rubrique est fermée.
+      await tapAndSettle(tester, 'nav-section-home');
+      expect(key('nav-decisions-count'), findsNothing);
+      expect(key('nav-specify-decisions-count'), findsOneWidget);
+
+      await tapAndSettle(tester, 'nav-collapse-btn');
+      expect(
+        find.byTooltip(
+          'Spécifier · En cours · 1 décision à prendre sur le projet',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('une case ouvre l’étape de sa feature', (tester) async {
       final controller = await open(tester);
       await tapAndSettle(tester, 'spec-progress-cell-f2-businessObjects');

@@ -2392,6 +2392,20 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
+                if (_lastImportResult!.keptDifferences.isNotEmpty)
+                  SelectableText(
+                    [
+                      '${_lastImportResult!.keptDifferences.length} valeur(s) '
+                          'de l’audit non appliquée(s), car le Design en '
+                          'contient déjà une autre :',
+                      for (final d
+                          in _lastImportResult!.keptDifferences.take(8))
+                        '• ${d.artifactName} — ${d.field}',
+                      if (_lastImportResult!.keptDifferences.length > 8) '• …',
+                    ].join('\n'),
+                    key: const ValueKey('rev-be-kept-differences'),
+                    style: theme.textTheme.bodySmall,
+                  ),
                 if (widget.onOpenWizard != null)
                   Wrap(
                     spacing: 8,

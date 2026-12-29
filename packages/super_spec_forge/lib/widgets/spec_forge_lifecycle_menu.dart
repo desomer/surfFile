@@ -5,10 +5,16 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/spec_forge_journey.dart';
 import '../models/spec_forge_navigation_catalog.dart';
 import '../models/spec_forge_project.dart';
+import '../models/spec_progress_map.dart';
 import 'design_links_view.dart';
 import 'spec_forge_prism_scope.dart';
+import 'spec_forge_progress_mark.dart';
+
+String _plural(int count, String one, String many) =>
+    '$count ${count > 1 ? many : one}';
 
 /// Menu latéral permanent du mode `lifecycle`.
 class SpecForgeLifecycleMenu extends StatefulWidget {
@@ -18,10 +24,11 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
     required this.activePageId,
     required this.onOpenSection,
     required this.onOpenPage,
-    required this.onUseClassicMenu,
     this.project,
     this.gitChangesCount = 0,
     this.pendingDecisionsCount = 0,
+    this.journey,
+    this.progressMap,
     this.isMcpRunning = false,
     super.key,
   });
@@ -42,9 +49,6 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
   /// Ouvre une page.
   final ValueChanged<SpecForgeNavPage> onOpenPage;
 
-  /// Réaffiche le menu historique.
-  final VoidCallback onUseClassicMenu;
-
   /// Projet ouvert.
   final SpecForgeProject? project;
 
@@ -53,6 +57,12 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
 
   /// Nombre de décisions en attente sur les spécifications.
   final int pendingDecisionsCount;
+
+  /// Avancement par rubrique, ou `null` sans projet ouvert.
+  final SpecForgeJourney? journey;
+
+  /// Avancement par étape des features, ou `null` sans projet ouvert.
+  final SpecProgressMap? progressMap;
 
   /// Indique si le serveur MCP est démarré.
   final bool isMcpRunning;
@@ -89,6 +99,7 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
                       caption: 'Projet',
                       value: widget.project?.name ?? 'Aucun projet ouvert',
                       icon: Icons.folder_open_outlined,
+                      progressMap: widget.progressMap,
                       onTap: () => widget.onOpenPage(
                         SpecForgeNavSection.home.pages.first,
                       ),
@@ -133,17 +144,29 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
   ) {
     final active = section == widget.activeSection;
     final isTools = section == SpecForgeNavSection.tools;
-    Widget icon = Icon(section.icon, size: 20);
     final gitCount = isTools ? widget.gitChangesCount : 0;
-    if (isTools && widget.isMcpRunning) {
+    final mcpRunning = isTools && widget.isMcpRunning;
+    final decisions = section == SpecForgeNavSection.specify
+        ? widget.pendingDecisionsCount
+        : 0;
+    final progress = SpecForgeJourney.trackedSections.contains(section)
+        ? widget.journey?.progressOf(section)
+        : null;
+    final decisionsLabel =
+        '${_plural(decisions, 'décision', 'décisions')} à prendre '
+        'sur le projet';
+    final gitLabel = _plural(gitCount, 'changement Git', 'changements Git');
+
+    Widget icon = Icon(section.icon, size: 20);
+    if (collapsed && (decisions > 0 || gitCount > 0)) {
+      // Menu réduit : un point suffit, le nombre est dans l'infobulle.
       icon = Badge(
-        backgroundColor: const Color(0xFF22C55E),
         smallSize: 8,
+        backgroundColor: decisions > 0
+            ? specForgeDecisionFill
+            : Theme.of(context).colorScheme.outline,
         child: icon,
       );
-    } else if (collapsed && gitCount > 0) {
-      // Menu réduit : un point suffit, le nombre est dans l'infobulle.
-      icon = Badge(smallSize: 8, child: icon);
     }
     final showExpertTerms = SpecForgePrismScope.of(context).infoLevel.isExpert;
     return <Widget>[
@@ -151,7 +174,41 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
         tileKey: ValueKey('nav-section-${section.name}'),
         label: section.label,
         icon: icon,
-        badgeCount: gitCount,
+        detail: mcpRunning ? 'MCP actif' : null,
+        detailColor: Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF4ADE80)
+            : const Color(0xFF166534),
+        trailing: <Widget>[
+          if (decisions > 0)
+            _CountBadge(
+              key: const ValueKey('nav-specify-decisions-count'),
+              count: decisions,
+              tooltip: decisionsLabel,
+              isDecision: true,
+            ),
+          if (gitCount > 0)
+            _CountBadge(
+              key: const ValueKey('nav-git-count'),
+              count: gitCount,
+              tooltip: gitLabel,
+            ),
+          if (progress != null)
+            Tooltip(
+              message: progress.label,
+              child: SpecForgeProgressMark(
+                key: ValueKey('nav-progress-${section.name}'),
+                progress: progress,
+                size: 16,
+              ),
+            ),
+        ],
+        collapsedTooltip: <String>[
+          section.label,
+          if (progress != null) progress.label,
+          if (decisions > 0) decisionsLabel,
+          if (gitCount > 0) gitLabel,
+          if (mcpRunning) 'MCP actif',
+        ].join(' · '),
         collapsed: collapsed,
         selected: active && (widget.activePageId == null || collapsed),
         emphasized: active,
@@ -164,15 +221,61 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
             label: page.label,
             detail: showExpertTerms ? page.expertTerm : null,
             indent: 30,
-            badgeKey: const ValueKey('nav-decisions-count'),
-            badgeCount: page.area == SpecForgeNavArea.remainingWork
-                ? widget.pendingDecisionsCount
-                : 0,
+            trailing: <Widget>[
+              if (page.area == SpecForgeNavArea.remainingWork && decisions > 0)
+                _CountBadge(
+                  key: const ValueKey('nav-decisions-count'),
+                  count: decisions,
+                  tooltip: decisionsLabel,
+                  isDecision: true,
+                ),
+              if (section == SpecForgeNavSection.specify)
+                ?_buildPageProgress(context, page),
+            ],
             selected: page.id == widget.activePageId,
             emphasized: page.id == widget.activePageId,
             onTap: () => widget.onOpenPage(page),
           ),
     ];
+  }
+
+  /// Avancement de [page] sur la feature active : un décompte si la page mène
+  /// plusieurs étapes, sinon une pastille ; `null` si rien n'est à mener.
+  Widget? _buildPageProgress(BuildContext context, SpecForgeNavPage page) {
+    final project = widget.project;
+    if (project == null) return null;
+    final row = widget.progressMap?.rowOf(project.activeFeature.id);
+    final cells = row?.cellsOfPage(page.id);
+    if (row == null || cells == null || cells.isEmpty) return null;
+    final feature = row.feature.code.isEmpty
+        ? row.feature.name
+        : row.feature.code;
+    final validated = cells
+        .where((cell) => cell.state == SpecProgressState.validated)
+        .length;
+    final key = ValueKey('nav-page-progress-${page.id}');
+    if (cells.length > 1) {
+      return Tooltip(
+        message:
+            '${_plural(validated, 'étape validée', 'étapes validées')} '
+            'sur ${cells.length} pour $feature',
+        child: Text(
+          '$validated / ${cells.length}',
+          key: key,
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+      );
+    }
+    final progress = switch (cells.single.state) {
+      SpecProgressState.validated => SpecForgeSectionProgress.done,
+      SpecProgressState.todo => SpecForgeSectionProgress.todo,
+      _ => SpecForgeSectionProgress.inProgress,
+    };
+    return Tooltip(
+      message: '${progress.label} pour $feature',
+      child: SpecForgeProgressMark(key: key, progress: progress, size: 16),
+    );
   }
 
   Widget _buildFooter(BuildContext context, bool collapsed) {
@@ -186,34 +289,10 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
       ),
       onPressed: () => setState(() => _userCollapsed = !collapsed),
     );
-    const classicKey = ValueKey('nav-use-classic-btn');
     if (collapsed) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            key: classicKey,
-            tooltip: 'Revenir au menu précédent',
-            icon: const Icon(Icons.swap_horiz_rounded),
-            onPressed: widget.onUseClassicMenu,
-          ),
-          toggle,
-        ],
-      );
+      return toggle;
     }
-    return Row(
-      children: [
-        Expanded(
-          child: TextButton.icon(
-            key: classicKey,
-            onPressed: widget.onUseClassicMenu,
-            icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-            label: const Text('Menu précédent'),
-          ),
-        ),
-        toggle,
-      ],
-    );
+    return Align(alignment: Alignment.centerRight, child: toggle);
   }
 }
 
@@ -222,6 +301,7 @@ class _ContextTile extends StatelessWidget {
     required this.caption,
     required this.value,
     required this.icon,
+    this.progressMap,
     this.onTap,
     this.tileKey,
   });
@@ -229,6 +309,9 @@ class _ContextTile extends StatelessWidget {
   final String caption;
   final String value;
   final IconData icon;
+
+  /// Avancement affiché sous le nom, s'il y a des étapes à mener.
+  final SpecProgressMap? progressMap;
   final VoidCallback? onTap;
   final Key? tileKey;
 
@@ -268,13 +351,91 @@ class _ContextTile extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    if (progressMap case final map? when map.stepsCount > 0)
+                      _ProjectProgress(map: map),
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               Icon(icon, size: 18, color: colors.onSurfaceVariant),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Barre fine et décompte des étapes validées du projet.
+class _ProjectProgress extends StatelessWidget {
+  const _ProjectProgress({required this.map});
+
+  final SpecProgressMap map;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final total = map.stepsCount;
+    final validated = map.countOf(SpecProgressState.validated);
+    return Tooltip(
+      message:
+          '${_plural(validated, 'étape validée', 'étapes validées')} '
+          'sur $total dans le projet',
+      child: Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Row(
+          children: [
+            Expanded(
+              // Le décompte, juste à côté, donne la même information en texte.
+              child: ExcludeSemantics(
+                child: LinearProgressIndicator(
+                  value: validated / total,
+                  minHeight: 4,
+                  borderRadius: BorderRadius.circular(2),
+                  backgroundColor: colors.surfaceContainerHighest,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$validated / $total',
+              key: const ValueKey('nav-project-progress'),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Nombre en fin de ligne : ambre pour une décision, neutre pour une info.
+class _CountBadge extends StatelessWidget {
+  const _CountBadge({
+    required this.count,
+    required this.tooltip,
+    this.isDecision = false,
+    super.key,
+  });
+
+  final int count;
+  final String tooltip;
+  final bool isDecision;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: Badge.count(
+        count: count,
+        backgroundColor: isDecision
+            ? specForgeDecisionFill
+            : colors.surfaceContainerHighest,
+        textColor: isDecision ? specForgeDecisionInk : colors.onSurfaceVariant,
       ),
     );
   }
@@ -289,22 +450,26 @@ class _MenuTile extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.detail,
+    this.detailColor,
     this.indent = 0,
     this.collapsed = false,
-    this.badgeCount = 0,
-    this.badgeKey = const ValueKey('nav-git-count'),
+    this.collapsedTooltip,
+    this.trailing = const <Widget>[],
   });
 
   final Key tileKey;
   final String label;
   final String? detail;
+  final Color? detailColor;
   final Widget? icon;
   final double indent;
   final bool collapsed;
 
-  /// Nombre affiché en fin de ligne, s'il n'est pas nul.
-  final int badgeCount;
-  final Key badgeKey;
+  /// Infobulle du menu réduit ; [label] par défaut.
+  final String? collapsedTooltip;
+
+  /// Indicateurs affichés en fin de ligne, menu déplié.
+  final List<Widget> trailing;
   final bool selected;
   final bool emphasized;
   final VoidCallback onTap;
@@ -358,15 +523,16 @@ class _MenuTile extends StatelessWidget {
                                 Text(
                                   detail!,
                                   style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
+                                    color:
+                                        detailColor ?? colors.onSurfaceVariant,
                                   ),
                                 ),
                             ],
                           ),
                         ),
-                        if (badgeCount > 0) ...[
+                        for (final indicator in trailing) ...[
                           const SizedBox(width: 8),
-                          Badge.count(key: badgeKey, count: badgeCount),
+                          indicator,
                         ],
                       ],
                     ),
@@ -381,12 +547,7 @@ class _MenuTile extends StatelessWidget {
         selected: selected,
         button: true,
         child: collapsed
-            ? Tooltip(
-                message: badgeCount > 0
-                    ? '$label · $badgeCount changement(s) Git'
-                    : label,
-                child: tile,
-              )
+            ? Tooltip(message: collapsedTooltip ?? label, child: tile)
             : tile,
       ),
     );

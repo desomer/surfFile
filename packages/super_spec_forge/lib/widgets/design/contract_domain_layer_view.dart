@@ -1684,7 +1684,7 @@ class _CountBadge extends StatelessWidget {
   }
 }
 
-/// Carte structurée commune aux 7 onglets affichant systématiquement :
+/// Carte structurée commune aux 8 onglets affichant systématiquement :
 /// - le titre,
 /// - le descriptif,
 /// - `Rules:`,

@@ -1,5 +1,5 @@
 /// Modèles immuables et catalogue exhaustif des blocs et flux du schéma
-/// interactif « Vue d’ensemble » de `SpecForge` ([OverviewNodeCategory],
+/// interactif « Architecture » de `SpecForge` ([OverviewNodeCategory],
 /// [OverviewEdgeStyle], [OverviewNodeSpec], [OverviewEdgeSpec],
 /// [SpecForgeOverviewCatalog]).
 library;
@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'spec_forge_solution_nodes.dart';
 
-/// Catégorie visuelle et architecturale d'un bloc du schéma « Vue d’ensemble ».
+/// Catégorie visuelle et architecturale d'un bloc du schéma « Architecture ».
 enum OverviewNodeCategory {
   /// Atelier IA augmenté / interaction conversationnelle (pilules orange).
   aiWorkshop(
@@ -61,7 +61,7 @@ enum OverviewNodeCategory {
   final IconData icon;
 }
 
-/// Style de tracé d'une flèche entre deux blocs du schéma « Vue d’ensemble ».
+/// Style de tracé d'une flèche entre deux blocs du schéma « Architecture ».
 enum OverviewEdgeStyle {
   /// Flux principal continu (trait plein).
   solid,
@@ -70,10 +70,10 @@ enum OverviewEdgeStyle {
   dashed,
 }
 
-/// Spécification immuable d'un bloc interactif du schéma « Vue d’ensemble ».
+/// Spécification immuable d'un bloc interactif du schéma « Architecture ».
 @immutable
 class OverviewNodeSpec {
-  /// Crée une fiche de bloc pour le schéma « Vue d’ensemble ».
+  /// Crée une fiche de bloc pour le schéma « Architecture ».
   const OverviewNodeSpec({
     required this.id,
     required this.title,
@@ -183,7 +183,7 @@ class OverviewEdgeSpec {
 }
 
 /// Catalogue exhaustif des blocs, cadres, flèches et explications en français
-/// du schéma « Vue d’ensemble » de `SpecForge`.
+/// du schéma « Architecture » de `SpecForge`.
 abstract final class SpecForgeOverviewCatalog {
   /// Largeur nominale du canevas logique.
   static const double canvasWidth = 1140.0;
@@ -191,7 +191,7 @@ abstract final class SpecForgeOverviewCatalog {
   /// Hauteur nominale du canevas logique.
   static const double canvasHeight = 812.0;
 
-  /// Rectangle du cadre pointillé principal `Native IA Desktop App`.
+  /// Rectangle du cadre pointillé principal `Application Desktop IA native`.
   static const Rect desktopAppFrameRect = Rect.fromLTWH(36, 200, 904, 412);
 
   /// Emprise du cylindre visuel `Git` accolé au stockage Git-Native.
@@ -212,7 +212,7 @@ abstract final class SpecForgeOverviewCatalog {
           'Outils externes de collaboration visuelle (Miro) et de modélisation C4 (IcePanel) disposant chacun de leur propre serveur MCP. SpecForge intègre nativement l’Event Storming, l’Example Mapping et sa vue « Plan façon IcePanel » en poupées russes zoomables, tout en permettant à un agent IA externe de projeter ou synchroniser votre source de vérité vers Miro ou IcePanel si vos équipes les utilisent encore.',
       capabilities: <String>[
         'Aucune dépendance obligatoire : ateliers visuels (Event Storming, Example Mapping) et vue Plan façon IcePanel sont natifs dans SpecForge.',
-        'Connexion indirecte via « Your favorite Agent » agissant comme client MCP des serveurs SpecForge, Miro et IcePanel.',
+        'Connexion indirecte via « Votre agent IA » agissant comme client MCP des serveurs SpecForge, Miro et IcePanel.',
         'Publication de la cartographie C4, Context Map, Event Storming et parcours UX sans double saisie manuelle.',
       ],
       technicalNote:
@@ -233,7 +233,7 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'top_agent',
-      title: 'Your favorite Agent',
+      title: 'Votre agent IA',
       shortSubtitle: 'Orchestrateur MCP · Claude, Copilot, Cursor…',
       category: OverviewNodeCategory.externalActor,
       icon: Icons.smart_toy_outlined,
@@ -259,7 +259,7 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'mcp_top',
-      title: 'MCP Connector',
+      title: 'Connecteur MCP',
       shortSubtitle: 'Serveur MCP local · 127.0.0.1:3847',
       category: OverviewNodeCategory.mcpConnector,
       icon: Icons.cable_rounded,
@@ -273,7 +273,7 @@ abstract final class SpecForgeOverviewCatalog {
         'Mutations ciblées activables à la demande + journal d’appels temps réel inspectable.',
       ],
       technicalNote:
-          'Les deux pastilles « MCP Connector » (haut et bas) représentent le même serveur MCP local utilisé par deux profils d’agents : Architecture/Ateliers en haut et Build Agent en bas.',
+          'Les deux pastilles « Connecteur MCP » (haut et bas) représentent le même serveur MCP local utilisé par deux profils d’agents : Architecture/Ateliers en haut et Build Agent en bas.',
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
           label: 'Ouvrir l’onglet MCP',
@@ -287,7 +287,7 @@ abstract final class SpecForgeOverviewCatalog {
     // ── Bandeau supérieur interne : Ateliers IA augmentés & Dialogue ──
     OverviewNodeSpec(
       id: 'visual_workshop',
-      title: 'Visual Moderate IA Augmented Workshop',
+      title: 'Ateliers visuels augmentés par l’IA',
       shortSubtitle:
           'Wizards guidés · Modération · Party Mode · Advanced Elicitation · Three Amigos',
       category: OverviewNodeCategory.aiWorkshop,
@@ -318,8 +318,8 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'ia_knowledge_dialog',
-      title: 'IA Knowledge Dialog',
-      shortSubtitle: 'Question globale SI · Recherche sémantique',
+      title: 'Dialogue IA sur le SI',
+      shortSubtitle: 'Question SI · Recherche sémantique',
       category: OverviewNodeCategory.aiWorkshop,
       icon: Icons.forum_outlined,
       rect: Rect.fromLTWH(598, 232, 236, 46),
@@ -346,10 +346,10 @@ abstract final class SpecForgeOverviewCatalog {
       ],
     ),
 
-    // ── Colonne gauche interne : Projects Discovery & Change Proposal ──
+    // ── Colonne gauche interne : Projets & Évolutions, Demandes ──
     OverviewNodeSpec(
       id: 'projects_discovery',
-      title: 'Projects Discovery',
+      title: 'Projets & Évolutions',
       shortSubtitle:
           'Initiatives & Features\nWizard Spec 9 étapes\nUX & No-Code\nQA BDD/TDD\nAudit 360° Go/No-Go',
       category: OverviewNodeCategory.coreModule,
@@ -379,7 +379,7 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'change_proposal',
-      title: 'Change Proposal',
+      title: 'Demandes',
       shortSubtitle: 'Backlog · User Stories · Run',
       category: OverviewNodeCategory.coreModule,
       icon: Icons.assignment_outlined,
@@ -406,7 +406,7 @@ abstract final class SpecForgeOverviewCatalog {
       ],
     ),
 
-    // ── Colonne centre-gauche : ADR, Impact, Project Cost, Change by Spec ──
+    // ── Colonne centre-gauche : ADR, Analyse d’impact, Chiffrage, Évolution par la spec ──
     OverviewNodeSpec(
       id: 'adr',
       title: 'ADR',
@@ -432,7 +432,7 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'impact_discovery',
-      title: 'Impact Discovery',
+      title: 'Analyse d’impact',
       shortSubtitle: 'Impact SI · Similitudes & risques',
       category: OverviewNodeCategory.coreModule,
       icon: Icons.radar_rounded,
@@ -455,7 +455,7 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'project_cost',
-      title: 'Project Cost',
+      title: 'Chiffrage projet',
       shortSubtitle: 'FinOps PERT · OPEX · TCO 1–5 ans',
       category: OverviewNodeCategory.coreModule,
       icon: Icons.euro_rounded,
@@ -483,8 +483,8 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'change_by_spec',
-      title: 'Change by spec Management',
-      shortSubtitle: 'OpenSpec · Prompts Hexagonaux & Delta',
+      title: 'Évolution par la spec',
+      shortSubtitle: 'OpenSpec · Prompts & Delta',
       category: OverviewNodeCategory.coreModule,
       icon: Icons.terminal_rounded,
       rect: Rect.fromLTWH(238, 524, 214, 72),
@@ -496,7 +496,7 @@ abstract final class SpecForgeOverviewCatalog {
         'Merge 3-voies, SemVer d’impact et Prompts Delta (vN → vN+1) pour faire évoluer sans régression.',
       ],
       technicalNote:
-          'Séparation nette des responsabilités : SpecForge gouverne et compile la spécification ; « Your favorite Build Agent » applique les changements dans les dépôts sources.',
+          'Séparation nette des responsabilités : SpecForge gouverne et compile la spécification ; « Votre agent de Build » applique les changements dans les dépôts sources.',
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
           label: 'Prompts agentiques',
@@ -553,7 +553,7 @@ abstract final class SpecForgeOverviewCatalog {
       detailedSummary:
           'Référentiel typé et versionné de tous vos domaines applicatifs (Backend, Frontend et BFF). Aligne strictement les nommages et contrats depuis les objets métier jusqu’aux APIs OpenAPI, événements AsyncAPI, Sagas et écrans UI en architecture polyrepo.',
       capabilities: <String>[
-        'Modèles & Contrats (DSL YAML Light + JSON Schema Draft 2020-12) et Couche Domain Hexagonale à 7 onglets.',
+        'Modèles & Contrats (DSL YAML Light + JSON Schema Draft 2020-12) et Couche Domain Hexagonale à 8 onglets.',
         'Catalogue des Value Objects, Use Cases CQRS, Sagas avec compensations et 22 Design Patterns GoF.',
         'Mapping sortant (clients REST/AsyncAPI & ACL), Points d’entrée entrants et conception Frontend / Design System.',
       ],
@@ -573,7 +573,7 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'reverse_spec',
-      title: 'Reverse Spec + Reverse Outbound / Inbound',
+      title: 'Reverse Spec & Reverse Backend',
       shortSubtitle:
           'Audit métier Bounded Contexts · Reverse Backend 5 assistants',
       category: OverviewNodeCategory.coreModule,
@@ -604,8 +604,8 @@ abstract final class SpecForgeOverviewCatalog {
     // ── Barre verticale droite interne : SQLite Hybride ──
     OverviewNodeSpec(
       id: 'local_sqlite_hybrid',
-      title: 'Local SQLite Hybrid',
-      shortSubtitle: 'FTS5 + Vector RRF',
+      title: 'Index SQLite local',
+      shortSubtitle: 'FTS5 + Vecteurs',
       category: OverviewNodeCategory.storage,
       icon: Icons.troubleshoot_rounded,
       rect: Rect.fromLTWH(852, 290, 72, 306),
@@ -615,7 +615,7 @@ abstract final class SpecForgeOverviewCatalog {
       capabilities: <String>[
         'Mise à jour incrémentale par empreinte de contenu sur projets, briefs, domaines, VO, ADR, glossaire et Run.',
         'Préserve la précision exacte sur les codes (RG-042, EXF-012, ADR-004) tout en révélant la proximité sémantique.',
-        'Alimente la recherche multi-projets, l’Impact Discovery, la déduplication/synonymes et les outils MCP sémantiques.',
+        'Alimente la recherche multi-projets, l’analyse d’impact, la déduplication/synonymes et les outils MCP sémantiques.',
         'Repli 100 % hors-ligne sur FTS5 seul et garde de souveraineté locale pour les embeddings (ex. Ollama / llama.cpp).',
       ],
       actions: <SolutionQuickAction>[
@@ -631,7 +631,7 @@ abstract final class SpecForgeOverviewCatalog {
     // ── Zone droite externe : Stockage Git-Native & Traçabilité ──
     OverviewNodeSpec(
       id: 'git_traceability',
-      title: 'Git-Native Storage',
+      title: 'Stockage Git-Native',
       shortSubtitle: 'Traçabilité\nBranches, diffs\n& PR via votre\nforge Git',
       category: OverviewNodeCategory.storage,
       icon: Icons.commit_rounded,
@@ -655,10 +655,10 @@ abstract final class SpecForgeOverviewCatalog {
       ],
     ),
 
-    // ── Zone basse externe : MCP Connector bas, Build Agent & Source Repos ──
+    // ── Zone basse externe : Connecteur MCP bas, Build Agent & Dépôts sources ──
     OverviewNodeSpec(
       id: 'mcp_bottom',
-      title: 'MCP Connector',
+      title: 'Connecteur MCP',
       shortSubtitle: 'Serveur MCP local · 127.0.0.1:3847',
       category: OverviewNodeCategory.mcpConnector,
       icon: Icons.cable_rounded,
@@ -682,7 +682,7 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'build_agent',
-      title: 'Your favorite Build Agent',
+      title: 'Votre agent de Build',
       shortSubtitle:
           'VS Code / GitHub Copilot · Claude Code · Cursor · OpenCode',
       category: OverviewNodeCategory.externalActor,
@@ -712,13 +712,13 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'source_repo_a',
-      title: 'Source Repo A',
+      title: 'Dépôt source A',
       shortSubtitle: 'Service / Frontend / BFF',
       category: OverviewNodeCategory.externalActor,
       icon: Icons.source_outlined,
       rect: Rect.fromLTWH(256, 742, 178, 56),
       detailedSummary:
-          'Dépôt de code source applicatif (microservice, BFF, frontend web/mobile ou monolithe) modifié par « Your favorite Build Agent » à partir des spécifications et prompts compilés par SpecForge, puis audité en retour pour maintenir l’alignement.',
+          'Dépôt de code source applicatif (microservice, BFF, frontend web/mobile ou monolithe) modifié par « Votre agent de Build » à partir des spécifications et prompts compilés par SpecForge, puis audité en retour pour maintenir l’alignement.',
       capabilities: <String>[
         'Reçoit le code généré et les tests BDD/TDD exécutés par le Build Agent selon vos stacks techniques.',
         'Peut être rattaché localement en lecture seule à SpecForge pour les inspections codebase et le triage Run.',
@@ -734,7 +734,7 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'source_repo_mid',
-      title: 'Source Repos …',
+      title: 'Autres dépôts',
       shortSubtitle: 'Architecture polyrepo',
       category: OverviewNodeCategory.externalActor,
       icon: Icons.folder_copy_outlined,
@@ -756,7 +756,7 @@ abstract final class SpecForgeOverviewCatalog {
     ),
     OverviewNodeSpec(
       id: 'source_repo_z',
-      title: 'Source Repo Z',
+      title: 'Dépôt source Z',
       shortSubtitle: 'Legacy ou service externe',
       category: OverviewNodeCategory.externalActor,
       icon: Icons.inventory_2_outlined,
@@ -778,9 +778,9 @@ abstract final class SpecForgeOverviewCatalog {
     ),
   ];
 
-  /// Connexions et flux entre blocs du schéma « Vue d’ensemble ».
+  /// Connexions et flux entre blocs du schéma « Architecture ».
   static const List<OverviewEdgeSpec> edges = <OverviewEdgeSpec>[
-    // Haut : Miro · IcePanel ↔ Your favorite Agent ↔ MCP Connector
+    // Haut : Miro · IcePanel ↔ Votre agent IA ↔ Connecteur MCP
     OverviewEdgeSpec(
       id: 'edge_miro_icepanel_agent',
       fromId: 'miro_icepanel',
@@ -798,7 +798,7 @@ abstract final class SpecForgeOverviewCatalog {
       bidirectional: true,
     ),
 
-    // Bas : MCP Connector ↔ Build Agent
+    // Bas : Connecteur MCP ↔ Build Agent
     OverviewEdgeSpec(
       id: 'edge_mcp_bottom_build_agent',
       fromId: 'build_agent',
@@ -809,7 +809,7 @@ abstract final class SpecForgeOverviewCatalog {
       label: 'MCP',
     ),
 
-    // Bas : Change by spec → Build Agent (Prompts & OpenSpec)
+    // Bas : Évolution par la spec → Build Agent (Prompts & OpenSpec)
     OverviewEdgeSpec(
       id: 'edge_change_to_build_agent',
       fromId: 'change_by_spec',
@@ -829,7 +829,7 @@ abstract final class SpecForgeOverviewCatalog {
       label: 'Bundles JSON',
     ),
 
-    // Bas : Build Agent ↔ Source Repos A / ... / Z
+    // Bas : Build Agent ↔ Dépôts sources A / ... / Z
     OverviewEdgeSpec(
       id: 'edge_build_agent_repo_a',
       fromId: 'build_agent',

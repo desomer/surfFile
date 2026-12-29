@@ -1,5 +1,5 @@
 /// Schéma visuel interactif du « Workflow idéal IA-First » affiché dans
-/// l'onglet « Vue d’ensemble » de `SpecForge` ([IdealWorkflowPhase],
+/// l'onglet « Découvrir » de `SpecForge` ([IdealWorkflowPhase],
 /// [IdealWorkflowStepSpec], [SpecForgeIdealWorkflowSchema]).
 library;
 

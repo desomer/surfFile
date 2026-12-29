@@ -7,6 +7,8 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/spec_forge_stage.dart';
+import '../landing/spec_forge_domain_behavior_view.dart';
+import '../landing/spec_forge_solution_nodes.dart';
 
 /// Bouton « Aide » réutilisable dans l'en-tête des ateliers du wizard SpecForge.
 ///
@@ -52,14 +54,19 @@ class SpecForgeNotionsHelpButton extends StatelessWidget {
 ///
 /// Lorsque [initialStage] est renseigné, le dialogue s'ouvre directement sur la
 /// fiche de cette étape tout en permettant de consulter la vue d'ensemble et
-/// toutes les autres étapes.
+/// toutes les autres étapes. [onOpenDestination] active les raccourcis de la
+/// fiche « Approche DDD & BDD » : le dialogue se ferme avant la navigation.
 Future<void> showSpecForgeNotionsHelpDialog(
   BuildContext context, {
   SpecForgeStage? initialStage,
+  ValueChanged<SpecForgeSolutionDestination>? onOpenDestination,
 }) {
   return showDialog<void>(
     context: context,
-    builder: (_) => SpecForgeNotionsHelpDialog(initialStage: initialStage),
+    builder: (_) => SpecForgeNotionsHelpDialog(
+      initialStage: initialStage,
+      onOpenDestination: onOpenDestination,
+    ),
   );
 }
 
@@ -105,10 +112,17 @@ class _StageGuideData {
 /// SpecForge et leurs impacts amont/aval.
 class SpecForgeNotionsHelpDialog extends StatefulWidget {
   /// Crée le dialogue d'aide, optionnellement focalisé sur [initialStage].
-  const SpecForgeNotionsHelpDialog({this.initialStage, super.key});
+  const SpecForgeNotionsHelpDialog({
+    this.initialStage,
+    this.onOpenDestination,
+    super.key,
+  });
 
   /// Étape initialement sélectionnée (`null` affiche la vue d'ensemble).
   final SpecForgeStage? initialStage;
+
+  /// Callback optionnel des raccourcis de la fiche « Approche DDD & BDD ».
+  final ValueChanged<SpecForgeSolutionDestination>? onOpenDestination;
 
   @override
   State<SpecForgeNotionsHelpDialog> createState() =>
@@ -119,6 +133,9 @@ class _SpecForgeNotionsHelpDialogState
     extends State<SpecForgeNotionsHelpDialog> {
   // `null` correspond à la vue d'ensemble du processus complet.
   late SpecForgeStage? _selectedStage = widget.initialStage;
+  static const String _domainBehaviorPage = 'domain_behavior';
+
+  bool _showDomainBehavior = false;
   final ScrollController _detailScrollController = ScrollController();
 
   @override
@@ -128,11 +145,24 @@ class _SpecForgeNotionsHelpDialogState
   }
 
   void _selectStage(SpecForgeStage? stage) {
-    if (_selectedStage == stage) return;
-    setState(() => _selectedStage = stage);
+    if (_selectedStage == stage && !_showDomainBehavior) return;
+    setState(() {
+      _selectedStage = stage;
+      _showDomainBehavior = false;
+    });
     if (_detailScrollController.hasClients) {
       _detailScrollController.jumpTo(0);
     }
+  }
+
+  void _selectDomainBehavior() => setState(() {
+    _selectedStage = null;
+    _showDomainBehavior = true;
+  });
+
+  void _openDestination(SpecForgeSolutionDestination destination) {
+    Navigator.of(context).pop();
+    widget.onOpenDestination!(destination);
   }
 
   @override
@@ -211,7 +241,7 @@ class _SpecForgeNotionsHelpDialogState
         ),
       ),
       actions: [
-        if (_selectedStage != null)
+        if (_selectedStage != null || _showDomainBehavior)
           TextButton.icon(
             key: const ValueKey('spec-help-overview-link-btn'),
             onPressed: () => _selectStage(null),
@@ -235,25 +265,31 @@ class _SpecForgeNotionsHelpDialogState
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: colors.outlineVariant),
       ),
-      child: DropdownButton<SpecForgeStage?>(
-        value: _selectedStage,
+      child: DropdownButton<Object?>(
+        value: _showDomainBehavior ? _domainBehaviorPage : _selectedStage,
         isExpanded: true,
         underline: const SizedBox.shrink(),
         items: [
-          const DropdownMenuItem<SpecForgeStage?>(
+          const DropdownMenuItem<Object?>(
             value: null,
             child: Text('0. Vue d’ensemble du processus SpecForge'),
           ),
           for (final stage in SpecForgeStage.values)
-            DropdownMenuItem<SpecForgeStage?>(
+            DropdownMenuItem<Object?>(
               value: stage,
               child: Text(
                 '${stage.stepNumber}. ${stage.title}'
                 '${stage.isOptional ? ' (Optionnelle)' : ''}',
               ),
             ),
+          const DropdownMenuItem<Object?>(
+            value: _domainBehaviorPage,
+            child: Text('Approche DDD & BDD'),
+          ),
         ],
-        onChanged: _selectStage,
+        onChanged: (value) => value == _domainBehaviorPage
+            ? _selectDomainBehavior()
+            : _selectStage(value as SpecForgeStage?),
       ),
     );
   }
@@ -271,7 +307,7 @@ class _SpecForgeNotionsHelpDialogState
         children: [
           _NavStageTile(
             key: const ValueKey('spec-help-nav-overview'),
-            selected: _selectedStage == null,
+            selected: _selectedStage == null && !_showDomainBehavior,
             icon: Icons.account_tree_outlined,
             stepBadge: '0',
             title: 'Vue d’ensemble',
@@ -301,6 +337,27 @@ class _SpecForgeNotionsHelpDialogState
               isOptional: stage.isOptional,
               onTap: () => _selectStage(stage),
             ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+            child: Text(
+              'MÉTHODE',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+          _NavStageTile(
+            key: const ValueKey('spec-help-nav-domain-behavior'),
+            selected: _showDomainBehavior,
+            icon: Icons.hub_outlined,
+            stepBadge: '+',
+            title: 'Approche DDD & BDD',
+            subtitle: 'Domaine, exemples & patterns',
+            isOptional: false,
+            onTap: _selectDomainBehavior,
+          ),
         ],
       ),
     );
@@ -314,7 +371,14 @@ class _SpecForgeNotionsHelpDialogState
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: colors.outlineVariant),
       ),
-      child: Scrollbar(
+      clipBehavior: Clip.antiAlias,
+      child: _showDomainBehavior
+          ? SpecForgeDomainBehaviorView(
+              onOpenDestination: widget.onOpenDestination == null
+                  ? null
+                  : _openDestination,
+            )
+          : Scrollbar(
         controller: _detailScrollController,
         thumbVisibility: true,
         child: SingleChildScrollView(

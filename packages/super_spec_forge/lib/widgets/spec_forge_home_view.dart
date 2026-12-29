@@ -10,6 +10,7 @@ import '../models/spec_forge_navigation_catalog.dart';
 import '../models/spec_forge_prism.dart';
 import '../services/spec_project_store.dart';
 import 'spec_forge_prism_scope.dart';
+import 'spec_forge_progress_mark.dart';
 
 /// Page « Accueil » du nouveau menu.
 class SpecForgeHomeView extends StatelessWidget {
@@ -554,20 +555,6 @@ class _ProgressTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final (icon, tint) = switch (progress) {
-      SpecForgeSectionProgress.done => (
-        Icons.check_circle_rounded,
-        colors.primary,
-      ),
-      SpecForgeSectionProgress.inProgress => (
-        Icons.timelapse_rounded,
-        colors.primary,
-      ),
-      SpecForgeSectionProgress.todo => (
-        Icons.circle_outlined,
-        colors.onSurfaceVariant,
-      ),
-    };
     return Material(
       color: colors.surfaceContainerLow,
       shape: RoundedRectangleBorder(
@@ -584,7 +571,7 @@ class _ProgressTile extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
-                Icon(icon, size: 20, color: tint),
+                SpecForgeProgressMark(progress: progress),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(

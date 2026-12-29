@@ -130,7 +130,7 @@ void main() {
   final classicRail = find.byKey(const ValueKey('spec-forge-nav-rail'));
   Finder key(String value) => find.byKey(ValueKey(value));
 
-  testWidgets('l’interrupteur bascule dans les deux sens en gardant la page', (
+  testWidgets('l’interrupteur ouvre le nouveau menu en gardant la page', (
     tester,
   ) async {
     await pumpApp(tester, mode: SpecForgeMenuMode.classic);
@@ -153,10 +153,8 @@ void main() {
     expect(find.byType(CompanyGlossaryView), findsOneWidget);
     expect(key('nav-page-company_glossary'), findsOneWidget);
 
-    await tester.tap(key('nav-use-classic-btn'));
-    await tester.pumpAndSettle();
-    expect(classicRail, findsOneWidget);
-    expect(lifecycleMenu, findsNothing);
+    expect(find.text('Menu précédent'), findsNothing);
+    expect(key('nav-use-classic-btn'), findsNothing);
     expect(find.byType(CompanyGlossaryView), findsOneWidget);
   });
 
@@ -684,7 +682,6 @@ void main() {
                   activePageId: null,
                   onOpenSection: (_) {},
                   onOpenPage: (_) {},
-                  onUseClassicMenu: () {},
                   gitChangesCount: 1500,
                   isMcpRunning: true,
                 ),
@@ -700,10 +697,14 @@ void main() {
     final count = tester.getRect(key('nav-git-count'));
     expect(count.left, greaterThan(tester.getRect(find.text('Outils')).right));
     expect(count.right, lessThanOrEqualTo(256));
+    expect(find.text('MCP actif'), findsOneWidget);
 
     await pumpMenu(900);
     expect(key('nav-git-count'), findsNothing);
-    expect(find.byTooltip('Outils · 1500 changement(s) Git'), findsOneWidget);
+    expect(
+      find.byTooltip('Outils · 1500 changements Git · MCP actif'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

@@ -501,30 +501,36 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
           child: TabBarView(
             controller: _tabController,
             children: [
-              selected == null
-                  ? _buildNoDomainPlaceholder(context)
-                  : _buildTechnicalDossierTab(
-                      context,
-                      catalog,
-                      selected,
-                      selectedService,
-                      project,
-                    ),
-              selected == null
-                  ? _buildNoDomainPlaceholder(context)
-                  : _buildTreeExportTab(
-                      context,
-                      catalog,
-                      selected,
-                      selectedService,
-                      project,
-                    ),
-              _buildCodebaseTab(
-                context,
-                catalog,
-                selected,
-                selectedService,
-                project,
+              Builder(
+                builder: (context) => selected == null
+                    ? _buildNoDomainPlaceholder(context)
+                    : _buildTechnicalDossierTab(
+                        context,
+                        catalog,
+                        selected,
+                        selectedService,
+                        project,
+                      ),
+              ),
+              Builder(
+                builder: (context) => selected == null
+                    ? _buildNoDomainPlaceholder(context)
+                    : _buildTreeExportTab(
+                        context,
+                        catalog,
+                        selected,
+                        selectedService,
+                        project,
+                      ),
+              ),
+              Builder(
+                builder: (context) => _buildCodebaseTab(
+                  context,
+                  catalog,
+                  selected,
+                  selectedService,
+                  project,
+                ),
               ),
             ],
           ),

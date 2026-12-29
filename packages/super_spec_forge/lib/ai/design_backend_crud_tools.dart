@@ -247,7 +247,7 @@ abstract final class DesignBackendCrudToolExecutor {
           },
           'payload': <String, Object?>{
             'type': 'object',
-            'description': 'Objet JSON du Use Case, de la Saga ou de la cartographie (pour operation="upsert").',
+            'description': 'Objet JSON du Use Case, de la Saga ou de la cartographie (pour operation="upsert"). Si l’élément existe déjà (même id, code ou nom), seuls les champs fournis changent ; une liste fournie remplace la liste entière.',
           },
           'idOrCode': <String, Object?>{
             'type': 'string',

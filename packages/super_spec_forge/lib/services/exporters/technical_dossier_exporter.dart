@@ -7,7 +7,7 @@
 /// 2. Applicatifs & Capabilities
 /// 3. Décisions d'architecture (ADR MADR)
 /// 4. Urbanisation & Context Map — Capability Map, Context Map & Modèle C4 (diagrammes Mermaid)
-/// 5. Modèles & Contrats (DSL, Couche Domain Hexagonale 7 volets & RG)
+/// 5. Modèles & Contrats (DSL, Couche Domain Hexagonale 8 volets & RG)
 /// 6. Catalogue des Value Objects (Shared Kernel & Domaine)
 /// 7. Mapping sortant (ACL, ports sortants & résilience)
 /// 8. Cas d'usage & Orchestration (CQRS & Sagas Mermaid)

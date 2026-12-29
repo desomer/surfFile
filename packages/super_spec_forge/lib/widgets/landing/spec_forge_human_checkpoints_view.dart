@@ -1,4 +1,4 @@
-/// Vue de l'onglet « Points de contrôle » de la page de présentation `SpecForge`
+/// Vue de l'onglet « Contrôle humain » de la page de présentation `SpecForge`
 /// présentant d'abord les risques d'une IA insuffisamment cadrée puis la liste
 /// structurée des points de contrôle humains impératifs outillés par SpecForge
 /// ([SpecForgeHumanCheckpointsView]).
@@ -66,10 +66,10 @@ class HumanCheckpointItem {
   final SolutionQuickAction action;
 }
 
-/// Vue Flutter de l'onglet « Points de contrôle » présentant les risques d'une IA
+/// Vue Flutter de l'onglet « Contrôle humain » présentant les risques d'une IA
 /// non cadrée et les 11 jalons humains impératifs de bout en bout.
 class SpecForgeHumanCheckpointsView extends StatefulWidget {
-  /// Crée la vue « Points de contrôle ».
+  /// Crée la vue « Contrôle humain ».
   const SpecForgeHumanCheckpointsView({
     this.onOpenDestination,
     super.key,
@@ -168,7 +168,7 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
       title: 'Arbitrer la Promotion Design, le Merge 3-voies & les Nommages',
       personas: <SolutionPersonaLane>[SolutionPersonaLane.architect],
       humanDecision:
-          'Contrôler chaque diff (+ / ~ / -) lors de la promotion vers les domaines, valider les invariants de la Couche Domain (7 volets) et les Value Objects, et bloquer tout synonyme toxique.',
+          'Contrôler chaque diff (+ / ~ / -) lors de la promotion vers les domaines, valider les invariants de la Couche Domain (8 volets) et les Value Objects, et bloquer tout synonyme toxique.',
       specForgeSupport:
           'Moteur de Promotion & Merge 3-voies, Modèles & Contrats DDD, Dictionnaire technique et Garde-fou de Gouvernance Glossaire.',
       riskIfSkipped:

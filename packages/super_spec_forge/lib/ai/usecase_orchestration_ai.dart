@@ -557,7 +557,10 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
                   item.boundedContext.toLowerCase() == rawCtx.toLowerCase()),
         );
         final parsed = BoundedContextUseCaseMap.fromJson({
-          ...raw,
+          ..._overlay(
+            existingIdx >= 0 ? cartography[existingIdx].toJson() : null,
+            raw,
+          ),
           'id': existingIdx >= 0
               ? cartography[existingIdx].id
               : (rawId.isEmpty ? 'bcmap_${shortid.generate()}' : rawId),
@@ -618,21 +621,17 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
                   ? useCases[existingIdx].code
                   : 'UC-${(useCases.length + 1).toString().padLeft(3, '0')}');
         final parsed = ApplicationUseCaseSpec.fromJson({
-          ...raw,
+          ..._overlay(
+            existingIdx >= 0 ? useCases[existingIdx].toJson() : null,
+            raw,
+          ),
           'id': existingIdx >= 0
               ? useCases[existingIdx].id
               : (rawId.isEmpty ? 'uc_${shortid.generate()}' : rawId),
           'code': nextCode,
         }, fallbackIndex: i);
         if (existingIdx >= 0) {
-          useCases[existingIdx] = parsed.copyWith(
-            states: raw.containsKey('states')
-                ? parsed.states
-                : useCases[existingIdx].states,
-            version: raw.containsKey('version')
-                ? parsed.version
-                : useCases[existingIdx].version,
-          );
+          useCases[existingIdx] = parsed;
           ucUpdated++;
         } else {
           useCases.add(parsed);
@@ -687,21 +686,17 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
                   ? sagas[existingIdx].code
                   : 'SAGA-${(sagas.length + 1).toString().padLeft(3, '0')}');
         final parsed = OrchestrationSagaSpec.fromJson({
-          ...raw,
+          ..._overlay(
+            existingIdx >= 0 ? sagas[existingIdx].toJson() : null,
+            raw,
+          ),
           'id': existingIdx >= 0
               ? sagas[existingIdx].id
               : (rawId.isEmpty ? 'saga_${shortid.generate()}' : rawId),
           'code': nextCode,
         }, fallbackIndex: i);
         if (existingIdx >= 0) {
-          sagas[existingIdx] = parsed.copyWith(
-            states: raw.containsKey('states')
-                ? parsed.states
-                : sagas[existingIdx].states,
-            version: raw.containsKey('version')
-                ? parsed.version
-                : sagas[existingIdx].version,
-          );
+          sagas[existingIdx] = parsed;
           sagaUpdated++;
         } else {
           sagas.add(parsed);
@@ -724,6 +719,43 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
     );
     next.validate();
     return (spec: next, summary: summaryParts.join(', '));
+  }
+
+  /// Autres noms acceptés par les `fromJson`, par champ canonique.
+  static const Map<String, List<String>> _fieldAliases = <String, List<String>>{
+    'useCaseCodes': <String>['useCases'],
+    'sagaCodes': <String>['sagas'],
+    'triggerInputs': <String>['inputs', 'input'],
+    'outputs': <String>['output'],
+    'cqrsType': <String>['type'],
+    'businessRules': <String>['rules'],
+    'outboundPorts': <String>['ports', 'usedPorts'],
+    'emittedEvents': <String>['events', 'publishedEvents'],
+    'detailedProcess': <String>['process', 'steps'],
+    'possibleErrors': <String>['errors'],
+    'nonGoals': <String>['outOfScope'],
+    'compensationMatrix': <String>['compensations'],
+    'designPatterns': <String>['patterns'],
+  };
+
+  /// Applique [raw] sur [existing] : un champ omis ou `null` garde sa valeur,
+  /// un champ fourni (même vide) la remplace.
+  static Map<Object?, Object?> _overlay(
+    Map<String, Object?>? existing,
+    Map<Object?, Object?> raw,
+  ) {
+    if (existing == null) return raw;
+    final given = <Object?, Object?>{
+      for (final e in raw.entries)
+        if (e.value != null) e.key: e.value,
+    };
+    return <Object?, Object?>{
+      for (final e in existing.entries)
+        // La valeur existante masquerait sinon celle donnée sous un alias.
+        if (!(_fieldAliases[e.key]?.any(given.containsKey) ?? false))
+          e.key: e.value,
+      ...given,
+    };
   }
 
   static Set<String> _readStringSet(Object? raw) {

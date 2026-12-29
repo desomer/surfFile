@@ -1,4 +1,4 @@
-/// Vue de l'onglet « Approche DDD & BDD » de la page de présentation `SpecForge`
+/// Fiche « Approche DDD & BDD » de l'aide « Notions de SpecForge »
 /// détaillant comment les approches *Domain-Driven Design* (DDD) et
 /// *Behavior-Driven Development* (BDD) sont unifiées et outillées de bout en
 /// bout dans `SpecForge` ([ParadigmPillarCategory],

@@ -66,7 +66,7 @@ enum SpecWorkshopKind {
   /// Modèles & Contrats d'un domaine applicatif.
   domainModel('domain_model', 'Modèles & Contrats', 'Design'),
 
-  /// Couche Domain (7 volets DDD / Hexagonal).
+  /// Couche Domain (8 volets DDD / Hexagonal).
   domainLayer('domain_layer', 'Couche Domain', 'Design'),
 
   /// Cas d'usage CQRS & Sagas / Compensations.

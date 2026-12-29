@@ -1,4 +1,4 @@
-/// Vue de l'onglet « Atelier augmenté » de la page de présentation `SpecForge`
+/// Vue « Ateliers en détail » de l'onglet « Workflows » de `SpecForge`
 /// recensant l'ensemble des wizards (avec toutes leurs étapes) et des ateliers
 /// spécialisés, ordonnés selon les bonnes pratiques d'une Digital Factory
 /// ([WorkshopCategory], [AugmentedWorkshopStep], [AugmentedWorkshopSpec],
@@ -150,11 +150,11 @@ class DigitalFactoryPhaseSpec {
   final List<AugmentedWorkshopSpec> workshops;
 }
 
-/// Vue Flutter de l'onglet « Atelier augmenté » présentant les 8 phases de
+/// Vue Flutter des ateliers détaillés de l'onglet « Workflows » présentant les 8 phases de
 /// bonnes pratiques d'une Digital Factory et l'ensemble des wizards et ateliers
 /// de `SpecForge`.
 class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
-  /// Crée la vue « Atelier augmenté ».
+  /// Crée la vue des ateliers détaillés.
   const SpecForgeAugmentedWorkshopsView({
     this.onOpenDestination,
     super.key,

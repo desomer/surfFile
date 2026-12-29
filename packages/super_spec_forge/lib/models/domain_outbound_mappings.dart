@@ -487,7 +487,8 @@ class OutboundResiliencePolicy {
   /// Sérialise la politique en JSON.
   Map<String, Object?> toJson() => <String, Object?>{
     'authScheme': authScheme,
-    if (authHeaderOrParam.isNotEmpty) 'authHeaderOrParam': authHeaderOrParam,
+    // Toujours écrit : absent, il serait relu comme `Authorization`.
+    'authHeaderOrParam': authHeaderOrParam,
     if (secretConfigKey.isNotEmpty) 'secretConfigKey': secretConfigKey,
     'timeoutMs': timeoutMs,
     'maxRetries': maxRetries,

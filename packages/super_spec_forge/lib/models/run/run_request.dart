@@ -1336,7 +1336,7 @@ enum SpecForgeTaskTarget {
     shortLabel: 'Modèles DDD',
     space: SpecForgeTaskSpace.design,
     description:
-        'Spécifier les agrégats, entités, couche Domain à 7 volets, DTO et contrats DSL.',
+        'Spécifier les agrégats, entités, couche Domain à 8 volets, DTO et contrats DSL.',
   ),
 
   /// Catalogue des Value Objects (Shared Kernel & par domaine).

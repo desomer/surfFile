@@ -345,7 +345,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
 
   SpecForgeMenuModeController get _effectiveMenuModeController =>
       widget.menuModeController ??
-      (_ownedMenuModeController ??= SpecForgeMenuModeController(persist: false));
+      (_ownedMenuModeController ??= SpecForgeMenuModeController(
+        persist: false,
+      ));
 
   SpecForgePageVisibilityDescriptor? _resolveCurrentPageVisibilityDescriptor() {
     if (_showLandingPage) return null;
@@ -1071,12 +1073,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         );
       case SpecForgeNavArea.design:
         final view = _buildDesignLinksView(context);
-        _openLifecycleCard(
-          _railDesign,
-          page.id,
-          view.sections,
-          view.onLinkTap,
-        );
+        _openLifecycleCard(_railDesign, page.id, view.sections, view.onLinkTap);
       case SpecForgeNavArea.build:
         final view = _buildBuildLinksView(context);
         _openLifecycleCard(
@@ -1162,7 +1159,12 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   void _openHelp(String id) {
     switch (id) {
       case 'help_notions':
-        unawaited(showSpecForgeNotionsHelpDialog(context));
+        unawaited(
+          showSpecForgeNotionsHelpDialog(
+            context,
+            onOpenDestination: _openSolutionDestination,
+          ),
+        );
       case 'archimate_help':
         unawaited(showDesignArchiMateHelpDialog(context));
       case 'help_context_map':
@@ -1260,6 +1262,17 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     );
   }
 
+  SpecForgeProject? _progressProject;
+  SpecProgressMap? _progressMap;
+
+  /// Avancement de [project], relu seulement quand le projet change.
+  SpecProgressMap _progressMapOf(SpecForgeProject project) {
+    final cached = _progressMap;
+    if (cached != null && identical(_progressProject, project)) return cached;
+    _progressProject = project;
+    return _progressMap = SpecProgressMap.of(project);
+  }
+
   SpecForgeJourney _readJourney(SpecForgeProject project) {
     final controller = widget.controller;
     return SpecForgeJourney(
@@ -1301,7 +1314,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     await controller.selectActiveFeature(feature.id);
     if (!mounted || controller.project?.activeFeatureId != feature.id) return;
     // L'étape change aussitôt : la page n'attend pas son enregistrement.
-    if (cell.step.stage case final stage?) unawaited(controller.goToStage(stage));
+    if (cell.step.stage case final stage?)
+      unawaited(controller.goToStage(stage));
     _openLifecyclePage(SpecForgeNavSection.locate(cell.step.pageId)!.page);
   }
 
@@ -1310,7 +1324,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     final isBusy = controller.isSending;
     return SpecProgressMapView(
       key: ValueKey('spec-progress-${project.id}'),
-      map: SpecProgressMap.of(project),
+      map: _progressMapOf(project),
       activeFeatureId: project.activeFeatureId,
       pendingDecisionsCount: _pendingDecisionsOf(project).all.length,
       onSelectFeature: isBusy
@@ -1390,17 +1404,15 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     ),
   );
 
-  List<DesignLinkSection> _buildLegacySections(BuildContext context) =>
-      <DesignLinkSection>[
-        ..._buildSpecLinksView(
-          context,
-          widget.controller.project,
-        ).buildSections(),
-        ..._buildDesignLinksView(context).sections,
-        ..._buildBuildLinksView(context).buildSections(),
-        ..._buildTestContent(context).buildSections(),
-        ..._buildRunLinksView(context).buildSections(),
-      ];
+  List<DesignLinkSection> _buildLegacySections(
+    BuildContext context,
+  ) => <DesignLinkSection>[
+    ..._buildSpecLinksView(context, widget.controller.project).buildSections(),
+    ..._buildDesignLinksView(context).sections,
+    ..._buildBuildLinksView(context).buildSections(),
+    ..._buildTestContent(context).buildSections(),
+    ..._buildRunLinksView(context).buildSections(),
+  ];
 
   List<SpecForgeCommand> _buildCommands() {
     final project = widget.controller.project;
@@ -1627,23 +1639,19 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     }
   }
 
-  GlobalQuestionChatPane _buildGlobalQuestionPane() =>
-      GlobalQuestionChatPane(
-                    controller: widget.controller,
-                    onNavigateToSpec: () => setState(() {
-                      _selectedRailIndex = _railSpec;
-                      _activeSpecLinkId = widget.controller.project != null
-                          ? 'wizard'
-                          : null;
-                    }),
-                    pickAttachments: widget.pickAttachments,
-                    pasteAttachments: widget.pasteAttachments,
-                    hasClipboardMedia: widget.hasClipboardMedia,
-                    pasteClipboardMedia: widget.pasteClipboardMedia,
-                    markdownViewerSurfaceBuilder:
-                        widget.markdownViewerSurfaceBuilder,
-                    markdownBrowserLauncher: widget.markdownBrowserLauncher,
-                  );
+  GlobalQuestionChatPane _buildGlobalQuestionPane() => GlobalQuestionChatPane(
+    controller: widget.controller,
+    onNavigateToSpec: () => setState(() {
+      _selectedRailIndex = _railSpec;
+      _activeSpecLinkId = widget.controller.project != null ? 'wizard' : null;
+    }),
+    pickAttachments: widget.pickAttachments,
+    pasteAttachments: widget.pasteAttachments,
+    hasClipboardMedia: widget.hasClipboardMedia,
+    pasteClipboardMedia: widget.pasteClipboardMedia,
+    markdownViewerSurfaceBuilder: widget.markdownViewerSurfaceBuilder,
+    markdownBrowserLauncher: widget.markdownBrowserLauncher,
+  );
 
   /// Vrai si la page affichée a un chat propre, non masqué par sa visibilité.
   bool _hasPageChat(_LifecycleLocation location, SpecForgePrism prism) {
@@ -1713,10 +1721,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               height: 560,
               child: SingleChildScrollView(
                 child: SpecForgePageVisibilityTab(
-                descriptor: descriptor,
-                visibilityController: _effectivePageVisibilityController,
-                prismController: _effectivePrismController,
-              ),
+                  descriptor: descriptor,
+                  visibilityController: _effectivePageVisibilityController,
+                  prismController: _effectivePrismController,
+                ),
               ),
             ),
             actions: [
@@ -1738,13 +1746,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         location.page?.id ?? (_showLifecycleRoadmap ? 'roadmap' : null),
     onOpenSection: _openLifecycleSection,
     onOpenPage: _openLifecyclePage,
-    onUseClassicMenu: () =>
-        _effectiveMenuModeController.setMode(SpecForgeMenuMode.classic),
     project: project,
     gitChangesCount: _gitChangesCount,
     pendingDecisionsCount: project == null
         ? 0
         : _pendingDecisionsOf(project).all.length,
+    journey: project == null ? null : _readJourney(project),
+    progressMap: project == null ? null : _progressMapOf(project),
     isMcpRunning: _effectiveMcpServerController.isRunning,
   );
 
@@ -2134,7 +2142,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         final parentEntry = _designBackStack.isNotEmpty
             ? _designBackStack.last
             : null;
-        final levelZeroTooltip = parentEntry?.tooltip ?? 'Retour au menu Design';
+        final levelZeroTooltip =
+            parentEntry?.tooltip ?? 'Retour au menu Design';
         if (_activeDesignLinkId == 'models_contracts') {
           final tooltip = switch (_modelsNavController.level) {
             0 => levelZeroTooltip,
@@ -2339,7 +2348,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                           ? domain?.outboundMappings
                                 ?.callById(detail.entryId)
                                 ?.name
-                          : domain?.contracts?.entryById(detail.entryId)?.name));
+                          : domain?.contracts
+                                ?.entryById(detail.entryId)
+                                ?.name));
           if (name != null) {
             if (id == 'models_contracts' && _modelsNavController.level >= 2) {
               return '$page › $name › Couche Domain';
@@ -2505,452 +2516,504 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         return SpecAiServiceScope(
           aiService: widget.controller.aiService,
           child: SpecForgePrismScope(
-          controller: _effectivePrismController,
-          child: SpecForgePageVisibilityScope(
-            controller: _effectivePageVisibilityController,
-            child: Theme(
-              data: effectiveTheme,
-              child: Scaffold(
-          appBar: AppBar(
-            toolbarHeight: Theme.of(context).appBarTheme.toolbarHeight ?? 40,
-            automaticallyImplyLeading: false,
-            leadingWidth: backAction == null
-                ? null
-                : lifecycle != null
-                ? 44
-                : 80,
-            leading: backAction != null
-                ? Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+            controller: _effectivePrismController,
+            child: SpecForgePageVisibilityScope(
+              controller: _effectivePageVisibilityController,
+              child: Theme(
+                data: effectiveTheme,
+                child: Scaffold(
+                  appBar: AppBar(
+                    toolbarHeight:
+                        Theme.of(context).appBarTheme.toolbarHeight ?? 40,
+                    automaticallyImplyLeading: false,
+                    leadingWidth: backAction == null
+                        ? null
+                        : lifecycle != null
+                        ? 44
+                        : 80,
+                    leading: backAction != null
+                        ? Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  key: const ValueKey(
+                                    'spec-forge-appbar-back-btn',
+                                  ),
+                                  tooltip:
+                                      lifecycle != null &&
+                                          backAction.tooltip.startsWith(
+                                            'Retour au menu ',
+                                          )
+                                      ? 'Retour à ${lifecycle.section.label}'
+                                      : backAction.tooltip,
+                                  style: IconButton.styleFrom(
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 20,
+                                  icon: const Icon(Icons.arrow_back_rounded),
+                                  onPressed: backAction.onBack,
+                                ),
+                                if (lifecycle == null)
+                                  IconButton(
+                                    key: const ValueKey(
+                                      'spec-forge-appbar-menu-btn',
+                                    ),
+                                    tooltip: backAction.menuTooltip,
+                                    style: IconButton.styleFrom(
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 20,
+                                    icon: const Icon(Icons.apps_rounded),
+                                    onPressed: backAction.onMainMenu,
+                                  ),
+                              ],
+                            ),
+                          )
+                        : null,
+                    title: Row(
                       children: [
-                        IconButton(
-                          key: const ValueKey('spec-forge-appbar-back-btn'),
-                          tooltip:
-                              lifecycle != null &&
-                                  backAction.tooltip.startsWith(
-                                    'Retour au menu ',
-                                  )
-                              ? 'Retour à ${lifecycle.section.label}'
-                              : backAction.tooltip,
-                          style: IconButton.styleFrom(
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          iconSize: 20,
-                          icon: const Icon(Icons.arrow_back_rounded),
-                          onPressed: backAction.onBack,
+                        const Icon(Icons.auto_awesome_rounded, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: lifecycle != null
+                              ? SpecForgeBreadcrumb(
+                                  crumbs: _buildLifecycleCrumbs(
+                                    lifecycle,
+                                    project,
+                                  ),
+                                )
+                              : Text(
+                                  _appBarTitle(project),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                ),
                         ),
-                        if (lifecycle == null)
-                          IconButton(
-                          key: const ValueKey('spec-forge-appbar-menu-btn'),
-                          tooltip: backAction.menuTooltip,
-                          style: IconButton.styleFrom(
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          iconSize: 20,
-                          icon: const Icon(Icons.apps_rounded),
-                          onPressed: backAction.onMainMenu,
+                        ValueListenableBuilder<bool>(
+                          valueListenable: widget.controller.isSavingListenable,
+                          builder: (_, isSaving, _) => isSaving
+                              ? const Padding(
+                                  padding: EdgeInsets.only(left: 12),
+                                  child: SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
                         ),
                       ],
                     ),
-                  )
-                : null,
-            title: Row(
-              children: [
-                const Icon(Icons.auto_awesome_rounded, size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: lifecycle != null
-                      ? SpecForgeBreadcrumb(
-                          crumbs: _buildLifecycleCrumbs(lifecycle, project),
-                        )
-                      : Text(
-                    _appBarTitle(project),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                ValueListenableBuilder<bool>(
-                  valueListenable: widget.controller.isSavingListenable,
-                  builder: (_, isSaving, _) => isSaving
-                      ? const Padding(
-                          padding: EdgeInsets.only(left: 12),
-                          child: SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ],
-            ),
-            actions: [
-              if (lifecycle != null) ...[
-                SpecForgeSearchButton(onPressed: _openCommandPalette),
-                const SizedBox(width: 6),
-              ],
-              if (_selectedRailIndex == 0 &&
-                  project != null &&
-                  _isWizardSpecLink(_activeSpecLinkId)) ...[
-                if ((_activeSpecLinkId != 'wizard' ||
-                        _isSpecWizardNotionVisible(
-                          SpecWizardNotions.appbarFeatureSwitcher,
-                          prism,
-                        )) &&
-                    (_activeSpecLinkId != 'qa_wizard' ||
-                        _isQaWizardNotionVisible(
-                          QaWizardNotions.appbarFeatureSwitcher,
-                          prism,
-                        ))) ...[
-                  _ActiveFeatureAppBarMenu(
-                    project: project,
-                    disabled: widget.controller.isSending,
-                    isWholeProjectSelected:
-                        _activeSpecLinkId == 'cost_wizard' &&
-                        widget.controller.effectiveCostScopeMode ==
-                            CostWorkspaceScopeMode.wholeProject,
-                    wholeProjectOptionLabel:
-                        _activeSpecLinkId == 'cost_wizard' &&
-                            (project.totalFeatureCount > 1 ||
-                                project.hasProjectCostContent)
-                        ? 'Tout le projet (${CostProjectAggregator.scopedFeatures(project).length} FEAT — objets mutualisés)'
-                        : null,
-                    wholeProjectPillLabel:
-                        'Projet (${CostProjectAggregator.scopedFeatures(project).length})',
-                    onSelectWholeProject: _activeSpecLinkId == 'cost_wizard'
-                        ? () => widget.controller.setCostScopeMode(
-                            CostWorkspaceScopeMode.wholeProject,
-                          )
-                        : null,
-                    onManagePortfolio: () => setState(() {
-                      _activeSpecLinkId = 'initiatives';
-                      _wizardOpenedFromInitiatives = false;
-                      _lexiconReturnSpecLinkId = null;
-                    }),
-                    onSelectFeature: (featureId) async {
-                      if (_activeSpecLinkId == 'cost_wizard') {
-                        widget.controller.setCostScopeMode(
-                          CostWorkspaceScopeMode.activeFeature,
-                        );
-                      }
-                      await widget.controller.selectActiveFeature(featureId);
-                    },
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                if ((_activeSpecLinkId != 'wizard' ||
-                        _isSpecWizardNotionVisible(
-                          SpecWizardNotions.appbarLexicon,
-                          prism,
-                        )) &&
-                    (_activeSpecLinkId != 'qa_wizard' ||
-                        _isQaWizardNotionVisible(
-                          QaWizardNotions.appbarLexicon,
-                          prism,
-                        ))) ...[
-                  Tooltip(
-                    message:
-                        'Ouvrir le référentiel transverse « Lexique du projet / évolution » (sans changer l’étape active)',
-                    child: TextButton.icon(
-                      key: const ValueKey('spec-appbar-project-lexicon-btn'),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: widget.controller.isSending
-                          ? null
-                          : () => _openProjectLexicon(
-                              returnToLinkId: _activeSpecLinkId,
-                            ),
-                      icon: const Icon(Icons.menu_book_outlined, size: 16),
-                      label: Text('Lexique (${project.lexicon.terms.length})'),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                ],
-              ],
-              if (_selectedRailIndex == _railDesign) ...[
-                IconButton(
-                  key: const ValueKey('design-archimate-help-btn'),
-                  tooltip: 'Aide — Correspondance Urbanisme, DDD & ArchiMate 3.2',
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 20,
-                  icon: const Icon(Icons.help_outline_rounded),
-                  onPressed: () => showDesignArchiMateHelpDialog(context),
-                ),
-                const SizedBox(width: 2),
-              ],
-              if (lifecycle != null) _buildAssistantButton(lifecycle, prism),
-              _AiSettingsAppBarButton(
-                controller: widget.controller,
-              ),
-              if (undoRedoBinding != null) ...[
-                const VerticalDivider(width: 12, indent: 10, endIndent: 10),
-                IconButton(
-                  key: const ValueKey('spec-appbar-undo-btn'),
-                  tooltip: undoRedoBinding.undoTooltip,
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 20,
-                  icon: const Icon(Icons.undo_rounded),
-                  onPressed:
-                      undoRedoBinding.canUndo && !widget.controller.isSending
-                      ? undoRedoBinding.onUndo
-                      : null,
-                ),
-                IconButton(
-                  key: const ValueKey('spec-appbar-redo-btn'),
-                  tooltip: undoRedoBinding.redoTooltip,
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 20,
-                  icon: const Icon(Icons.redo_rounded),
-                  onPressed:
-                      undoRedoBinding.canRedo && !widget.controller.isSending
-                      ? undoRedoBinding.onRedo
-                      : null,
-                ),
-              ],
-              const SizedBox(width: 4),
-              SpecForgePrismAppBarButton(
-                // Garde le panneau ouvert quand les actions voisines changent.
-                key: const ValueKey('spec-forge-prism-appbar'),
-                controller: _effectivePrismController,
-                menuModeController: _effectiveMenuModeController,
-                displayOptions: lifecycle == null
-                    ? null
-                    : SpecForgeDisplayOptions(
-                        uiScaleController: widget.uiScaleController,
-                        onConfigurePage:
-                            switch (_resolveCurrentPageVisibilityDescriptor()) {
-                              final descriptor? => () => _openPageVisibility(
-                                descriptor,
-                              ),
-                              null => null,
-                            },
-                      ),
-              ),
-              if (widget.uiScaleController != null && lifecycle == null)
-                SpecForgeUiScaleBadge(controller: widget.uiScaleController!),
-              const SizedBox(width: 2),
-              IconButton(
-                key: const ValueKey('spec-forge-settings-btn'),
-                tooltip: 'Paramètres',
-                visualDensity: VisualDensity.compact,
-                iconSize: 20,
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: () => SpecForgeSettingsDialog.show(
-                  context,
-                  settingsListenable: widget.themeSettings,
-                  defaultSeedColor: widget.defaultSeedColor,
-                  onThemeSettingsChanged: widget.onThemeSettingsChanged,
-                  geminiApiKeyController: _effectiveGeminiApiKeyController,
-                  workspaceController: widget.controller,
-                  pickDirectory: widget.pickDirectory,
-                  openInFileExplorer: widget.openInFileExplorer,
-                  onWorkspaceChanged: _handleWorkspaceChanged,
-                  aiProviderController: _effectiveAiProviderController,
-                  claudeApiKeyController: _effectiveClaudeApiKeyController,
-                  openAiApiKeyController: _effectiveOpenAiApiKeyController,
-                  onAiProviderChanged: widget.controller.setAiProvider,
-                  pageVisibilityDescriptor:
-                      _resolveCurrentPageVisibilityDescriptor(),
-                  pageVisibilityController: _effectivePageVisibilityController,
-                  prismController: _effectivePrismController,
-                  claudeCliClient: widget.claudeCliClient,
-                  openAiClient: widget.openAiClient,
-                ),
-              ),
-              const SizedBox(width: 4),
-            ],
-          ),
-          body: Row(
-            children: [
-              if (lifecycle != null)
-                _buildLifecycleMenu(lifecycle, project)
-              else
-                NavigationRail(
-                key: const ValueKey('spec-forge-nav-rail'),
-                selectedIndex: _selectedRailIndex < _railMcp
-                    ? _selectedRailIndex
-                    : null,
-                onDestinationSelected: _selectRail,
-                labelType: NavigationRailLabelType.all,
-                minWidth: 64,
-                backgroundColor: colors.surfaceContainerLow,
-                destinations: [
-                  buildRailDestination(
-                    railIndex: _railSpec,
-                    icon: Icons.description_outlined,
-                    selectedIcon: Icons.description_rounded,
-                    label: 'Spec',
-                  ),
-                  buildRailDestination(
-                    railIndex: _railDesign,
-                    icon: Icons.design_services_outlined,
-                    selectedIcon: Icons.design_services_rounded,
-                    label: 'Design',
-                  ),
-                  buildRailDestination(
-                    railIndex: _railBuild,
-                    icon: Icons.construction_outlined,
-                    selectedIcon: Icons.construction_rounded,
-                    label: 'Build',
-                  ),
-                  buildRailDestination(
-                    railIndex: _railTest,
-                    icon: Icons.science_outlined,
-                    selectedIcon: Icons.science_rounded,
-                    label: 'Test',
-                  ),
-                  buildRailDestination(
-                    railIndex: _railRun,
-                    icon: Icons.play_circle_outline_rounded,
-                    selectedIcon: Icons.play_circle_rounded,
-                    label: 'Run',
-                  ),
-                ],
-                trailing: Expanded(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Divider(
-                            height: 16,
-                            thickness: 1,
-                            indent: 14,
-                            endIndent: 14,
-                            color: colors.outlineVariant.withValues(alpha: 0.7),
-                          ),
-                          const SizedBox(height: 4),
-                          _RailDestinationButton(
-                            buttonKey: const ValueKey(
-                              'spec-forge-rail-mcp-btn',
-                            ),
-                            selected: _selectedRailIndex == _railMcp,
-                            icon: Icons.hub_outlined,
-                            selectedIcon: Icons.hub_rounded,
-                            label: 'MCP',
-                            statusDotColor:
-                                _effectiveMcpServerController.isRunning
-                                ? const Color(0xFF22C55E)
+                    actions: [
+                      if (lifecycle != null) ...[
+                        SpecForgeSearchButton(onPressed: _openCommandPalette),
+                        const SizedBox(width: 6),
+                      ],
+                      if (_selectedRailIndex == 0 &&
+                          project != null &&
+                          _isWizardSpecLink(_activeSpecLinkId)) ...[
+                        if ((_activeSpecLinkId != 'wizard' ||
+                                _isSpecWizardNotionVisible(
+                                  SpecWizardNotions.appbarFeatureSwitcher,
+                                  prism,
+                                )) &&
+                            (_activeSpecLinkId != 'qa_wizard' ||
+                                _isQaWizardNotionVisible(
+                                  QaWizardNotions.appbarFeatureSwitcher,
+                                  prism,
+                                ))) ...[
+                          _ActiveFeatureAppBarMenu(
+                            project: project,
+                            disabled: widget.controller.isSending,
+                            isWholeProjectSelected:
+                                _activeSpecLinkId == 'cost_wizard' &&
+                                widget.controller.effectiveCostScopeMode ==
+                                    CostWorkspaceScopeMode.wholeProject,
+                            wholeProjectOptionLabel:
+                                _activeSpecLinkId == 'cost_wizard' &&
+                                    (project.totalFeatureCount > 1 ||
+                                        project.hasProjectCostContent)
+                                ? 'Tout le projet (${CostProjectAggregator.scopedFeatures(project).length} FEAT — objets mutualisés)'
                                 : null,
-                            onTap: () => _selectRail(_railMcp),
+                            wholeProjectPillLabel:
+                                'Projet (${CostProjectAggregator.scopedFeatures(project).length})',
+                            onSelectWholeProject:
+                                _activeSpecLinkId == 'cost_wizard'
+                                ? () => widget.controller.setCostScopeMode(
+                                    CostWorkspaceScopeMode.wholeProject,
+                                  )
+                                : null,
+                            onManagePortfolio: () => setState(() {
+                              _activeSpecLinkId = 'initiatives';
+                              _wizardOpenedFromInitiatives = false;
+                              _lexiconReturnSpecLinkId = null;
+                            }),
+                            onSelectFeature: (featureId) async {
+                              if (_activeSpecLinkId == 'cost_wizard') {
+                                widget.controller.setCostScopeMode(
+                                  CostWorkspaceScopeMode.activeFeature,
+                                );
+                              }
+                              await widget.controller.selectActiveFeature(
+                                featureId,
+                              );
+                            },
                           ),
-                          const SizedBox(height: 2),
-                          _RailDestinationButton(
-                            buttonKey: const ValueKey(
-                              'spec-forge-rail-git-btn',
-                            ),
-                            selected: _selectedRailIndex == _railGit,
-                            icon: Icons.commit_outlined,
-                            selectedIcon: Icons.commit_rounded,
-                            label: 'Git',
-                            badgeCount: _gitChangesCount,
-                            onTap: () => _selectRail(_railGit),
-                          ),
-                          const SizedBox(height: 2),
-                          _RailDestinationButton(
-                            buttonKey: const ValueKey(
-                              'spec-forge-rail-question-btn',
-                            ),
-                            selected: _selectedRailIndex == _railQuestion,
-                            icon: Icons.question_answer_outlined,
-                            selectedIcon: Icons.question_answer_rounded,
-                            label: 'Question',
-                            onTap: () => _selectRail(_railQuestion),
-                          ),
+                          const SizedBox(width: 4),
                         ],
+                        if ((_activeSpecLinkId != 'wizard' ||
+                                _isSpecWizardNotionVisible(
+                                  SpecWizardNotions.appbarLexicon,
+                                  prism,
+                                )) &&
+                            (_activeSpecLinkId != 'qa_wizard' ||
+                                _isQaWizardNotionVisible(
+                                  QaWizardNotions.appbarLexicon,
+                                  prism,
+                                ))) ...[
+                          Tooltip(
+                            message: 'Ouvrir le référentiel transverse « Lexique du projet / évolution » (sans changer l’étape active)',
+                            child: TextButton.icon(
+                              key: const ValueKey(
+                                'spec-appbar-project-lexicon-btn',
+                              ),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onPressed: widget.controller.isSending
+                                  ? null
+                                  : () => _openProjectLexicon(
+                                      returnToLinkId: _activeSpecLinkId,
+                                    ),
+                              icon: const Icon(
+                                Icons.menu_book_outlined,
+                                size: 16,
+                              ),
+                              label: Text(
+                                'Lexique (${project.lexicon.terms.length})',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                      ],
+                      if (_selectedRailIndex == _railDesign) ...[
+                        IconButton(
+                          key: const ValueKey('design-archimate-help-btn'),
+                          tooltip: 'Aide — Correspondance Urbanisme, DDD & ArchiMate 3.2',
+                          visualDensity: VisualDensity.compact,
+                          iconSize: 20,
+                          icon: const Icon(Icons.help_outline_rounded),
+                          onPressed: () =>
+                              showDesignArchiMateHelpDialog(context),
+                        ),
+                        const SizedBox(width: 2),
+                      ],
+                      if (lifecycle != null)
+                        _buildAssistantButton(lifecycle, prism),
+                      _AiSettingsAppBarButton(controller: widget.controller),
+                      if (undoRedoBinding != null) ...[
+                        const VerticalDivider(
+                          width: 12,
+                          indent: 10,
+                          endIndent: 10,
+                        ),
+                        IconButton(
+                          key: const ValueKey('spec-appbar-undo-btn'),
+                          tooltip: undoRedoBinding.undoTooltip,
+                          visualDensity: VisualDensity.compact,
+                          iconSize: 20,
+                          icon: const Icon(Icons.undo_rounded),
+                          onPressed:
+                              undoRedoBinding.canUndo &&
+                                  !widget.controller.isSending
+                              ? undoRedoBinding.onUndo
+                              : null,
+                        ),
+                        IconButton(
+                          key: const ValueKey('spec-appbar-redo-btn'),
+                          tooltip: undoRedoBinding.redoTooltip,
+                          visualDensity: VisualDensity.compact,
+                          iconSize: 20,
+                          icon: const Icon(Icons.redo_rounded),
+                          onPressed:
+                              undoRedoBinding.canRedo &&
+                                  !widget.controller.isSending
+                              ? undoRedoBinding.onRedo
+                              : null,
+                        ),
+                      ],
+                      const SizedBox(width: 4),
+                      SpecForgePrismAppBarButton(
+                        // Garde le panneau ouvert quand les actions voisines changent.
+                        key: const ValueKey('spec-forge-prism-appbar'),
+                        controller: _effectivePrismController,
+                        menuModeController: _effectiveMenuModeController,
+                        displayOptions: lifecycle == null
+                            ? null
+                            : SpecForgeDisplayOptions(
+                                uiScaleController: widget.uiScaleController,
+                                onConfigurePage:
+                                    switch (_resolveCurrentPageVisibilityDescriptor()) {
+                                      final descriptor? =>
+                                        () => _openPageVisibility(descriptor),
+                                      null => null,
+                                    },
+                              ),
                       ),
-                    ),
+                      if (widget.uiScaleController != null && lifecycle == null)
+                        SpecForgeUiScaleBadge(
+                          controller: widget.uiScaleController!,
+                        ),
+                      const SizedBox(width: 2),
+                      IconButton(
+                        key: const ValueKey('spec-forge-settings-btn'),
+                        tooltip: 'Paramètres',
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 20,
+                        icon: const Icon(Icons.settings_outlined),
+                        onPressed: () => SpecForgeSettingsDialog.show(
+                          context,
+                          settingsListenable: widget.themeSettings,
+                          defaultSeedColor: widget.defaultSeedColor,
+                          onThemeSettingsChanged: widget.onThemeSettingsChanged,
+                          geminiApiKeyController:
+                              _effectiveGeminiApiKeyController,
+                          workspaceController: widget.controller,
+                          pickDirectory: widget.pickDirectory,
+                          openInFileExplorer: widget.openInFileExplorer,
+                          onWorkspaceChanged: _handleWorkspaceChanged,
+                          aiProviderController: _effectiveAiProviderController,
+                          claudeApiKeyController:
+                              _effectiveClaudeApiKeyController,
+                          openAiApiKeyController:
+                              _effectiveOpenAiApiKeyController,
+                          onAiProviderChanged: widget.controller.setAiProvider,
+                          pageVisibilityDescriptor:
+                              _resolveCurrentPageVisibilityDescriptor(),
+                          pageVisibilityController:
+                              _effectivePageVisibilityController,
+                          prismController: _effectivePrismController,
+                          claudeCliClient: widget.claudeCliClient,
+                          openAiClient: widget.openAiClient,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                  ),
+                  body: Row(
+                    children: [
+                      if (lifecycle != null)
+                        _buildLifecycleMenu(lifecycle, project)
+                      else
+                        NavigationRail(
+                          key: const ValueKey('spec-forge-nav-rail'),
+                          selectedIndex: _selectedRailIndex < _railMcp
+                              ? _selectedRailIndex
+                              : null,
+                          onDestinationSelected: _selectRail,
+                          labelType: NavigationRailLabelType.all,
+                          minWidth: 64,
+                          backgroundColor: colors.surfaceContainerLow,
+                          destinations: [
+                            buildRailDestination(
+                              railIndex: _railSpec,
+                              icon: Icons.description_outlined,
+                              selectedIcon: Icons.description_rounded,
+                              label: 'Spec',
+                            ),
+                            buildRailDestination(
+                              railIndex: _railDesign,
+                              icon: Icons.design_services_outlined,
+                              selectedIcon: Icons.design_services_rounded,
+                              label: 'Design',
+                            ),
+                            buildRailDestination(
+                              railIndex: _railBuild,
+                              icon: Icons.construction_outlined,
+                              selectedIcon: Icons.construction_rounded,
+                              label: 'Build',
+                            ),
+                            buildRailDestination(
+                              railIndex: _railTest,
+                              icon: Icons.science_outlined,
+                              selectedIcon: Icons.science_rounded,
+                              label: 'Test',
+                            ),
+                            buildRailDestination(
+                              railIndex: _railRun,
+                              icon: Icons.play_circle_outline_rounded,
+                              selectedIcon: Icons.play_circle_rounded,
+                              label: 'Run',
+                            ),
+                          ],
+                          trailing: Expanded(
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Divider(
+                                      height: 16,
+                                      thickness: 1,
+                                      indent: 14,
+                                      endIndent: 14,
+                                      color: colors.outlineVariant.withValues(
+                                        alpha: 0.7,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    _RailDestinationButton(
+                                      buttonKey: const ValueKey(
+                                        'spec-forge-rail-mcp-btn',
+                                      ),
+                                      selected: _selectedRailIndex == _railMcp,
+                                      icon: Icons.hub_outlined,
+                                      selectedIcon: Icons.hub_rounded,
+                                      label: 'MCP',
+                                      statusDotColor:
+                                          _effectiveMcpServerController
+                                              .isRunning
+                                          ? const Color(0xFF22C55E)
+                                          : null,
+                                      onTap: () => _selectRail(_railMcp),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    _RailDestinationButton(
+                                      buttonKey: const ValueKey(
+                                        'spec-forge-rail-git-btn',
+                                      ),
+                                      selected: _selectedRailIndex == _railGit,
+                                      icon: Icons.commit_outlined,
+                                      selectedIcon: Icons.commit_rounded,
+                                      label: 'Git',
+                                      badgeCount: _gitChangesCount,
+                                      onTap: () => _selectRail(_railGit),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    _RailDestinationButton(
+                                      buttonKey: const ValueKey(
+                                        'spec-forge-rail-question-btn',
+                                      ),
+                                      selected:
+                                          _selectedRailIndex == _railQuestion,
+                                      icon: Icons.question_answer_outlined,
+                                      selectedIcon:
+                                          Icons.question_answer_rounded,
+                                      label: 'Question',
+                                      onTap: () => _selectRail(_railQuestion),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      const VerticalDivider(width: 1, thickness: 1),
+                      Expanded(
+                        child:
+                            lifecycle != null &&
+                                lifecycle.showSection &&
+                                lifecycle.section == SpecForgeNavSection.home
+                            ? _buildLifecycleHome(project)
+                            : lifecycle != null && lifecycle.showSection
+                            ? _buildLifecycleSection(
+                                context,
+                                lifecycle.section,
+                                project,
+                              )
+                            : _showLandingPage
+                            ? SuperSpecForgeLandingView(
+                                key: const ValueKey('spec-forge-landing-view'),
+                                hasActiveProject: project != null,
+                                onStartProject: () => setState(() {
+                                  _showLandingPage = false;
+                                  _selectedRailIndex = _railSpec;
+                                  _activeSpecLinkId = project != null
+                                      ? 'wizard'
+                                      : 'projects';
+                                  _wizardOpenedFromInitiatives = false;
+                                  _lexiconReturnSpecLinkId = null;
+                                }),
+                                onOpenReverseEngineering: () => setState(() {
+                                  _showLandingPage = false;
+                                  _selectedRailIndex = _railSpec;
+                                  _activeSpecLinkId = 'reverse_spec';
+                                  _wizardOpenedFromInitiatives = false;
+                                  _lexiconReturnSpecLinkId = null;
+                                }),
+                                onOpenExecutiveOnePager:
+                                    _openExecutiveOnePagerCallback(context),
+                                onOpenMarketingPlaybook:
+                                    _openMarketingPlaybookCallback(context),
+                                onOpenSolutionDestination:
+                                    _openSolutionDestination,
+                                onBack: () =>
+                                    setState(() => _showLandingPage = false),
+                              )
+                            : switch (_selectedRailIndex) {
+                                _railSpec => _buildSpecContent(
+                                  context,
+                                  project,
+                                  colors,
+                                ),
+                                _railDesign => _buildDesignContent(context),
+                                _railBuild => _buildBuildContent(context),
+                                _railTest => _buildTestContent(context),
+                                _railRun => _buildRunContent(context),
+                                _railMcp => McpServerView(
+                                  controller: widget.controller,
+                                  mcpController: _effectiveMcpServerController,
+                                ),
+                                _railGit => GitWorkspaceView(
+                                  key: ObjectKey(widget.controller.store),
+                                  controller: widget.controller,
+                                  gitService: widget.gitService,
+                                  onStatusChanged: (status) {
+                                    final nextCount =
+                                        status?.changes.length ?? 0;
+                                    if (mounted &&
+                                        nextCount != _gitChangesCount) {
+                                      setState(
+                                        () => _gitChangesCount = nextCount,
+                                      );
+                                    }
+                                  },
+                                ),
+                                _ => _buildGlobalQuestionPane(),
+                              },
+                      ),
+                      if (lifecycle != null &&
+                          _isAssistantOpen &&
+                          lifecycle.page?.area != SpecForgeNavArea.question &&
+                          !_hasPageChat(lifecycle, prism)) ...[
+                        const VerticalDivider(width: 1, thickness: 1),
+                        SizedBox(
+                          key: const ValueKey('spec-forge-assistant-panel'),
+                          width: (MediaQuery.sizeOf(context).width * 0.4).clamp(
+                            280,
+                            420,
+                          ),
+                          child: _buildGlobalQuestionPane(),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
-              const VerticalDivider(width: 1, thickness: 1),
-              Expanded(
-                child: lifecycle != null &&
-                        lifecycle.showSection &&
-                        lifecycle.section == SpecForgeNavSection.home
-                    ? _buildLifecycleHome(project)
-                    : lifecycle != null && lifecycle.showSection
-                    ? _buildLifecycleSection(context, lifecycle.section, project)
-                    : _showLandingPage
-                    ? SuperSpecForgeLandingView(
-                        key: const ValueKey('spec-forge-landing-view'),
-                        hasActiveProject: project != null,
-                        onStartProject: () => setState(() {
-                          _showLandingPage = false;
-                          _selectedRailIndex = _railSpec;
-                          _activeSpecLinkId = project != null
-                              ? 'wizard'
-                              : 'projects';
-                          _wizardOpenedFromInitiatives = false;
-                          _lexiconReturnSpecLinkId = null;
-                        }),
-                        onOpenReverseEngineering: () => setState(() {
-                          _showLandingPage = false;
-                          _selectedRailIndex = _railSpec;
-                          _activeSpecLinkId = 'reverse_spec';
-                          _wizardOpenedFromInitiatives = false;
-                          _lexiconReturnSpecLinkId = null;
-                        }),
-                        onOpenExecutiveOnePager:
-                            _openExecutiveOnePagerCallback(context),
-                        onOpenMarketingPlaybook:
-                            _openMarketingPlaybookCallback(context),
-                        onOpenSolutionDestination: _openSolutionDestination,
-                        onBack: () => setState(() => _showLandingPage = false),
-                      )
-                    : switch (_selectedRailIndex) {
-                  _railSpec => _buildSpecContent(context, project, colors),
-                  _railDesign => _buildDesignContent(context),
-                  _railBuild => _buildBuildContent(context),
-                  _railTest => _buildTestContent(context),
-                  _railRun => _buildRunContent(context),
-                  _railMcp => McpServerView(
-                    controller: widget.controller,
-                    mcpController: _effectiveMcpServerController,
-                  ),
-                  _railGit => GitWorkspaceView(
-                    key: ObjectKey(widget.controller.store),
-                    controller: widget.controller,
-                    gitService: widget.gitService,
-                    onStatusChanged: (status) {
-                      final nextCount = status?.changes.length ?? 0;
-                      if (mounted && nextCount != _gitChangesCount) {
-                        setState(() => _gitChangesCount = nextCount);
-                      }
-                    },
-                  ),
-                  _ => _buildGlobalQuestionPane(),
-                },
-              ),
-              if (lifecycle != null &&
-                  _isAssistantOpen &&
-                  lifecycle.page?.area != SpecForgeNavArea.question &&
-                  !_hasPageChat(lifecycle, prism)) ...[
-                const VerticalDivider(width: 1, thickness: 1),
-                SizedBox(
-                  key: const ValueKey('spec-forge-assistant-panel'),
-                  width: (MediaQuery.sizeOf(context).width * 0.4).clamp(
-                    280,
-                    420,
-                  ),
-                  child: _buildGlobalQuestionPane(),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
-        ),
-        ),
-        ),
         );
       },
     );
@@ -3093,7 +3156,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     RequestsBacklogScope scope = RequestsBacklogScope.run,
     String? title,
   }) => RunRequestsView(
-    key: ValueKey('requests-${scope.id}-${identityHashCode(widget.controller.store)}'),
+    key: ValueKey(
+      'requests-${scope.id}-${identityHashCode(widget.controller.store)}',
+    ),
     controller: widget.controller,
     backlogScope: scope,
     title: title ?? scope.label,
@@ -4344,37 +4409,36 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     SpecForgeProject? project,
   ) {
     return SpecLinksView(
-        key: const ValueKey('spec-forge-spec-menu-view'),
-        activeProject: project,
-        companyGlossary: widget.controller.companyGlossary,
-        modelPreferences: widget.controller.modelPreferences,
-        domainCatalog: widget.controller.domainCatalog,
-        recentProjectsCount: widget.controller.recentProjects.length,
-        companyGlossaryTermsCount:
-            widget.controller.companyGlossary.terms.length,
-        enterpriseRateCardProfilesCount:
-            widget.controller.enterpriseRateCard.profiles.length,
-        webPreviewUri: _effectiveWebPreviewServer.previewUri,
-        isWebPreviewLoading: _effectiveWebPreviewServer.isStarting,
-        isWebPreviewLiveSyncEnabled: _effectiveWebPreviewServer.isLiveSyncEnabled,
-        onToggleWebPreviewLiveSync: project == null
-            ? null
-            : () {
-                unawaited(_effectiveWebPreviewServer.toggleLiveSync());
-              },
-        onFeatureSelected: widget.controller.isSending
-            ? null
-            : (feature) {
-                unawaited(widget.controller.selectActiveFeature(feature.id));
-              },
-        onOpenLandingPage: () => setState(() => _showLandingPage = true),
-        onLinkTap: (item) {
-          if (item.id == 'browser_preview') {
-            if (project == null) return;
-            unawaited(_openProjectInBrowser(project));
-            return;
-          }
-          if (item.id == 'projects' ||
+      key: const ValueKey('spec-forge-spec-menu-view'),
+      activeProject: project,
+      companyGlossary: widget.controller.companyGlossary,
+      modelPreferences: widget.controller.modelPreferences,
+      domainCatalog: widget.controller.domainCatalog,
+      recentProjectsCount: widget.controller.recentProjects.length,
+      companyGlossaryTermsCount: widget.controller.companyGlossary.terms.length,
+      enterpriseRateCardProfilesCount:
+          widget.controller.enterpriseRateCard.profiles.length,
+      webPreviewUri: _effectiveWebPreviewServer.previewUri,
+      isWebPreviewLoading: _effectiveWebPreviewServer.isStarting,
+      isWebPreviewLiveSyncEnabled: _effectiveWebPreviewServer.isLiveSyncEnabled,
+      onToggleWebPreviewLiveSync: project == null
+          ? null
+          : () {
+              unawaited(_effectiveWebPreviewServer.toggleLiveSync());
+            },
+      onFeatureSelected: widget.controller.isSending
+          ? null
+          : (feature) {
+              unawaited(widget.controller.selectActiveFeature(feature.id));
+            },
+      onOpenLandingPage: () => setState(() => _showLandingPage = true),
+      onLinkTap: (item) {
+        if (item.id == 'browser_preview') {
+          if (project == null) return;
+          unawaited(_openProjectInBrowser(project));
+          return;
+        }
+        if (item.id == 'projects' ||
             item.id == 'project_search' ||
             item.id == 'company_glossary' ||
             item.id == 'enterprise_rates' ||
@@ -4472,19 +4536,19 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             });
             return;
           }
-            ScaffoldMessenger.maybeOf(context)
-              ?..hideCurrentSnackBar()
-              ..showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
-                  ),
-                  behavior: SnackBarBehavior.floating,
-                  duration: Duration(seconds: 2),
+          ScaffoldMessenger.maybeOf(context)
+            ?..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
                 ),
-              );
-          }
-        },
+                behavior: SnackBarBehavior.floating,
+                duration: Duration(seconds: 2),
+              ),
+            );
+        }
+      },
     );
   }
 
@@ -4798,9 +4862,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
               color: colors.secondaryContainer.withValues(alpha: 0.75),
-              border: Border(
-                bottom: BorderSide(color: colors.outlineVariant),
-              ),
+              border: Border(bottom: BorderSide(color: colors.outlineVariant)),
             ),
             child: Row(
               children: [
@@ -4840,129 +4902,137 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           child: !showAiChat
               ? _buildWorkspaceForStage(project.currentStage)
               : LayoutBuilder(
-            builder: (context, constraints) {
-              const dividerWidth = SpecSplitHandle.width;
-              const collapsedRailWidth = 38.0;
-              const minChatWidth = 240.0;
-              const minWorkspaceWidth = 360.0;
-              final totalWidth = constraints.maxWidth;
-              final availableWidth = (totalWidth - dividerWidth).clamp(
-                0.0,
-                double.infinity,
-              );
-              final isCollapsed = _chatPaneFraction <= 0.0;
-              final chatWidth = isCollapsed
-                  ? 0.0
-                  : (availableWidth <= minChatWidth + minWorkspaceWidth
-                        ? availableWidth * _chatPaneFraction
-                        : (availableWidth * _chatPaneFraction).clamp(
-                            minChatWidth,
-                            availableWidth - minWorkspaceWidth,
-                          ));
+                  builder: (context, constraints) {
+                    const dividerWidth = SpecSplitHandle.width;
+                    const collapsedRailWidth = 38.0;
+                    const minChatWidth = 240.0;
+                    const minWorkspaceWidth = 360.0;
+                    final totalWidth = constraints.maxWidth;
+                    final availableWidth = (totalWidth - dividerWidth).clamp(
+                      0.0,
+                      double.infinity,
+                    );
+                    final isCollapsed = _chatPaneFraction <= 0.0;
+                    final chatWidth = isCollapsed
+                        ? 0.0
+                        : (availableWidth <= minChatWidth + minWorkspaceWidth
+                              ? availableWidth * _chatPaneFraction
+                              : (availableWidth * _chatPaneFraction).clamp(
+                                  minChatWidth,
+                                  availableWidth - minWorkspaceWidth,
+                                ));
 
-              return SpecChatSplitRow(
-                key: _splitRowKey,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (isCollapsed)
-                    Container(
-                      key: const ValueKey('spec-chat-collapsed-bar'),
-                      width: collapsedRailWidth,
-                      color: colors.surfaceContainerLow,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Column(
-                        children: [
-                          IconButton(
-                            key: const ValueKey('spec-chat-cycle-size-btn'),
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Afficher le chat IA (50 %)',
-                            onPressed: _cycleChatPaneSize,
-                            icon: const Icon(Icons.chevron_right_rounded),
+                    return SpecChatSplitRow(
+                      key: _splitRowKey,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (isCollapsed)
+                          Container(
+                            key: const ValueKey('spec-chat-collapsed-bar'),
+                            width: collapsedRailWidth,
+                            color: colors.surfaceContainerLow,
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              children: [
+                                IconButton(
+                                  key: const ValueKey(
+                                    'spec-chat-cycle-size-btn',
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Afficher le chat IA (50 %)',
+                                  onPressed: _cycleChatPaneSize,
+                                  icon: const Icon(Icons.chevron_right_rounded),
+                                ),
+                                const SizedBox(height: 8),
+                                Icon(
+                                  Icons.chat_bubble_outline_rounded,
+                                  size: 16,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          SizedBox(
+                            key: const ValueKey('spec-chat-pane'),
+                            width: chatWidth,
+                            child: StageAiChatPane(
+                              controller: widget.controller,
+                              chatWidthFraction: _chatPaneFraction,
+                              onCycleChatSize: _cycleChatPaneSize,
+                              pickAttachments: widget.pickAttachments,
+                              pasteAttachments: widget.pasteAttachments,
+                              hasClipboardMedia: widget.hasClipboardMedia,
+                              pasteClipboardMedia: widget.pasteClipboardMedia,
+                            ),
                           ),
-                          const SizedBox(height: 8),
-                          Icon(
-                            Icons.chat_bubble_outline_rounded,
-                            size: 16,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    SizedBox(
-                      key: const ValueKey('spec-chat-pane'),
-                      width: chatWidth,
-                      child: StageAiChatPane(
-                        controller: widget.controller,
-                        chatWidthFraction: _chatPaneFraction,
-                        onCycleChatSize: _cycleChatPaneSize,
-                        pickAttachments: widget.pickAttachments,
-                        pasteAttachments: widget.pasteAttachments,
-                        hasClipboardMedia: widget.hasClipboardMedia,
-                        pasteClipboardMedia: widget.pasteClipboardMedia,
-                      ),
-                    ),
-                  SpecSplitHandle(
-                    key: const ValueKey('spec-chat-split-handle'),
-                    onDoubleTap: () => setState(() => _chatPaneFraction = 0.50),
-                    onHorizontalDragDown: (details) {
-                      final box =
-                          _splitRowKey.currentContext?.findRenderObject()
-                              as RenderBox?;
-                      if (box != null && !isCollapsed) {
-                        final localX = box
-                            .globalToLocal(details.globalPosition)
-                            .dx;
-                        _chatDragOffset = (localX - chatWidth).clamp(
-                          0.0,
-                          SpecSplitHandle.width,
-                        );
-                      } else {
-                        _chatDragOffset = SpecSplitHandle.width / 2;
-                      }
-                    },
-                    onHorizontalDragUpdate: (details) {
-                      final box =
-                          _splitRowKey.currentContext?.findRenderObject()
-                              as RenderBox?;
-                      if (box == null || availableWidth <= 0) return;
-                      final localX = box
-                          .globalToLocal(details.globalPosition)
-                          .dx;
-                      final nextWidth = localX - _chatDragOffset;
-                      final minFrac =
-                          availableWidth > minChatWidth + minWorkspaceWidth
-                          ? (minChatWidth / availableWidth)
-                          : 0.20;
-                      final maxFrac =
-                          availableWidth > minChatWidth + minWorkspaceWidth
-                          ? ((availableWidth - minWorkspaceWidth) /
-                                availableWidth)
-                          : 0.72;
-                      setState(() {
-                        if (isCollapsed) {
-                          if (nextWidth > 60) {
-                            _chatPaneFraction = (nextWidth / availableWidth)
-                                .clamp(minFrac, maxFrac);
-                          }
-                          return;
-                        }
-                        if (nextWidth < 140) {
-                          _chatPaneFraction = 0.0;
-                        } else {
-                          _chatPaneFraction = (nextWidth / availableWidth)
-                              .clamp(minFrac, maxFrac);
-                        }
-                      });
-                    },
-                  ),
-                  Expanded(
-                    child: _buildWorkspaceForStage(project.currentStage),
-                  ),
-                ],
-              );
-            },
-          ),
+                        SpecSplitHandle(
+                          key: const ValueKey('spec-chat-split-handle'),
+                          onDoubleTap: () =>
+                              setState(() => _chatPaneFraction = 0.50),
+                          onHorizontalDragDown: (details) {
+                            final box =
+                                _splitRowKey.currentContext?.findRenderObject()
+                                    as RenderBox?;
+                            if (box != null && !isCollapsed) {
+                              final localX = box
+                                  .globalToLocal(details.globalPosition)
+                                  .dx;
+                              _chatDragOffset = (localX - chatWidth).clamp(
+                                0.0,
+                                SpecSplitHandle.width,
+                              );
+                            } else {
+                              _chatDragOffset = SpecSplitHandle.width / 2;
+                            }
+                          },
+                          onHorizontalDragUpdate: (details) {
+                            final box =
+                                _splitRowKey.currentContext?.findRenderObject()
+                                    as RenderBox?;
+                            if (box == null || availableWidth <= 0) return;
+                            final localX = box
+                                .globalToLocal(details.globalPosition)
+                                .dx;
+                            final nextWidth = localX - _chatDragOffset;
+                            final minFrac =
+                                availableWidth >
+                                    minChatWidth + minWorkspaceWidth
+                                ? (minChatWidth / availableWidth)
+                                : 0.20;
+                            final maxFrac =
+                                availableWidth >
+                                    minChatWidth + minWorkspaceWidth
+                                ? ((availableWidth - minWorkspaceWidth) /
+                                      availableWidth)
+                                : 0.72;
+                            setState(() {
+                              if (isCollapsed) {
+                                if (nextWidth > 60) {
+                                  _chatPaneFraction =
+                                      (nextWidth / availableWidth).clamp(
+                                        minFrac,
+                                        maxFrac,
+                                      );
+                                }
+                                return;
+                              }
+                              if (nextWidth < 140) {
+                                _chatPaneFraction = 0.0;
+                              } else {
+                                _chatPaneFraction = (nextWidth / availableWidth)
+                                    .clamp(minFrac, maxFrac);
+                              }
+                            });
+                          },
+                        ),
+                        Expanded(
+                          child: _buildWorkspaceForStage(project.currentStage),
+                        ),
+                      ],
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -5268,25 +5338,25 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       UxForgeStage.uxReviewExport => UxReviewExportView(
         key: ValueKey('ux-ws-review-$activeFeatKey'),
         controller: widget.controller,
-      onContinueToQaWizard: widget.controller.isSending
-          ? null
-          : () {
-              final current = widget.controller.project;
-              if (current != null) {
-                final state = current.uxSpec.stageStateFor(
-                  UxForgeStage.uxReviewExport,
-                );
-                if (state.status != SpecStageStatus.validated) {
-                  widget.controller.updateUxSpec(
-                    current.uxSpec.withStageState(
-                      state.copyWith(status: SpecStageStatus.validated),
-                    ),
-                    recordUndo: false,
+        onContinueToQaWizard: widget.controller.isSending
+            ? null
+            : () {
+                final current = widget.controller.project;
+                if (current != null) {
+                  final state = current.uxSpec.stageStateFor(
+                    UxForgeStage.uxReviewExport,
                   );
+                  if (state.status != SpecStageStatus.validated) {
+                    widget.controller.updateUxSpec(
+                      current.uxSpec.withStageState(
+                        state.copyWith(status: SpecStageStatus.validated),
+                      ),
+                      recordUndo: false,
+                    );
+                  }
                 }
-              }
-              setState(() => _activeSpecLinkId = 'qa_wizard');
-            },
+                setState(() => _activeSpecLinkId = 'qa_wizard');
+              },
       ),
     };
   }
@@ -5306,10 +5376,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     );
     final visibleStages = QaForgeStage.values
         .where(
-          (stage) => _isQaWizardNotionVisible(
-            QaWizardNotions.forStage(stage),
-            prism,
-          ),
+          (stage) =>
+              _isQaWizardNotionVisible(QaWizardNotions.forStage(stage), prism),
         )
         .toList();
 
@@ -5334,9 +5402,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
               color: colors.secondaryContainer.withValues(alpha: 0.75),
-              border: Border(
-                bottom: BorderSide(color: colors.outlineVariant),
-              ),
+              border: Border(bottom: BorderSide(color: colors.outlineVariant)),
             ),
             child: Row(
               children: [
@@ -5376,131 +5442,140 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           child: !showAiChat
               ? _buildWorkspaceForQaStage(project.qaSpec.currentStage)
               : LayoutBuilder(
-            builder: (context, constraints) {
-              const dividerWidth = SpecSplitHandle.width;
-              const collapsedRailWidth = 38.0;
-              const minChatWidth = 240.0;
-              const minWorkspaceWidth = 360.0;
-              final totalWidth = constraints.maxWidth;
-              final availableWidth = (totalWidth - dividerWidth).clamp(
-                0.0,
-                double.infinity,
-              );
-              final isCollapsed = _chatPaneFraction <= 0.0;
-              final chatWidth = isCollapsed
-                  ? 0.0
-                  : (availableWidth <= minChatWidth + minWorkspaceWidth
-                        ? availableWidth * _chatPaneFraction
-                        : (availableWidth * _chatPaneFraction).clamp(
-                            minChatWidth,
-                            availableWidth - minWorkspaceWidth,
-                          ));
+                  builder: (context, constraints) {
+                    const dividerWidth = SpecSplitHandle.width;
+                    const collapsedRailWidth = 38.0;
+                    const minChatWidth = 240.0;
+                    const minWorkspaceWidth = 360.0;
+                    final totalWidth = constraints.maxWidth;
+                    final availableWidth = (totalWidth - dividerWidth).clamp(
+                      0.0,
+                      double.infinity,
+                    );
+                    final isCollapsed = _chatPaneFraction <= 0.0;
+                    final chatWidth = isCollapsed
+                        ? 0.0
+                        : (availableWidth <= minChatWidth + minWorkspaceWidth
+                              ? availableWidth * _chatPaneFraction
+                              : (availableWidth * _chatPaneFraction).clamp(
+                                  minChatWidth,
+                                  availableWidth - minWorkspaceWidth,
+                                ));
 
-              return SpecChatSplitRow(
-                key: _qaSplitRowKey,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (isCollapsed)
-                    Container(
-                      key: const ValueKey('qa-chat-collapsed-bar'),
-                      width: collapsedRailWidth,
-                      color: colors.surfaceContainerLow,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Column(
-                        children: [
-                          IconButton(
-                            key: const ValueKey('qa-chat-expand-btn'),
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Afficher le chat IA BDD / TDD (50 %)',
-                            onPressed: _cycleChatPaneSize,
-                            icon: const Icon(Icons.chevron_right_rounded),
+                    return SpecChatSplitRow(
+                      key: _qaSplitRowKey,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (isCollapsed)
+                          Container(
+                            key: const ValueKey('qa-chat-collapsed-bar'),
+                            width: collapsedRailWidth,
+                            color: colors.surfaceContainerLow,
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              children: [
+                                IconButton(
+                                  key: const ValueKey('qa-chat-expand-btn'),
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip:
+                                      'Afficher le chat IA BDD / TDD (50 %)',
+                                  onPressed: _cycleChatPaneSize,
+                                  icon: const Icon(Icons.chevron_right_rounded),
+                                ),
+                                const SizedBox(height: 8),
+                                Icon(
+                                  Icons.chat_bubble_outline_rounded,
+                                  size: 16,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          SizedBox(
+                            key: const ValueKey('qa-chat-pane'),
+                            width: chatWidth,
+                            child: QaStageAiChatPane(
+                              controller: widget.controller,
+                              chatWidthFraction: _chatPaneFraction,
+                              onCycleChatSize: _cycleChatPaneSize,
+                              pickAttachments: widget.pickAttachments,
+                              pasteAttachments: widget.pasteAttachments,
+                              hasClipboardMedia: widget.hasClipboardMedia,
+                              pasteClipboardMedia: widget.pasteClipboardMedia,
+                            ),
                           ),
-                          const SizedBox(height: 8),
-                          Icon(
-                            Icons.chat_bubble_outline_rounded,
-                            size: 16,
-                            color: colors.onSurfaceVariant,
+                        SpecSplitHandle(
+                          key: const ValueKey('qa-chat-split-handle'),
+                          onDoubleTap: () =>
+                              setState(() => _chatPaneFraction = 0.50),
+                          onHorizontalDragDown: (details) {
+                            final box =
+                                _qaSplitRowKey.currentContext
+                                        ?.findRenderObject()
+                                    as RenderBox?;
+                            if (box != null && !isCollapsed) {
+                              final localX = box
+                                  .globalToLocal(details.globalPosition)
+                                  .dx;
+                              _chatDragOffset = (localX - chatWidth).clamp(
+                                0.0,
+                                SpecSplitHandle.width,
+                              );
+                            } else {
+                              _chatDragOffset = SpecSplitHandle.width / 2;
+                            }
+                          },
+                          onHorizontalDragUpdate: (details) {
+                            final box =
+                                _qaSplitRowKey.currentContext
+                                        ?.findRenderObject()
+                                    as RenderBox?;
+                            if (box == null || availableWidth <= 0) return;
+                            final localX = box
+                                .globalToLocal(details.globalPosition)
+                                .dx;
+                            final nextWidth = localX - _chatDragOffset;
+                            final minFrac =
+                                availableWidth >
+                                    minChatWidth + minWorkspaceWidth
+                                ? (minChatWidth / availableWidth)
+                                : 0.20;
+                            final maxFrac =
+                                availableWidth >
+                                    minChatWidth + minWorkspaceWidth
+                                ? ((availableWidth - minWorkspaceWidth) /
+                                      availableWidth)
+                                : 0.72;
+                            setState(() {
+                              if (isCollapsed) {
+                                if (nextWidth > 60) {
+                                  _chatPaneFraction =
+                                      (nextWidth / availableWidth).clamp(
+                                        minFrac,
+                                        maxFrac,
+                                      );
+                                }
+                                return;
+                              }
+                              if (nextWidth < 140) {
+                                _chatPaneFraction = 0.0;
+                              } else {
+                                _chatPaneFraction = (nextWidth / availableWidth)
+                                    .clamp(minFrac, maxFrac);
+                              }
+                            });
+                          },
+                        ),
+                        Expanded(
+                          child: _buildWorkspaceForQaStage(
+                            project.qaSpec.currentStage,
                           ),
-                        ],
-                      ),
-                    )
-                  else
-                    SizedBox(
-                      key: const ValueKey('qa-chat-pane'),
-                      width: chatWidth,
-                      child: QaStageAiChatPane(
-                        controller: widget.controller,
-                        chatWidthFraction: _chatPaneFraction,
-                        onCycleChatSize: _cycleChatPaneSize,
-                        pickAttachments: widget.pickAttachments,
-                        pasteAttachments: widget.pasteAttachments,
-                        hasClipboardMedia: widget.hasClipboardMedia,
-                        pasteClipboardMedia: widget.pasteClipboardMedia,
-                      ),
-                    ),
-                  SpecSplitHandle(
-                    key: const ValueKey('qa-chat-split-handle'),
-                    onDoubleTap: () => setState(() => _chatPaneFraction = 0.50),
-                    onHorizontalDragDown: (details) {
-                      final box =
-                          _qaSplitRowKey.currentContext?.findRenderObject()
-                              as RenderBox?;
-                      if (box != null && !isCollapsed) {
-                        final localX = box
-                            .globalToLocal(details.globalPosition)
-                            .dx;
-                        _chatDragOffset = (localX - chatWidth).clamp(
-                          0.0,
-                          SpecSplitHandle.width,
-                        );
-                      } else {
-                        _chatDragOffset = SpecSplitHandle.width / 2;
-                      }
-                    },
-                    onHorizontalDragUpdate: (details) {
-                      final box =
-                          _qaSplitRowKey.currentContext?.findRenderObject()
-                              as RenderBox?;
-                      if (box == null || availableWidth <= 0) return;
-                      final localX = box
-                          .globalToLocal(details.globalPosition)
-                          .dx;
-                      final nextWidth = localX - _chatDragOffset;
-                      final minFrac =
-                          availableWidth > minChatWidth + minWorkspaceWidth
-                          ? (minChatWidth / availableWidth)
-                          : 0.20;
-                      final maxFrac =
-                          availableWidth > minChatWidth + minWorkspaceWidth
-                          ? ((availableWidth - minWorkspaceWidth) /
-                                availableWidth)
-                          : 0.72;
-                      setState(() {
-                        if (isCollapsed) {
-                          if (nextWidth > 60) {
-                            _chatPaneFraction = (nextWidth / availableWidth)
-                                .clamp(minFrac, maxFrac);
-                          }
-                          return;
-                        }
-                        if (nextWidth < 140) {
-                          _chatPaneFraction = 0.0;
-                        } else {
-                          _chatPaneFraction = (nextWidth / availableWidth)
-                              .clamp(minFrac, maxFrac);
-                        }
-                      });
-                    },
-                  ),
-                  Expanded(
-                    child: _buildWorkspaceForQaStage(
-                      project.qaSpec.currentStage,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -6143,7 +6218,8 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
             CheckedPopupMenuItem<String>(
               key: ValueKey('spec-appbar-feature-item-${feat.id}'),
               value: feat.id,
-              checked: !isWholeProjectSelected && feat.id == project.activeFeatureId,
+              checked:
+                  !isWholeProjectSelected && feat.id == project.activeFeatureId,
               child: Text(
                 feat.displayLabel,
                 maxLines: 1,

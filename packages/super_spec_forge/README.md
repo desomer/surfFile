@@ -11,9 +11,8 @@ Les chats restent visibles par défaut ; le réglage est mémorisé localement,
 indépendamment du mode Lecteur/Éditeur et des réglages de visibilité par page.
 
 La bascule **Nouveau menu** du même prisme remplace les onglets Spec / Design /
-Build / Test / Run par un menu suivant la vie du projet. Le menu historique reste
-actif par défaut ; **Menu précédent**, en bas du nouveau menu, y ramène. Les deux
-menus ouvrent les mêmes pages et le choix est mémorisé localement.
+Build / Test / Run par un menu suivant la vie du projet. Les deux menus ouvrent
+les mêmes pages et le choix est mémorisé localement.
 
 Le nouveau menu ajoute :
 - **Recherche `Ctrl+K`** : pages, étapes, anciens noms et contenus indexés du workspace.
@@ -234,8 +233,8 @@ Pour les entrées du domaine (`model`, `part`, `component`), l’en-tête de la 
 expose également le bouton **« Couche Domain »** ouvrant une page de niveau 2
 dans le fil d’Ariane (*domaine › Liste des modèles et contrats › nom › version › Couche Domain*).
 Cette page combine un chat IA dédié (`DomainLayerAiAgent` — DDD & Architecture Hexagonale,
-avec son propre historique persisté sous l’ID de l’entrée) et les **7 onglets**
-de la couche Domain avec édition manuelle complète : **Invariants**,
+avec son propre historique persisté sous l’ID de l’entrée) et les **8 onglets**
+de la couche Domain avec édition manuelle complète : **RG**, **Invariants**,
 **State changing**, **Query**, **Policy Services**, **Factory**, **Domain events**
 et **Persistence policy** (port sortant Repository, frontière transactionnelle,
 concurrence, suppression et méthodes du port).

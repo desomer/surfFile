@@ -1,4 +1,4 @@
-/// Vue de l'onglet « No Code » de la page de présentation `SpecForge` expliquant
+/// Section « No Code » de l'onglet « Découvrir » de la page de présentation `SpecForge` expliquant
 /// pourquoi le Code est précieux mais que le No-Code IA est parfois largement
 /// suffisant, positionnant `SuperDesigner` face aux offres No-Code SaaS du
 /// marché (APIs existantes, bases de données, auto-hébergement sans SaaS
@@ -89,7 +89,7 @@ class SuperDesignerCapabilityItem {
   final IconData icon;
 }
 
-/// Vue Flutter de l'onglet « No Code » comparant Code sur-mesure et No-Code IA
+/// Section « No Code » de l'onglet « Découvrir » comparant Code sur-mesure et No-Code IA
 /// et présentant l'ensemble des capacités de `SuperDesigner`.
 class SpecForgeNoCodeView extends StatefulWidget {
   /// Crée la vue « No Code ».
@@ -229,13 +229,7 @@ class SpecForgeNoCodeView extends StatefulWidget {
 
 class _SpecForgeNoCodeViewState extends State<SpecForgeNoCodeView> {
   NoCodeCapabilityCategory? _selectedCategory;
-
-  static const List<String> _heroBadges = <String>[
-    'Moteur GenUI plat 100 % JSON & Local-First',
-    'Édition visuelle à chaud + Assistant Vibe IA (SSE)',
-    'Connecteurs HTTP / CRUD, JSON Schema & QuickJS',
-    'Export PDF A4 & Code Flutter / Dart réversible',
-  ];
+  bool _expanded = false;
 
   static const List<({String title, String detail})> _noCodeSweetSpot =
       <({String title, String detail})>[
@@ -405,152 +399,47 @@ class _SpecForgeNoCodeViewState extends State<SpecForgeNoCodeView> {
               .where((item) => item.category == _selectedCategory)
               .toList(growable: false);
 
-    return SingleChildScrollView(
-      key: const ValueKey('nocode-scroll-view'),
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 28),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1180),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeroBanner(theme, colors, isDark),
-              const SizedBox(height: 32),
-              _buildCodeVsNoCodeSection(theme, colors, isDark),
-              const SizedBox(height: 32),
-              _buildMarketComparisonSection(theme, colors, isDark),
-              const SizedBox(height: 36),
-              _buildCapabilitiesHeader(
-                theme,
-                colors,
-                isDark,
-                filteredCapabilities.length,
-              ),
-              const SizedBox(height: 16),
-              _buildCapabilitiesGrid(
-                filteredCapabilities,
-                theme,
-                colors,
-                isDark,
-              ),
-              const SizedBox(height: 36),
-              _buildBridgeSection(theme, colors, isDark),
-              const SizedBox(height: 32),
-              _buildSummaryCta(theme, colors, isDark),
-              const SizedBox(height: 20),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildCodeVsNoCodeSection(theme, colors, isDark),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('nocode-details-toggle'),
+            onPressed: () => setState(() => _expanded = !_expanded),
+            icon: Icon(
+              _expanded
+                  ? Icons.keyboard_arrow_up_rounded
+                  : Icons.keyboard_arrow_down_rounded,
+              size: 18,
+            ),
+            label: Text(
+              _expanded
+                  ? 'Réduire le détail No-Code'
+                  : 'Voir les capacités No-Code en détail',
+            ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildHeroBanner(
-    ThemeData theme,
-    ColorScheme colors,
-    bool isDark,
-  ) {
-    return Container(
-      key: const ValueKey('nocode-hero-banner'),
-      padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(
-              colors.surfaceContainerHigh,
-              colors.primary,
-              isDark ? 0.16 : 0.09,
-            )!,
-            colors.surfaceContainerLow,
-          ],
-        ),
-        border: Border.all(
-          color: colors.primary.withValues(alpha: isDark ? 0.36 : 0.24),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-            decoration: BoxDecoration(
-              color: colors.primaryContainer,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              'NO-CODE IA · APPROCHE PRAGMATIQUE & STUDIO SUPERDESIGNER',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colors.onPrimaryContainer,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-              ),
-            ),
+        if (_expanded) ...[
+          const SizedBox(height: 20),
+          _buildMarketComparisonSection(theme, colors, isDark),
+          const SizedBox(height: 36),
+          _buildCapabilitiesHeader(
+            theme,
+            colors,
+            isDark,
+            filteredCapabilities.length,
           ),
           const SizedBox(height: 16),
-          Text(
-            'Le code, c’est bien — mais le No-Code IA est parfois largement suffisant.',
-            style: theme.textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              height: 1.18,
-              color: colors.onSurface,
-            ),
-          ),
-          const SizedBox(height: 12),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 920),
-            child: Text(
-              'Écrire, tester, déployer et maintenir du code sur-mesure est indispensable pour le cœur critique de votre SI. Mais pour de nombreux back-offices, outils internes, tableaux de bord, consoles métier ou applications de validation, mobiliser toute une chaîne de développement est surdimensionné. Avec SuperDesigner, notre studio No-Code IA connecté à SpecForge, vous passez de vos contrats métier à une application réactive, stylée et branchée sur vos APIs en quelques minutes — sans enfermement propriétaire.',
-              style: theme.textTheme.bodyLarge?.copyWith(
-                height: 1.55,
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              for (final badge in _heroBadges)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLowest.withValues(
-                      alpha: isDark ? 0.5 : 0.85,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: colors.outlineVariant.withValues(alpha: 0.7),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.check_circle_outline_rounded,
-                        size: 15,
-                        color: colors.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        badge,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
+          _buildCapabilitiesGrid(filteredCapabilities, theme, colors, isDark),
+          const SizedBox(height: 36),
+          _buildBridgeSection(theme, colors, isDark),
+          const SizedBox(height: 32),
+          _buildSummaryCta(theme, colors, isDark),
         ],
-      ),
+      ],
     );
   }
 

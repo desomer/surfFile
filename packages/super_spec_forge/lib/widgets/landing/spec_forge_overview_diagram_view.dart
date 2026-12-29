@@ -1,5 +1,5 @@
-/// Vue interactive de l'onglet « Vue d’ensemble » de `SpecForge` : schéma
-/// d'architecture global codé en Flutter (`Native IA Desktop App`, serveurs MCP
+/// Vue interactive de l'onglet « Architecture » de `SpecForge` : schéma
+/// d'architecture global codé en Flutter (`Application Desktop IA native`, serveurs MCP
 /// et agents externes Miro / IcePanel / Build Agent, index SQLite hybride
 /// FTS5 + Vecteurs RRF, stockage Git-Native et dépôts sources) avec fiches
 /// détaillées en français au survol et épinglage au clic
@@ -12,17 +12,16 @@ import 'dart:ui' show PathMetric;
 
 import 'package:material_ui/material_ui.dart';
 
-import 'spec_forge_ideal_workflow_schema.dart';
 import 'spec_forge_overview_nodes.dart';
 import 'spec_forge_solution_nodes.dart';
 
 /// Schéma d'architecture global interactif affiché dans l'onglet
-/// « Vue d’ensemble » de `SuperSpecForgeLandingView`.
+/// « Architecture » de `SuperSpecForgeLandingView`.
 class SpecForgeOverviewDiagramView extends StatefulWidget {
   /// Délai de maintien du survol avant ouverture automatique de la fiche détaillée.
   static const Duration hoverOpenDelay = Duration(milliseconds: 500);
 
-  /// Crée la vue interactive « Vue d’ensemble ».
+  /// Crée la vue interactive « Architecture ».
   const SpecForgeOverviewDiagramView({
     this.onOpenDestination,
     super.key,
@@ -51,7 +50,6 @@ class _SpecForgeOverviewDiagramViewState
 
   OverviewNodeCategory? _selectedCategoryFilter;
   bool _rationaleExpanded = false;
-  bool _idealWorkflowExpanded = false;
   String? _hoveredNodeId;
   String? _pendingHoverNodeId;
   String? _pinnedNodeId;
@@ -316,13 +314,11 @@ class _SpecForgeOverviewDiagramViewState
                             availableWidth /
                             SpecForgeOverviewCatalog.canvasWidth;
                         final heightScale =
-                            (_rationaleExpanded || _idealWorkflowExpanded)
-                                ? 1.0
-                                : availableHeight /
-                                      SpecForgeOverviewCatalog.canvasHeight;
+                            availableHeight /
+                            SpecForgeOverviewCatalog.canvasHeight;
                         final scale = math
-                            .min(1.0, math.min(widthScale, heightScale))
-                            .clamp(0.76, 1.0);
+                            .min(widthScale, heightScale)
+                            .clamp(0.76, 1.35);
                         final scaledWidth =
                             SpecForgeOverviewCatalog.canvasWidth * scale;
                         final scaledHeight =
@@ -361,20 +357,6 @@ class _SpecForgeOverviewDiagramViewState
                             availableWidth: availableWidth,
                           ),
                         );
-                        final idealWorkflowSection = ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: sectionMaxWidth,
-                          ),
-                          child: SpecForgeIdealWorkflowSchema(
-                            expanded: _idealWorkflowExpanded,
-                            onToggleExpanded: () => setState(
-                              () => _idealWorkflowExpanded =
-                                  !_idealWorkflowExpanded,
-                            ),
-                            availableWidth: availableWidth,
-                            onOpenDestination: widget.onOpenDestination,
-                          ),
-                        );
                         final impactCostSection = ConstrainedBox(
                           constraints: BoxConstraints(
                             maxWidth: sectionMaxWidth,
@@ -400,13 +382,6 @@ class _SpecForgeOverviewDiagramViewState
                                   horizontal: sideMargin,
                                 ),
                                 child: Center(child: rationaleSection),
-                              ),
-                              const SizedBox(height: 14),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: sideMargin,
-                                ),
-                                child: Center(child: idealWorkflowSection),
                               ),
                               const SizedBox(height: 14),
                               needsHorizontalScroll
@@ -1078,7 +1053,7 @@ class _SpecForgeOverviewDiagramViewState
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  'Native IA Desktop App · SpecForge',
+                  'Application Desktop IA native · SpecForge',
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: isDark

@@ -102,14 +102,24 @@ class SpecProgressCell {
 @immutable
 class SpecProgressRow {
   /// Crée la ligne de [feature].
-  SpecProgressRow({required this.feature, required List<SpecProgressCell> cells})
-    : cells = List<SpecProgressCell>.unmodifiable(cells);
+  SpecProgressRow({
+    required this.feature,
+    required List<SpecProgressCell> cells,
+  }) : cells = List<SpecProgressCell>.unmodifiable(cells);
 
   /// Feature lue.
   final SpecFeatureSpec feature;
 
   /// Une case par [SpecProgressStep], dans l'ordre.
   final List<SpecProgressCell> cells;
+
+  /// Étapes à mener sur la page [pageId], sans celles qui sont sans objet.
+  List<SpecProgressCell> cellsOfPage(String pageId) => <SpecProgressCell>[
+    for (final cell in cells)
+      if (cell.step.pageId == pageId &&
+          cell.state != SpecProgressState.notApplicable)
+        cell,
+  ];
 }
 
 /// Features d'une même initiative.
@@ -167,6 +177,12 @@ class SpecProgressMap {
 
   /// Initiatives ayant au moins une feature non archivée.
   final List<SpecProgressGroup> groups;
+
+  /// Ligne de la feature [featureId], ou `null` si elle n'est pas affichée.
+  SpecProgressRow? rowOf(String featureId) => groups
+      .expand((group) => group.rows)
+      .where((row) => row.feature.id == featureId)
+      .firstOrNull;
 
   /// Nombre de features affichées.
   int get featuresCount =>

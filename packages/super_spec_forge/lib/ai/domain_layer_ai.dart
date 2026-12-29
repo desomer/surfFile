@@ -20,7 +20,7 @@ import 'spec_app_tools.dart';
 import 'spec_prompt_builder.dart';
 
 /// Orchestre les instructions système, prompts contextualisés et fusions de
-/// patches IA pour les 7 onglets de la couche Domain d'un modèle.
+/// patches IA pour les 8 onglets de la couche Domain d'un modèle.
 abstract final class DomainLayerAiAgent {
   /// Outils d'inspection en lecture seule exposés à l'agent Couche Domain.
   static const Set<String> toolNames = <String>{

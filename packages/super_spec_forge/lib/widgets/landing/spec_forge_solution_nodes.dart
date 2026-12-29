@@ -764,11 +764,11 @@ abstract final class SpecForgeSolutionCatalog {
       icon: Icons.data_object_rounded,
       rect: Rect.fromLTWH(468, 272, 348, 118),
       detailedSummary:
-          'Consolide les objets métiers dans leur Bounded Context cible, verrouille la Couche Domain à 7 volets et élimine les synonymes toxiques entre microservices.',
+          'Consolide les objets métiers dans leur Bounded Context cible, verrouille la Couche Domain à 8 volets et élimine les synonymes toxiques entre microservices.',
       capabilities: <String>[
         'Modèles & Contrats DDD (entités, agrégats, DTO, messages, DSL & JSON Schema strict).',
         'Catalogue des Value Objects immuables (Shared Kernel et spécifiques par domaine).',
-        'Couche Domain à 7 volets (invariants, cycle de vie, services domaine, événements, preview JS pur).',
+        'Couche Domain à 8 volets (invariants, cycle de vie, services domaine, événements, preview JS pur).',
         'Gouvernance Glossaire anti-synonymes toxiques (`client_id` vs `customer_account_id`) et Dictionnaire technique.',
       ],
       upstreamIds: <String>['adr_openspec', 'gateway_promotion'],

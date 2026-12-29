@@ -6,6 +6,100 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
 void main() {
+  group('applyPatch partiel', () {
+    final full = UseCaseOrchestrationAiAgent.applyPatch(
+      UseCaseOrchestrationSpec.empty,
+      {
+        'cartography': [
+          {
+            'boundedContext': 'Ventes',
+            'description': 'Contexte',
+            'useCaseCodes': ['UC-001'],
+            'notes': 'Notes',
+          },
+        ],
+        'useCases': [
+          {
+            'code': 'UC-001',
+            'name': 'GetSale',
+            'title': 'Consulter',
+            'version': '1.2.0',
+            'cqrsType': 'query',
+            'businessGoal': 'Lire une vente',
+            'businessRules': ['RG-001'],
+            'possibleErrors': ['NOT_FOUND'],
+            'serviceId': 'svc',
+          },
+        ],
+        'sagas': [
+          {
+            'code': 'SAGA-005',
+            'name': 'PaidOrderSaga',
+            'title': 'Commande payée',
+            'version': '2.0.0',
+            'boundedContexts': ['Ventes'],
+            'correlationKey': 'orderId',
+            'failureRecoveryStrategy': 'Ancienne',
+            'compensationMatrix': [
+              {'step': 'Payer', 'nominalAction': 'Débiter', 'timeout': '9s'},
+            ],
+            'states': {'design': 'done'},
+          },
+        ],
+      },
+    ).spec;
+
+    test('ne modifie que les champs fournis', () {
+      final next = UseCaseOrchestrationAiAgent.applyPatch(full, {
+        'cartography': [
+          {'boundedContext': 'Ventes', 'notes': 'Nouvelles notes'},
+        ],
+        'useCases': [
+          {'code': 'UC-001', 'businessGoal': 'Nouveau but', 'title': null},
+        ],
+        'sagas': [
+          {'code': 'SAGA-005', 'failureRecoveryStrategy': 'Nouvelle'},
+        ],
+      }).spec;
+      expect(
+        next.sagas.single,
+        full.sagas.single.copyWith(failureRecoveryStrategy: 'Nouvelle'),
+      );
+      expect(
+        next.useCases.single,
+        full.useCases.single.copyWith(businessGoal: 'Nouveau but'),
+      );
+      expect(
+        next.cartography.single,
+        full.cartography.single.copyWith(notes: 'Nouvelles notes'),
+      );
+    });
+
+    test('accepte les alias et vide un champ fourni vide', () {
+      final next = UseCaseOrchestrationAiAgent.applyPatch(full, {
+        'useCases': [
+          {
+            'code': 'UC-001',
+            'rules': ['RG-002'],
+            'possibleErrors': <String>[],
+          },
+        ],
+        'sagas': [
+          {
+            'code': 'SAGA-005',
+            'compensations': [
+              {'step': 'Livrer'},
+            ],
+          },
+        ],
+      }).spec;
+      expect(next.useCases.single.businessRules, ['RG-002']);
+      expect(next.useCases.single.possibleErrors, isEmpty);
+      expect(next.sagas.single.compensationMatrix.single.step, 'Livrer');
+      expect(next.sagas.single.correlationKey, 'orderId');
+    });
+  });
+
   group('UseCaseOrchestrationSpec & DomainCatalog', () {
     test('sérialise et restaure cartographie, Use Cases CQRS, Sagas et chat (sans octets de pièces jointes)', () {
       final spec = UseCaseOrchestrationSpec(

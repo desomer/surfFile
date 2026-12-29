@@ -3966,5 +3966,162 @@ void main() {
         );
       },
     );
+
+    group('réimport smartMerge d’un audit corrigé', () {
+      ReverseDesignBackendBundle bundleOf({
+        required Map<String, Object?> offset,
+        required List<Object?> rules,
+        required String recovery,
+      }) => ReverseDesignBackendBundleLoader.loadFromInMemoryFiles(
+        <String, String>{
+          'index.json': jsonEncode(<String, Object?>{
+            'format': 'super_spec_forge.reverse_design_backend.index',
+            'schemaVersion': '1.0',
+            'audit': <String, Object?>{
+              'suggestedDomainName': 'Commandes',
+              'suggestedDomainCode': 'orders',
+            },
+          }),
+          'models-contracts.json': jsonEncode(<String, Object?>{
+            'format': 'super_spec_forge.reverse_design_backend.models_contracts',
+            'schemaVersion': '1.0',
+            'contracts': <Object?>[
+              <String, Object?>{
+                'group': 'models',
+                'contractType': 'model',
+                'technicalName': 'SaleData',
+                'title': 'Vente',
+                'attributes': <Object?>[
+                  <String, Object?>{'name': 'offset', 'type': 'int', ...offset},
+                ],
+                'businessRules': rules,
+              },
+            ],
+          }),
+          'usecases-orchestration.json': jsonEncode(<String, Object?>{
+            'format':
+                'super_spec_forge.reverse_design_backend.usecases_orchestration',
+            'schemaVersion': '1.0',
+            'sagas': <Object?>[
+              <String, Object?>{
+                'code': 'SAGA-001',
+                'name': 'PaidOrderSaga',
+                'failureRecoveryStrategy': recovery,
+              },
+            ],
+          }),
+        },
+      );
+
+      Map<String, Object?> rule(int n) => <String, Object?>{
+        'code': 'RG-VTE-00$n',
+        'title': 'Règle $n',
+      };
+
+      ReverseDesignBackendImportResult reimport(
+        ReverseDesignBackendBundle before,
+        ReverseDesignBackendBundle after,
+      ) {
+        final first = ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: DomainCatalog.empty,
+          bundle: before,
+          options: const ReverseDesignBackendImportOptions(),
+        );
+        return ReverseDesignBackendImporter.mergeIntoCatalog(
+          existing: first.catalog,
+          bundle: after,
+          options: ReverseDesignBackendImportOptions(
+            targetDomainId: first.domainId,
+            conflictStrategy: ReverseDesignConflictStrategy.smartMerge,
+          ),
+        );
+      }
+
+      BusinessAttribute offsetOf(ReverseDesignBackendImportResult result) {
+        final contracts = result.catalog.domains.single.contracts!;
+        return contracts
+            .objectFor(contracts.groups.expand((g) => g.children).firstWhere(
+              (n) => DomainContracts.technicalNameOf(n) == 'SaleData',
+            ))
+            .attributes
+            .single;
+      }
+
+      test('complète les champs vides d’un attribut et d’une Saga existants', () {
+        final result = reimport(
+          bundleOf(offset: const {}, rules: const [], recovery: ''),
+          bundleOf(
+            offset: const {
+              'constraints': 'Incompatible avec page.',
+              'schemaConstraints': {'minimum': 0},
+            },
+            rules: const [],
+            recovery: 'Échec journalisé.',
+          ),
+        );
+        expect(offsetOf(result).constraints, contains('Incompatible avec page.'));
+        expect(offsetOf(result).schemaConstraints.isNotEmpty, isTrue);
+        expect(result.stats.contractsImported, 1);
+        expect(result.stats.sagasImported, 1);
+        expect(result.keptDifferences, isEmpty);
+      });
+
+      test('conserve et signale les valeurs différentes du Design', () {
+        final result = reimport(
+          bundleOf(
+            offset: const {'constraints': 'Texte du Design.'},
+            rules: const [],
+            recovery: 'Ancienne stratégie.',
+          ),
+          bundleOf(
+            offset: const {'constraints': 'Texte de l’audit.'},
+            rules: const [],
+            recovery: 'Nouvelle stratégie.',
+          ),
+        );
+        expect(offsetOf(result).constraints, 'Texte du Design.');
+        expect(
+          [for (final d in result.keptDifferences) '${d.artifactName}|${d.field}'],
+          <String>[
+            'SaleData|attributes.offset.constraints',
+            'PaidOrderSaga|failureRecoveryStrategy',
+          ],
+        );
+        expect(result.keptDifferences.last.keptValue, 'Ancienne stratégie.');
+        expect(result.keptDifferences.last.auditValue, 'Nouvelle stratégie.');
+        expect(result.warnings.last, contains('2 valeur(s)'));
+      });
+
+      test('donne un id unique à une règle insérée avant les existantes', () {
+        final result = reimport(
+          bundleOf(offset: const {}, rules: [rule(1), rule(2)], recovery: ''),
+          bundleOf(
+            offset: const {},
+            rules: [rule(3), rule(1), rule(2)],
+            recovery: '',
+          ),
+        );
+        final contracts = result.catalog.domains.single.contracts!;
+        final rules = contracts.businessRulesFor(
+          contracts.groups.expand((g) => g.children).firstWhere(
+              (n) => DomainContracts.technicalNameOf(n) == 'SaleData',
+            ),
+        );
+        expect(rules.map((r) => r.code), [
+          'RG-VTE-001',
+          'RG-VTE-002',
+          'RG-VTE-003',
+        ]);
+        expect(rules.map((r) => r.id).toSet(), hasLength(3));
+      });
+
+      test('un en-tête d’authentification vide survit à la sauvegarde', () {
+        final policy = OutboundResiliencePolicy(
+          authScheme: 'none',
+          authHeaderOrParam: '',
+        );
+        expect(OutboundResiliencePolicy.fromJson(policy.toJson()), policy);
+      });
+    });
   });
 }

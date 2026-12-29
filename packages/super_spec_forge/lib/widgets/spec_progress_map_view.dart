@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_initiative.dart';
 import '../models/spec_progress_map.dart';
+import 'spec_forge_progress_mark.dart';
 
 /// Affiche l'avancement de toutes les features et ouvre l'étape choisie.
 class SpecProgressMapView extends StatefulWidget {
@@ -242,8 +243,8 @@ class _SpecProgressMapViewState extends State<SpecProgressMapView> {
     border: null,
   ),
   SpecProgressState.decision => (
-    fill: const Color(0xFFEF9F27),
-    ink: const Color(0xFF412402),
+    fill: specForgeDecisionFill,
+    ink: specForgeDecisionInk,
     border: null,
   ),
   SpecProgressState.todo => (

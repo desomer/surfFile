@@ -2598,6 +2598,17 @@ abstract final class ReverseAutomationToolExecutor {
           'moderationEntriesRecorded': result.stats.moderationEntriesRecorded,
         },
         'warnings': result.warnings,
+        if (result.keptDifferences.isNotEmpty) ...<String, Object?>{
+          'keptDifferencesCount': result.keptDifferences.length,
+          'keptDifferences': [
+            for (final d in result.keptDifferences.take(_maxIssues)) d.toJson(),
+          ],
+          'keptDifferencesHint':
+              'smartMerge a complété les champs vides mais conservé ces valeurs '
+              'du Design. Présente-les à l’utilisateur et ne remplace que '
+              'celles qu’il valide ; "overwriteExisting" remplace en entier '
+              'tous les éléments importés.',
+        },
       },
     );
   }

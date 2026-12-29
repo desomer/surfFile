@@ -32,7 +32,7 @@ L'adoption massive des assistants IA de génération de code a révélé une vé
 ### La Chaîne des « 3 Harnais de Gouvernance IA » & le « Product Engineer » face au Mur du Day 2
 Dans un écosystème critique (banque, retail, finance à fort trafic), une IA générative ne doit jamais être laissée en roue libre : **SpecForge matérialise 3 harnais successifs** qui transforment un moteur probabiliste en chaîne d'ingénierie déterministe :
 1. **Harnais 1 · Spécification Métier (*Executable Spec-First*)** : Glossaire omniprésent, exigences MoSCoW, règles `RG-xxx`, Gherkin déclaratif et export **OpenSpec (`specs/`)** verrouillent le sens métier avant toute ligne de code.
-2. **Harnais 2 · Contrats & Design Logiciel (*Contract-First*)** : Modèles DDD, Value Objects, Couche Domain à 7 volets, **22 Design Patterns GoF** imposant l'anatomie des classes, contrats **OpenAPI** & **AsyncAPI** et **ADR MADR actifs** empêchent l'IA d'inventer des structures de données ou de casser la cohérence inter-services.
+2. **Harnais 2 · Contrats & Design Logiciel (*Contract-First*)** : Modèles DDD, Value Objects, Couche Domain à 8 volets, **22 Design Patterns GoF** imposant l'anatomie des classes, contrats **OpenAPI** & **AsyncAPI** et **ADR MADR actifs** empêchent l'IA d'inventer des structures de données ou de casser la cohérence inter-services.
 3. **Harnais 3 · Build & Run** : Prompts Hexagonaux sur 9 couches calibrés sur vos stacks (*NestJS Fastify, BFF, Nuxt, Flutter Clean*), matrices TDD unitaires, vérifications `.lean()`, verrouillage optimiste `__v`, erreurs RFC 7807 et matrices de compensation Saga.
 
 Cette architecture opérationnelle accompagne la mutation du développeur vers le rôle de **Product Engineer** :
@@ -61,7 +61,7 @@ Cette architecture opérationnelle accompagne la mutation du développeur vers l
 > **SpecForge** comble cette fracture de bout en bout :
 > 1. **En amont (`Spec`)**, quatre wizards IA spécialisés transforment une idée brute en référentiel rigoureux : Lexique métier, Cahier d'exigences MoSCoW, Event Storming, Objets métiers en JSON Schema Draft 2020-12, Example Mapping, Règles de gestion détaillées, Parcours & Écrans UX, Suites BDD/Gherkin & TDD, Audit 360° Go/No-Go et Chiffrage PERT + TCO 1/3/5 ans.
 > 2. **Sur l'existant (`Reverse Engineering`)**, SpecForge prépare un audit multi-agents en lecture seule capable de rétro-concevoir tout un dépôt legacy en Bounded Contexts, Context Map DDD, modèle C4 et règles métier sourcées à la ligne de code près.
-> 3. **Au cœur du SI (`Design`)**, les objets promus deviennent des contrats versionnés SemVer, enrichis d'une couche Domain DDD à 7 volets, de Value Objects, d'orchestrations CQRS/Sagas, de contrats OpenAPI/AsyncAPI, de mappings ACL et d'ADR au format MADR qui agissent comme **garde-fous actifs** dans toute l'IA.
+> 3. **Au cœur du SI (`Design`)**, les objets promus deviennent des contrats versionnés SemVer, enrichis d'une couche Domain DDD à 8 volets, de Value Objects, d'orchestrations CQRS/Sagas, de contrats OpenAPI/AsyncAPI, de mappings ACL et d'ADR au format MADR qui agissent comme **garde-fous actifs** dans toute l'IA.
 > 4. **À la réalisation (`Build`, `Test`, `Run`)**, la plateforme génère des prompts agentiques calibrés sur votre stack (NestJS, Flutter, Nuxt…) y compris en **mode Delta `vN → vN+1`**, alimente directement le studio No-Code **SuperDesigner**, et structure les opérations récurrentes du Run.
 >
 > Le tout fonctionne en **Local-First**, fichier par entité dans votre propre dépôt Git, avec vos propres clés Multi-LLM Cloud ou **LLM locaux / auto-hébergés** (Gemini, Claude, OpenAI, **Strata, llama.cpp, Ollama, LM Studio, vLLM**) et chiffrement AES-256-GCM des secrets. Vous industrialisez enfin l'IA à l'échelle de l'entreprise. »
@@ -145,6 +145,19 @@ Un assistant IA génère vite 85 à 90 % d’une fonctionnalité crédible, mais
 
 </details>
 
+<details>
+<summary><strong>Approfondir : Pourquoi l’IA peine face aux décisions d’un SI d’envergure</strong></summary>
+
+1. **Optimisation locale par probabilité vs cohérence globale du SI** : Un LLM génère la réponse statistiquement la plus plausible à partir de sa fenêtre de contexte immédiate. Il optimise ce qui « compile et répond vite » dans un module isolé, au détriment des invariants transverses, de l’urbanisation entre domaines et de la maintenabilité sur 5 à 10 ans.
+2. **Cécité au contexte organisationnel, politique et réglementaire** : Découper des Bounded Contexts (loi de Conway), arbitrer entre autonomie des équipes, souveraineté des données, conformité (RGPD, DORA, NIS2) et contraintes contractuelles dépend de réalités humaines et juridiques absentes du code source.
+3. **Compromis irréversibles & coûts cachés invisibles au Jour 1** : Choisir entre cohérence forte et eventual consistency (Saga), modèle relationnel strict ou événementiel, cache ou recalcul ne se juge pas sur la syntaxe. Sans visibilité sur la volumétrie réelle ni le coût d’une migration à chaud, l’IA opte tantôt pour un raccourci fragile, tantôt pour un over-engineering coûteux.
+4. **Lissage silencieux des ambiguïtés et dilemmes métier** : Face à deux règles de gestion contradictoires, un cas limite financier ou un arbitrage sécurité/ergonomie (RBAC, audit), l’IA « comble le vide » avec un compromis moyen plausible — là où un expert doit trancher nettement ou dire non.
+5. **Absence d’imputabilité en production (Day 2)** : Une IA ne porte ni la responsabilité juridique d’une faille, ni l’astreinte à 3h du matin face à une transaction bloquée. Plus le SI est critique, plus chaque décision structurante (ADR, contrat, schéma, règle RG-xxx) doit être posée, comprise et assumée par des humains.
+
+**La réponse SpecForge** : vos experts posent et verrouillent les arbitrages (lexique, règles RG-xxx, contextes DDD, ADR MADR, contrats et Sagas) avant de déléguer l’exécution répétitive aux agents.
+
+</details>
+
 | Douleur actuelle dans les organisations IT | Coût réel de l'inaction | La réponse chirurgicale de SpecForge |
 | :--- | :--- | :--- |
 | **Silos d'outils** (Word/Confluence + Miro + Figma + Swagger + Jira + IDE IA) | Perte de 30 à 40 % d'information à chaque passage de relais Métier → UX → Archi → Dev → QA. | **Continuité 360°** dans un seul workspace : un objet métier défini en Spec alimente l'UX, les fixtures QA, le contrat DDD, l'OpenAPI et le prompt Build. |
@@ -202,14 +215,14 @@ SpecForge élève nativement chaque projet aux standards d'architecture les plus
 - **Urbanisation multi-échelles & Visibilité Polyrepo (Registre Unique de Contrats)** : Capability Map L1/L2 → Bounded Contexts (classification *Core / Supporting / Generic*, Owner Team) → Context Map DDD visuelle → Cartographie des Applicatifs & Environnements → Modèle C4 (*System Context* & *Container*). Dans une architecture microservices multi-dépôts (*polyrepo*), où un agent IA isolé dans un dépôt ne voit pas les services voisins, le catalogue de domaines et l'export `specs/contracts/` fournissent la **Single Source of Truth** des APIs et événements voisins sans exposer ni dupliquer leur implémentation.
 - **Gouvernance stricte des Nommages, des Notions, des Contrats d'API et de Messages** : les synonymes toxiques (`user` vs `customer` vs `client_id` vs `customer_account_id`) détruisent l'interopérabilité des APIs REST et des bus de messages asynchrones. SpecForge verrouille la continuité sémantique de bout en bout : **Glossaire d'entreprise** (termes canoniques + synonymes rejetés) et **Lexique projet** → **Dictionnaire technique & Modèle** (`Id`, `Ref`, `Code`, conventions de nommage) → Objets métiers & Value Objects DDD → **Contrats d'API REST (OpenAPI)** et **Messages / Événements d'intégration (AsyncAPI / schémas d'événements)** → **Mappings ACL sortants** — chaque couche injectant ce vocabulaire canonique dans tous les agents IA et prompts Build.
 - **Modélisation tactique profonde** : Éditeur hybride **SuperCode DSL / Arbre visuel / JSON Schema Draft 2020-12 / YAML Light** avec bac à sable de validation Seed en direct et documentation HTML5 auto-générée.
-- **Couche Domain à 7 onglets dédiés** : *Invariants*, *State Changing*, *Query*, *Policy Services*, *Factory*, *Domain Events* et *Persistence Policy* (frontières transactionnelles, concurrence, ports sortants).
+- **Couche Domain à 8 onglets dédiés** : *RG*, *Invariants*, *State Changing*, *Query*, *Policy Services*, *Factory*, *Domain Events* et *Persistence Policy* (frontières transactionnelles, concurrence, ports sortants).
 - **Orchestration, Design Patterns & Intégration** : Use Cases CQRS et Sagas (avec matrices de rollback à 8 colonnes, diagrammes Mermaid et **sélection explicite parmi les 22 Design Patterns GoF / Refactoring Guru** — *Créationnels, Structurels, Comportementaux* — assortis de leur justification d'implémentation), Points d'entrée entrants avec exports **OpenAPI & AsyncAPI**, et Mapping sortant *Dual-Tree* / Anti-Corruption Layer (ACL) testable dans un **bac à sable JavaScript pur**.
 - **ADR au format MADR à effet actif** : chaque décision d'architecture qualifie ses impacts applicatifs, qualité et FinOps. Surtout, tout ADR au statut **Accepté** est **automatiquement injecté comme règle impérative** dans les agents IA de Design et dans les prompts Build. Les décisions d'architecture ne dorment plus dans un wiki : elles gouvernent le code généré.
 
 ### Qualité de Code IA & Choix Gouverné des Design Patterns d'Implémentation
 Le plafond de verre d'un assistant de code IA ne vient pas de sa maîtrise syntaxique d'un langage — il vient de **l'ambiguïté de ce qu'on lui demande de construire** :
 - **Pourquoi une IA produit un code de qualité « Senior » avec SpecForge** :
-  1. **Zéro zone grise fonctionnelle** : alimenté par des **JSON Schemas Draft 2020-12** complets (bornes, expressions régulières, `x-enumNames`, `x-mask`, `x-database-index`), des **Value Objects immuables**, une **Couche Domain à 7 volets** et des règles `RG-xxx` exactes, l'agent de code n'a rien à inventer ni à supposer sur les validations ou la persistance.
+  1. **Zéro zone grise fonctionnelle** : alimenté par des **JSON Schemas Draft 2020-12** complets (bornes, expressions régulières, `x-enumNames`, `x-mask`, `x-database-index`), des **Value Objects immuables**, une **Couche Domain à 8 volets** et des règles `RG-xxx` exactes, l'agent de code n'a rien à inventer ni à supposer sur les validations ou la persistance.
   2. **Séparation stricte en Architecture Hexagonale (9 couches)** : impossible pour l'IA de mélanger contrôleurs HTTP, logique métier et requêtes SQL — les prompts isolent *Domain*, *UseCase/Saga*, *Inbound*, *Outbound ACL*, *Persistance*, *Boilerplate*, *Dev Tools*, *Check Integration* et *Playground* selon votre **Stack Technique**.
   3. **Testabilité native *Shift-Left*** : chaque prompt d'implémentation est jumelé à son prompt de **test unitaire** embarquant la matrice TDD issue des cas valides/invalides et des bornes JSON Schema, complétée par les scénarios Gherkin `.feature`.
   4. **Maintenabilité dans le temps (`vN → vN+1`)** : les **Prompts Delta** indiquent à l'IA les migrations exactes et les tests à adapter sans réécrire ni casser l'existant.
@@ -228,6 +241,12 @@ Un logiciel réel vit sur des années et s'intègre dans un existant. SpecForge 
 - **Audit Projet 360° & Verdict Go / No-Go** : avant de lancer les développements, `ProjectAuditAnalyzer` calcule un **score de maturité sur 100**, croise la cohérence Spec / Glossaire d'entreprise / Dictionnaire technique / Domaines Design, et trace la décision formelle *Go / Go sous réserve / No-Go*.
 - **Architecture Local-First & Git-Native** : aucune base de données opaque. Tout le workspace est stocké en fichiers JSON/Markdown unitaires par entité (`terms/<slug>.json`, `records/ADR-xxxx.json`, `business_objects/<slug>.json`…), garantissant des **diffs Git lisibles ligne à ligne**, des revues de Pull Requests sur les spécifications et un espace Git directement intégré dans l'application.
 - **Sécurité & Multi-LLM (Cloud & LLM Locaux)** : variables d'environnement typées, secrets chiffrés localement en **AES-256-GCM** (clé protégée dans le coffre sécurisé de l'OS, jamais committée), journal d'audit *append-only*, et liberté totale du moteur IA : fournisseurs Cloud (**Google Gemini**, **Anthropic Claude API & Claude CLI**, **OpenAI**) **ou serveurs LLM locaux / auto-hébergés** compatibles OpenAI avec pré-réglages natifs (**Strata**, **llama.cpp**, **Ollama**, **LM Studio**, **vLLM**…) pour un fonctionnement **100 % souverain et hors-ligne (*air-gapped*)**.
+
+#### Pourquoi éviter les plateformes SaaS sous juridiction américaine
+- **Extraterritorialité juridique (US CLOUD Act / FISA) & conformité** : Même avec une région annoncée en Europe, les fournisseurs soumis au droit américain restent assujettis au CLOUD Act — exposant vos dossiers sensibles face aux exigences RGPD, NIS2, DORA ou défense/finance.
+- **Exposition du cœur de propriété intellectuelle métier** : Vos règles de gestion RG-xxx, algorithmes tarifaires, cartographies SI et maquettes haute fidélité valent bien plus que le code seul : les stocker sur des workspaces tiers multiplie les risques de fuite, d’indexation ou d’évolution unilatérale des CGU.
+- **Verrouillage éditeur (Vendor Lock-in) & dépendance géopolitique** : Des artefacts enfermés dans des espaces cloud propriétaires (Claude Design, projets OpenAI, outils SaaS GAFAM) sont impossibles à versionner proprement sous Git et exposés aux hausses tarifaires, pannes ou coupures d’accès.
+- **Shadow AI & perte d’auditabilité DSI** : Lorsque spécifications et maquettes sont dispersées dans des comptes SaaS individuels (Anthropic, OpenAI, GAFAM), la DSI perd la traçabilité par jalon, le contrôle des accès et la conservation probante.
 
 ### Pilier 6 — Collaboration par Prisme Adaptatif & Pont No-Code SuperDesigner / Figma
 - **Un référentiel unique, une interface qui s'adapte à chaque interlocuteur (`SpecForgePrism`)** : d'un clic dans la barre supérieure, l'interface ajuste dynamiquement ses vues selon :
@@ -261,7 +280,7 @@ Un logiciel réel vit sur des années et s'intègre dans un existant. SpecForge 
 ### C. Pour les Architectes Logiciels, Tech Leads & Développeurs (*Product Engineers*)
 - **Accroche** : *« Passez de 70 % de plomberie répétitive à une ingénierie chirurgicale : forgez les contrats, les nommages et les harnais qui pilotent vos agents. »*
 - **Ce qui les convainc** :
-  1. **Vrai DDD, Architecture Hexagonale & Registre Polyrepo** : Bounded Contexts, Context Map, C4, Value Objects + Shared Kernel, Couche Domain 7 onglets, Sagas/CQRS, exports **OpenAPI / AsyncAPI / OpenSpec (`specs/`)** et mappings ACL avec sandbox JS — donnant aux agents IA une visibilité complète sur les contrats voisins sans coupler les dépôts.
+  1. **Vrai DDD, Architecture Hexagonale & Registre Polyrepo** : Bounded Contexts, Context Map, C4, Value Objects + Shared Kernel, Couche Domain 8 onglets, Sagas/CQRS, exports **OpenAPI / AsyncAPI / OpenSpec (`specs/`)** et mappings ACL avec sandbox JS — donnant aux agents IA une visibilité complète sur les contrats voisins sans coupler les dépôts.
   2. **Gouvernance des nommages & zéro dérive sémantique** : Glossaire d'entreprise, Lexique projet et Dictionnaire technique unifient les termes exacts des entités, DTOs REST et messages/événements asynchrones jusque dans les prompts Build.
   3. **Qualité de code IA maîtrisée & 22 Design Patterns GoF explicites** : associez directement *Strategy, Chain of Responsibility, Adapter, Decorator, State, Memento, Factory…* et leur justification sur chaque Use Case et Saga — l'IA implémente vos choix d'ingénierie dans les 9 couches Hexagonales au lieu d'improviser du code jetable, et vos revues de code restent centrées sur les invariants, la performance sous charge (P99, `.lean()`, `__v`) et la sécurité (BOLA, PII).
   4. **ADR qui s'exécutent vraiment** : écrire un MADR *Accepté* garantit qu'il sera respecté par tous les prompts d'implémentation générés sur la stack choisie.
@@ -320,6 +339,28 @@ Un logiciel réel vit sur des années et s'intègre dans un existant. SpecForge 
 
 ### Objection 10 : *« Notre priorité est d'aller vite sur le code — pourquoi investir du temps dans des spécifications complètes ? »*
 > **Réponse** : Parce que **le développement ne représente que 30 % de la complexité d'un projet**. Si vous accélérez le code avec une IA alors que les spécifications sont incomplètes ou désynchronisées du code de production, l'IA va naturellement **combler le vide** en générant des fonctionnalités non voulues et en tombant dans l'**over-engineering agentique** (abstractions inutiles, sur-complexité, code parasite). Résultat : **vos coûts IA (tokens, temps, revue) doublent ou triplent** entre la génération initiale et les vagues de correctifs pour nettoyer ce qui n'aurait jamais dû être codé. SpecForge sécurise les 70 % décisifs en amont pour que les 30 % de Build soient justes dès la première itération.
+
+### Questions fréquentes des équipes Produit, Architecture & DSI
+
+**SpecForge remplace-t-il Jira, Confluence, Word, Miro et Excel ?**
+
+Oui sur toute la chaîne de conception, spécification, découpage Agile, architecture, chiffrage et suivi de réalisation : au lieu d’administrer des micro-tickets plats dans Jira, des pages Confluence vite périmées, des tableaux Miro non exploitables et des classeurs Excel déconnectés, vous pilotez des artefacts typés, audités et versionnés dans Git — et votre Wizard User Stories (SPIDR / INVEST) génère et maintient sans doublon le backlog Build depuis vos Features validées. Et pour une transition en douceur, tous vos livrables s’exportent en Markdown, HTML5, CSV, Gherkin et OpenAPI.
+
+**Quelle qualité de code une IA produit-elle vraiment avec SpecForge, et comment éviter le « code spaghetti » ?**
+
+Une IA génère du code médiocre quand les specs sont vagues ; avec des contrats formels, elle atteint un niveau d’ingénierie Senior. SpecForge fournit à l’agent de code des JSON Schemas Draft 2020-12 stricts, les invariants de la Couche Domain à 8 volets, les ADR Acceptés, les matrices de tests TDD et vos choix explicites parmi les 22 Design Patterns GoF (Strategy, Adapter, Chain of Responsibility, Decorator, State, Factory… avec leur rôle attendu sur chaque Use Case et Saga) répartis sur 9 couches d’Architecture Hexagonale.
+
+**Un profil non expert peut-il bâtir seul une application d’entreprise grâce à l’IA ?**
+
+Non, et c’est précisément pourquoi SpecForge a été conçu. Dans un SI à forts enjeux (finance, conformité, intégrations multiples), les Design Patterns, les Sagas avec compensation, le messaging asynchrone et l’urbanisation DDD ne s’improvisent pas : une erreur silencieuse se paie très cher en production. SpecForge place au contraire l’expertise humaine au centre — assistée par des agents IA spécialisés par discipline et verrouillée par des garde-fous déterministes — pour multiplier l’impact de vos experts sans jamais livrer le SI à l’improvisation.
+
+**Pourquoi l’ingénieur continue-t-il de lire le code à l’ère de l’IA (Product Engineer & Mur du Day 2) ?**
+
+Parce qu’en production à 3h du matin, l’équipe d’astreinte ne débugue pas un YAML : elle débugue des latences P99, une boucle O(n²), une fuite PII dans les logs ou un contrôle d’accès BOLA. SpecForge élimine les 70 % de plomberie répétitive pour transformer le développeur en Product Engineer capable d’effectuer une revue de code chirurgicale sur des couches hexagonales nettes et maîtrisées.
+
+**Comment SpecForge évite-t-il les dérives de nommage et la perte de contexte entre microservices (Polyrepo) ?**
+
+Le Glossaire d’entreprise, le Lexique projet et le Dictionnaire technique unifient chaque concept métier jusqu’aux DTOs OpenAPI et événements AsyncAPI — éliminant les synonymes toxiques (client_id vs customer_account_id). Et le catalogue de domaines associé à l’export OpenSpec (specs/contracts/) donne aux agents IA une source unique de vérité sur les services voisins sans coupler vos dépôts.
 
 ---
 

@@ -156,13 +156,11 @@ void main() {
           find.text('SpecForge · Présentation produit'),
           findsOneWidget,
         );
-        // L'onglet « Vue d'ensemble » (schéma global) est actif par défaut.
+        // L'accroche de l'onglet « Découvrir » est affichée par défaut.
         expect(
           find.byKey(const ValueKey('landing-overview-diagram-view')),
-          findsOneWidget,
+          findsNothing,
         );
-        await tester.tap(find.byKey(const ValueKey('landing-tab-presentation')));
-        await tester.pumpAndSettle();
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('landing-hero-section')),
@@ -186,265 +184,19 @@ void main() {
           ),
           findsOneWidget,
         );
+        // Bénéfices, workflow idéal et No-Code composent la suite de l'onglet ;
+        // l'argumentaire commercial vit désormais dans le dossier marketing.
+        for (final key in const <String>[
+          'landing-benefits-section',
+          'overview-ideal-workflow-ready-gate',
+          'nocode-comparison-section',
+          'landing-faq-section',
+        ]) {
+          expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+        }
         expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('landing-security-section')),
-            matching: find.textContaining('LM Studio'),
-          ),
-          findsWidgets,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('landing-security-section')),
-            matching: find.text(
-              'Base vectorielle locale (SQLite FTS5 + Vecteurs)',
-            ),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('landing-security-section')),
-            matching: find.textContaining('garde de souveraineté locale'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('landing-security-section')),
-            matching: find.textContaining('Chiffrement fort des secrets'),
-          ),
+          find.byKey(const ValueKey('landing-30-percent-box')),
           findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey('landing-us-cloud-sovereignty-box')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('landing-us-cloud-sovereignty-box')),
-            matching: find.textContaining('Claude Design'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('landing-us-cloud-sovereignty-box')),
-            matching: find.textContaining('CLOUD Act', findRichText: true),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.text(
-            'Coder dix fois plus vite sans cadre métier, c’est juste accumuler de la dette dix fois plus vite.',
-          ),
-          findsOneWidget,
-        );
-        final thirtyPercentBox = find.byKey(
-          const ValueKey('landing-30-percent-box'),
-        );
-        expect(thirtyPercentBox, findsOneWidget);
-        expect(
-          find.descendant(
-            of: thirtyPercentBox,
-            matching: find.textContaining(
-              'combler le vide',
-              findRichText: true,
-            ),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: thirtyPercentBox,
-            matching: find.textContaining(
-              'Over-engineering agentique & coûts IA doublés',
-              findRichText: true,
-            ),
-          ),
-          findsOneWidget,
-        );
-        // Dépliage du panneau « Dette générée par l'IA agentique » (plié par défaut).
-        final debtTile = find.byKey(
-          const ValueKey('landing-agentic-debt-tile'),
-        );
-        expect(debtTile, findsOneWidget);
-        expect(
-          find.textContaining('Les 7 visages concrets de la dette agentique'),
-          findsNothing,
-        );
-        await tester.ensureVisible(debtTile);
-        await tester.pumpAndSettle();
-        await tester.tap(debtTile);
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining('Les 7 visages concrets de la dette agentique'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining(
-            '7. Dette cognitive & « Mur du Day 2 »',
-            findRichText: true,
-          ),
-          findsOneWidget,
-        );
-
-        // Dépliage du panneau « L'illusion des Skills à tout faire » (plié par défaut).
-        final skillsTile = find.byKey(
-          const ValueKey('landing-skills-illusion-tile'),
-        );
-        expect(skillsTile, findsOneWidget);
-        expect(
-          find.textContaining('2. Exécution probabiliste'),
-          findsNothing,
-        );
-        await tester.ensureVisible(skillsTile);
-        await tester.pumpAndSettle();
-        await tester.tap(skillsTile);
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining(
-            '2. Exécution probabiliste : ils s’exécutent… ou pas',
-            findRichText: true,
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining(
-            '5. Charge cognitive & commandes de lancement difficiles à retenir',
-            findRichText: true,
-          ),
-          findsOneWidget,
-        );
-
-        // Dépliage du panneau « Pourquoi une IHM dédiée surpasse le tout-CLI » (plié par défaut).
-        final cliVsUiTile = find.byKey(
-          const ValueKey('landing-cli-vs-ui-tile'),
-        );
-        expect(cliVsUiTile, findsOneWidget);
-        expect(
-          find.textContaining('2. Lire et relire un JSON Schema complexe'),
-          findsNothing,
-        );
-        await tester.ensureVisible(cliVsUiTile);
-        await tester.pumpAndSettle();
-        await tester.tap(cliVsUiTile);
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining(
-            '2. Lire et relire un JSON Schema complexe à l’œil nu est source d’erreurs',
-            findRichText: true,
-          ),
-          findsOneWidget,
-        );
-
-        // Dépliage du panneau « Pourquoi l’IA peine face aux décisions d’un SI d’envergure » (plié par défaut).
-        final siDecisionsTile = find.byKey(
-          const ValueKey('landing-si-decisions-tile'),
-        );
-        expect(siDecisionsTile, findsOneWidget);
-        expect(
-          find.textContaining('1. Optimisation locale par probabilité'),
-          findsNothing,
-        );
-        await tester.ensureVisible(siDecisionsTile);
-        await tester.pumpAndSettle();
-        await tester.tap(siDecisionsTile);
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining(
-            '1. Optimisation locale par probabilité vs cohérence globale du SI',
-            findRichText: true,
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining(
-            '5. Absence d’imputabilité en production (Day 2)',
-            findRichText: true,
-          ),
-          findsOneWidget,
-        );
-
-        // Dépliage du panneau « Pourquoi le développement via IA ne fonctionne-t-il presque jamais du premier coup ? » (plié par défaut).
-        final aiFirstShotTile = find.byKey(
-          const ValueKey('landing-ai-first-shot-limits-tile'),
-        );
-        expect(aiFirstShotTile, findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('landing-ai-first-shot-frontend-card')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey('landing-ai-first-shot-backend-card')),
-          findsNothing,
-        );
-        await tester.ensureVisible(aiFirstShotTile);
-        await tester.pumpAndSettle();
-        await tester.tap(aiFirstShotTile);
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('landing-ai-first-shot-frontend-card')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('landing-ai-first-shot-backend-card')),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining(
-            '1. Cécité visuelle & ergonomie réelle',
-            findRichText: true,
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining(
-            '3. Concurrence, transactions & résilience distribuée omises',
-            findRichText: true,
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('landing-obsolete-tools-box')),
-            matching: find.textContaining('des appels anarchiques de MCP'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.text(
-            'Le Vibe Coding et l’IA agentique sans jalon de contrôle cassent l’urbanisation du SI',
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining(
-            'avec des règles de gestion dupliquées et des failles de sécurité démultipliées',
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('landing-experts-ai-box')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('landing-experts-ai-box')),
-            matching: find.textContaining('3 Harnais de Gouvernance IA'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('landing-imagine-box')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('landing-imagine-box')),
-            matching: find.textContaining('trop peu nombreuse'),
-          ),
-          findsOneWidget,
         );
         expect(
           find.byKey(const ValueKey('landing-open-one-pager-btn')),
@@ -469,8 +221,6 @@ void main() {
         // Réouverture et navigation vers Démarrer un projet via le CTA.
         await tester.tap(specLink);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('landing-tab-presentation')));
-        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('landing-hero-primary-cta')),
         );
@@ -494,7 +244,7 @@ void main() {
         await tester.pumpWidget(
           const MaterialApp(
             home: Scaffold(
-              body: SuperSpecForgeLandingView(initialTabIndex: 1),
+              body: SuperSpecForgeLandingView(),
             ),
           ),
         );
@@ -531,55 +281,8 @@ void main() {
           findsOneWidget,
         );
 
-        final faqObsolescence = find.byKey(const ValueKey('landing-faq-4'));
-        await tester.ensureVisible(faqObsolescence);
-        await tester.pumpAndSettle();
-        await tester.tap(faqObsolescence);
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining('Oui sur toute la chaîne de conception'),
-          findsOneWidget,
-        );
-
-        final faqCodeQuality = find.byKey(const ValueKey('landing-faq-5'));
-        await tester.ensureVisible(faqCodeQuality);
-        await tester.pumpAndSettle();
-        await tester.tap(faqCodeQuality);
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining('Une IA génère du code médiocre'),
-          findsOneWidget,
-        );
-
-        final faqExperts = find.byKey(const ValueKey('landing-faq-6'));
-        await tester.ensureVisible(faqExperts);
-        await tester.pumpAndSettle();
-        await tester.tap(faqExperts);
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining('Non, et c’est précisément pourquoi SpecForge'),
-          findsOneWidget,
-        );
-
-        final faqDay2 = find.byKey(const ValueKey('landing-faq-7'));
-        await tester.ensureVisible(faqDay2);
-        await tester.pumpAndSettle();
-        await tester.tap(faqDay2);
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining('Product Engineer capable d’effectuer une revue'),
-          findsOneWidget,
-        );
-
-        final faqPolyrepoNaming = find.byKey(const ValueKey('landing-faq-8'));
-        await tester.ensureVisible(faqPolyrepoNaming);
-        await tester.pumpAndSettle();
-        await tester.tap(faqPolyrepoNaming);
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining('synonymes toxiques'),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('landing-faq-3')), findsOneWidget);
+        expect(find.byKey(const ValueKey('landing-faq-4')), findsNothing);
       },
     );
 
@@ -640,8 +343,6 @@ void main() {
           find.byKey(const ValueKey('spec-quote-landing-link')),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('landing-tab-presentation')));
-        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('landing-open-one-pager-btn')),
         );
@@ -693,23 +394,36 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Les onglets sont visibles et « Vue d’ensemble » est actif par défaut.
+        // Les 4 onglets sont ordonnés et « Découvrir » est actif par défaut.
         final overviewTab = find.byKey(const ValueKey('landing-tab-overview'));
-        final presentationTab = find.byKey(
-          const ValueKey('landing-tab-presentation'),
-        );
-        expect(overviewTab, findsOneWidget);
-        expect(find.text('Vue d’ensemble'), findsOneWidget);
-        expect(presentationTab, findsOneWidget);
-        expect(find.text('Enjeux & Vision'), findsOneWidget);
+        expect(find.byType(Tab), findsNWidgets(4));
+        double previousX = -1;
+        for (final tab in const <(String, String)>[
+          ('presentation', 'Découvrir'),
+          ('solution', 'Workflows'),
+          ('checkpoints', 'Contrôle humain'),
+          ('overview', 'Architecture'),
+        ]) {
+          final finder = find.byKey(ValueKey('landing-tab-${tab.$1}'));
+          expect(
+            find.descendant(of: finder, matching: find.text(tab.$2)),
+            findsOneWidget,
+          );
+          expect(tester.getTopLeft(finder).dx, greaterThan(previousX));
+          previousX = tester.getTopLeft(finder).dx;
+        }
         expect(
-          tester.getTopLeft(overviewTab).dx,
-          lessThan(tester.getTopLeft(presentationTab).dx),
-        );
-        expect(
-          find.byKey(const ValueKey('landing-tab-solution')),
+          find.byKey(const ValueKey('landing-hero-section')),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const ValueKey('overview-diagram-root')),
+          findsNothing,
+        );
+
+        // Bascule vers « Architecture » puis vers « Workflows ».
+        await tester.tap(overviewTab);
+        await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('overview-diagram-root')),
           findsOneWidget,
@@ -717,14 +431,6 @@ void main() {
         expect(
           find.byKey(const ValueKey('landing-hero-section')),
           findsNothing,
-        );
-
-        // Bascule vers « Enjeux & Vision » puis vers « Workflows ».
-        await tester.tap(presentationTab);
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('landing-hero-section')),
-          findsOneWidget,
         );
         expect(
           find.byKey(const ValueKey('solution-diagram-root')),
@@ -968,7 +674,7 @@ void main() {
     );
 
     testWidgets(
-      'l’onglet Points de contrôle rappelle les risques d’une IA non cadrée puis liste et filtre les 11 jalons humains',
+      'l’onglet Contrôle humain rappelle les risques d’une IA non cadrée puis liste et filtre les 11 jalons humains',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1500, 1020);
         tester.view.devicePixelRatio = 1.0;
@@ -988,31 +694,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final presentationTab = find.byKey(
-          const ValueKey('landing-tab-presentation'),
-        );
-        final workshopsTab = find.byKey(
-          const ValueKey('landing-tab-workshops'),
-        );
         final checkpointsTab = find.byKey(
           const ValueKey('landing-tab-checkpoints'),
         );
-        final workflowsTab = find.byKey(const ValueKey('landing-tab-solution'));
-        expect(checkpointsTab, findsOneWidget);
-        expect(find.text('Workflows'), findsOneWidget);
-        expect(
-          tester.getTopLeft(workshopsTab).dx,
-          greaterThan(tester.getTopLeft(presentationTab).dx),
-        );
-        expect(
-          tester.getTopLeft(checkpointsTab).dx,
-          greaterThan(tester.getTopLeft(workshopsTab).dx),
-        );
-        expect(
-          tester.getTopLeft(workflowsTab).dx,
-          greaterThan(tester.getTopLeft(checkpointsTab).dx),
-        );
-
         await tester.tap(checkpointsTab);
         await tester.pumpAndSettle();
 
@@ -1079,7 +763,7 @@ void main() {
     );
 
     testWidgets(
-      'l’onglet Atelier augmenté décrit les 8 phases Digital Factory, tous les wizards et étapes dans l’ordre des bonnes pratiques',
+      'le détail des ateliers de l’onglet Workflows décrit les 8 phases Digital Factory, tous les wizards et étapes dans l’ordre des bonnes pratiques',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1500, 1020);
         tester.view.devicePixelRatio = 1.0;
@@ -1099,32 +783,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final presentationTab = find.byKey(
-          const ValueKey('landing-tab-presentation'),
-        );
-        final checkpointsTab = find.byKey(
-          const ValueKey('landing-tab-checkpoints'),
-        );
-        final workshopsTab = find.byKey(
-          const ValueKey('landing-tab-workshops'),
-        );
-        final workflowsTab = find.byKey(const ValueKey('landing-tab-solution'));
-        expect(workshopsTab, findsOneWidget);
-        expect(
-          tester.getTopLeft(workshopsTab).dx,
-          greaterThan(tester.getTopLeft(presentationTab).dx),
-        );
-        expect(
-          tester.getTopLeft(checkpointsTab).dx,
-          greaterThan(tester.getTopLeft(workshopsTab).dx),
-        );
-        expect(
-          tester.getTopLeft(workflowsTab).dx,
-          greaterThan(tester.getTopLeft(checkpointsTab).dx),
-        );
-
-        await tester.tap(workshopsTab);
+        await tester.tap(find.byKey(const ValueKey('landing-tab-solution')));
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('solution-diagram-root')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Ateliers en détail'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('solution-diagram-root')),
+          findsNothing,
+        );
 
         expect(find.byKey(const ValueKey('workshops-hero-banner')), findsOneWidget);
 
@@ -1241,7 +911,7 @@ void main() {
     );
 
     testWidgets(
-      'l’onglet No Code placé après Workflows compare Code vs No-Code IA et détaille les capacités de SuperDesigner',
+      'la section No Code de Découvrir compare Code vs No-Code IA et détaille les capacités de SuperDesigner',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1500, 1020);
         tester.view.devicePixelRatio = 1.0;
@@ -1261,29 +931,19 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final workflowsTab = find.byKey(const ValueKey('landing-tab-solution'));
-        final noCodeTab = find.byKey(const ValueKey('landing-tab-nocode'));
-        expect(noCodeTab, findsOneWidget);
-        expect(find.text('No Code'), findsOneWidget);
+        // Le détail est replié par défaut.
         expect(
-          tester.getTopLeft(noCodeTab).dx,
-          greaterThan(tester.getTopLeft(workflowsTab).dx),
+          find.byKey(const ValueKey('nocode-capabilities-grid')),
+          findsNothing,
         );
-
-        await tester.ensureVisible(noCodeTab);
+        final detailsToggle = find.byKey(
+          const ValueKey('nocode-details-toggle'),
+        );
+        await tester.ensureVisible(detailsToggle);
         await tester.pumpAndSettle();
-        await tester.tap(noCodeTab);
+        await tester.tap(detailsToggle);
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const ValueKey('nocode-hero-banner')), findsOneWidget);
-        expect(
-          find.textContaining('Le code, c’est bien'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('No-Code IA est parfois largement suffisant'),
-          findsOneWidget,
-        );
         final comparisonSection = find.byKey(
           const ValueKey('nocode-comparison-section'),
         );
@@ -1386,7 +1046,7 @@ void main() {
     );
 
     testWidgets(
-      'l’onglet Approche DDD & BDD placé entre Enjeux & Vision et Atelier augmenté explique les approches DDD et BDD appliquées à SpecForge',
+      'la fiche Approche DDD & BDD des Notions de SpecForge explique les approches DDD et BDD appliquées à SpecForge',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1500, 1020);
         tester.view.devicePixelRatio = 1.0;
@@ -1398,35 +1058,28 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: SuperSpecForgeLandingView(
-                onOpenSolutionDestination: (dest) => openedDestination = dest,
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showSpecForgeNotionsHelpDialog(
+                    context,
+                    onOpenDestination: (dest) => openedDestination = dest,
+                  ),
+                  child: const Text('Ouvrir'),
+                ),
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        final presentationTab = find.byKey(
-          const ValueKey('landing-tab-presentation'),
+        await tester.tap(find.text('Ouvrir'));
+        await tester.pumpAndSettle();
+        final navTile = find.byKey(
+          const ValueKey('spec-help-nav-domain-behavior'),
         );
-        final dddBddTab = find.byKey(
-          const ValueKey('landing-tab-domain-behavior'),
-        );
-        final workshopsTab = find.byKey(
-          const ValueKey('landing-tab-workshops'),
-        );
-        expect(dddBddTab, findsOneWidget);
-        expect(find.text('Approche DDD & BDD'), findsOneWidget);
-        expect(
-          tester.getTopLeft(dddBddTab).dx,
-          greaterThan(tester.getTopLeft(presentationTab).dx),
-        );
-        expect(
-          tester.getTopLeft(workshopsTab).dx,
-          greaterThan(tester.getTopLeft(dddBddTab).dx),
-        );
-
-        await tester.tap(dddBddTab);
+        await tester.ensureVisible(navTile);
+        await tester.pumpAndSettle();
+        await tester.tap(navTile);
         await tester.pumpAndSettle();
 
         expect(
@@ -1512,11 +1165,15 @@ void main() {
           openedDestination,
           SpecForgeSolutionDestination.specQaWizard,
         );
+        expect(
+          find.byKey(const ValueKey('spec-forge-notions-help-dialog')),
+          findsNothing,
+        );
       },
     );
 
     testWidgets(
-      'l’onglet Vue d’ensemble placé à gauche de Enjeux & Vision affiche le schéma global, le tooltip détaillé en français au survol et les raccourcis',
+      'Découvrir affiche le workflow idéal et Architecture le schéma global, le tooltip détaillé en français au survol et les raccourcis',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1500, 1020);
         tester.view.devicePixelRatio = 1.0;
@@ -1536,58 +1193,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // L'onglet Vue d'ensemble est en première position et actif par défaut.
-        final overviewTab = find.byKey(const ValueKey('landing-tab-overview'));
-        final presentationTab = find.byKey(
-          const ValueKey('landing-tab-presentation'),
-        );
-        expect(overviewTab, findsOneWidget);
-        expect(
-          tester.getTopLeft(overviewTab).dx,
-          lessThan(tester.getTopLeft(presentationTab).dx),
-        );
-        expect(
-          find.byKey(const ValueKey('overview-diagram-root')),
-          findsOneWidget,
-        );
-
-        // L'explication Architect Hub & Domains Spec Repository s'affiche avant
-        // le schéma du workflow idéal IA-first, lui-même placé avant le schéma global.
-        final rationaleBox = find.byKey(
-          const ValueKey('overview-enterprise-rationale'),
-        );
-        final idealWorkflowBox = find.byKey(
-          const ValueKey('overview-ideal-workflow'),
-        );
-        final firstDiagramNode = find.byKey(
-          const ValueKey('overview-node-miro_icepanel'),
-        );
-        expect(rationaleBox, findsOneWidget);
-        expect(idealWorkflowBox, findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('overview-rationale-architect-hub')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey('overview-rationale-domains-repo')),
-          findsNothing,
-        );
-        expect(
-          tester.getBottomLeft(rationaleBox).dy,
-          lessThan(tester.getTopLeft(idealWorkflowBox).dy),
-        );
-        expect(
-          tester.getBottomLeft(idealWorkflowBox).dy,
-          lessThan(tester.getTopLeft(firstDiagramNode).dy),
-        );
-
-        // Le workflow idéal est replié par défaut puis peut être développé.
+        // Le workflow idéal est déplié par défaut dans « Découvrir ».
         final workflowToggle = find.byKey(
           const ValueKey('overview-ideal-workflow-toggle'),
         );
         await tester.ensureVisible(workflowToggle);
-        await tester.pumpAndSettle();
-        await tester.tap(workflowToggle);
         await tester.pumpAndSettle();
 
         // Vérifie les 2 phases, le bandeau IA-first, le jalon Prêt, la boucle
@@ -1648,6 +1258,32 @@ void main() {
           findsOneWidget,
         );
 
+        // L'onglet « Architecture » porte le schéma global.
+        await tester.tap(find.byKey(const ValueKey('landing-tab-overview')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('overview-diagram-root')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('overview-ideal-workflow')),
+          findsNothing,
+        );
+        expect(
+          tester
+              .getBottomLeft(
+                find.byKey(const ValueKey('overview-enterprise-rationale')),
+              )
+              .dy,
+          lessThan(
+            tester
+                .getTopLeft(
+                  find.byKey(const ValueKey('overview-node-miro_icepanel')),
+                )
+                .dy,
+          ),
+        );
+
         // Le bandeau d'explication est replié par défaut puis peut être développé.
         final rationaleToggle = find.byKey(
           const ValueKey('overview-rationale-toggle'),
@@ -1672,14 +1308,14 @@ void main() {
           expect(
             find.byKey(ValueKey('overview-node-${node.id}')),
             findsOneWidget,
-            reason: 'Le bloc ${node.id} doit être rendu sur Vue d’ensemble',
+            reason: 'Le bloc ${node.id} doit être rendu sur Architecture',
           );
         }
-        expect(find.text('Local SQLite Hybrid'), findsOneWidget);
-        expect(find.text('FTS5 + Vector RRF'), findsOneWidget);
-        expect(find.text('Git-Native Storage'), findsOneWidget);
-        expect(find.text('Your favorite Agent'), findsOneWidget);
-        expect(find.text('Your favorite Build Agent'), findsOneWidget);
+        expect(find.text('Index SQLite local'), findsOneWidget);
+        expect(find.text('FTS5 + Vecteurs'), findsOneWidget);
+        expect(find.text('Stockage Git-Native'), findsOneWidget);
+        expect(find.text('Votre agent IA'), findsOneWidget);
+        expect(find.text('Votre agent de Build'), findsOneWidget);
 
         // Survol souris sur le connecteur MCP haut : ne s'ouvre qu'après le délai configuré.
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -1737,7 +1373,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('overview-filter-all')));
         await tester.pumpAndSettle();
 
-        // Épinglage au clic sur Git-Native Storage et clic sur le raccourci Git.
+        // Épinglage au clic sur Stockage Git-Native et clic sur le raccourci Git.
         final gitNode = find.byKey(
           const ValueKey('overview-node-git_traceability'),
         );
@@ -1809,7 +1445,7 @@ void main() {
     );
 
     testWidgets(
-      'cliquer le raccourci MCP dans Vue d’ensemble ouvre directement l’onglet serveur MCP du shell',
+      'cliquer le raccourci MCP dans Architecture ouvre directement l’onglet serveur MCP du shell',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1600, 1000);
         tester.view.devicePixelRatio = 1.0;
@@ -1838,7 +1474,9 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('spec-quote-landing-link')));
         await tester.pumpAndSettle();
 
-        // Vue d'ensemble est active par défaut : on clique sur MCP Connector.
+        // Ouvre Architecture puis clique sur le connecteur MCP.
+        await tester.tap(find.byKey(const ValueKey('landing-tab-overview')));
+        await tester.pumpAndSettle();
         final mcpTopNode = find.byKey(const ValueKey('overview-node-mcp_top'));
         await tester.ensureVisible(mcpTopNode);
         await tester.pumpAndSettle();
@@ -1871,7 +1509,7 @@ void main() {
         await tester.pumpWidget(
           const MaterialApp(
             home: Scaffold(
-              body: SpecForgeOverviewDiagramView(),
+              body: SuperSpecForgeLandingView(),
             ),
           ),
         );
@@ -1885,8 +1523,6 @@ void main() {
           const ValueKey('overview-ideal-workflow-toggle'),
         );
         await tester.ensureVisible(workflowToggle);
-        await tester.pumpAndSettle();
-        await tester.tap(workflowToggle);
         await tester.pumpAndSettle();
         for (final step in SpecForgeIdealWorkflowSchema.steps) {
           expect(
