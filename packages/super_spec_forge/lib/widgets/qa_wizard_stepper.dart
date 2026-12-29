@@ -290,23 +290,29 @@ class _QaStageStepTile extends StatelessWidget {
         : (status == SpecStageStatus.validated
               ? SpecStageStatus.inProgress
               : status);
+    final validatedBorderColor = theme.brightness == Brightness.dark
+        ? Colors.green.shade400
+        : Colors.green.shade600;
 
     final Color bgColor;
     final Color borderColor;
     final Color fgColor;
     if (isActive) {
       bgColor = colors.primaryContainer;
-      borderColor = colors.primary;
+      borderColor = isValidated ? validatedBorderColor : colors.primary;
       fgColor = colors.onPrimaryContainer;
     } else if (isValidated) {
       bgColor = colors.secondaryContainer.withValues(alpha: 0.6);
-      borderColor = colors.secondary.withValues(alpha: 0.5);
+      borderColor = validatedBorderColor;
       fgColor = colors.onSecondaryContainer;
     } else {
       bgColor = colors.surface;
       borderColor = colors.outlineVariant;
       fgColor = colors.onSurfaceVariant;
     }
+    final borderWidth = isValidated
+        ? (isActive ? 2.0 : 1.5)
+        : (isActive ? 1.5 : 1.0);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -329,6 +335,7 @@ class _QaStageStepTile extends StatelessWidget {
             onTap: onTap,
             borderRadius: BorderRadius.circular(10),
             child: Container(
+              key: ValueKey('qa-step-card-${stage.name}'),
               padding: EdgeInsets.symmetric(
                 horizontal: horizontalPad,
                 vertical: 8,
@@ -336,10 +343,7 @@ class _QaStageStepTile extends StatelessWidget {
               decoration: BoxDecoration(
                 color: bgColor,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: borderColor,
-                  width: isActive ? 1.5 : 1,
-                ),
+                border: Border.all(color: borderColor, width: borderWidth),
               ),
               child: Row(
                 children: [
@@ -350,11 +354,13 @@ class _QaStageStepTile extends StatelessWidget {
                         : (isValidated
                               ? colors.secondary
                               : colors.surfaceContainerHighest),
-                    child: isValidated && !isActive
+                    child: isValidated
                         ? Icon(
                             Icons.check_rounded,
                             size: isTight ? 12 : 15,
-                            color: colors.onSecondary,
+                            color: isActive
+                                ? colors.onPrimary
+                                : colors.onSecondary,
                           )
                         : Text(
                             '$stepNumber',

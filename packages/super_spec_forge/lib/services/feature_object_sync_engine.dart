@@ -474,26 +474,14 @@ abstract final class FeatureObjectSyncEngine {
     ]);
   }
 
-  /// Liste et projette au format Spec les contrats candidats du domaine Design [domain].
-  ///
-  /// Convertit récursivement les attributs de type [BusinessAttributeType.valueObject]
-  /// vers leur type primitif (VO scalaire) ou un sous-objet typé (VO composite), et
-  /// préserve l'identifiant canonique `specOrigin.specObjectId` lorsque l'entrée provient
-  /// d'une promotion du projet courant.
-  static List<FeatureObjectSyncCandidate> listCandidatesFromDesignDomain({
+  /// Résout la table `<entryId> -> <specObjectId canonique>` d'un domaine Design
+  /// sans projeter les attributs de chaque modèle.
+  static Map<String, String> resolveDesignDomainSpecIds({
     required FunctionalDomain domain,
-    DomainCatalog? catalog,
     SpecForgeProject? project,
-    BusinessObjectModelPreferences? modelPreferences,
-    bool includeDtosAndMessages = false,
   }) {
     final contracts = domain.contracts;
-    if (contracts == null) {
-      return const <FeatureObjectSyncCandidate>[];
-    }
-
-    // Résolution préalable de l'ID Spec canonique de chaque entrée du domaine
-    // afin de recâbler proprement les références intra-domaine vers cet ID Spec.
+    if (contracts == null) return const <String, String>{};
     final usedSpecIds = <String>{};
     final entrySpecIds = <String, String>{};
     for (final group in contracts.groups) {
@@ -523,10 +511,84 @@ abstract final class FeatureObjectSyncEngine {
         entrySpecIds[entry.id] = uniqueId;
       }
     }
+    return entrySpecIds;
+  }
+
+  /// Construit des stubs légers `(id, name, technicalName)` pour toutes les
+  /// entrées d'un domaine Design afin de résoudre les cibles de référence
+  /// intra-domaine sans projeter les attributs des modèles non retenus.
+  static List<BusinessObjectSpec> listDesignDomainIdentityStubs({
+    required FunctionalDomain domain,
+    SpecForgeProject? project,
+  }) {
+    final contracts = domain.contracts;
+    if (contracts == null) return const <BusinessObjectSpec>[];
+    final entrySpecIds = resolveDesignDomainSpecIds(
+      domain: domain,
+      project: project,
+    );
+    final stubs = <BusinessObjectSpec>[];
+    for (final group in contracts.groups) {
+      for (final entry in group.children) {
+        final specId = entrySpecIds[entry.id];
+        if (specId == null) continue;
+        final stored = contracts.objects[entry.id];
+        final techName = (stored?.technicalName.trim().isNotEmpty ?? false)
+            ? stored!.technicalName
+            : entry.name;
+        final displayName = (stored?.name.trim().isNotEmpty ?? false)
+            ? stored!.name
+            : entry.name;
+        stubs.add(
+          BusinessObjectSpec(
+            id: specId,
+            name: displayName,
+            technicalName: techName,
+          ),
+        );
+      }
+    }
+    return List<BusinessObjectSpec>.unmodifiable(stubs);
+  }
+
+  /// Liste et projette au format Spec les contrats candidats du domaine Design [domain].
+  ///
+  /// Convertit récursivement les attributs de type [BusinessAttributeType.valueObject]
+  /// vers leur type primitif (VO scalaire) ou un sous-objet typé (VO composite), et
+  /// préserve l'identifiant canonique `specOrigin.specObjectId` lorsque l'entrée provient
+  /// d'une promotion du projet courant.
+  ///
+  /// Lorsque [onlyEntryIds] est renseigné, seules les entrées correspondantes sont
+  /// projetées tout en préservant la résolution complète des références intra-domaine.
+  static List<FeatureObjectSyncCandidate> listCandidatesFromDesignDomain({
+    required FunctionalDomain domain,
+    DomainCatalog? catalog,
+    SpecForgeProject? project,
+    BusinessObjectModelPreferences? modelPreferences,
+    bool includeDtosAndMessages = false,
+    Set<String>? onlyEntryIds,
+  }) {
+    final contracts = domain.contracts;
+    if (contracts == null) {
+      return const <FeatureObjectSyncCandidate>[];
+    }
+    if (onlyEntryIds != null && onlyEntryIds.isEmpty) {
+      return const <FeatureObjectSyncCandidate>[];
+    }
+
+    // Résolution préalable de l'ID Spec canonique de chaque entrée du domaine
+    // afin de recâbler proprement les références intra-domaine vers cet ID Spec.
+    final entrySpecIds = resolveDesignDomainSpecIds(
+      domain: domain,
+      project: project,
+    );
 
     final candidates = <FeatureObjectSyncCandidate>[];
     for (final group in contracts.groups) {
       for (final entry in group.children) {
+        if (onlyEntryIds != null && !onlyEntryIds.contains(entry.id)) {
+          continue;
+        }
         final normalizedType = entry.type.trim().toLowerCase();
         if (!includeDtosAndMessages &&
             !defaultEntityContractTypes.contains(normalizedType)) {
@@ -595,6 +657,7 @@ abstract final class FeatureObjectSyncEngine {
     DomainCatalog? catalog,
     BusinessObjectModelPreferences? modelPreferences,
     required List<FeatureObjectSyncChoice> choices,
+    Map<String, List<FeatureObjectSyncCandidate>>? precomputedDomainCandidates,
   }) {
     final plan = _buildSyncPlan(
       project: project,
@@ -602,6 +665,7 @@ abstract final class FeatureObjectSyncEngine {
       catalog: catalog,
       modelPreferences: modelPreferences,
       choices: choices,
+      precomputedDomainCandidates: precomputedDomainCandidates,
     );
     return List<FeatureObjectSyncPreview>.unmodifiable(plan.previews);
   }
@@ -761,6 +825,7 @@ abstract final class FeatureObjectSyncEngine {
     String? targetFeatureId,
     DomainCatalog? catalog,
     BusinessObjectModelPreferences? modelPreferences,
+    Map<String, List<FeatureObjectSyncCandidate>>? precomputedDomainCandidates,
   }) {
     final effectiveTargetId =
         (targetFeatureId != null && targetFeatureId.trim().isNotEmpty)
@@ -780,6 +845,8 @@ abstract final class FeatureObjectSyncEngine {
     }
 
     final List<FeatureObjectSyncCandidate> candidates;
+    Map<String, List<FeatureObjectSyncCandidate>>? domainCache =
+        precomputedDomainCandidates;
     switch (sourceKind) {
       case ObjectSyncSourceKind.feature:
         final cleanFeatureId = sourceFeatureId?.trim() ?? '';
@@ -801,14 +868,53 @@ abstract final class FeatureObjectSyncEngine {
             .where((d) => d.id == cleanDomainId)
             .firstOrNull;
         if (domain == null) return false;
-        candidates = listCandidatesFromDesignDomain(
-          domain: domain,
-          catalog: catalog,
-          project: project,
-          modelPreferences:
-              modelPreferences ?? project.businessObjectModelPreferences,
-          includeDtosAndMessages: true,
-        );
+        final cachedPool = precomputedDomainCandidates?[cleanDomainId];
+        if (cachedPool != null) {
+          candidates = cachedPool;
+        } else {
+          final contracts = domain.contracts;
+          final matchedEntryIds = <String>{};
+          if (contracts != null) {
+            final baseEntryId = baseline.sourceEntryId.trim();
+            if (baseEntryId.isNotEmpty) {
+              for (final g in contracts.groups) {
+                for (final e in g.children) {
+                  if (e.id == baseEntryId) matchedEntryIds.add(e.id);
+                }
+              }
+            }
+            if (matchedEntryIds.isEmpty) {
+              final targetLower = targetObject.technicalName.toLowerCase();
+              for (final g in contracts.groups) {
+                for (final e in g.children) {
+                  final origin = contracts.details[e.id]?.specOrigin;
+                  if (origin != null &&
+                      origin.projectId == project.id &&
+                      origin.specObjectId == targetObject.id) {
+                    matchedEntryIds.add(e.id);
+                  } else if (e.name.toLowerCase() == targetLower ||
+                      (contracts.objects[e.id]?.technicalName.toLowerCase() ==
+                          targetLower)) {
+                    matchedEntryIds.add(e.id);
+                  }
+                }
+              }
+            }
+          }
+          candidates = listCandidatesFromDesignDomain(
+            domain: domain,
+            catalog: catalog,
+            project: project,
+            modelPreferences:
+                modelPreferences ?? project.businessObjectModelPreferences,
+            includeDtosAndMessages: true,
+            onlyEntryIds: matchedEntryIds.isNotEmpty ? matchedEntryIds : null,
+          );
+          domainCache = <String, List<FeatureObjectSyncCandidate>>{
+            ...?precomputedDomainCandidates,
+            cleanDomainId: candidates,
+          };
+        }
     }
 
     FeatureObjectSyncCandidate? matched;
@@ -825,6 +931,7 @@ abstract final class FeatureObjectSyncEngine {
         targetFeatureId: effectiveTargetId,
         catalog: catalog,
         modelPreferences: modelPreferences,
+        precomputedDomainCandidates: domainCache,
         choices: <FeatureObjectSyncChoice>[
           matched.toChoice(resolution: FeatureObjectSyncResolution.smartMerge),
         ],
@@ -856,6 +963,7 @@ abstract final class FeatureObjectSyncEngine {
     required DomainCatalog? catalog,
     required BusinessObjectModelPreferences? modelPreferences,
     required List<FeatureObjectSyncChoice> choices,
+    Map<String, List<FeatureObjectSyncCandidate>>? precomputedDomainCandidates,
   }) {
     final effectiveTargetId =
         (targetFeatureId != null && targetFeatureId.trim().isNotEmpty)
@@ -887,7 +995,9 @@ abstract final class FeatureObjectSyncEngine {
     final featureCandidatesCache =
         <String, List<FeatureObjectSyncCandidate>>{};
     final domainCandidatesCache =
-        <String, List<FeatureObjectSyncCandidate>>{};
+        <String, List<FeatureObjectSyncCandidate>>{
+          ...?precomputedDomainCandidates,
+        };
 
     final resolvedChoices =
         <

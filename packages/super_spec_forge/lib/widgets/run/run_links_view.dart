@@ -65,9 +65,9 @@ class RunLinksView extends StatelessWidget {
   /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
   final VoidCallback? onOpenLandingPage;
 
-  @override
-  Widget build(BuildContext context) {
-    final sections = <DesignLinkSection>[
+  /// Construit les sections de cartes à jour, partagées par les deux menus.
+  List<DesignLinkSection> buildSections() {
+    return <DesignLinkSection>[
       DesignLinkSection(
         id: 'run_requests_management',
         title: 'Demandes, Triage & Priorisation Run',
@@ -177,9 +177,12 @@ class RunLinksView extends StatelessWidget {
         ],
       ),
     ];
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return DesignLinksView(
-      sections: sections,
+      sections: buildSections(),
       keyPrefix: 'run',
       header: const DesignQuoteBanner(
         key: ValueKey('run-quote-banner'),

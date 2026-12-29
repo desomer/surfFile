@@ -1,4 +1,4 @@
-/// Stepper 2 étapes et espace de travail « Brief » du wizard Initiatives & Features
+/// Stepper 3 étapes et espace de travail « Brief » du wizard Initiatives & Features
 /// ([SpecPortfolioWizardStep], [PortfolioWizardStepper], [PortfolioBriefWorkspace]).
 library;
 
@@ -18,11 +18,14 @@ enum SpecPortfolioWizardStep {
   /// Étape 1 : Import des documents de brief et questions de cadrage via le Chat IA.
   brief,
 
-  /// Étape 2 : Gestion des Initiatives & Features et lancement des 4 Wizards.
+  /// Étape 2 : Gestion des Initiatives & Features et lancement des Wizards.
   initiatives,
+
+  /// Étape 3 : Objets métiers partagés entre features.
+  sharing,
 }
 
-/// Barre de navigation horizontale des 2 étapes du wizard `Initiatives & Features`.
+/// Barre de navigation horizontale des 3 étapes du wizard `Initiatives & Features`.
 class PortfolioWizardStepper extends StatelessWidget {
   /// Crée le stepper pour [project] et l'étape active [currentStep].
   const PortfolioWizardStepper({
@@ -31,6 +34,8 @@ class PortfolioWizardStepper extends StatelessWidget {
     required this.onSelectStep,
     this.showBriefStep = true,
     this.showInitiativesStep = true,
+    this.showSharingStep = true,
+    this.sharedObjectCount,
     super.key,
   });
 
@@ -48,6 +53,12 @@ class PortfolioWizardStepper extends StatelessWidget {
 
   /// Affiche l'étape 2 (Initiatives & Features) selon le prisme / configuration.
   final bool showInitiativesStep;
+
+  /// Affiche l'étape 3 (Partages) selon la configuration.
+  final bool showSharingStep;
+
+  /// Nombre d'objets partagés, ou `null` tant qu'il n'est pas connu.
+  final int? sharedObjectCount;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +89,7 @@ class PortfolioWizardStepper extends StatelessWidget {
                     : '$briefCount doc${briefCount > 1 ? 's' : ''}',
                 isActive: currentStep == SpecPortfolioWizardStep.brief,
                 isCompleted:
-                    currentStep == SpecPortfolioWizardStep.initiatives &&
+                    currentStep != SpecPortfolioWizardStep.brief &&
                     (briefCount > 0 || project.portfolioChatMessages.isNotEmpty),
                 onTap: () => onSelectStep(SpecPortfolioWizardStep.brief),
               ),
@@ -105,6 +116,33 @@ class PortfolioWizardStepper extends StatelessWidget {
                 isActive: currentStep == SpecPortfolioWizardStep.initiatives,
                 isCompleted: !project.hasSingleDefaultFeature,
                 onTap: () => onSelectStep(SpecPortfolioWizardStep.initiatives),
+              ),
+            ),
+          if (showSharingStep && (showBriefStep || showInitiativesStep))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          if (showSharingStep)
+            Expanded(
+              child: _PortfolioStepTile(
+                key: const ValueKey('portfolio-wizard-step-sharing'),
+                stepNumber: 3,
+                icon: Icons.hub_outlined,
+                title: 'Partages',
+                subtitle: 'Objets métiers communs à plusieurs features',
+                badgeLabel: switch (sharedObjectCount) {
+                  null || 0 => null,
+                  1 => '1 objet',
+                  final count => '$count objets',
+                },
+                isActive: currentStep == SpecPortfolioWizardStep.sharing,
+                isCompleted: false,
+                onTap: () => onSelectStep(SpecPortfolioWizardStep.sharing),
               ),
             ),
         ],

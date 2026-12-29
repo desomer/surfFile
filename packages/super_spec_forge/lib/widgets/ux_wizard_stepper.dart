@@ -253,23 +253,29 @@ class _UxStageStepTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final validatedBorderColor = theme.brightness == Brightness.dark
+        ? Colors.green.shade400
+        : Colors.green.shade600;
 
     final Color bgColor;
     final Color borderColor;
     final Color fgColor;
     if (isActive) {
       bgColor = colors.primaryContainer;
-      borderColor = colors.primary;
+      borderColor = isValidated ? validatedBorderColor : colors.primary;
       fgColor = colors.onPrimaryContainer;
     } else if (isValidated) {
       bgColor = colors.secondaryContainer.withValues(alpha: 0.6);
-      borderColor = colors.secondary.withValues(alpha: 0.5);
+      borderColor = validatedBorderColor;
       fgColor = colors.onSecondaryContainer;
     } else {
       bgColor = colors.surface;
       borderColor = colors.outlineVariant;
       fgColor = colors.onSurfaceVariant;
     }
+    final borderWidth = isValidated
+        ? (isActive ? 2.0 : 1.5)
+        : (isActive ? 1.5 : 1.0);
 
     return WizardStepBadge(
       badgeKey: ValueKey('ux-step-badge-${stage.name}'),
@@ -288,6 +294,7 @@ class _UxStageStepTile extends StatelessWidget {
           builder: (context, tileConstraints) {
             final ultraCompact = tileConstraints.maxWidth < 96;
             return Container(
+              key: ValueKey('ux-step-card-${stage.name}'),
               padding: EdgeInsets.symmetric(
                 horizontal: ultraCompact ? 6 : 10,
                 vertical: 8,
@@ -295,10 +302,7 @@ class _UxStageStepTile extends StatelessWidget {
               decoration: BoxDecoration(
                 color: bgColor,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: borderColor,
-                  width: isActive ? 1.5 : 1,
-                ),
+                border: Border.all(color: borderColor, width: borderWidth),
               ),
               child: Row(
                 children: [
@@ -309,11 +313,13 @@ class _UxStageStepTile extends StatelessWidget {
                         : (isValidated
                               ? colors.secondary
                               : colors.surfaceContainerHighest),
-                    child: isValidated && !isActive
+                    child: isValidated
                         ? Icon(
                             Icons.check_rounded,
                             size: ultraCompact ? 13 : 15,
-                            color: colors.onSecondary,
+                            color: isActive
+                                ? colors.onPrimary
+                                : colors.onSecondary,
                           )
                         : Text(
                             '${stage.stepNumber}',

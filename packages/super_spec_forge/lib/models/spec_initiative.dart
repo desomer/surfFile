@@ -16,6 +16,8 @@ import 'qa/qa_forge_spec.dart';
 import 'reverse_spec_moderation.dart';
 import 'spec_cahier_des_charges.dart';
 import 'spec_coherence_issue.dart';
+import 'spec_feature_handoff.dart';
+import 'spec_screens_scope.dart';
 import 'spec_forge_stage.dart';
 import 'spec_stage_chat.dart';
 import 'spec_vision.dart';
@@ -75,6 +77,8 @@ class SpecFeatureSpec {
     this.targetRelease = '',
     this.priority = RequirementPriority.must,
     this.status = SpecPortfolioStatus.draft,
+    this.handoff = SpecFeatureHandoff.initial,
+    this.screensScope = SpecScreensScope.undecided,
     SpecForgeStage currentStage = SpecForgeStage.vision,
     Set<SpecForgeStage> disabledSpecStages = const <SpecForgeStage>{},
     SpecVision? vision,
@@ -245,6 +249,13 @@ class SpecFeatureSpec {
   /// Statut déclaré de la feature dans le portefeuille.
   final SpecPortfolioStatus status;
 
+  /// Relais indicatif entre Produit, Architecte et Dev.
+  final SpecFeatureHandoff handoff;
+
+  /// Présence d'écrans déclarée pour cette feature ; non déclarée, elle suit
+  /// le projet (voir `SpecForgeProject.screensScopeOf`).
+  final SpecScreensScope screensScope;
+
   /// Étape courante sélectionnée dans le Wizard de spécification pour cette feature.
   final SpecForgeStage currentStage;
 
@@ -349,7 +360,9 @@ class SpecFeatureSpec {
       description.isEmpty &&
       targetRelease.isEmpty &&
       priority == RequirementPriority.must &&
-      status == SpecPortfolioStatus.draft;
+      status == SpecPortfolioStatus.draft &&
+      handoff.isInitial &&
+      screensScope == SpecScreensScope.undecided;
 
   /// Libellé combinant le code court et le nom (ex. `FEAT-01 · Paiement CB`).
   String get displayLabel => code.trim().isEmpty ? name : '${code.trim()} · $name';
@@ -461,13 +474,48 @@ class SpecFeatureSpec {
   /// Nombre d'étapes métier propres à la feature (étapes actives parmi 2..9) validées.
   int get validatedFeatureStagesCount => validatedFeatureStagesCountFor();
 
-  /// Statut effectif affiché (passe automatiquement en `En cours` si `draft` mais déjà travaillée).
+  /// Nombre de questions ouvertes dans l'Example Mapping, s'il est actif.
+  int get openQuestionsCount => isStageEnabled(SpecForgeStage.exampleMapping)
+      ? exampleMappings.fold(0, (sum, story) => sum + story.openQuestionCount)
+      : 0;
+
+  /// Nombre d'impacts forts à arbitrer, si la recherche d'impact est active.
+  int get pendingImpactsCount => isStageEnabled(SpecForgeStage.impactAnalysis)
+      ? impactAnalysis.findings.where((f) => f.awaitsDecision).length
+      : 0;
+
+  /// Ce qui empêche une feature « En cours » d'être validée, ou `null`.
+  String? get blockingReason {
+    if (effectiveStatus != SpecPortfolioStatus.inProgress) return null;
+    final questions = openQuestionsCount;
+    final impacts = pendingImpactsCount;
+    final remaining =
+        enabledFeatureScopedStages.length - validatedFeatureStagesCount;
+    return <String>[
+      if (remaining > 0)
+        remaining == 1 ? '1 étape à valider' : '$remaining étapes à valider',
+      if (questions > 0)
+        questions == 1 ? '1 question à trancher' : '$questions questions à trancher',
+      if (impacts > 0)
+        impacts == 1 ? '1 impact à arbitrer' : '$impacts impacts à arbitrer',
+    ].join(', ');
+  }
+
+  /// Statut effectif affiché. « Validée » et « Archivée », choisies à la main,
+  /// sont respectées ; sinon il est déduit des étapes et des décisions prises.
   SpecPortfolioStatus get effectiveStatus {
-    if (status != SpecPortfolioStatus.draft) return status;
+    if (status == SpecPortfolioStatus.validated ||
+        status == SpecPortfolioStatus.archived) {
+      return status;
+    }
     final scoped = enabledFeatureScopedStages;
-    if (scoped.isNotEmpty && validatedFeatureStagesCount == scoped.length) {
+    if (scoped.isNotEmpty &&
+        validatedFeatureStagesCount == scoped.length &&
+        openQuestionsCount == 0 &&
+        pendingImpactsCount == 0) {
       return SpecPortfolioStatus.validated;
     }
+    if (status == SpecPortfolioStatus.inProgress) return status;
     final hasWorkedStage = scoped.any((s) {
       final st = stageStateFor(s);
       return st.messages.isNotEmpty || st.status == SpecStageStatus.validated;
@@ -561,6 +609,8 @@ class SpecFeatureSpec {
     String? targetRelease,
     RequirementPriority? priority,
     SpecPortfolioStatus? status,
+    SpecFeatureHandoff? handoff,
+    SpecScreensScope? screensScope,
     SpecForgeStage? currentStage,
     Set<SpecForgeStage>? disabledSpecStages,
     SpecVision? vision,
@@ -585,6 +635,8 @@ class SpecFeatureSpec {
     targetRelease: targetRelease ?? this.targetRelease,
     priority: priority ?? this.priority,
     status: status ?? this.status,
+    handoff: handoff ?? this.handoff,
+    screensScope: screensScope ?? this.screensScope,
     currentStage: currentStage ?? this.currentStage,
     disabledSpecStages: disabledSpecStages ?? this.disabledSpecStages,
     vision: vision ?? this.vision,
@@ -613,6 +665,9 @@ class SpecFeatureSpec {
     if (targetRelease.isNotEmpty) 'targetRelease': targetRelease,
     'priority': priority.name,
     'status': status.name,
+    if (!handoff.isInitial) 'handoff': handoff.toJson(),
+    if (screensScope != SpecScreensScope.undecided)
+      'screensScope': screensScope.name,
     'currentStage': currentStage.name,
     if (disabledSpecStages.isNotEmpty)
       'disabledSpecStages': [for (final s in disabledSpecStages) s.name],
@@ -673,6 +728,8 @@ class SpecFeatureSpec {
       targetRelease: (raw['targetRelease'] as String?)?.trim() ?? '',
       priority: RequirementPriority.fromJson(raw['priority']),
       status: SpecPortfolioStatus.fromJson(raw['status']),
+      handoff: SpecFeatureHandoff.fromJson(raw['handoff']),
+      screensScope: SpecScreensScope.fromJson(raw['screensScope']),
       currentStage: SpecForgeStage.fromJson(raw['currentStage']),
       disabledSpecStages: parseDisabledSpecStages(raw['disabledSpecStages']),
       vision: SpecVision.fromJson(raw['vision']),
@@ -795,6 +852,8 @@ class SpecFeatureSpec {
       targetRelease == other.targetRelease &&
       priority == other.priority &&
       status == other.status &&
+      handoff == other.handoff &&
+      screensScope == other.screensScope &&
       currentStage == other.currentStage &&
       setEquals(disabledSpecStages, other.disabledSpecStages) &&
       reverseSpecModeration == other.reverseSpecModeration;
@@ -827,6 +886,8 @@ class SpecFeatureSpec {
     targetRelease,
     priority,
     status,
+    handoff,
+    screensScope,
     currentStage,
     Object.hashAll(disabledSpecStages),
     vision,
@@ -952,12 +1013,16 @@ class SpecInitiative {
 
   /// Statut effectif agrégé de l'initiative en fonction de ses features.
   SpecPortfolioStatus get effectiveStatus {
-    if (status != SpecPortfolioStatus.draft) return status;
-    if (features.isEmpty) return SpecPortfolioStatus.draft;
+    if (status == SpecPortfolioStatus.validated ||
+        status == SpecPortfolioStatus.archived ||
+        features.isEmpty) {
+      return status;
+    }
     final allValidated = features.every(
       (f) => f.effectiveStatus == SpecPortfolioStatus.validated,
     );
     if (allValidated) return SpecPortfolioStatus.validated;
+    if (status == SpecPortfolioStatus.inProgress) return status;
     final anyStarted = features.any(
       (f) => f.effectiveStatus != SpecPortfolioStatus.draft,
     );

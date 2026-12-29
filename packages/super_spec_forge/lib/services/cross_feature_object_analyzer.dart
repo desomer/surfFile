@@ -3136,3 +3136,133 @@ class _FeatureDownstreamIndex {
   final List<_IndexedTddSuite> tddSuites;
   final List<_IndexedGherkinScenario> gherkinScenarios;
 }
+
+/// Objet métier partagé par plusieurs features, présenté une seule fois.
+@immutable
+class SharedObjectGroup {
+  const SharedObjectGroup._({
+    required this.key,
+    required this.name,
+    required this.technicalName,
+    required this.featureIds,
+    required this.divergence,
+    required this.impacts,
+    required this.links,
+  });
+
+  /// Regroupe les objets de [summary] reliés entre eux, directement ou par une
+  /// autre feature ; ceux à vérifier viennent en premier.
+  static List<SharedObjectGroup> fromSummary(
+    SpecForgeProject project,
+    PortfolioCrossObjectSummary summary,
+  ) {
+    final reports = <(String, String), ObjectCrossFeatureReport>{
+      for (final feature in project.allFeatures)
+        for (final object in feature.businessObjects)
+          if (summary.reportForFeature(feature.id)?.reportFor(object.id)
+              case final report? when report.isSharedAcrossFeatures)
+            (feature.id, object.id): report,
+    };
+    final visited = <(String, String)>{};
+    final groups = <SharedObjectGroup>[];
+    for (final start in reports.keys) {
+      if (visited.contains(start)) continue;
+      final members = <(String, String)>{};
+      final pending = <(String, String)>[start];
+      while (pending.isNotEmpty) {
+        final member = pending.removeLast();
+        final report = reports[member];
+        if (report == null || !visited.add(member)) continue;
+        members.add(member);
+        for (final link in report.siblingLinks) {
+          pending.add((link.featureId, link.siblingObjectId));
+        }
+      }
+      // Ordre du portefeuille, quel que soit le sens du parcours.
+      final ordered = reports.keys.where(members.contains);
+      final first = reports[ordered.first]!;
+      final impacts = <CrossFeatureDownstreamImpact>{};
+      final links = <String, List<SiblingFeatureObjectLink>>{};
+      var divergence = CrossFeatureDivergenceKind.identical;
+      for (final member in ordered) {
+        final report = reports[member]!;
+        impacts.addAll(report.selfValidatedImpacts);
+        for (final link in report.siblingLinks) {
+          impacts.addAll(link.downstreamImpacts);
+          links
+              .putIfAbsent(
+                '${member.$1}>${link.featureId}',
+                () => <SiblingFeatureObjectLink>[],
+              )
+              .add(link);
+          if (_severity(link.divergence) > _severity(divergence)) {
+            divergence = link.divergence;
+          }
+        }
+      }
+      groups.add(
+        SharedObjectGroup._(
+          key: '${ordered.first.$1}-${ordered.first.$2}',
+          name: first.objectName.trim().isEmpty
+              ? first.technicalName
+              : first.objectName,
+          technicalName: first.technicalName,
+          featureIds: List<String>.unmodifiable(
+            <String>{for (final member in ordered) member.$1},
+          ),
+          divergence: divergence,
+          impacts: List<CrossFeatureDownstreamImpact>.unmodifiable(impacts),
+          links: links,
+        ),
+      );
+    }
+    final indexed = groups.indexed.toList()
+      ..sort((a, b) {
+        final byDivergence = _severity(
+          b.$2.divergence,
+        ).compareTo(_severity(a.$2.divergence));
+        if (byDivergence != 0) return byDivergence;
+        final byImpacts = b.$2.impacts.length.compareTo(a.$2.impacts.length);
+        return byImpacts != 0 ? byImpacts : a.$1.compareTo(b.$1);
+      });
+    return <SharedObjectGroup>[for (final (_, group) in indexed) group];
+  }
+
+  static int _severity(CrossFeatureDivergenceKind kind) => switch (kind) {
+    CrossFeatureDivergenceKind.identical => 0,
+    CrossFeatureDivergenceKind.additive => 1,
+    CrossFeatureDivergenceKind.behindSibling => 2,
+    CrossFeatureDivergenceKind.breaking => 3,
+  };
+
+  /// Identifiant stable du groupe.
+  final String key;
+
+  /// Nom métier.
+  final String name;
+
+  /// Nom technique.
+  final String technicalName;
+
+  /// Features concernées, dans l'ordre du portefeuille.
+  final List<String> featureIds;
+
+  /// Écart le plus grave entre deux features.
+  final CrossFeatureDivergenceKind divergence;
+
+  /// Impacts signalés, sans doublon.
+  final List<CrossFeatureDownstreamImpact> impacts;
+
+  /// Liens entre features, indexés par `source>cible`.
+  final Map<String, List<SiblingFeatureObjectLink>> links;
+
+  /// Vrai si les versions diffèrent ou si un impact est signalé.
+  bool get needsReview =>
+      divergence != CrossFeatureDivergenceKind.identical || impacts.isNotEmpty;
+
+  /// Écarts constatés depuis [fromFeatureId] vers [toFeatureId].
+  List<SiblingFeatureObjectLink> linksBetween(
+    String fromFeatureId,
+    String toFeatureId,
+  ) => links['$fromFeatureId>$toFeatureId'] ?? const [];
+}

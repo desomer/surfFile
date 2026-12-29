@@ -21,6 +21,7 @@ import 'spec_cahier_des_charges.dart';
 import 'spec_coherence_issue.dart';
 import 'spec_forge_stage.dart';
 import 'spec_initiative.dart';
+import 'spec_screens_scope.dart';
 import 'spec_lexicon.dart';
 import 'spec_stage_chat.dart';
 import 'spec_vision.dart';
@@ -265,6 +266,17 @@ class SpecForgeProject {
   List<SpecFeatureSpec> get allFeatures => <SpecFeatureSpec>[
     for (final init in initiatives) ...init.features,
   ];
+
+  /// Présence d'écrans dans [feature] : son propre choix, sinon celui du projet,
+  /// sinon ce que montre sa conception UX.
+  SpecScreensScope screensScopeOf(SpecFeatureSpec feature) =>
+      feature.screensScope != SpecScreensScope.undecided
+      ? feature.screensScope
+      : projectAudit.screensScope != SpecScreensScope.undecided
+      ? projectAudit.screensScope
+      : feature.uxSpec.hasContent
+      ? SpecScreensScope.inScope
+      : SpecScreensScope.undecided;
 
   /// Nombre total de features déclarées dans l'ensemble des initiatives.
   int get totalFeatureCount =>

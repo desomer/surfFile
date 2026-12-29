@@ -425,6 +425,11 @@ class ImpactFindingSpec {
   /// Indique si le constat provient du moteur déterministe local.
   final bool autoDetected;
 
+  /// Vrai pour un impact fort encore à arbitrer.
+  bool get awaitsDecision =>
+      impactLevel == ImpactLevel.high &&
+      status == ImpactDecisionStatus.proposed;
+
   /// Vérifie les invariants du constat d'impact.
   void validate() {
     if (id.trim().isEmpty) {

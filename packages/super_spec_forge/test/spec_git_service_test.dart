@@ -223,6 +223,53 @@ UU conflict.json
       }
     });
 
+    test('indexe et committe un chemin long sous Windows', () async {
+      final init = await Process.run(
+        'git',
+        const <String>['init', '-b', 'main'],
+        workingDirectory: workspaceDir.path,
+      );
+      expect(init.exitCode, 0, reason: '${init.stderr}');
+      final config = await Process.run(
+        'git',
+        const <String>['config', '--local', 'core.longpaths', 'false'],
+        workingDirectory: workspaceDir.path,
+      );
+      expect(config.exitCode, 0, reason: '${config.stderr}');
+      await gitService.setUserIdentity(
+        workspaceDir,
+        name: 'Test User',
+        email: 'test@example.com',
+      );
+
+      final separator = Platform.pathSeparator;
+      final relativePath = List<String>.filled(5, 'long_directory_name_' * 3)
+          .followedBy(<String>['specification.json'])
+          .join(separator);
+      final file = File('${workspaceDir.path}$separator$relativePath');
+      expect(file.path.length, greaterThan(260));
+      await file.parent.create(recursive: true);
+      await file.writeAsString('{"test": true}\n');
+
+      await gitService.stageFile(workspaceDir, relativePath);
+      await gitService.unstageFile(workspaceDir, relativePath);
+      await gitService.commit(
+        workspaceDir,
+        message: 'test: long path',
+        stageAllChanges: true,
+      );
+      final status = await gitService.inspect(workspaceDir);
+      expect(status.hasCommits, isTrue);
+      expect(status.hasChanges, isFalse);
+      final localConfig = await Process.run(
+        'git',
+        const <String>['config', '--local', '--get', 'core.longpaths'],
+        workingDirectory: workspaceDir.path,
+      );
+      expect(localConfig.exitCode, 0);
+      expect('${localConfig.stdout}'.trim(), 'false');
+    }, skip: !Platform.isWindows);
+
     test('init -> commit -> push -> branches -> pull & reloadWorkspace', () async {
       // 1. Avant init : notInitialized
       final wsStore = SpecWorkspaceStore(usePreferences: false);

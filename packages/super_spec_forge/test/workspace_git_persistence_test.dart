@@ -309,14 +309,25 @@ void main() {
       expect(gitignore, contains('.local/'));
       expect(gitignore, contains('exports/'));
       expect(gitignore.contains('\r\n'), isFalse);
+      final attributesFile = SpecWorkspaceStore.gitattributesFileFor(gitRepoDir);
+      expect(await attributesFile.exists(), isTrue);
 
       // Ne pas écraser un .gitignore personnalisé existant.
       await SpecWorkspaceStore.gitignoreFileFor(gitRepoDir)
           .writeAsString('# custom\n.local/\n');
+      await attributesFile.writeAsString('*.json -text\n');
       await wsStore.openWorkspace(gitRepoDir);
       expect(
         await SpecWorkspaceStore.gitignoreFileFor(gitRepoDir).readAsString(),
         '# custom\n.local/\n',
+      );
+      expect(await attributesFile.readAsString(), '*.json -text\n');
+
+      await attributesFile.delete();
+      await wsStore.openWorkspace(gitRepoDir);
+      expect(
+        await attributesFile.readAsString(),
+        SpecWorkspaceStore.defaultGitattributesContent,
       );
 
       // Dossier non vide inconnu -> NonEmptyNonWorkspaceException sauf confirmation.
@@ -334,6 +345,49 @@ void main() {
         defaultName: 'Dépôt initialisé',
       );
       expect(forcedMeta.name, 'Dépôt initialisé');
+    });
+
+    test('normalise le texte Git sans modifier les binaires', () async {
+      final workspace = await Directory.systemTemp.createTemp('ssf_eol_');
+      addTearDown(() async {
+        if (await workspace.exists()) {
+          await workspace.delete(recursive: true);
+        }
+      });
+      final store = SpecWorkspaceStore(usePreferences: false);
+      await store.createWorkspace(workspace, name: 'Fins de ligne');
+      Future<ProcessResult> git(List<String> args) => Process.run(
+        'git',
+        args,
+        workingDirectory: workspace.path,
+      );
+
+      final init = await git(<String>['init']);
+      expect(init.exitCode, 0, reason: '${init.stderr}');
+      final config = await git(<String>['config', 'core.autocrlf', 'true']);
+      expect(config.exitCode, 0, reason: '${config.stderr}');
+      final sep = Platform.pathSeparator;
+      final json = File('${workspace.path}${sep}data.json');
+      final batch = File('${workspace.path}${sep}run.bat');
+      final binary = File('${workspace.path}${sep}attachment.bin');
+      const binaryBytes = <int>[0, 13, 10, 255, 13, 10, 0];
+      await json.writeAsString('{\r\n  "value": 1\r\n}\r\n');
+      await batch.writeAsString('@echo off\nexit /b 0\n');
+      await binary.writeAsBytes(binaryBytes);
+      final add = await git(<String>['add', '-A']);
+      expect(add.exitCode, 0, reason: '${add.stderr}');
+
+      await json.delete();
+      await batch.delete();
+      await binary.delete();
+      final checkout = await git(<String>['checkout-index', '--force', '-a']);
+      expect(checkout.exitCode, 0, reason: '${checkout.stderr}');
+      expect(await json.readAsString(), '{\n  "value": 1\n}\n');
+      expect(await batch.readAsString(), '@echo off\r\nexit /b 0\r\n');
+      expect(await binary.readAsBytes(), binaryBytes);
+      final stagedJson = await git(<String>['show', ':data.json']);
+      expect(stagedJson.exitCode, 0, reason: '${stagedJson.stderr}');
+      expect(stagedJson.stdout, '{\n  "value": 1\n}\n');
     });
 
     test('SpecForgeController.switchWorkspace isole projets, glossaire et dictionnaire par dossier', () async {

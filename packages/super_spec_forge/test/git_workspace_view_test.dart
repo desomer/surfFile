@@ -52,6 +52,8 @@ class _StatefulFakeGitRunner {
   String? remoteUrl;
   String userName = 'Ada Lovelace';
   String userEmail = 'ada@example.com';
+  String? pushErrorStderr;
+  String pullStdout = 'Already up to date.';
   final List<String> porcelainEntries = <String>[];
   final List<String> branches = <String>['main'];
   final List<String> commits = <String>[];
@@ -257,13 +259,20 @@ class _StatefulFakeGitRunner {
       return const GitCommandResult(exitCode: 0, stdout: '[main abc1234]', stderr: '');
     }
     if (cmd == 'push') {
+      if (pushErrorStderr != null) {
+        return GitCommandResult(
+          exitCode: 1,
+          stdout: '',
+          stderr: pushErrorStderr!,
+        );
+      }
       upstream = 'origin/$branch';
       ahead = 0;
       return const GitCommandResult(exitCode: 0, stdout: 'pushed', stderr: '');
     }
     if (cmd == 'pull') {
       behind = 0;
-      return const GitCommandResult(exitCode: 0, stdout: 'Already up to date.', stderr: '');
+      return GitCommandResult(exitCode: 0, stdout: pullStdout, stderr: '');
     }
     if (cmd == 'fetch') {
       return const GitCommandResult(exitCode: 0, stdout: '', stderr: '');
@@ -543,6 +552,71 @@ void main() {
         ),
         findsNothing,
       );
+    },
+  );
+
+  testWidgets(
+    'GitWorkspaceView borne et rend défilables les bandeaux d’erreur et d’info volumineux sans overflow',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final massiveOutput = List<String>.generate(
+        1000,
+        (i) => 'warning: CRLF will be replaced by LF in domains/file_$i.json',
+      ).join('\n');
+
+      final fakeRunner = _StatefulFakeGitRunner(tempDir.path)
+        ..initialized = true
+        ..remoteUrl = 'https://github.com/org/specs.git'
+        ..commits.add('chore: init')
+        ..pushErrorStderr = massiveOutput
+        ..pullStdout = massiveOutput;
+
+      final controller = SpecForgeController(store: SpecProjectStore(tempDir));
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: GitWorkspaceView(
+              controller: controller,
+              gitService: SpecGitService(runner: fakeRunner.call),
+            ),
+          ),
+        ),
+      );
+      await _flushIoAndSettle(tester);
+
+      // 1. Erreur Git très longue (1 000 lignes) -> bandeau borné et défilable, aucun overflow.
+      await tester.tap(find.byKey(const ValueKey('git-push-btn')));
+      await _flushIoAndSettle(tester);
+
+      expect(tester.takeException(), isNull);
+      final errorBanner = find.byKey(const ValueKey('git-error-banner'));
+      expect(errorBanner, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('git-error-banner-scroll')),
+        findsOneWidget,
+      );
+      expect(tester.getSize(errorBanner).height, lessThanOrEqualTo(260));
+      expect(find.byKey(const ValueKey('git-ready-workspace')), findsOneWidget);
+
+      // 2. Sortie git pull très longue (1 000 lignes) -> bandeau d'info borné et défilable, aucun overflow.
+      await tester.tap(find.byKey(const ValueKey('git-pull-btn')));
+      await _flushIoAndSettle(tester);
+
+      expect(tester.takeException(), isNull);
+      final infoBanner = find.byKey(const ValueKey('git-info-banner'));
+      expect(infoBanner, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('git-info-banner-scroll')),
+        findsOneWidget,
+      );
+      expect(tester.getSize(infoBanner).height, lessThanOrEqualTo(180));
+      expect(find.byKey(const ValueKey('git-ready-workspace')), findsOneWidget);
     },
   );
 }

@@ -627,69 +627,90 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
       );
     }
 
-    return Column(
-      key: const ValueKey('git-workspace-view'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_busy || _refreshing)
-          LinearProgressIndicator(
-            minHeight: 3,
-            color: colors.primary,
-          ),
-        if (_busy && _busyLabel != null)
-          Material(
-            key: const ValueKey('git-busy-banner'),
-            color: colors.primaryContainer.withValues(alpha: 0.45),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: colors.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _busyLabel!,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: colors.onSurface,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxErrorHeight = constraints.hasBoundedHeight
+            ? (constraints.maxHeight * 0.28).clamp(0.0, 220.0)
+            : 220.0;
+        final maxInfoHeight = constraints.hasBoundedHeight
+            ? (constraints.maxHeight * 0.18).clamp(0.0, 140.0)
+            : 140.0;
+        return Column(
+          key: const ValueKey('git-workspace-view'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_busy || _refreshing)
+              LinearProgressIndicator(
+                minHeight: 3,
+                color: colors.primary,
               ),
+            if (_busy && _busyLabel != null)
+              Material(
+                key: const ValueKey('git-busy-banner'),
+                color: colors.primaryContainer.withValues(alpha: 0.45),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: colors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _busyLabel!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                color: colors.onSurface,
+                                fontWeight: FontWeight.w500,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (_errorTitle != null)
+              _buildErrorBanner(context, maxContentHeight: maxErrorHeight),
+            if (_infoMessage != null)
+              _buildInfoBanner(context, maxContentHeight: maxInfoHeight),
+            Expanded(
+              child: switch (status.stateKind) {
+                GitRepoStateKind.gitNotInstalled => _buildGitNotInstalled(
+                  context,
+                  status,
+                ),
+                GitRepoStateKind.notInitialized => _buildInitOnboarding(
+                  context,
+                  status,
+                ),
+                GitRepoStateKind.nestedInParentRepo => _buildNestedWarning(
+                  context,
+                  status,
+                ),
+                GitRepoStateKind.ready => _buildReadyWorkspace(context, status),
+              },
             ),
-          ),
-        if (_errorTitle != null) _buildErrorBanner(context),
-        if (_infoMessage != null) _buildInfoBanner(context),
-        Expanded(
-          child: switch (status.stateKind) {
-            GitRepoStateKind.gitNotInstalled => _buildGitNotInstalled(
-              context,
-              status,
-            ),
-            GitRepoStateKind.notInitialized => _buildInitOnboarding(
-              context,
-              status,
-            ),
-            GitRepoStateKind.nestedInParentRepo => _buildNestedWarning(
-              context,
-              status,
-            ),
-            GitRepoStateKind.ready => _buildReadyWorkspace(context, status),
-          },
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
-  Widget _buildErrorBanner(BuildContext context) {
+  Widget _buildErrorBanner(
+    BuildContext context, {
+    required double maxContentHeight,
+  }) {
     final colors = Theme.of(context).colorScheme;
     return Material(
       key: const ValueKey('git-error-banner'),
@@ -706,29 +727,36 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _errorTitle!,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: colors.onErrorContainer,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (_errorDetails != null && _errorDetails!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    SelectableText(
-                      _errorDetails!,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                        color: colors.onErrorContainer,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxContentHeight),
+                child: SingleChildScrollView(
+                  key: const ValueKey('git-error-banner-scroll'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _errorTitle!,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: colors.onErrorContainer,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                  ],
-                ],
+                      if (_errorDetails != null &&
+                          _errorDetails!.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        SelectableText(
+                          _errorDetails!,
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                            color: colors.onErrorContainer,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
             IconButton(
@@ -750,7 +778,10 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     );
   }
 
-  Widget _buildInfoBanner(BuildContext context) {
+  Widget _buildInfoBanner(
+    BuildContext context, {
+    required double maxContentHeight,
+  }) {
     final colors = Theme.of(context).colorScheme;
     return Material(
       key: const ValueKey('git-info-banner'),
@@ -758,19 +789,29 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              Icons.check_circle_outline_rounded,
-              color: colors.onSecondaryContainer,
-              size: 18,
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(
+                Icons.check_circle_outline_rounded,
+                color: colors.onSecondaryContainer,
+                size: 18,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                _infoMessage!,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colors.onSecondaryContainer,
-                  fontWeight: FontWeight.w500,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxContentHeight),
+                child: SingleChildScrollView(
+                  key: const ValueKey('git-info-banner-scroll'),
+                  child: Text(
+                    _infoMessage!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors.onSecondaryContainer,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -795,59 +836,61 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     GitWorkspaceStatus status,
   ) {
     final colors = Theme.of(context).colorScheme;
-    return Center(
+    return SingleChildScrollView(
       key: const ValueKey('git-not-installed-view'),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Card(
-          margin: const EdgeInsets.all(24),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      color: colors.error,
-                      size: 28,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Git CLI introuvable sur ce poste',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w600),
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: colors.error,
+                        size: 28,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Git CLI introuvable sur ce poste',
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Installez Git (https://git-scm.com) et vérifiez que la commande `git` est disponible dans le PATH système, puis actualisez.',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  if (status.errorMessage != null &&
+                      status.errorMessage!.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    SelectableText(
+                      status.errorMessage!,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Installez Git (https://git-scm.com) et vérifiez que la commande `git` est disponible dans le PATH système, puis actualisez.',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                if (status.errorMessage != null &&
-                    status.errorMessage!.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  SelectableText(
-                    status.errorMessage!,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12,
-                      color: colors.onSurfaceVariant,
-                    ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _refreshStatus,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Vérifier à nouveau'),
                   ),
                 ],
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: _busy ? null : _refreshStatus,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Vérifier à nouveau'),
-                ),
-              ],
+              ),
             ),
           ),
         ),

@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import 'spec_screens_scope.dart';
 import 'spec_coherence_issue.dart';
 import 'spec_stage_chat.dart';
 
@@ -356,6 +357,7 @@ class ProjectAuditSpec {
     this.decisionSummary = '',
     this.reviewerName = '',
     this.reviewedAt,
+    this.screensScope = SpecScreensScope.undecided,
     List<ProjectAuditFinding> aiFindings = const <ProjectAuditFinding>[],
     Set<String> acknowledgedFindingIds = const <String>{},
     List<SpecChatMessage> chatMessages = const <SpecChatMessage>[],
@@ -380,6 +382,9 @@ class ProjectAuditSpec {
   /// Horodatage UTC de la dernière revue ou mise à jour de décision.
   final DateTime? reviewedAt;
 
+  /// Périmètre déclaré des écrans et parcours.
+  final SpecScreensScope screensScope;
+
   /// Constats transversaux persistés par l'agent Auditeur Projet IA.
   final List<ProjectAuditFinding> aiFindings;
 
@@ -395,6 +400,7 @@ class ProjectAuditSpec {
       decisionSummary.trim().isNotEmpty ||
       reviewerName.trim().isNotEmpty ||
       reviewedAt != null ||
+      screensScope != SpecScreensScope.undecided ||
       aiFindings.isNotEmpty ||
       acknowledgedFindingIds.isNotEmpty ||
       chatMessages.isNotEmpty;
@@ -417,6 +423,7 @@ class ProjectAuditSpec {
     String? reviewerName,
     DateTime? reviewedAt,
     bool clearReviewedAt = false,
+    SpecScreensScope? screensScope,
     List<ProjectAuditFinding>? aiFindings,
     Set<String>? acknowledgedFindingIds,
     List<SpecChatMessage>? chatMessages,
@@ -425,6 +432,7 @@ class ProjectAuditSpec {
     decisionSummary: decisionSummary ?? this.decisionSummary,
     reviewerName: reviewerName ?? this.reviewerName,
     reviewedAt: clearReviewedAt ? null : (reviewedAt ?? this.reviewedAt),
+    screensScope: screensScope ?? this.screensScope,
     aiFindings: aiFindings ?? this.aiFindings,
     acknowledgedFindingIds:
         acknowledgedFindingIds ?? this.acknowledgedFindingIds,
@@ -437,6 +445,8 @@ class ProjectAuditSpec {
     if (decisionSummary.isNotEmpty) 'decisionSummary': decisionSummary,
     if (reviewerName.isNotEmpty) 'reviewerName': reviewerName,
     if (reviewedAt != null) 'reviewedAt': reviewedAt!.toUtc().toIso8601String(),
+    if (screensScope != SpecScreensScope.undecided)
+      'screensScope': screensScope.name,
     if (aiFindings.isNotEmpty)
       'aiFindings': [for (final f in aiFindings) f.toJson()],
     if (acknowledgedFindingIds.isNotEmpty)
@@ -466,6 +476,7 @@ class ProjectAuditSpec {
       decisionSummary: (raw['decisionSummary'] as String?)?.trim() ?? '',
       reviewerName: (raw['reviewerName'] as String?)?.trim() ?? '',
       reviewedAt: reviewedAt,
+      screensScope: SpecScreensScope.fromJson(raw['screensScope']),
       aiFindings: <ProjectAuditFinding>[
         if (raw['aiFindings'] is List)
           for (final item in raw['aiFindings'] as List)
@@ -488,6 +499,7 @@ class ProjectAuditSpec {
           other.decisionSummary == decisionSummary &&
           other.reviewerName == reviewerName &&
           other.reviewedAt == reviewedAt &&
+          other.screensScope == screensScope &&
           listEquals(other.aiFindings, aiFindings) &&
           setEquals(other.acknowledgedFindingIds, acknowledgedFindingIds) &&
           listEquals(other.chatMessages, chatMessages);
@@ -498,6 +510,7 @@ class ProjectAuditSpec {
     decisionSummary,
     reviewerName,
     reviewedAt,
+    screensScope,
     Object.hashAll(aiFindings),
     Object.hashAllUnordered(acknowledgedFindingIds),
     Object.hashAll(chatMessages),

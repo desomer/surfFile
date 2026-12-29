@@ -115,6 +115,22 @@ class RepoTreeEntry {
 
   /// Index des métadonnées par `nodePath`.
   final Map<String, BusinessObjectTreeSelectionTarget> targetsByNodePath;
+
+  /// Retourne une copie de cette entrée avec un statut de validation JSON Schema mis à jour.
+  RepoTreeEntry withSchemaValidation({
+    required bool isSchemaValid,
+    required int schemaIssueCount,
+    required List<SpecAnomalyCauseItem> schemaAnomalies,
+  }) => RepoTreeEntry(
+    object: object,
+    repoId: repoId,
+    repoAlias: repoAlias,
+    isSchemaValid: isSchemaValid,
+    schemaIssueCount: schemaIssueCount,
+    schemaAnomalies: schemaAnomalies,
+    childNodes: childNodes,
+    targetsByNodePath: targetsByNodePath,
+  );
 }
 
 /// Retourne l'icône et la palette associées à un nœud d'arbre [meta].

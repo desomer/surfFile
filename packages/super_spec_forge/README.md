@@ -10,6 +10,21 @@ séparateur. Le contenu principal occupe alors toute la largeur disponible.
 Les chats restent visibles par défaut ; le réglage est mémorisé localement,
 indépendamment du mode Lecteur/Éditeur et des réglages de visibilité par page.
 
+La bascule **Nouveau menu** du même prisme remplace les onglets Spec / Design /
+Build / Test / Run par un menu suivant la vie du projet. Le menu historique reste
+actif par défaut ; **Menu précédent**, en bas du nouveau menu, y ramène. Les deux
+menus ouvrent les mêmes pages et le choix est mémorisé localement.
+
+Le nouveau menu ajoute :
+- **Recherche `Ctrl+K`** : pages, étapes, anciens noms et contenus indexés du workspace.
+- **Accueil** : prochaine action et avancement déduits des étapes suivies, raccourcis par rôle, pages récentes.
+- **Cadrer › Brief et découpage** : une étape 3 « Partages » réunit les objets métiers communs à plusieurs features. Chaque feature indique si elle a des écrans ; sans choix, elle suit le projet.
+- **Spécifier › Avancement du projet** : carte des features par étape (validé, en cours, décision attendue, à faire) ; un clic ouvre l'étape ou les décisions de la feature.
+- **Spécifier › Reste à faire** : questions ouvertes et impacts forts regroupés entre features, constats d'audit à compléter ou à ignorer un par un, remarques à ignorer en lot, et déclaration d'un projet sans écran.
+- **Assistant** : chat de la page s'il existe, sinon questions transverses à droite.
+- **Affichage** : réglages du prisme, taille de l'interface et visibilité de la page.
+- **Relais** : indique qui a la main sur chaque feature (Produit, Architecte, Dev), sans bloquer de droits. Il est enregistré dans `feature.json` (`handoff`) et suit donc Git.
+
 Dans Event Storming, **Maximiser** ouvre la frise dans une page plein écran.
 La flèche de retour, Échap ou le retour système ramène à l'atelier ; les
 modifications restent synchronisées avec le projet.
@@ -54,6 +69,17 @@ Accessible dans l'onglet **Spec** via la carte **Wizard BDD / Gherkin & TDD** ou
 
 Les données sont stockées dans un **dossier Workspace sélectionnable** (par défaut `~/.super_spec_forge`, ou tout dépôt Git choisi via le sélecteur de workspace dans la barre d'application) :
 
+Sous Windows, les commandes Git lancées par SpecForge activent `core.longpaths`
+pour gérer les chemins longs, sans modifier la configuration Git du dépôt ou de
+la machine. Les avertissements Git relatifs aux fins de ligne LF/CRLF ne sont
+pas des erreurs de commit.
+
+À l'ouverture ou à la création d'un workspace, SpecForge crée un fichier
+`.gitattributes` s'il est absent : les fichiers texte utilisent LF sur tous les
+systèmes, sauf les scripts `.bat` et `.cmd` qui utilisent CRLF. Les fichiers
+binaires restent inchangés et un fichier `.gitattributes` existant est conservé.
+Les fichiers déjà enregistrés dans Git ne sont pas renormalisés automatiquement.
+
 ### Recherche hybride embarquée (SQLite FTS5 + Vecteurs RRF)
 
 Un index local dérivé (`.local/search_index.sqlite`, ignoré par Git) est maintenu automatiquement de façon incrémentale par empreinte de contenu sur l'ensemble du workspace (projets, features, règles `RG-xxx`, exigences, objets métiers, chunks de briefs paginés par lignes, domaines/services/capabilities/modèles Design, Value Objects, ADR, glossaire d'entreprise et catalogue Run). Il combine :
@@ -70,6 +96,7 @@ Cette couche alimente directement :
 ```text
 <workspace>/
 ├── .gitignore                          # Généré si absent (.local/, exports/, *.tmp.*)
+├── .gitattributes                      # Fins de ligne multiplateformes, généré si absent
 ├── workspace.json                      # Métadonnées du workspace
 ├── .local/state.json                   # Dernier projet actif sur cette machine (ignoré par Git)
 ├── .local/search_index.sqlite          # Index hybride dérivé SQLite FTS5 + vecteurs (ignoré par Git)

@@ -6653,7 +6653,7 @@ Facture:
         'FlotteAuto V2',
       );
 
-      // 3. Renommage du projet actif depuis l'AppBar de SpecForgeShell + Undo/Redo.
+      // 3. Renommage du projet actif reflété dans l'AppBar + Undo/Redo.
       await tester.pumpWidget(
         SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
@@ -6661,18 +6661,14 @@ Facture:
 
       expect(_appBarText('Spec — BudgetIT'), findsOneWidget);
 
-      await tester.tap(
+      // Le renommage passe par les pages de projet, plus par l'AppBar.
+      expect(
         find.byKey(const ValueKey('spec-appbar-rename-project-btn')),
+        findsNothing,
       );
-      await tester.pumpAndSettle();
-
-      await tester.enterText(
-        find.byKey(const ValueKey('spec-appbar-rename-project-field')),
-        'BudgetIT Groupe',
-      );
-      await tester.pump();
-      await tester.tap(
-        find.byKey(const ValueKey('spec-appbar-rename-project-confirm-btn')),
+      await controller.renameProject(
+        projectId: controller.project!.id,
+        name: 'BudgetIT Groupe',
       );
       await tester.pumpAndSettle();
 

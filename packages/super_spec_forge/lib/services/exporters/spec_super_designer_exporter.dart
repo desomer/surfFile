@@ -228,6 +228,37 @@ abstract final class SpecSuperDesignerExporter {
     String? aliasOverride,
     Map<String, String>? resolvedAliases,
   }) {
+    final res = buildRepositoryPreviewWithValidation(
+      project,
+      obj,
+      modelPreferencesOverride: modelPreferencesOverride,
+      valueObjects: valueObjects,
+      valueObjectScopes: valueObjectScopes,
+      aliasOverride: aliasOverride,
+      resolvedAliases: resolvedAliases,
+    );
+    return (alias: res.alias, schema: res.schema, seed: res.seed);
+  }
+
+  /// Construit le couple `(alias, schema, seed)` ainsi que le résultat final
+  /// de [JsonSchemaValidator.validate] en une seule passe (évite une double
+  /// validation lorsque le seed généré est déjà conforme).
+  static ({
+    String alias,
+    Map<String, Object?> schema,
+    Map<String, Object?> seed,
+    JsonSchemaValidationResult validation,
+  })
+  buildRepositoryPreviewWithValidation(
+    SpecForgeProject project,
+    BusinessObjectSpec obj, {
+    BusinessObjectModelPreferences? modelPreferencesOverride,
+    List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
+    Map<String, ValueObjectScope> valueObjectScopes =
+        const <String, ValueObjectScope>{},
+    String? aliasOverride,
+    Map<String, String>? resolvedAliases,
+  }) {
     final prefs =
         modelPreferencesOverride ?? project.businessObjectModelPreferences;
     final strictObjects = prefs.schemaStrictness == JsonSchemaStrictness.strict;
@@ -273,17 +304,24 @@ abstract final class SpecSuperDesignerExporter {
       ],
     };
 
-    if (!JsonSchemaValidator.validate(seed, schema).isValid) {
+    var validation = JsonSchemaValidator.validate(seed, schema);
+    if (!validation.isValid) {
       final fixed = JsonSchemaSeedFixer.fix(jsonEncode(seed), schema);
       if (fixed.syntaxError == null) {
         final decoded = jsonDecode(fixed.fixedJson);
         if (decoded is Map) {
           seed = Map<String, Object?>.from(decoded);
+          validation = JsonSchemaValidator.validate(seed, schema);
         }
       }
     }
 
-    return (alias: repoAlias, schema: schema, seed: seed);
+    return (
+      alias: repoAlias,
+      schema: schema,
+      seed: seed,
+      validation: validation,
+    );
   }
 
   /// Génère uniquement les paires `(JSON Schema, Seed)` des repositories de [project],

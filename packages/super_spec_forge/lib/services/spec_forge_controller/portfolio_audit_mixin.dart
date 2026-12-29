@@ -666,6 +666,95 @@ mixin _SpecForgePortfolioAuditMixin
     await updateProject(current.copyWith(projectAudit: nextAudit));
   }
 
+  /// Acquitte plusieurs constats d'audit en une seule modification.
+  Future<void> acknowledgeProjectAuditFindings(Iterable<String> ids) async {
+    final current = _project;
+    if (current == null) return;
+    await updateProject(
+      current.copyWith(
+        projectAudit: current.projectAudit.copyWith(
+          acknowledgedFindingIds: <String>{
+            ...current.projectAudit.acknowledgedFindingIds,
+            ...ids,
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Déclare si le projet a des écrans à concevoir.
+  Future<void> setProjectScreensScope(SpecScreensScope scope) async {
+    final current = _project;
+    if (current == null) return;
+    await updateProject(
+      current.copyWith(
+        projectAudit: current.projectAudit.copyWith(screensScope: scope),
+      ),
+    );
+  }
+
+  /// Enregistre [answer] sur toutes les occurrences ouvertes de [question].
+  Future<void> answerPendingQuestion(
+    SpecPendingQuestion question,
+    String answer,
+  ) => _updateFeatures(
+    question.featureIds,
+    (feature) => feature.copyWith(
+      exampleMappings: [
+        for (final story in feature.exampleMappings)
+          story.copyWith(
+            questions: [
+              for (final item in story.questions)
+                if (!item.resolved &&
+                    SpecPendingDecisions.questionKey(item.question) ==
+                        question.key)
+                  item.copyWith(resolved: true, answer: answer.trim())
+                else
+                  item,
+            ],
+          ),
+      ],
+    ),
+  );
+
+  /// Accepte ou écarte toutes les occurrences en attente de [impact].
+  Future<void> decidePendingImpact(
+    SpecPendingImpact impact, {
+    required bool accepted,
+  }) => _updateFeatures(
+    impact.featureIds,
+    (feature) => feature.copyWith(
+      impactAnalysis: feature.impactAnalysis.copyWith(
+        findings: [
+          for (final item in feature.impactAnalysis.findings)
+            if (SpecPendingDecisions.isPendingImpact(item) &&
+                SpecPendingDecisions.impactKey(item) == impact.key)
+              item.copyWith(
+                status: accepted
+                    ? ImpactDecisionStatus.accepted
+                    : ImpactDecisionStatus.rejected,
+              )
+            else
+              item,
+        ],
+      ),
+    ),
+  );
+
+  /// Modifie plusieurs features en une seule étape d'annulation.
+  Future<void> _updateFeatures(
+    Iterable<String> featureIds,
+    SpecFeatureSpec Function(SpecFeatureSpec feature) change,
+  ) async {
+    var next = _project;
+    if (next == null) return;
+    for (final id in featureIds) {
+      final feature = next!.featureById(id);
+      if (feature != null) next = next.updateFeature(change(feature));
+    }
+    await updateProject(next!);
+  }
+
   /// Supprime un constat persisté par l'agent Auditeur Projet IA.
   Future<void> removeProjectAuditAiFinding(String findingId) async {
     final current = _project;

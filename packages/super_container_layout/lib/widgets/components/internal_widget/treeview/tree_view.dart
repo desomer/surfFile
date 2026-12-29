@@ -194,6 +194,7 @@ class TreeView<T> extends StatefulWidget {
     this.onPaste,
     this.scrollPhysics,
     this.showScrollbar = true,
+    this.sliver = false,
   });
 
   final GetNode<T> getNodes;
@@ -213,6 +214,11 @@ class TreeView<T> extends StatefulWidget {
 
   /// Affiche la barre de défilement verticale autour du [ListView] interne.
   final bool showScrollbar;
+
+  /// Si vrai, rend l'arbre directement en tant que sliver virtualisé
+  /// ([SliverVariedExtentList]) pour une intégration sans `shrinkWrap` dans un
+  /// [CustomScrollView] parent.
+  final bool sliver;
 
   /// Enveloppe optionnelle autour de chaque ligne construite (ex: `IterableContent`).
   final Widget Function(TreeNodeData<T> node, Widget child)? rowWrapper;
@@ -473,6 +479,69 @@ class TreeViewState<T> extends State<TreeView<T>>
     );
     list = visibleNodes;
     _indexByNode = indexByNode;
+
+    if (widget.sliver) {
+      return SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final double maxWidth = constraints.crossAxisExtent;
+          return ValueListenableBuilder(
+            valueListenable: zoom,
+            builder: (context, value, child) {
+              timeBuild = DateTime.now().millisecondsSinceEpoch;
+              if (headerSize == -1 ||
+                  (headerSize != data.headerSize && dragInProgess == 0)) {
+                headerSize = data.headerSize;
+                _markRepaintNeeded();
+              }
+              final double clampedHeaderSize = maxWidth.isFinite
+                  ? headerSize.clamp(
+                      100.0,
+                      maxWidth - 100.0 > 100.0 ? maxWidth - 100.0 : 100.0,
+                    )
+                  : (headerSize < 100.0 ? 100.0 : headerSize);
+              if (clampedHeaderSize != headerSize) {
+                headerSize = clampedHeaderSize;
+                _markRepaintNeeded();
+              }
+              final extent = _totalRowExtent;
+              final animValue = _toggleAnimController.value;
+              final hasToggleAnim = _hasActiveToggleAnimation;
+              return SliverVariedExtentList.builder(
+                itemCount: list.length,
+                itemExtentBuilder: (index, _) {
+                  if (index < 0 || index >= list.length) return null;
+                  if (!hasToggleAnim) return extent;
+                  final node = list[index];
+                  if (_animatingExpandingNodes.contains(node)) {
+                    return extent * animValue;
+                  }
+                  if (_animatingCollapsingNodes.contains(node)) {
+                    return extent * (1.0 - animValue);
+                  }
+                  return extent;
+                },
+                findChildIndexCallback: (key) {
+                  if (key is ValueKey<TreeNodeData<T>>) {
+                    return _indexByNode[key.value];
+                  }
+                  return null;
+                },
+                itemBuilder: (context, index) {
+                  var node = list[index];
+                  node.tree = this;
+                  return _getAnimatedHeightRow(
+                    node,
+                    _buildNode(context, node),
+                    ValueKey<TreeNodeData<T>>(node),
+                    useFixedExtent: true,
+                  );
+                },
+              );
+            },
+          );
+        },
+      );
+    }
 
     var ret = LayoutBuilder(
       builder: (context, constraints) {

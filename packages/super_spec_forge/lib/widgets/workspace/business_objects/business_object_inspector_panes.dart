@@ -35,6 +35,7 @@ class BusinessObjectInspectorPane extends StatelessWidget {
     this.onSelectAttribute,
     this.readOnly = false,
     this.diffBundle,
+    this.isThreeWaySyncedUpToDateOverride,
     this.onOpenDiffDialog,
     this.onReplaceFromSimilar,
     this.onOpenObject,
@@ -70,6 +71,10 @@ class BusinessObjectInspectorPane extends StatelessWidget {
 
   /// Agrégat optionnel de comparaison multi-sources de l'objet métier.
   final ObjectMultiSourceDiffBundle? diffBundle;
+
+  /// Statut pré-calculé de synchro 3-voies pour la cible principale (évite de
+  /// relancer `FeatureObjectSyncEngine.isSyncedUpToDateWithSource` pendant `build`).
+  final bool? isThreeWaySyncedUpToDateOverride;
 
   /// Action optionnelle ouvrant la modale de comparatif multi-sources.
   final VoidCallback? onOpenDiffDialog;
@@ -209,7 +214,7 @@ class BusinessObjectInspectorPane extends StatelessWidget {
           const SizedBox(height: 12),
           AttributeSchemaPreviewCard(
             title: 'Aperçu JSON Schema (${object.technicalName})',
-            schemaMap: SpecSuperDesignerExporter.objectToJsonSchema(
+            schemaBuilder: () => SpecSuperDesignerExporter.objectToJsonSchema(
               project,
               object,
             ),
@@ -286,15 +291,16 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                               (targetDomainId ?? '').trim()));
               final isSyncedUpToDate =
                   hasSyncBaselineForTarget &&
-                  FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
-                    project: project,
-                    objectId: object.id,
-                    sourceKind: targetSourceKind,
-                    sourceFeatureId: targetFeatureId,
-                    sourceDomainId: targetDomainId,
-                    catalog: controller.domainCatalog,
-                    modelPreferences: controller.modelPreferences,
-                  );
+                  (isThreeWaySyncedUpToDateOverride ??
+                      FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
+                        project: project,
+                        objectId: object.id,
+                        sourceKind: targetSourceKind,
+                        sourceFeatureId: targetFeatureId,
+                        sourceDomainId: targetDomainId,
+                        catalog: controller.domainCatalog,
+                        modelPreferences: controller.modelPreferences,
+                      ));
               return _InspectorObjectDiffBanner(
                 key: ValueKey('inspector-object-diff-banner-${object.id}'),
                 objectId: object.id,
@@ -1202,16 +1208,17 @@ class AttributeInspectorPane extends StatelessWidget {
             if (showTechnicalDetails) ...[
               const SizedBox(height: 12),
               AttributeSchemaPreviewCard(
-                schemaMap: SpecSuperDesignerExporter.attributeToJsonSchema(
-                  attribute,
-                  valueObjects: [
-                    for (final item in availableValueObjects) item.spec,
-                  ],
-                  valueObjectScopes: {
-                    for (final item in availableValueObjects)
-                      item.spec.id: item.scope,
-                  },
-                ),
+                schemaBuilder: () =>
+                    SpecSuperDesignerExporter.attributeToJsonSchema(
+                      attribute,
+                      valueObjects: [
+                        for (final item in availableValueObjects) item.spec,
+                      ],
+                      valueObjectScopes: {
+                        for (final item in availableValueObjects)
+                          item.spec.id: item.scope,
+                      },
+                    ),
                 badges: attribute.schemaConstraints.describeBadges(),
               ),
             ],

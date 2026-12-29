@@ -63,7 +63,10 @@ import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
+import '../models/project_audit_spec.dart';
+import '../models/spec_feature_handoff.dart';
 import '../models/spec_initiative.dart';
+import '../models/spec_screens_scope.dart';
 import '../models/spec_lexicon.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/spec_vision.dart';
@@ -824,7 +827,8 @@ class SpecProjectStore {
           prev.projectCostSpec.runItems.length !=
               project.projectCostSpec.runItems.length ||
           prev.reverseSpecModeration != project.reverseSpecModeration ||
-          prev.reverseSpecAuditReport != project.reverseSpecAuditReport;
+          prev.reverseSpecAuditReport != project.reverseSpecAuditReport ||
+          prev.projectAudit != project.projectAudit;
       final deferAtomicManifest = !projectDirExisted && bulkMode;
       if (manifestChanged && !deferAtomicManifest) {
         writes.add(
@@ -2750,6 +2754,7 @@ class SpecProjectStore {
       portfolioChatMessages: portfolioChatMessages,
       briefDocuments: briefDocuments,
       briefIndex: briefIndex,
+      projectAudit: ProjectAuditSpec.fromJson(manifestRaw['projectAudit']),
       projectCostSpec: loadedProjectCostSpec,
       reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
         manifestRaw['reverseSpecModeration'],
@@ -2861,6 +2866,8 @@ class SpecProjectStore {
         targetRelease: (rawFeatData['targetRelease'] as String?)?.trim() ?? '',
         priority: RequirementPriority.fromJson(rawFeatData['priority']),
         status: SpecPortfolioStatus.fromJson(rawFeatData['status']),
+        handoff: SpecFeatureHandoff.fromJson(rawFeatData['handoff']),
+        screensScope: SpecScreensScope.fromJson(rawFeatData['screensScope']),
         currentStage: SpecForgeStage.fromJson(rawFeatData['currentStage']),
         disabledSpecStages: SpecFeatureSpec.parseDisabledSpecStages(
           rawFeatData['disabledSpecStages'],
@@ -4044,6 +4051,8 @@ class SpecProjectStore {
       if (project.reverseSpecAuditReport != null &&
           project.reverseSpecAuditReport!.hasContent)
         'reverseSpecAuditReport': project.reverseSpecAuditReport!.toJson(),
+      if (project.projectAudit.hasContent)
+        'projectAudit': project.projectAudit.toJson(),
       if (impactedDomains.isNotEmpty) 'impactedDomainIds': impactedDomains,
       if (project.hasSingleDefaultFeature &&
           project.activeFeature.disabledSpecStages.isNotEmpty)

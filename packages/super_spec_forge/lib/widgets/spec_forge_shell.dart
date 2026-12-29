@@ -4,6 +4,7 @@ library;
 import 'dart:async' show unawaited;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
@@ -12,13 +13,20 @@ import '../models/business_object_model_preferences.dart';
 import '../models/cost/cost_forge_stage.dart';
 import '../models/domain_catalog.dart';
 import '../models/glossary_governance.dart';
+import '../models/hybrid_search_models.dart';
 import '../models/qa/qa_forge_stage.dart';
 import '../models/run/run_request.dart';
 import '../models/run/user_story_wizard_models.dart';
+import '../models/spec_feature_handoff.dart';
+import '../models/spec_forge_journey.dart';
+import '../models/spec_forge_navigation_catalog.dart';
 import '../models/spec_forge_page_visibility.dart';
 import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
+import '../models/spec_initiative.dart';
+import '../models/spec_progress_map.dart';
+import '../models/spec_remaining_work.dart';
 import '../models/usecase_orchestration_spec.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_forge_spec.dart';
@@ -30,6 +38,7 @@ import '../services/gemini_fallback_api_key_controller.dart';
 import '../services/glossary_governance_analyzer.dart';
 import '../services/spec_design_promoter.dart';
 import '../services/spec_forge_controller.dart';
+import '../services/spec_forge_menu_mode_controller.dart';
 import '../services/spec_forge_page_visibility_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
 import '../services/spec_git_service.dart';
@@ -85,11 +94,19 @@ import 'qa_workspace/qa_fixtures_editor_view.dart';
 import 'qa_workspace/qa_gherkin_editor_view.dart';
 import 'qa_workspace/qa_review_export_view.dart';
 import 'qa_workspace/qa_tdd_editor_view.dart';
-import 'rename_project_dialog.dart';
 import 'run/run_links_view.dart';
 import 'run/run_recurring_tasks_view.dart';
 import 'run/run_requests_view.dart';
 import 'run/user_story_wizard_view.dart';
+import 'workspace/spec_forge_notions_help_dialog.dart';
+import 'design/context_map/context_map_notions_help_dialog.dart';
+import 'qa_workspace/qa_bdd_tdd_help_dialog.dart';
+import 'workspace/cost_calculation_help_dialog.dart';
+import 'spec_forge_command_palette.dart';
+import 'spec_forge_feature_selector.dart';
+import 'spec_forge_home_view.dart';
+import 'spec_forge_lifecycle_menu.dart';
+import 'spec_forge_page_visibility_tab.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_prism_selector.dart';
 import 'spec_forge_settings_dialog.dart';
@@ -97,6 +114,8 @@ import 'spec_forge_tooltip.dart';
 import 'spec_links_view.dart';
 import 'spec_split_handle.dart';
 import 'spec_wizard_stepper.dart';
+import 'spec_progress_map_view.dart';
+import 'spec_remaining_work_view.dart';
 import 'spec_workspace_selector_dialog.dart';
 import 'stage_ai_chat_pane.dart';
 import 'test/test_links_view.dart';
@@ -125,6 +144,14 @@ import 'workspace/review_export_view.dart';
 import 'workspace/specifications_editor_view.dart';
 import 'workspace/vision_editor_view.dart';
 
+/// Position courante dans le nouveau menu ; `showSection` indique qu'aucune page
+/// n'est ouverte et que la rubrique elle-même est affichée.
+typedef _LifecycleLocation = ({
+  SpecForgeNavSection section,
+  SpecForgeNavPage? page,
+  bool showSection,
+});
+
 /// Interface Desktop principale combinant écran d'accueil, stepper 5 étapes,
 /// chat IA spécialisé et atelier structuré.
 class SpecForgeShell extends StatefulWidget {
@@ -146,6 +173,7 @@ class SpecForgeShell extends StatefulWidget {
     this.onThemeSettingsChanged,
     this.uiScaleController,
     this.prismController,
+    this.menuModeController,
     this.pageVisibilityController,
     this.geminiApiKeyController,
     this.aiProviderController,
@@ -206,6 +234,9 @@ class SpecForgeShell extends StatefulWidget {
   /// Contrôleur optionnel du prisme de visualisation/utilisation (Rôle × Niveau).
   final SpecForgePrismController? prismController;
 
+  /// Contrôleur optionnel du menu affiché (menu historique par défaut).
+  final SpecForgeMenuModeController? menuModeController;
+
   /// Contrôleur optionnel de configuration de visibilité par page et par profil.
   final SpecForgePageVisibilityController? pageVisibilityController;
 
@@ -243,6 +274,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   ClaudeFallbackApiKeyController? _ownedClaudeApiKeyController;
   OpenAiFallbackApiKeyController? _ownedOpenAiApiKeyController;
   SpecForgePrismController? _ownedPrismController;
+  SpecForgeMenuModeController? _ownedMenuModeController;
   SpecForgePageVisibilityController? _ownedPageVisibilityController;
   SpecMcpServerController? _ownedMcpServerController;
   UxWebPreviewServer? _ownedWebPreviewServer;
@@ -310,6 +342,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         specController: widget.controller,
         persist: false,
       ));
+
+  SpecForgeMenuModeController get _effectiveMenuModeController =>
+      widget.menuModeController ??
+      (_ownedMenuModeController ??= SpecForgeMenuModeController(persist: false));
 
   SpecForgePageVisibilityDescriptor? _resolveCurrentPageVisibilityDescriptor() {
     if (_showLandingPage) return null;
@@ -400,6 +436,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   double _chatDragOffset = SpecSplitHandle.width / 2;
   int _selectedRailIndex = _railSpec;
   bool _showLandingPage = false;
+
+  /// Rubrique du nouveau menu affichée lorsqu'aucune page n'est ouverte.
+  SpecForgeNavSection? _lifecycleSection;
+  bool _showLifecycleRoadmap = false;
+
+  /// Panneau Assistant ouvert sur les pages sans chat propre.
+  bool _isAssistantOpen = false;
   int _gitChangesCount = 0;
   String? _activeSpecLinkId;
   bool _wizardOpenedFromInitiatives = false;
@@ -571,12 +614,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleGlobalKey);
+  }
+
+  @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
     _ownedGeminiApiKeyController?.dispose();
     _ownedAiProviderController?.dispose();
     _ownedClaudeApiKeyController?.dispose();
     _ownedOpenAiApiKeyController?.dispose();
     _ownedPrismController?.dispose();
+    _ownedMenuModeController?.dispose();
     _ownedPageVisibilityController?.dispose();
     _ownedMcpServerController?.dispose();
     _ownedWebPreviewServer?.dispose();
@@ -886,6 +937,948 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     }
     widget.controller.goToStage(targetStage);
     setState(() => _activeSpecLinkId = 'wizard');
+  }
+
+  /// Pages Spec qui n'ont pas de contenu tant qu'aucun projet n'est ouvert.
+  static const Set<String> _projectOnlySpecLinks = <String>{
+    'remaining_work',
+    'initiatives',
+    'project_lexicon',
+    'project_documentation',
+    'wizard',
+    'ux_wizard',
+    'qa_wizard',
+    'project_audit',
+    'si_impact',
+    'cost_wizard',
+    'promote_to_design',
+  };
+
+  String? get _activeLinkId => switch (_selectedRailIndex) {
+    _railSpec => _activeSpecLinkId,
+    _railDesign => _activeDesignLinkId,
+    _railBuild => _activeBuildLinkId,
+    _railRun => _activeRunLinkId,
+    _railMcp => 'mcp_server',
+    _railGit => 'git_workspace',
+    _railQuestion => 'global_question',
+    _ => null,
+  };
+
+  void _setActiveLinkId(int rail, String? id) {
+    switch (rail) {
+      case _railSpec:
+        _activeSpecLinkId = id;
+      case _railDesign:
+        _activeDesignLinkId = id;
+      case _railBuild:
+        _activeBuildLinkId = id;
+      case _railRun:
+        _activeRunLinkId = id;
+    }
+  }
+
+  /// Situe la page affichée dans le nouveau menu. L'état de navigation reste
+  /// celui du menu historique : basculer de l'un à l'autre conserve la page.
+  _LifecycleLocation _resolveLifecycleLocation(SpecForgeProject? project) {
+    final linkId = _showLandingPage ? 'landing' : _activeLinkId;
+    final hasNoContent =
+        linkId == null ||
+        (project == null &&
+            _selectedRailIndex == _railSpec &&
+            _projectOnlySpecLinks.contains(linkId));
+    final located = hasNoContent ? null : SpecForgeNavSection.locate(linkId);
+    return (
+      section:
+          located?.section ??
+          _lifecycleSection ??
+          switch (_selectedRailIndex) {
+            _railDesign => SpecForgeNavSection.design,
+            _railBuild => SpecForgeNavSection.build,
+            _railTest => SpecForgeNavSection.specify,
+            _railRun => SpecForgeNavSection.operations,
+            _ => SpecForgeNavSection.home,
+          },
+      page: located?.page,
+      showSection: hasNoContent,
+    );
+  }
+
+  void _resetLifecycleSubNavigation() {
+    _showLandingPage = false;
+    _wizardOpenedFromInitiatives = false;
+    _lexiconReturnSpecLinkId = null;
+    _specBackStack.clear();
+    _designBackStack.clear();
+    _initialContextMapStage = null;
+    _designDetail = null;
+    _modelsNavController.reset();
+    _inboundNavController.reset();
+    _outboundNavController.reset();
+    _systemsServicesNavController.reset();
+    _buildNavController.reset();
+    _requestsNavController.reset();
+  }
+
+  void _openLifecycleSection(
+    SpecForgeNavSection section, {
+    bool roadmap = false,
+  }) => setState(() {
+    _resetLifecycleSubNavigation();
+    _lifecycleSection = section;
+    _showLifecycleRoadmap = roadmap;
+    _selectedRailIndex = switch (section) {
+      SpecForgeNavSection.design ||
+      SpecForgeNavSection.architecture => _railDesign,
+      SpecForgeNavSection.build => _railBuild,
+      SpecForgeNavSection.operations => _railRun,
+      _ => _railSpec,
+    };
+    _setActiveLinkId(_selectedRailIndex, null);
+  });
+
+  void _openLifecyclePage(SpecForgeNavPage page) {
+    void openRail(int rail) {
+      setState(() {
+        _resetLifecycleSubNavigation();
+        _selectedRailIndex = rail;
+      });
+      _effectiveMenuModeController.recordPage(page.id);
+    }
+
+    switch (page.area) {
+      case SpecForgeNavArea.mcp:
+        openRail(_railMcp);
+      case SpecForgeNavArea.git:
+        openRail(_railGit);
+      case SpecForgeNavArea.question:
+        openRail(_railQuestion);
+      case SpecForgeNavArea.landing:
+        setState(() => _showLandingPage = true);
+      case SpecForgeNavArea.help:
+        _openHelp(page.id);
+      case SpecForgeNavArea.remainingWork:
+        _openRemainingWork();
+      case SpecForgeNavArea.roadmap:
+        _openLifecycleSection(SpecForgeNavSection.tools, roadmap: true);
+      case SpecForgeNavArea.spec:
+        final view = _buildSpecLinksView(context, widget.controller.project);
+        _openLifecycleCard(
+          _railSpec,
+          page.id,
+          view.buildSections(),
+          view.onLinkTap,
+        );
+      case SpecForgeNavArea.design:
+        final view = _buildDesignLinksView(context);
+        _openLifecycleCard(
+          _railDesign,
+          page.id,
+          view.sections,
+          view.onLinkTap,
+        );
+      case SpecForgeNavArea.build:
+        final view = _buildBuildLinksView(context);
+        _openLifecycleCard(
+          _railBuild,
+          page.id,
+          view.buildSections(),
+          view.onLinkTap,
+        );
+      case SpecForgeNavArea.run:
+        final view = _buildRunLinksView(context);
+        _openLifecycleCard(
+          _railRun,
+          page.id,
+          view.buildSections(),
+          view.onLinkTap,
+        );
+    }
+  }
+
+  /// Ouvre une carte par le même callback que le menu historique, afin d'en
+  /// conserver les contrôles (projet ouvert, objets métiers présents, etc.).
+  void _openLifecycleCard(
+    int rail,
+    String id,
+    List<DesignLinkSection> sections,
+    ValueChanged<DesignLinkItem>? onLinkTap,
+  ) {
+    String? readLink() => switch (rail) {
+      _railSpec => _activeSpecLinkId,
+      _railDesign => _activeDesignLinkId,
+      _railBuild => _activeBuildLinkId,
+      _ => _activeRunLinkId,
+    };
+    final previous = readLink();
+    if (!_showLandingPage && _selectedRailIndex == rail && previous == id) {
+      return;
+    }
+    final item = sections
+        .expand((section) => section.items)
+        .where((item) => item.id == id)
+        .firstOrNull;
+    if (item == null || onLinkTap == null) return;
+    _setActiveLinkId(rail, null);
+    onLinkTap(item);
+    final opened = readLink() == id;
+    setState(() {
+      if (opened) {
+        _resetLifecycleSubNavigation();
+        _selectedRailIndex = rail;
+      } else {
+        // Refusée ou action sans page : l'écran courant ne change pas.
+        _setActiveLinkId(rail, previous);
+      }
+    });
+    if (opened) _effectiveMenuModeController.recordPage(id);
+  }
+
+  /// Feature filtrée à l'ouverture de « Reste à faire ».
+  String? _remainingWorkFeatureId;
+
+  void _openRemainingWork({String? featureId}) {
+    if (widget.controller.project == null) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Ouvrez ou créez d’abord un projet'),
+            behavior: SnackBarBehavior.floating,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      return;
+    }
+    setState(() {
+      _resetLifecycleSubNavigation();
+      _selectedRailIndex = _railSpec;
+      _activeSpecLinkId = 'remaining_work';
+      _remainingWorkFeatureId = featureId;
+    });
+    _effectiveMenuModeController.recordPage('remaining_work');
+  }
+
+  void _openHelp(String id) {
+    switch (id) {
+      case 'help_notions':
+        unawaited(showSpecForgeNotionsHelpDialog(context));
+      case 'archimate_help':
+        unawaited(showDesignArchiMateHelpDialog(context));
+      case 'help_context_map':
+        unawaited(showContextMapNotionsHelpDialog(context));
+      case 'help_bdd_tdd':
+        unawaited(showQaBddTddPhilosophyHelpDialog(context));
+      case 'help_costs':
+        unawaited(showCostCalculationHelpDialog(context));
+      case 'one_pager':
+        _openExecutiveOnePagerCallback(context)();
+      case 'marketing_playbook':
+        _openMarketingPlaybookCallback(context)();
+    }
+  }
+
+  SpecForgeProject? _decisionsProject;
+  SpecPendingDecisions _decisions = SpecPendingDecisions.none;
+
+  /// Décisions en attente de [project], relues seulement s'il change.
+  SpecPendingDecisions _pendingDecisionsOf(SpecForgeProject project) {
+    if (!identical(_decisionsProject, project)) {
+      _decisionsProject = project;
+      _decisions = SpecPendingDecisions.of(project);
+    }
+    return _decisions;
+  }
+
+  (SpecForgeProject, Object, Object, Object)? _remainingWorkInputs;
+  SpecRemainingWork? _remainingWork;
+
+  /// Reste à faire de [project]. L'audit complet étant coûteux, il n'est
+  /// relancé que si l'une de ses entrées change.
+  SpecRemainingWork _remainingWorkOf(SpecForgeProject project) {
+    final controller = widget.controller;
+    final inputs = (
+      project,
+      controller.companyGlossary as Object,
+      controller.modelPreferences as Object,
+      controller.domainCatalog as Object,
+    );
+    final previous = _remainingWorkInputs;
+    final cached = _remainingWork;
+    if (cached != null &&
+        previous != null &&
+        identical(previous.$1, inputs.$1) &&
+        identical(previous.$2, inputs.$2) &&
+        identical(previous.$3, inputs.$3) &&
+        identical(previous.$4, inputs.$4)) {
+      return cached;
+    }
+    _remainingWorkInputs = inputs;
+    return _remainingWork = SpecRemainingWork.from(
+      project,
+      controller.computeProjectAuditReport()?.findings ?? const [],
+      decisions: _pendingDecisionsOf(project),
+    );
+  }
+
+  Widget _buildRemainingWork(SpecForgeProject project) {
+    final controller = widget.controller;
+    final canEdit =
+        _effectivePrismController.value.canEdit && !controller.isSending;
+    return SpecRemainingWorkView(
+      key: ValueKey('remaining-work-${project.id}'),
+      project: project,
+      work: _remainingWorkOf(project),
+      initialFeatureId: _remainingWorkFeatureId,
+      onOpenFinding: (finding) => unawaited(
+        _handleProjectAuditJump(
+          featureId: finding.featureId,
+          targetWizard: finding.targetWizard,
+          targetStageName: finding.targetStageName,
+          targetDomainId: finding.targetDomainId,
+        ),
+      ),
+      onAnswer: canEdit
+          ? (question, answer) =>
+                unawaited(controller.answerPendingQuestion(question, answer))
+          : null,
+      onDecideImpact: canEdit
+          ? (impact, {required accepted}) => unawaited(
+              controller.decidePendingImpact(impact, accepted: accepted),
+            )
+          : null,
+      onSetScreensScope: canEdit
+          ? (scope) => unawaited(controller.setProjectScreensScope(scope))
+          : null,
+      onIgnore: canEdit
+          ? (findings) => unawaited(
+              controller.acknowledgeProjectAuditFindings([
+                for (final finding in findings) finding.id,
+              ]),
+            )
+          : null,
+    );
+  }
+
+  SpecForgeJourney _readJourney(SpecForgeProject project) {
+    final controller = widget.controller;
+    return SpecForgeJourney(
+      project,
+      pendingDecisions: _pendingDecisionsOf(project),
+      promotedFeatureIds: <String>{
+        for (final domain in controller.domainCatalog.domains)
+          if (domain.contracts case final contracts?)
+            for (final MapEntry(:key, :value) in contracts.details.entries)
+              if (value.specOrigin case final origin?
+                  when origin.projectId == project.id &&
+                      // Les métadonnées d'un contrat supprimé sont conservées.
+                      contracts.entryById(key) != null)
+                origin.featureId,
+      },
+      hasBuildRequests: controller
+          .backlogRegistryFor(RequestsBacklogScope.build)
+          .activeBacklogs
+          .any(
+            (backlog) => controller
+                .catalogForBacklog(RequestsBacklogScope.build, backlog.id)
+                .requests
+                .any((request) => request.links.projectId == project.id),
+          ),
+    );
+  }
+
+  /// Ouvre l'étape d'une feature depuis la carte d'avancement, ou ses décisions
+  /// lorsqu'elle en attend.
+  Future<void> _openProgressCell(
+    SpecFeatureSpec feature,
+    SpecProgressCell cell,
+  ) async {
+    if (cell.state == SpecProgressState.decision) {
+      _openRemainingWork(featureId: feature.id);
+      return;
+    }
+    final controller = widget.controller;
+    await controller.selectActiveFeature(feature.id);
+    if (!mounted || controller.project?.activeFeatureId != feature.id) return;
+    // L'étape change aussitôt : la page n'attend pas son enregistrement.
+    if (cell.step.stage case final stage?) unawaited(controller.goToStage(stage));
+    _openLifecyclePage(SpecForgeNavSection.locate(cell.step.pageId)!.page);
+  }
+
+  Widget _buildProgressMap(SpecForgeProject project) {
+    final controller = widget.controller;
+    final isBusy = controller.isSending;
+    return SpecProgressMapView(
+      key: ValueKey('spec-progress-${project.id}'),
+      map: SpecProgressMap.of(project),
+      activeFeatureId: project.activeFeatureId,
+      pendingDecisionsCount: _pendingDecisionsOf(project).all.length,
+      onSelectFeature: isBusy
+          ? null
+          : (feature) => unawaited(controller.selectActiveFeature(feature.id)),
+      onOpenCell: isBusy
+          ? null
+          : (feature, cell) => unawaited(_openProgressCell(feature, cell)),
+    );
+  }
+
+  Future<void> _openNextAction(SpecForgeNextAction action) async {
+    final stage = action.stage;
+    if (stage != null) {
+      await widget.controller.goToStage(stage);
+      if (!mounted) return;
+    }
+    _openLifecyclePage(SpecForgeNavSection.locate(action.pageId)!.page);
+  }
+
+  Widget _buildLifecycleHome(SpecForgeProject? project) => SpecForgeHomeView(
+    journey: project == null ? null : _readJourney(project),
+    recentProjects: widget.controller.recentProjects,
+    recentPages: <SpecForgeNavPage>[
+      for (final id in _effectiveMenuModeController.recentPageIds)
+        ?SpecForgeNavSection.locate(id)?.page,
+    ],
+    onOpenPage: _openLifecyclePage,
+    onOpenSection: _openLifecycleSection,
+    onOpenNextAction: (action) => unawaited(_openNextAction(action)),
+    onOpenProject: (summary) =>
+        unawaited(widget.controller.openProject(summary.id)),
+    onHandoff: project == null || widget.controller.isSending
+        ? null
+        : (step) => unawaited(
+            widget.controller.updateFeatureMetadata(
+              featureId: project.activeFeatureId,
+              handoff: SpecFeatureHandoff(
+                step: step,
+                updatedAt: DateTime.now().toUtc(),
+              ),
+            ),
+          ),
+    onSelectRole: _effectivePrismController.setRole,
+  );
+
+  /// `Ctrl+K` / `Cmd+K` ouvre la recherche globale du nouveau menu, sauf quand
+  /// une boîte de dialogue est ouverte (l'éditeur de règle y insère un lien).
+  bool _handleGlobalKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.keyK ||
+        !mounted ||
+        !_effectiveMenuModeController.value.isLifecycle) {
+      return false;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    final hasPrimaryModifier =
+        keyboard.isControlPressed || keyboard.isMetaPressed;
+    if (!hasPrimaryModifier ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return false;
+    }
+    _openCommandPalette();
+    return true;
+  }
+
+  void _openCommandPalette() => unawaited(
+    showSpecForgeCommandPalette(
+      context,
+      commands: _buildCommands(),
+      searchContent: (query) => widget.controller.hybridSearchWorkspace(
+        HybridSearchQuery(query: query, limit: 12, minScore: 18),
+      ),
+      commandForHit: _commandForHit,
+    ),
+  );
+
+  List<DesignLinkSection> _buildLegacySections(BuildContext context) =>
+      <DesignLinkSection>[
+        ..._buildSpecLinksView(
+          context,
+          widget.controller.project,
+        ).buildSections(),
+        ..._buildDesignLinksView(context).sections,
+        ..._buildBuildLinksView(context).buildSections(),
+        ..._buildTestContent(context).buildSections(),
+        ..._buildRunLinksView(context).buildSections(),
+      ];
+
+  List<SpecForgeCommand> _buildCommands() {
+    final project = widget.controller.project;
+    final legacyLabels = <String, String>{
+      for (final section in _buildLegacySections(context))
+        for (final item in section.items) item.id: item.label,
+    };
+    SpecForgeCommand stage(
+      String pageId,
+      String name,
+      String title,
+      IconData icon,
+      Future<void> Function() goToStage,
+    ) {
+      final located = SpecForgeNavSection.locate(pageId)!;
+      return SpecForgeCommand(
+        id: 'stage-$pageId-$name',
+        label: title,
+        detail: '${located.section.label} › ${located.page.label}',
+        kind: 'Étape',
+        icon: icon,
+        onSelected: () async {
+          await goToStage();
+          if (mounted) _openLifecyclePage(located.page);
+        },
+      );
+    }
+
+    return <SpecForgeCommand>[
+      for (final section in SpecForgeNavSection.values) ...[
+        SpecForgeCommand(
+          id: 'section-${section.name}',
+          label: section.label,
+          detail: section.question,
+          kind: 'Rubrique',
+          icon: section.icon,
+          onSelected: () => _openLifecycleSection(section),
+        ),
+        for (final page in section.pages)
+          SpecForgeCommand(
+            id: 'page-${page.id}',
+            label: page.label,
+            detail: <String>[
+              section.label,
+              if (legacyLabels[page.id] case final legacy?
+                  when legacy != page.label)
+                'anciennement « $legacy »',
+            ].join(' · '),
+            keywords: '${page.expertTerm ?? ''} ${page.description ?? ''}',
+            kind: 'Page',
+            icon: section.icon,
+            onSelected: () => _openLifecyclePage(page),
+          ),
+      ],
+      if (project != null) ...[
+        for (final item in SpecForgeStage.values)
+          if (project.isStageEnabled(item))
+            stage(
+              'wizard',
+              item.name,
+              item.title,
+              item.icon,
+              () => widget.controller.goToStage(item),
+            ),
+        for (final item in UxForgeStage.values)
+          stage(
+            'ux_wizard',
+            item.name,
+            item.title,
+            item.icon,
+            () async => widget.controller.goToUxStage(item),
+          ),
+        for (final item in QaForgeStage.values)
+          stage(
+            'qa_wizard',
+            item.name,
+            item.title,
+            item.icon,
+            () async => widget.controller.goToQaStage(item),
+          ),
+        for (final item in CostForgeStage.values)
+          stage(
+            'cost_wizard',
+            item.name,
+            item.title,
+            item.icon,
+            () async => widget.controller.goToCostStage(item),
+          ),
+      ],
+    ];
+  }
+
+  SpecForgeCommand? _commandForHit(HybridSearchHit hit) {
+    final code = hit.code.trim();
+    final title = hit.title.trim();
+    if (title.isEmpty && code.isEmpty) return null;
+    return SpecForgeCommand(
+      id: 'hit-${hit.docId}',
+      label: code.isEmpty || title.startsWith(code) ? title : '$code · $title',
+      detail: <String>[
+        hit.projectName,
+        hit.featureName,
+        hit.domainName,
+      ].where((part) => part.trim().isNotEmpty).join(' › '),
+      kind: hit.entityKind.label,
+      icon: Icons.find_in_page_outlined,
+      onSelected: () => unawaited(_openSearchHit(hit)),
+    );
+  }
+
+  /// Ouvre un contenu trouvé, dans son projet et sa feature d'origine.
+  Future<void> _openSearchHit(HybridSearchHit hit) async {
+    final controller = widget.controller;
+    if (hit.projectId.isNotEmpty && controller.project?.id != hit.projectId) {
+      await controller.openProject(hit.projectId);
+      if (!mounted || controller.project?.id != hit.projectId) return;
+    }
+    if (hit.projectId.isNotEmpty &&
+        hit.featureId.isNotEmpty &&
+        controller.project?.featureById(hit.featureId) != null) {
+      await controller.selectActiveFeature(hit.featureId);
+      if (!mounted) return;
+      if (controller.project?.activeFeatureId != hit.featureId) {
+        // Le changement de feature est suspendu pendant une réponse de l'IA.
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Une réponse de l’IA est en cours : réessayez une fois qu’elle est terminée.',
+              ),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        return;
+      }
+    }
+
+    void open(String pageId) =>
+        _openLifecyclePage(SpecForgeNavSection.locate(pageId)!.page);
+    Future<void> openStage(SpecForgeStage stage) async {
+      await controller.goToStage(stage);
+      if (mounted) open('wizard');
+    }
+
+    void openDesign(String pageId, {String? adrId, String? serviceId}) {
+      setState(() {
+        _resetLifecycleSubNavigation();
+        _selectedRailIndex = _railDesign;
+      });
+      _selectDesignPage(
+        pageId,
+        initialDomainId: hit.domainId.isEmpty ? null : hit.domainId,
+        initialAdrId: adrId,
+        initialServiceId: serviceId,
+      );
+    }
+
+    switch (hit.entityKind) {
+      case HybridEntityKind.projectMeta ||
+          HybridEntityKind.initiative ||
+          HybridEntityKind.briefChunk:
+        open('initiatives');
+      case HybridEntityKind.vision:
+        await openStage(SpecForgeStage.vision);
+      case HybridEntityKind.lexiconTerm:
+        open('project_lexicon');
+      case HybridEntityKind.requirement:
+        await openStage(SpecForgeStage.specifications);
+      case HybridEntityKind.eventStorming:
+        await openStage(SpecForgeStage.eventStorming);
+      case HybridEntityKind.impactFinding:
+        await openStage(SpecForgeStage.impactAnalysis);
+      case HybridEntityKind.businessObject:
+        controller.focusBusinessObject(hit.entityId);
+        await openStage(SpecForgeStage.businessObjects);
+      case HybridEntityKind.exampleMapping:
+        controller.focusExampleStory(hit.entityId);
+        await openStage(SpecForgeStage.exampleMapping);
+      case HybridEntityKind.businessRule:
+        controller.focusBusinessRule(hit.entityId);
+        controller.triggerFocusHighlight('rule:${hit.entityId}');
+        await openStage(SpecForgeStage.businessRules);
+      case HybridEntityKind.uxJourney:
+        await controller.goToUxStage(UxForgeStage.userJourneys);
+        controller.focusUxItem(journeyId: hit.entityId);
+        if (mounted) open('ux_wizard');
+      case HybridEntityKind.uxScreen:
+        await controller.goToUxStage(UxForgeStage.screenBlueprints);
+        controller.focusUxItem(screenId: hit.entityId);
+        if (mounted) open('ux_wizard');
+      case HybridEntityKind.qaFixture:
+        await controller.goToQaStage(QaForgeStage.testFixtures);
+        controller.focusQaItem(fixtureId: hit.entityId);
+        if (mounted) open('qa_wizard');
+      case HybridEntityKind.qaFeature:
+        await controller.goToQaStage(QaForgeStage.gherkinFeatures);
+        controller.focusQaItem(featureId: hit.entityId);
+        if (mounted) open('qa_wizard');
+      case HybridEntityKind.qaTddSuite:
+        await controller.goToQaStage(QaForgeStage.tddSuites);
+        controller.focusQaItem(tddSuiteId: hit.entityId);
+        if (mounted) open('qa_wizard');
+      case HybridEntityKind.costItem:
+        open('cost_wizard');
+      case HybridEntityKind.domain:
+        openDesign('domain_management');
+      case HybridEntityKind.service:
+        openDesign('systems_services', serviceId: hit.entityId);
+      case HybridEntityKind.capability:
+        openDesign('systems_services');
+      case HybridEntityKind.designContract:
+        openDesign('models_contracts');
+      case HybridEntityKind.valueObject:
+        openDesign('value_objects');
+      case HybridEntityKind.adr:
+        openDesign('architecture_decisions', adrId: hit.entityId);
+      case HybridEntityKind.glossaryTerm:
+        open('company_glossary');
+      case HybridEntityKind.runRequest:
+        open('run_requests');
+      case HybridEntityKind.runRecurringTask:
+        open('run_recurring_tasks');
+    }
+  }
+
+  GlobalQuestionChatPane _buildGlobalQuestionPane() =>
+      GlobalQuestionChatPane(
+                    controller: widget.controller,
+                    onNavigateToSpec: () => setState(() {
+                      _selectedRailIndex = _railSpec;
+                      _activeSpecLinkId = widget.controller.project != null
+                          ? 'wizard'
+                          : null;
+                    }),
+                    pickAttachments: widget.pickAttachments,
+                    pasteAttachments: widget.pasteAttachments,
+                    hasClipboardMedia: widget.hasClipboardMedia,
+                    pasteClipboardMedia: widget.pasteClipboardMedia,
+                    markdownViewerSurfaceBuilder:
+                        widget.markdownViewerSurfaceBuilder,
+                    markdownBrowserLauncher: widget.markdownBrowserLauncher,
+                  );
+
+  /// Vrai si la page affichée a un chat propre, non masqué par sa visibilité.
+  bool _hasPageChat(_LifecycleLocation location, SpecForgePrism prism) {
+    final id = location.page?.id;
+    if (!SpecForgeNavSection.pagesWithChat.contains(id)) return false;
+    final descriptor = _resolveCurrentPageVisibilityDescriptor();
+    final notionId = switch (id) {
+      'wizard' => SpecWizardNotions.aiChatPane,
+      'qa_wizard' => QaWizardNotions.aiChatPane,
+      'initiatives' => InitiativesPageNotions.aiChatPane,
+      'context_map' => ContextMapWizardNotions.aiChatPane,
+      _ => null,
+    };
+    return descriptor == null ||
+        notionId == null ||
+        _effectivePageVisibilityController.isVisible(
+          descriptor,
+          notionId,
+          prism,
+        );
+  }
+
+  /// Bouton Assistant : chat de la page s'il existe, sinon questions
+  /// transverses à droite. Les historiques restent distincts.
+  Widget _buildAssistantButton(
+    _LifecycleLocation location,
+    SpecForgePrism prism,
+  ) {
+    final hasPageChat = _hasPageChat(location, prism);
+    final isQuestionPage = location.page?.area == SpecForgeNavArea.question;
+    final isOpen =
+        isQuestionPage || (hasPageChat ? prism.showAiChat : _isAssistantOpen);
+    final label = isQuestionPage
+        ? 'Assistant'
+        : isOpen
+        ? 'Masquer l’assistant'
+        : 'Afficher l’assistant';
+    final onPressed = isQuestionPage
+        ? null
+        : () {
+            if (hasPageChat) {
+              _effectivePrismController.setShowAiChat(!prism.showAiChat);
+            } else {
+              setState(() => _isAssistantOpen = !_isAssistantOpen);
+            }
+          };
+    return IconButton.filledTonal(
+      key: const ValueKey('spec-forge-assistant-btn'),
+      tooltip: label,
+      isSelected: isOpen,
+      visualDensity: VisualDensity.compact,
+      iconSize: 20,
+      icon: const Icon(Icons.forum_outlined),
+      selectedIcon: const Icon(Icons.forum_rounded),
+      onPressed: onPressed,
+    );
+  }
+
+  void _openPageVisibility(SpecForgePageVisibilityDescriptor descriptor) =>
+      unawaited(
+        showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Visibilité de la page'),
+            content: SizedBox(
+              width: 640,
+              height: 560,
+              child: SingleChildScrollView(
+                child: SpecForgePageVisibilityTab(
+                descriptor: descriptor,
+                visibilityController: _effectivePageVisibilityController,
+                prismController: _effectivePrismController,
+              ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Fermer'),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _buildLifecycleMenu(
+    _LifecycleLocation location,
+    SpecForgeProject? project,
+  ) => SpecForgeLifecycleMenu(
+    activeSection: location.section,
+    activePageId:
+        location.page?.id ?? (_showLifecycleRoadmap ? 'roadmap' : null),
+    onOpenSection: _openLifecycleSection,
+    onOpenPage: _openLifecyclePage,
+    onUseClassicMenu: () =>
+        _effectiveMenuModeController.setMode(SpecForgeMenuMode.classic),
+    project: project,
+    gitChangesCount: _gitChangesCount,
+    pendingDecisionsCount: project == null
+        ? 0
+        : _pendingDecisionsOf(project).all.length,
+    isMcpRunning: _effectiveMcpServerController.isRunning,
+  );
+
+  /// Feature active de « Spécifier », seule rubrique dont toutes les pages en
+  /// dépendent, et métier qui a la main dessus.
+  Widget _buildFeatureHeader(SpecForgeProject project) => Wrap(
+    spacing: 8,
+    runSpacing: 4,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      SizedBox(
+        width: 380,
+        child: SpecForgeFeatureSelector(
+          project: project,
+          onSelected: widget.controller.isSending
+              ? null
+              : (feature) => unawaited(
+                  widget.controller.selectActiveFeature(feature.id),
+                ),
+          onManage: () => _openLifecyclePage(
+            SpecForgeNavSection.locate('initiatives')!.page,
+          ),
+        ),
+      ),
+      TextButton(
+        key: const ValueKey('nav-handoff'),
+        onPressed: () => _openLifecycleSection(SpecForgeNavSection.home),
+        child: Text(switch (project.activeFeature.handoff.step) {
+          SpecFeatureHandoffStep.taken => 'Prise en charge par le Dev',
+          final step => 'La main est ${step.recipient}',
+        }),
+      ),
+    ],
+  );
+
+  Widget _buildLifecycleSection(
+    BuildContext context,
+    SpecForgeNavSection section,
+    SpecForgeProject? project,
+  ) => ListenableBuilder(
+    listenable: _effectiveWebPreviewServer,
+    builder: (context, _) => SpecForgeLifecycleSectionView(
+      section: section,
+      showRoadmap: _showLifecycleRoadmap,
+      sources: _buildLegacySections(context),
+      onOpenPage: _openLifecyclePage,
+      headerTrailing: project != null && section == SpecForgeNavSection.specify
+          ? _buildFeatureHeader(project)
+          : null,
+      progress: project != null && section == SpecForgeNavSection.specify
+          ? _buildProgressMap(project)
+          : null,
+      remainingWorkSummary: project == null
+          ? null
+          : switch (_pendingDecisionsOf(project).all.length) {
+              0 => 'Aucune décision en attente',
+              1 => '1 décision à prendre',
+              final count => '$count décisions à prendre',
+            },
+      quote: switch (section) {
+        SpecForgeNavSection.specify => const DesignQuoteBanner(
+          quoteText: SpecLinksView.quoteText,
+          quoteAuthor: SpecLinksView.quoteAuthor,
+          illustrationSvg: SpecLinksView.quoteIllustrationSvg,
+        ),
+        SpecForgeNavSection.design => const DesignQuoteBanner(
+          quoteText: DesignLinksView.quoteText,
+          quoteAuthor: DesignLinksView.quoteAuthor,
+          illustrationSvg: DesignLinksView.quoteIllustrationSvg,
+        ),
+        SpecForgeNavSection.build => const DesignQuoteBanner(
+          quoteText: BuildLinksView.quoteText,
+          quoteAuthor: BuildLinksView.quoteAuthor,
+          illustrationSvg: BuildLinksView.quoteIllustrationSvg,
+        ),
+        SpecForgeNavSection.evaluate => const DesignQuoteBanner(
+          quoteText: TestLinksView.quoteText,
+          quoteAuthor: TestLinksView.quoteAuthor,
+          illustrationSvg: TestLinksView.quoteIllustrationSvg,
+        ),
+        SpecForgeNavSection.operations => const DesignQuoteBanner(
+          quoteText: RunLinksView.quoteText,
+          quoteAuthor: RunLinksView.quoteAuthor,
+          illustrationSvg: RunLinksView.quoteIllustrationSvg,
+        ),
+        _ => null,
+      },
+    ),
+  );
+
+  List<SpecForgeCrumb> _buildLifecycleCrumbs(
+    _LifecycleLocation location,
+    SpecForgeProject? project,
+  ) {
+    final section = location.section;
+    final page = location.page;
+    final isProjectScope = section.scope == SpecForgeNavScope.project;
+    // Le détail ouvert (modèle, ticket…) reprend celui du titre historique.
+    final detail = switch (page?.area) {
+      SpecForgeNavArea.design ||
+      SpecForgeNavArea.build ||
+      SpecForgeNavArea.run => _appBarTitle(project).split(' › ').skip(2),
+      _ => switch (page?.id) {
+        'wizard' => <String>[?project?.currentStage.title],
+        'ux_wizard' => <String>[?project?.uxSpec.currentStage.title],
+        'qa_wizard' => <String>[?project?.qaSpec.currentStage.title],
+        'cost_wizard' => <String>[?project?.costSpec.currentStage.title],
+        _ => const <String>[],
+      },
+    };
+    return <SpecForgeCrumb>[
+      if (!isProjectScope)
+        (label: section.scope.label, onTap: null)
+      else
+        (
+          label: project?.name ?? section.scope.label,
+          onTap: () => _openLifecycleSection(SpecForgeNavSection.home),
+        ),
+      // « Reste à faire » couvre tout le projet, pas la feature active.
+      if (section == SpecForgeNavSection.specify &&
+          page?.area != SpecForgeNavArea.remainingWork &&
+          project != null)
+        (label: project.activeFeature.displayLabel, onTap: null),
+      (
+        label: section.label,
+        onTap: page == null && !_showLifecycleRoadmap
+            ? null
+            : () => _openLifecycleSection(section),
+      ),
+      if (_showLifecycleRoadmap && page == null)
+        (label: 'Feuille de route', onTap: null),
+      if (page != null) (label: page.label, onTap: null),
+      for (final label in detail) (label: label, onTap: null),
+    ];
   }
 
   void _openSolutionDestination(SpecForgeSolutionDestination destination) {
@@ -1275,6 +2268,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         return switch (_activeSpecLinkId) {
           'company_glossary' => 'Spec › ${SpecLinksView.glossaryLabel}',
           'enterprise_rates' => 'Spec › ${SpecLinksView.enterpriseRatesLabel}',
+          'remaining_work' => 'Spec › Reste à faire',
           'projects' => 'Spec › ${SpecLinksView.projectsLabel}',
           'project_search' => 'Spec › ${SpecLinksView.projectSearchLabel}',
           'project_documentation' when project != null =>
@@ -1441,6 +2435,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       listenable: Listenable.merge([
         widget.controller,
         _effectivePrismController,
+        _effectiveMenuModeController,
         _effectivePageVisibilityController,
         _effectiveMcpServerController,
         _planHistoryController,
@@ -1496,6 +2491,17 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
 
         final undoRedoBinding = _resolveAppBarUndoRedo(project, prism);
 
+        final lifecycle = _effectiveMenuModeController.value.isLifecycle
+            ? _resolveLifecycleLocation(project)
+            : null;
+        if (lifecycle == null) {
+          _lifecycleSection = null;
+          _showLifecycleRoadmap = false;
+        } else {
+          _lifecycleSection = lifecycle.section;
+          if (lifecycle.page != null) _showLifecycleRoadmap = false;
+        }
+
         return SpecAiServiceScope(
           aiService: widget.controller.aiService,
           child: SpecForgePrismScope(
@@ -1508,7 +2514,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           appBar: AppBar(
             toolbarHeight: Theme.of(context).appBarTheme.toolbarHeight ?? 40,
             automaticallyImplyLeading: false,
-            leadingWidth: backAction != null ? 80 : null,
+            leadingWidth: backAction == null
+                ? null
+                : lifecycle != null
+                ? 44
+                : 80,
             leading: backAction != null
                 ? Padding(
                     padding: const EdgeInsets.only(left: 4),
@@ -1517,7 +2527,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                       children: [
                         IconButton(
                           key: const ValueKey('spec-forge-appbar-back-btn'),
-                          tooltip: backAction.tooltip,
+                          tooltip:
+                              lifecycle != null &&
+                                  backAction.tooltip.startsWith(
+                                    'Retour au menu ',
+                                  )
+                              ? 'Retour à ${lifecycle.section.label}'
+                              : backAction.tooltip,
                           style: IconButton.styleFrom(
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
@@ -1526,7 +2542,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                           icon: const Icon(Icons.arrow_back_rounded),
                           onPressed: backAction.onBack,
                         ),
-                        IconButton(
+                        if (lifecycle == null)
+                          IconButton(
                           key: const ValueKey('spec-forge-appbar-menu-btn'),
                           tooltip: backAction.menuTooltip,
                           style: IconButton.styleFrom(
@@ -1546,7 +2563,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                 const Icon(Icons.auto_awesome_rounded, size: 18),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
+                  child: lifecycle != null
+                      ? SpecForgeBreadcrumb(
+                          crumbs: _buildLifecycleCrumbs(lifecycle, project),
+                        )
+                      : Text(
                     _appBarTitle(project),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1570,6 +2591,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               ],
             ),
             actions: [
+              if (lifecycle != null) ...[
+                SpecForgeSearchButton(onPressed: _openCommandPalette),
+                const SizedBox(width: 6),
+              ],
               if (_selectedRailIndex == 0 &&
                   project != null &&
                   _isWizardSpecLink(_activeSpecLinkId)) ...[
@@ -1649,32 +2674,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   const SizedBox(width: 4),
                 ],
               ],
-              if (_selectedRailIndex == 0 &&
-                  project != null &&
-                  prism.canEdit) ...[
-                IconButton(
-                  key: const ValueKey('spec-appbar-rename-project-btn'),
-                  tooltip: 'Renommer le projet / évolution',
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 18,
-                  icon: const Icon(Icons.drive_file_rename_outline_rounded),
-                  onPressed: widget.controller.isSending
-                      ? null
-                      : () async {
-                          final nextName = await showRenameProjectDialog(
-                            context,
-                            currentName: project.name,
-                            keyPrefix: 'spec-appbar-rename-project',
-                          );
-                          if (nextName == null || !mounted) return;
-                          await widget.controller.renameProject(
-                            projectId: project.id,
-                            name: nextName,
-                          );
-                        },
-                ),
-                const SizedBox(width: 2),
-              ],
               if (_selectedRailIndex == _railDesign) ...[
                 IconButton(
                   key: const ValueKey('design-archimate-help-btn'),
@@ -1686,6 +2685,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                 ),
                 const SizedBox(width: 2),
               ],
+              if (lifecycle != null) _buildAssistantButton(lifecycle, prism),
               _AiSettingsAppBarButton(
                 controller: widget.controller,
               ),
@@ -1716,9 +2716,24 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               ],
               const SizedBox(width: 4),
               SpecForgePrismAppBarButton(
+                // Garde le panneau ouvert quand les actions voisines changent.
+                key: const ValueKey('spec-forge-prism-appbar'),
                 controller: _effectivePrismController,
+                menuModeController: _effectiveMenuModeController,
+                displayOptions: lifecycle == null
+                    ? null
+                    : SpecForgeDisplayOptions(
+                        uiScaleController: widget.uiScaleController,
+                        onConfigurePage:
+                            switch (_resolveCurrentPageVisibilityDescriptor()) {
+                              final descriptor? => () => _openPageVisibility(
+                                descriptor,
+                              ),
+                              null => null,
+                            },
+                      ),
               ),
-              if (widget.uiScaleController != null)
+              if (widget.uiScaleController != null && lifecycle == null)
                 SpecForgeUiScaleBadge(controller: widget.uiScaleController!),
               const SizedBox(width: 2),
               IconButton(
@@ -1754,7 +2769,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           ),
           body: Row(
             children: [
-              NavigationRail(
+              if (lifecycle != null)
+                _buildLifecycleMenu(lifecycle, project)
+              else
+                NavigationRail(
                 key: const ValueKey('spec-forge-nav-rail'),
                 selectedIndex: _selectedRailIndex < _railMcp
                     ? _selectedRailIndex
@@ -1856,7 +2874,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               ),
               const VerticalDivider(width: 1, thickness: 1),
               Expanded(
-                child: _showLandingPage
+                child: lifecycle != null &&
+                        lifecycle.showSection &&
+                        lifecycle.section == SpecForgeNavSection.home
+                    ? _buildLifecycleHome(project)
+                    : lifecycle != null && lifecycle.showSection
+                    ? _buildLifecycleSection(context, lifecycle.section, project)
+                    : _showLandingPage
                     ? SuperSpecForgeLandingView(
                         key: const ValueKey('spec-forge-landing-view'),
                         hasActiveProject: project != null,
@@ -1904,24 +2928,23 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                       }
                     },
                   ),
-                  _ => GlobalQuestionChatPane(
-                    controller: widget.controller,
-                    onNavigateToSpec: () => setState(() {
-                      _selectedRailIndex = _railSpec;
-                      _activeSpecLinkId = widget.controller.project != null
-                          ? 'wizard'
-                          : null;
-                    }),
-                    pickAttachments: widget.pickAttachments,
-                    pasteAttachments: widget.pasteAttachments,
-                    hasClipboardMedia: widget.hasClipboardMedia,
-                    pasteClipboardMedia: widget.pasteClipboardMedia,
-                    markdownViewerSurfaceBuilder:
-                        widget.markdownViewerSurfaceBuilder,
-                    markdownBrowserLauncher: widget.markdownBrowserLauncher,
-                  ),
+                  _ => _buildGlobalQuestionPane(),
                 },
               ),
+              if (lifecycle != null &&
+                  _isAssistantOpen &&
+                  lifecycle.page?.area != SpecForgeNavArea.question &&
+                  !_hasPageChat(lifecycle, prism)) ...[
+                const VerticalDivider(width: 1, thickness: 1),
+                SizedBox(
+                  key: const ValueKey('spec-forge-assistant-panel'),
+                  width: (MediaQuery.sizeOf(context).width * 0.4).clamp(
+                    280,
+                    420,
+                  ),
+                  child: _buildGlobalQuestionPane(),
+                ),
+              ],
             ],
           ),
         ),
@@ -2041,7 +3064,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     }
   }
 
-  Widget _buildTestContent(BuildContext context) {
+  TestLinksView _buildTestContent(BuildContext context) {
     final catalog = widget.controller.domainCatalog;
     final qaSpec = widget.controller.project?.qaSpec;
     return TestLinksView(
@@ -2353,6 +3376,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         pasteClipboardMedia: widget.pasteClipboardMedia,
       );
     }
+    return _buildRunLinksView(context);
+  }
+
+  RunLinksView _buildRunLinksView(BuildContext context) {
     final catalog = widget.controller.domainCatalog;
     final runCatalog = widget.controller.runCatalog;
     final runSummary = widget.controller.backlogsSummaryFor(
@@ -2390,9 +3417,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
 
   Widget _buildBuildContent(BuildContext context) {
     final catalog = widget.controller.domainCatalog;
-    final buildSummary = widget.controller.backlogsSummaryFor(
-      RequestsBacklogScope.build,
-    );
     if (_activeBuildLinkId == 'build_backlog') {
       return KeyedSubtree(
         key: const ValueKey('spec-forge-build-backlog-view'),
@@ -2462,6 +3486,14 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         ),
       );
     }
+    return _buildBuildLinksView(context);
+  }
+
+  BuildLinksView _buildBuildLinksView(BuildContext context) {
+    final catalog = widget.controller.domainCatalog;
+    final buildSummary = widget.controller.backlogsSummaryFor(
+      RequestsBacklogScope.build,
+    );
     return BuildLinksView(
       key: const ValueKey('spec-forge-build-menu-view'),
       techStacksCount: catalog.techStacks.length,
@@ -2953,6 +3985,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         },
       );
     }
+    return _buildDesignLinksView(context);
+  }
+
+  DesignLinksView _buildDesignLinksView(BuildContext context) {
     final activeProject = widget.controller.project;
     return DesignLinksView(
       key: const ValueKey('spec-forge-design-view'),
@@ -2997,6 +4033,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     SpecForgeProject? project,
     ColorScheme colors,
   ) {
+    if (_activeSpecLinkId == 'remaining_work' && project != null) {
+      return _buildRemainingWork(project);
+    }
     if (_activeSpecLinkId == 'enterprise_rates') {
       return EnterpriseRateCardView(
         controller: widget.controller,
@@ -3296,7 +4335,15 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     }
     return ListenableBuilder(
       listenable: _effectiveWebPreviewServer,
-      builder: (context, _) => SpecLinksView(
+      builder: (context, _) => _buildSpecLinksView(context, project),
+    );
+  }
+
+  SpecLinksView _buildSpecLinksView(
+    BuildContext context,
+    SpecForgeProject? project,
+  ) {
+    return SpecLinksView(
         key: const ValueKey('spec-forge-spec-menu-view'),
         activeProject: project,
         companyGlossary: widget.controller.companyGlossary,
@@ -3438,7 +4485,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               );
           }
         },
-      ),
     );
   }
 
@@ -4496,25 +5542,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                 }
               }
               setState(() => _activeSpecLinkId = 'project_audit');
-            },
-      onContinueToCostWizard: widget.controller.isSending
-          ? null
-          : () {
-              final current = widget.controller.project;
-              if (current != null) {
-                final state = current.qaSpec.stageStateFor(
-                  QaForgeStage.qaReviewExport,
-                );
-                if (state.status != SpecStageStatus.validated) {
-                  widget.controller.updateQaSpec(
-                    current.qaSpec.withStageState(
-                      state.copyWith(status: SpecStageStatus.validated),
-                    ),
-                    recordUndo: false,
-                  );
-                }
-              }
-              setState(() => _activeSpecLinkId = 'cost_wizard');
             },
     ),
   };

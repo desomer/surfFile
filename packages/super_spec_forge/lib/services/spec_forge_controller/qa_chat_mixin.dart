@@ -32,6 +32,23 @@ mixin _SpecForgeQaChatMixin
     }
   }
 
+  /// Clôture ou rouvre l'étape QA [stage] sans changer d'étape active.
+  Future<void> setQaStageStatus(
+    QaForgeStage stage,
+    SpecStageStatus status,
+  ) async {
+    final current = _project;
+    if (current == null) return;
+    final state = current.qaSpec.stageStateFor(stage);
+    if (state.status == status) return;
+    await updateProject(
+      current.copyWith(
+        qaSpec: current.qaSpec.withStageState(state.copyWith(status: status)),
+      ),
+      recordUndo: false,
+    );
+  }
+
   /// Déclenche le message initial de l'agent QA spécialisé si l'étape [stage] n'a aucun échange.
   Future<void> kickoffQaStageIfEmpty(QaForgeStage stage) async {
     final current = _project;

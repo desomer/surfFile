@@ -9,7 +9,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
-import '../../models/cost/cost_forge_stage.dart';
 import '../../models/enterprise_rate_card.dart';
 import '../../models/qa/qa_forge_stage.dart';
 import '../../models/spec_cahier_des_charges.dart';
@@ -18,6 +17,7 @@ import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/spec_initiative.dart';
+import '../../models/spec_screens_scope.dart';
 import '../../models/ux/ux_forge_stage.dart';
 import '../../services/cost_calculator.dart';
 import '../../services/cost_project_aggregator.dart';
@@ -32,6 +32,7 @@ import '../reverse_spec_moderation_badge.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'portfolio_ai_chat_pane.dart';
 import 'portfolio_brief_view.dart';
+import 'portfolio_sharing_view.dart';
 
 /// Cible d'ouverture de Wizard depuis une [SpecFeatureSpec].
 enum SpecPortfolioWizardTarget {
@@ -134,6 +135,9 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
   /// Lorsqu'il est non nul, le panneau droit affiche la fiche de cette initiative
   /// plutôt que la fiche de la feature active.
   String? _inspectedInitiativeId;
+
+  /// Feature filtrée dans l'étape « Partages ».
+  String? _sharingFeatureId;
 
   late SpecPortfolioWizardStep _currentStep;
   late int _lastHandledPortfolioAiRevision;
@@ -305,6 +309,12 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
     } else {
       _currentStep = SpecPortfolioWizardStep.initiatives;
     }
+  }
+
+  Future<void> _openFeatureObjects(SpecFeatureSpec feature) async {
+    await widget.controller.selectActiveFeature(feature.id);
+    await widget.controller.goToStage(SpecForgeStage.businessObjects);
+    if (mounted) widget.onOpenWizard(SpecPortfolioWizardTarget.spec);
   }
 
   void _ensureChatVisible() {
@@ -559,16 +569,17 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
       InitiativesPageNotions.stepInitiatives,
     );
     final showAiChatPane = isVisible(InitiativesPageNotions.aiChatPane);
-    final effectiveStep =
-        (_currentStep == SpecPortfolioWizardStep.brief &&
-            !showStepBrief &&
-            showStepInitiatives)
+    final showStepSharing = isVisible(InitiativesPageNotions.sharedObjectsCard);
+    final visibleSteps = <SpecPortfolioWizardStep>[
+      if (showStepBrief) SpecPortfolioWizardStep.brief,
+      if (showStepInitiatives) SpecPortfolioWizardStep.initiatives,
+      if (showStepSharing) SpecPortfolioWizardStep.sharing,
+    ];
+    final effectiveStep = visibleSteps.contains(_currentStep)
+        ? _currentStep
+        : visibleSteps.contains(SpecPortfolioWizardStep.initiatives)
         ? SpecPortfolioWizardStep.initiatives
-        : (_currentStep == SpecPortfolioWizardStep.initiatives &&
-              !showStepInitiatives &&
-              showStepBrief)
-        ? SpecPortfolioWizardStep.brief
-        : _currentStep;
+        : visibleSteps.firstOrNull ?? _currentStep;
 
     return KeyedSubtree(
       key: const ValueKey('spec-project-initiatives-view'),
@@ -577,12 +588,14 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         children: [
           _buildProjectHeader(context, theme, colors, project),
           const Divider(height: 1),
-          if (showStepBrief || showStepInitiatives)
+          if (visibleSteps.isNotEmpty)
             PortfolioWizardStepper(
               project: project,
               currentStep: effectiveStep,
               showBriefStep: showStepBrief,
               showInitiativesStep: showStepInitiatives,
+              showSharingStep: showStepSharing,
+              sharedObjectCount: portfolioObjects?.sharedCanonicalObjectCount,
               onSelectStep: (step) => setState(() => _currentStep = step),
             ),
           Expanded(
@@ -721,6 +734,22 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                               pickAttachments: widget.pickAttachments,
                               pasteAttachments: widget.pasteAttachments,
                               pickDirectory: widget.pickDirectory,
+                            )
+                          : effectiveStep == SpecPortfolioWizardStep.sharing
+                          ? PortfolioSharingView(
+                              project: project,
+                              summary: portfolioObjects,
+                              featureId:
+                                  project.featureById(_sharingFeatureId ?? '') ==
+                                      null
+                                  ? null
+                                  : _sharingFeatureId,
+                              onFeatureChanged: (id) =>
+                                  setState(() => _sharingFeatureId = id),
+                              onOpenObjects: widget.controller.isSending
+                                  ? null
+                                  : (feature) =>
+                                        unawaited(_openFeatureObjects(feature)),
                             )
                           : LayoutBuilder(
                               builder: (context, workspaceConstraints) {
@@ -1434,6 +1463,9 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                           for (var i = 0; i < visibleFeatures.length; i++)
                             _FeatureTreeTile(
                               feature: visibleFeatures[i],
+                              screensScope: project.screensScopeOf(
+                                visibleFeatures[i],
+                              ),
                               featCrossReport: portfolioObjects
                                   ?.reportForFeature(visibleFeatures[i].id),
                               isSelected:
@@ -1843,7 +1875,6 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
     final featIndex = parentInitiative.features.indexWhere(
       (f) => f.id == feature.id,
     );
-    final costSubtitle = _featureCostSummary(feature);
     final isDark = theme.brightness == Brightness.dark;
     final validatedGreen = isDark
         ? Colors.green.shade400
@@ -1868,7 +1899,6 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
     final showStatBdd =
         !isLight && isVisible(InitiativesPageNotions.featureStatsBdd);
     final showWizardQa = isVisible(InitiativesPageNotions.wizardQaCard);
-    final showWizardCost = isVisible(InitiativesPageNotions.wizardCostCard);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -1955,7 +1985,10 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                                   ),
                                 ),
                               ),
-                              _StatusBadge(status: feature.effectiveStatus),
+                              _StatusBadge(
+                                status: feature.effectiveStatus,
+                                reason: feature.blockingReason,
+                              ),
                               _PriorityBadge(priority: feature.priority),
                               if (feature.targetRelease.isNotEmpty)
                                 Container(
@@ -2164,23 +2197,40 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
               );
             },
           ),
-          if (!isLight &&
-              project.totalFeatureCount > 1 &&
-              feature.businessObjects.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            _FeatureSharedObjectsCard(
-              feature: feature,
-              featCrossReport:
-                  featCrossReport ??
-                  (_analyzingPortfolioObjects
-                      ? null
-                      : CrossFeatureObjectAnalyzer.analyzeFeature(
-                          project,
-                          featureId: feature.id,
-                        )),
-              isAnalyzing: _analyzingPortfolioObjects && featCrossReport == null,
+          const SizedBox(height: 16),
+          _FeatureScreensCard(
+            feature: feature,
+            effectiveScope: project.screensScopeOf(feature),
+            onChanged: widget.controller.isSending || !canEdit
+                ? null
+                : (scope) => unawaited(
+                    widget.controller.updateFeatureMetadata(
+                      featureId: feature.id,
+                      screensScope: scope,
+                    ),
+                  ),
+          ),
+          if (isVisible(InitiativesPageNotions.sharedObjectsCard) &&
+              (featCrossReport?.sharedObjectCount ?? 0) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('portfolio-feature-open-sharing'),
+                  onPressed: () => setState(() {
+                    _sharingFeatureId = feature.id;
+                    _currentStep = SpecPortfolioWizardStep.sharing;
+                  }),
+                  icon: const Icon(Icons.hub_outlined, size: 18),
+                  label: Text(
+                    featCrossReport!.sharedObjectCount == 1
+                        ? 'Voir son objet partagé'
+                        : 'Voir ses ${featCrossReport.sharedObjectCount} objets partagés',
+                  ),
+                ),
+              ),
             ),
-          ],
           if (!isLight) ...[
             const SizedBox(height: 16),
             _FeatureSpecStagesCard(
@@ -2213,7 +2263,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
           if (!isLight) ...[
             const SizedBox(height: 4),
             Text(
-              'Chaque feature dispose de ses propres livrables de spécification (${feature.enabledSpecStages.length}/${SpecForgeStage.values.length} étapes actives), UX, BDD/TDD et Coûts IT, tout en partageant le Lexique métier du projet / évolution.',
+              'Chaque feature dispose de ses propres livrables de spécification (${feature.enabledSpecStages.length}/${SpecForgeStage.values.length} étapes actives), UX et BDD/TDD, tout en partageant le Lexique métier du projet / évolution.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
@@ -2241,12 +2291,9 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                       .stageStateFor(QaForgeStage.qaReviewExport)
                       .status ==
                   SpecStageStatus.validated;
-              final isCostWizardValidated =
-                  feature.costSpec
-                      .stageStateFor(CostForgeStage.tcoReviewExport)
-                      .status ==
-                  SpecStageStatus.validated;
-
+              final hasNoScreens =
+                  project.screensScopeOf(feature) ==
+                  SpecScreensScope.outOfScope;
               final specMetricParts = <String>[
                 '${feature.validatedFeatureStagesCountFor(projectInitialIdea: project.initialIdea)}/${feature.enabledFeatureScopedStages.length} étapes validées',
                 if (showStatObj) '${feature.businessObjects.length} objet(s)',
@@ -2288,13 +2335,20 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   cardKey: const ValueKey('portfolio-open-wizard-ux'),
                   icon: Icons.design_services_rounded,
                   title: 'Wizard UX & Parcours',
-                  badge: feature.uxSpec.currentStage.shortLabel,
-                  metrics: isLight ? '' : uxMetricParts.join(' · '),
-                  description:
-                      'Parcours utilisateurs bout-en-bout, architecture de navigation et blueprints d’écrans.',
+                  badge: hasNoScreens
+                      ? SpecScreensScope.outOfScope.label
+                      : feature.uxSpec.currentStage.shortLabel,
+                  metrics: isLight || hasNoScreens
+                      ? ''
+                      : uxMetricParts.join(' · '),
+                  description: hasNoScreens
+                      ? 'Cette feature est déclarée sans écran : rien à concevoir ici.'
+                      : 'Parcours utilisateurs bout-en-bout, architecture de navigation et blueprints d’écrans.',
                   buttonLabel: 'Ouvrir le Wizard UX',
                   isValidated: isUxWizardValidated,
-                  onOpen: widget.controller.isSending
+                  onOpen:
+                      widget.controller.isSending ||
+                          (hasNoScreens && !feature.uxSpec.hasContent)
                       ? null
                       : () => widget.onOpenWizard(SpecPortfolioWizardTarget.ux),
                 ),
@@ -2313,23 +2367,6 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                         ? null
                         : () =>
                               widget.onOpenWizard(SpecPortfolioWizardTarget.qa),
-                  ),
-                if (showWizardCost)
-                  _WizardLaunchCard(
-                    cardKey: const ValueKey('portfolio-open-wizard-cost'),
-                    icon: Icons.calculate_rounded,
-                    title: 'Estimation de coût IT',
-                    badge: feature.costSpec.currentStage.shortLabel,
-                    metrics: isLight ? '' : costSubtitle,
-                    description:
-                        'Chiffrage PERT (j/h), lots Build WBS, coûts récurrents Run/OPEX, gains IA et risques.',
-                    buttonLabel: 'Ouvrir le Chiffrage',
-                    isValidated: isCostWizardValidated,
-                    onOpen: widget.controller.isSending
-                        ? null
-                        : () => widget.onOpenWizard(
-                            SpecPortfolioWizardTarget.cost,
-                          ),
                   ),
               ];
 
@@ -2373,36 +2410,12 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
       ),
     );
   }
-
-  static String _featureCostSummary(SpecFeatureSpec feature) {
-    final cs = feature.costSpec;
-    if (cs.wbsItems.isEmpty && cs.runItems.isEmpty) {
-      return 'À chiffrer · ${cs.currency.code}';
-    }
-    final summary = CostCalculator.compute(cs);
-    final buildDays = CostCalculator.formatDays(
-      summary.fullLot.effectiveTotalDays,
-    );
-    final buildCost = CostCalculator.formatAmount(
-      summary.fullLot.effectiveTotalCost,
-      summary.currency,
-      compact: true,
-    );
-    if (summary.monthlyRunYear1 > 0) {
-      final runMonthly = CostCalculator.formatAmount(
-        summary.monthlyRunYear1,
-        summary.currency,
-        compact: true,
-      );
-      return '$buildDays · Build $buildCost · Run $runMonthly/mois';
-    }
-    return '$buildDays · Build $buildCost';
-  }
 }
 
 class _FeatureTreeTile extends StatelessWidget {
   const _FeatureTreeTile({
     required this.feature,
+    required this.screensScope,
     required this.isSelected,
     required this.isActiveInProject,
     required this.onTap,
@@ -2411,6 +2424,7 @@ class _FeatureTreeTile extends StatelessWidget {
   });
 
   final SpecFeatureSpec feature;
+  final SpecScreensScope screensScope;
   final FeatureCrossObjectReport? featCrossReport;
   final bool isSelected;
   final bool isActiveInProject;
@@ -2604,13 +2618,29 @@ class _FeatureTreeTile extends StatelessWidget {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                _StatusBadge(status: feature.effectiveStatus, compact: true),
+                _StatusBadge(
+                  status: feature.effectiveStatus,
+                  reason: feature.blockingReason,
+                  compact: true,
+                ),
                 if (feature.targetRelease.isNotEmpty)
                   Text(
                     feature.targetRelease,
                     style: theme.textTheme.labelSmall?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: colors.tertiary,
+                    ),
+                  ),
+                if (screensScope != SpecScreensScope.undecided)
+                  Tooltip(
+                    message: screensScope.label,
+                    child: Icon(
+                      screensScope == SpecScreensScope.inScope
+                          ? Icons.desktop_windows_outlined
+                          : Icons.desktop_access_disabled_outlined,
+                      key: ValueKey('portfolio-feature-screens-${feature.id}'),
+                      size: 13,
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
                 if (statParts.isNotEmpty)
@@ -2630,184 +2660,91 @@ class _FeatureTreeTile extends StatelessWidget {
   }
 }
 
-class _FeatureSharedObjectsCard extends StatelessWidget {
-  const _FeatureSharedObjectsCard({
+/// Déclare si la feature a des écrans à concevoir.
+class _FeatureScreensCard extends StatelessWidget {
+  const _FeatureScreensCard({
     required this.feature,
-    required this.featCrossReport,
-    this.isAnalyzing = false,
+    required this.effectiveScope,
+    required this.onChanged,
   });
 
   final SpecFeatureSpec feature;
-  final FeatureCrossObjectReport? featCrossReport;
-  final bool isAnalyzing;
+  final SpecScreensScope effectiveScope;
+  final ValueChanged<SpecScreensScope>? onChanged;
 
   @override
   Widget build(BuildContext context) {
-    if (!SpecForgePageVisibilityScope.isNotionVisible(
-      context,
-      descriptor: SpecForgePageVisibilityCatalog.initiatives,
-      notionId: InitiativesPageNotions.sharedObjectsCard,
-    )) {
-      return const SizedBox.shrink();
-    }
-
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final report = featCrossReport;
-    if (report == null) {
-      return Card(
-        key: const ValueKey('portfolio-feature-shared-objects-card'),
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: colors.outlineVariant),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Icon(Icons.hub_outlined, size: 18, color: colors.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Objets métiers & Partage inter-features',
+    final change = onChanged;
+    final isInherited =
+        feature.screensScope == SpecScreensScope.undecided &&
+        effectiveScope != SpecScreensScope.undecided;
+    return Card(
+      key: const ValueKey('portfolio-feature-screens-card'),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 16,
+          runSpacing: 10,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Cette feature a-t-elle des écrans ?',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
-              if (isAnalyzing) ...[
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 8),
                 Text(
-                  'Analyse inter-features…',
-                  style: theme.textTheme.labelSmall?.copyWith(
+                  isInherited
+                      ? 'Non précisé : « ${effectiveScope.label} » d’après le projet ou sa conception.'
+                      : switch (effectiveScope) {
+                          SpecScreensScope.undecided =>
+                            'À préciser pour savoir si des parcours sont attendus.',
+                          SpecScreensScope.inScope =>
+                            'Parcours et écrans sont attendus.',
+                          SpecScreensScope.outOfScope =>
+                            'Aucun parcours ni écran n’est attendu.',
+                        },
+                  style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),
                 ),
               ],
-            ],
-          ),
-        ),
-      );
-    }
-
-    final warningCount = report.warningObjectCount;
-    final ownerLabel = feature.code.isNotEmpty ? feature.code : feature.name;
-
-    final sharedReports = <ObjectCrossFeatureReport>[
-      for (final obj in feature.businessObjects)
-        if (report.reportFor(obj.id) case final r?
-            when r.isSharedAcrossFeatures)
-          r,
-    ];
-
-    return Card(
-      key: const ValueKey('portfolio-feature-shared-objects-card'),
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: warningCount > 0
-              ? Colors.amber.withValues(alpha: isDark ? 0.65 : 0.55)
-              : colors.outlineVariant,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  warningCount > 0
-                      ? Icons.warning_amber_rounded
-                      : Icons.hub_outlined,
-                  size: 18,
-                  color: warningCount > 0
-                      ? (isDark ? Colors.amber.shade300 : Colors.amber.shade800)
-                      : colors.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Objets métiers & Partage inter-features',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
             ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _MetricPill(
-                  label: '${feature.businessObjects.length} objet(s)',
-                  bg: colors.surfaceContainerLow,
-                  fg: colors.onSurfaceVariant,
-                  border: colors.outlineVariant.withValues(alpha: 0.7),
-                ),
-                _MetricPill(
-                  label:
-                      '${report.sharedObjectCount} partagé(s) inter-features',
-                  bg: report.sharedObjectCount > 0
-                      ? colors.secondaryContainer.withValues(alpha: 0.6)
-                      : colors.surfaceContainerLow,
-                  fg: report.sharedObjectCount > 0
-                      ? colors.onSecondaryContainer
-                      : colors.onSurfaceVariant,
-                  border: report.sharedObjectCount > 0
-                      ? colors.secondary.withValues(alpha: 0.35)
-                      : colors.outlineVariant.withValues(alpha: 0.7),
-                ),
-                _MetricPill(
-                  label: '${report.localOnlyObjectCount} propre(s) à $ownerLabel',
-                  bg: colors.surfaceContainerLow,
-                  fg: colors.onSurfaceVariant,
-                  border: colors.outlineVariant.withValues(alpha: 0.7),
-                ),
-                if (warningCount > 0)
-                  _MetricPill(
-                    key: const ValueKey(
-                      'portfolio-shared-validated-warning-badge',
-                    ),
-                    icon: Icons.warning_amber_rounded,
-                    label: '$warningCount alerte(s) Validée',
-                    bg: Colors.amber.withValues(alpha: isDark ? 0.24 : 0.18),
-                    fg: isDark ? Colors.amber.shade200 : Colors.amber.shade900,
-                    border: Colors.amber.withValues(
-                      alpha: isDark ? 0.55 : 0.45,
-                    ),
-                    onTap: () => _showCrossFeatureAnomalyDialog(
-                      context,
-                      title:
-                          'Alertes vis-à-vis de features Validées — ${feature.displayLabel}',
-                      reports: report.warnings,
-                    ),
+            SegmentedButton<SpecScreensScope>(
+              key: const ValueKey('portfolio-feature-screens-choice'),
+              emptySelectionAllowed: true,
+              segments: [
+                for (final scope in const [
+                  SpecScreensScope.inScope,
+                  SpecScreensScope.outOfScope,
+                ])
+                  ButtonSegment<SpecScreensScope>(
+                    value: scope,
+                    label: Text(scope.label),
                   ),
               ],
+              selected: <SpecScreensScope>{
+                if (feature.screensScope != SpecScreensScope.undecided)
+                  feature.screensScope,
+              },
+              // Cliquer sur le choix actif l'efface : la feature suit le projet.
+              onSelectionChanged: change == null
+                  ? null
+                  : (selection) => change(
+                      selection.firstOrNull ?? SpecScreensScope.undecided,
+                    ),
             ),
-            if (sharedReports.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final objReport in sharedReports)
-                    _SharedObjectSummaryChip(report: objReport),
-                ],
-              ),
-            ],
           ],
         ),
       ),
@@ -2863,283 +2800,6 @@ Future<void> _showCrossFeatureAnomalyDialog(
     }
   }
   return showSpecAnomalyDialog(context, title: title, items: items);
-}
-
-class _MetricPill extends StatelessWidget {
-  const _MetricPill({
-    required this.label,
-    required this.bg,
-    required this.fg,
-    required this.border,
-    this.icon,
-    this.onTap,
-    super.key,
-  });
-
-  final String label;
-  final Color bg;
-  final Color fg;
-  final Color border;
-  final IconData? icon;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final pill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 13, color: fg),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: fg,
-            ),
-          ),
-        ],
-      ),
-    );
-    if (onTap == null) return pill;
-    return Tooltip(
-      message: 'Cliquer pour voir la cause de l’alerte',
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: pill,
-        ),
-      ),
-    );
-  }
-}
-
-class _SharedObjectSummaryChip extends StatelessWidget {
-  const _SharedObjectSummaryChip({required this.report});
-
-  final ObjectCrossFeatureReport report;
-
-  static CrossFeatureDivergenceKind _effectiveDivergence(
-    ObjectCrossFeatureReport report,
-  ) {
-    if (report.hasBreakingValidatedWarning ||
-        report.siblingLinks.any(
-          (l) => l.divergence == CrossFeatureDivergenceKind.breaking,
-        )) {
-      return CrossFeatureDivergenceKind.breaking;
-    }
-    if (report.siblingLinks.any(
-      (l) => l.divergence == CrossFeatureDivergenceKind.behindSibling,
-    )) {
-      return CrossFeatureDivergenceKind.behindSibling;
-    }
-    if (report.siblingLinks.any(
-      (l) => l.divergence == CrossFeatureDivergenceKind.additive,
-    )) {
-      return CrossFeatureDivergenceKind.additive;
-    }
-    return CrossFeatureDivergenceKind.identical;
-  }
-
-  static String _divergenceLabel(CrossFeatureDivergenceKind kind) =>
-      switch (kind) {
-        CrossFeatureDivergenceKind.identical => 'Identique',
-        CrossFeatureDivergenceKind.additive => 'Extension additive',
-        CrossFeatureDivergenceKind.behindSibling => 'En retrait',
-        CrossFeatureDivergenceKind.breaking => '⚠ Divergence cassante',
-      };
-
-  static const int _maxTooltipLines = 24;
-
-  static String _buildTooltip(ObjectCrossFeatureReport report) {
-    final lines = <String>[];
-    var omitted = 0;
-
-    void addLine(String line) {
-      if (lines.length < _maxTooltipLines) {
-        lines.add(line);
-      } else {
-        omitted++;
-      }
-    }
-
-    for (final link in report.siblingLinks) {
-      addLine(
-        '${link.featureDisplayLabel} (${link.effectiveStatus.label}) : ${link.divergence.label}',
-      );
-      for (final diff in link.differenceSummaries) {
-        addLine('  • $diff');
-      }
-      for (final impact in link.downstreamImpacts) {
-        addLine(
-          '  • [${impact.area.label}] ${impact.artifactRef} : ${impact.summary}',
-        );
-      }
-    }
-    for (final selfImpact in report.selfValidatedImpacts) {
-      addLine(
-        '• [${selfImpact.area.label}] ${selfImpact.artifactRef} : ${selfImpact.summary}',
-      );
-    }
-    if (omitted > 0) {
-      lines.add('… (+$omitted autre(s) détail(s) — cliquer pour tout voir)');
-    }
-    return lines.join('\n');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final divergence = _effectiveDivergence(report);
-    final divergenceText = _divergenceLabel(divergence);
-    final displayName = report.technicalName.trim().isNotEmpty
-        ? report.technicalName.trim()
-        : report.objectName;
-
-    final allImpacts = <CrossFeatureDownstreamImpact>[
-      for (final link in report.siblingLinks) ...link.downstreamImpacts,
-      ...report.selfValidatedImpacts,
-    ];
-    final rgCount = allImpacts
-        .where((i) => i.area == CrossFeatureDownstreamArea.businessRule)
-        .length;
-    final uxCount = allImpacts
-        .where((i) => i.area == CrossFeatureDownstreamArea.ux)
-        .length;
-    final qaCount = allImpacts
-        .where((i) => i.area == CrossFeatureDownstreamArea.qa)
-        .length;
-    final impactBreakdown = <String>[
-      if (rgCount > 0) '$rgCount RG',
-      if (uxCount > 0) '$uxCount UX',
-      if (qaCount > 0) '$qaCount QA',
-    ].join(', ');
-
-    final (Color statusBg, Color statusFg) = switch (divergence) {
-      CrossFeatureDivergenceKind.breaking => (
-        Colors.amber.withValues(alpha: isDark ? 0.26 : 0.18),
-        isDark ? Colors.amber.shade200 : Colors.amber.shade900,
-      ),
-      CrossFeatureDivergenceKind.additive => (
-        colors.primaryContainer.withValues(alpha: 0.7),
-        colors.onPrimaryContainer,
-      ),
-      CrossFeatureDivergenceKind.behindSibling => (
-        colors.tertiaryContainer.withValues(alpha: 0.7),
-        colors.onTertiaryContainer,
-      ),
-      CrossFeatureDivergenceKind.identical => (
-        colors.surfaceContainerHighest,
-        colors.onSurfaceVariant,
-      ),
-    };
-
-    final hasAnomaly =
-        divergence == CrossFeatureDivergenceKind.breaking ||
-        divergence == CrossFeatureDivergenceKind.behindSibling ||
-        allImpacts.isNotEmpty;
-
-    final card = Container(
-      key: hasAnomaly
-          ? null
-          : ValueKey('portfolio-shared-object-${report.objectId}'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: report.hasBreakingValidatedWarning
-              ? Colors.amber.withValues(alpha: isDark ? 0.60 : 0.45)
-              : colors.outlineVariant,
-        ),
-      ),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(
-            displayName,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          Text(
-            'Partagé avec ${report.sharedFeaturesSummary}',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: statusBg,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              divergenceText,
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                color: statusFg,
-              ),
-            ),
-          ),
-          if (allImpacts.isNotEmpty)
-            Container(
-              key: ValueKey(
-                'portfolio-shared-object-impacts-${report.objectId}',
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: colors.errorContainer,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                '${allImpacts.length} impact(s) ($impactBreakdown)',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: colors.onErrorContainer,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-
-    return Tooltip(
-      message: _buildTooltip(report),
-      child: hasAnomaly
-          ? Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                key: ValueKey('portfolio-shared-object-${report.objectId}'),
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => _showCrossFeatureAnomalyDialog(
-                  context,
-                  title: 'Divergences & impacts — $displayName',
-                  reports: <ObjectCrossFeatureReport>[report],
-                ),
-                child: card,
-              ),
-            )
-          : card,
-    );
-  }
 }
 
 class _FeatureSpecStagesCard extends StatelessWidget {
@@ -3522,9 +3182,16 @@ class _WizardLaunchCard extends StatelessWidget {
 }
 
 class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status, this.compact = false});
+  const _StatusBadge({
+    required this.status,
+    this.reason,
+    this.compact = false,
+  });
 
   final SpecPortfolioStatus status;
+
+  /// Ce qui reste à faire, affiché au survol.
+  final String? reason;
   final bool compact;
 
   @override
@@ -3554,7 +3221,7 @@ class _StatusBadge extends StatelessWidget {
         null,
       ),
     };
-    return Container(
+    final badge = Container(
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 6 : 8,
         vertical: compact ? 2 : 4,
@@ -3573,6 +3240,10 @@ class _StatusBadge extends StatelessWidget {
         ),
       ),
     );
+    final detail = reason;
+    return detail == null || detail.isEmpty
+        ? badge
+        : Tooltip(message: detail, child: badge);
   }
 }
 

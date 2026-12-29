@@ -631,6 +631,8 @@ mixin _SpecForgeProjectMixin
     String? targetRelease,
     RequirementPriority? priority,
     SpecPortfolioStatus? status,
+    SpecFeatureHandoff? handoff,
+    SpecScreensScope? screensScope,
     Set<SpecForgeStage>? disabledSpecStages,
   }) async {
     final current = _project;
@@ -654,6 +656,8 @@ mixin _SpecForgeProjectMixin
       targetRelease: targetRelease?.trim(),
       priority: priority,
       status: status,
+      handoff: handoff,
+      screensScope: screensScope,
       disabledSpecStages: disabledSpecStages,
       vision: nextVision,
     );

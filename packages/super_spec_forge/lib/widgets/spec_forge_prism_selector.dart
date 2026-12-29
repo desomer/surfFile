@@ -6,16 +6,43 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_forge_prism.dart';
+import '../services/spec_forge_menu_mode_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
+import '../services/ui_scale_controller.dart';
+
+/// Réglages du panneau « Affichage » du nouveau menu. Les réglages sont ceux du
+/// prisme : seule leur présentation change.
+@immutable
+class SpecForgeDisplayOptions {
+  /// Crée les options du panneau simplifié.
+  const SpecForgeDisplayOptions({this.uiScaleController, this.onConfigurePage});
+
+  /// Contrôleur de la taille de l'interface ; `null` masque le réglage.
+  final SpecForgeUiScaleController? uiScaleController;
+
+  /// Ouvre la visibilité de la page ; `null` si elle n'est pas configurable.
+  final VoidCallback? onConfigurePage;
+}
 
 /// Bouton compact intégré à l'`AppBar` affichant le prisme actif
 /// (icône + `Rôle · Niveau`) et ouvrant un popover de sélection rapide.
 class SpecForgePrismAppBarButton extends StatefulWidget {
   /// Crée le sélecteur d'`AppBar` piloté par [controller].
-  const SpecForgePrismAppBarButton({required this.controller, super.key});
+  const SpecForgePrismAppBarButton({
+    required this.controller,
+    this.menuModeController,
+    this.displayOptions,
+    super.key,
+  });
 
   /// Contrôleur réactif du prisme actif.
   final SpecForgePrismController controller;
+
+  /// Contrôleur du menu affiché ; `null` masque l'interrupteur « Nouveau menu ».
+  final SpecForgeMenuModeController? menuModeController;
+
+  /// Active la présentation « Affichage » du nouveau menu.
+  final SpecForgeDisplayOptions? displayOptions;
 
   @override
   State<SpecForgePrismAppBarButton> createState() =>
@@ -25,6 +52,20 @@ class SpecForgePrismAppBarButton extends StatefulWidget {
 class _SpecForgePrismAppBarButtonState
     extends State<SpecForgePrismAppBarButton> {
   final MenuController _menuController = MenuController();
+
+  /// Un changement d'échelle modifie la taille de la vue, ce qui ferme tout
+  /// menu ouvert : on le rouvre pour permettre plusieurs réglages de suite.
+  /// La fermeture intervient elle-même après l'image : on attend la suivante.
+  void _reopenAfterScaling() {
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      binding
+        ..addPostFrameCallback((_) {
+          if (mounted && !_menuController.isOpen) _menuController.open();
+        })
+        ..scheduleFrame();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +102,9 @@ class _SpecForgePrismAppBarButtonState
           menuChildren: <Widget>[
             _PrismPopoverPanel(
               controller: widget.controller,
+              menuModeController: widget.menuModeController,
+              displayOptions: widget.displayOptions,
+              onScaled: _reopenAfterScaling,
               onClose: _menuController.close,
             ),
           ],
@@ -139,10 +183,16 @@ class _SpecForgePrismAppBarButtonState
 class _PrismPopoverPanel extends StatelessWidget {
   const _PrismPopoverPanel({
     required this.controller,
+    required this.menuModeController,
+    required this.displayOptions,
+    required this.onScaled,
     required this.onClose,
   });
 
   final SpecForgePrismController controller;
+  final SpecForgeMenuModeController? menuModeController;
+  final SpecForgeDisplayOptions? displayOptions;
+  final VoidCallback onScaled;
   final VoidCallback onClose;
 
   @override
@@ -153,6 +203,193 @@ class _PrismPopoverPanel extends StatelessWidget {
     return ValueListenableBuilder<SpecForgePrism>(
       valueListenable: controller,
       builder: (context, prism, _) {
+        final roleSection = <Widget>[
+          Text(
+            'Mon rôle',
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              for (var i = 0; i < SpecForgeRole.values.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: _PrismChoiceTile(
+                    buttonKey: ValueKey(
+                      'spec-forge-prism-role-${SpecForgeRole.values[i].id}',
+                    ),
+                    icon: SpecForgeRole.values[i].icon,
+                    label: SpecForgeRole.values[i].label,
+                    selected: prism.role == SpecForgeRole.values[i],
+                    onTap: () => controller.setRole(SpecForgeRole.values[i]),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            prism.role.description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ];
+        final roleLevelSection = <Widget>[
+          const SizedBox(height: 10),
+          Text(
+            'Niveau métier (${prism.role.label})',
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              for (var i = 0; i < SpecForgeRoleLevel.values.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: _PrismChoiceTile(
+                    buttonKey: ValueKey(
+                      'spec-forge-prism-role-level-${SpecForgeRoleLevel.values[i].id}',
+                    ),
+                    icon: SpecForgeRoleLevel.values[i].icon,
+                    label: SpecForgeRoleLevel.values[i].label,
+                    selected: prism.roleLevel == SpecForgeRoleLevel.values[i],
+                    onTap: () =>
+                        controller.setRoleLevel(SpecForgeRoleLevel.values[i]),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            prism.roleLevel.description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ];
+        final infoLevelSection = <Widget>[
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Divider(height: 1),
+          ),
+          Text(
+            'Niveau d’information IHM',
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              for (var i = 0; i < SpecForgeInfoLevel.values.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: _PrismChoiceTile(
+                    buttonKey: ValueKey(
+                      'spec-forge-prism-level-${SpecForgeInfoLevel.values[i].id}',
+                    ),
+                    icon: SpecForgeInfoLevel.values[i].icon,
+                    label: SpecForgeInfoLevel.values[i].label,
+                    selected: prism.infoLevel == SpecForgeInfoLevel.values[i],
+                    onTap: () =>
+                        controller.setInfoLevel(SpecForgeInfoLevel.values[i]),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            prism.infoLevel.description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ];
+        final modeSection = <Widget>[
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Divider(height: 1),
+          ),
+          Text(
+            'Mode d’utilisation',
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              for (
+                var i = 0;
+                i < SpecForgeInteractionMode.values.length;
+                i++
+              ) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: _PrismChoiceTile(
+                    buttonKey: ValueKey(
+                      'spec-forge-prism-mode-${SpecForgeInteractionMode.values[i].id}',
+                    ),
+                    icon: SpecForgeInteractionMode.values[i].icon,
+                    label: SpecForgeInteractionMode.values[i].label,
+                    selected:
+                        prism.interactionMode ==
+                        SpecForgeInteractionMode.values[i],
+                    onTap: () => controller.setInteractionMode(
+                      SpecForgeInteractionMode.values[i],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            prism.interactionMode.description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ];
+        final chatSection = <Widget>[
+          SwitchListTile(
+            key: const ValueKey('spec-forge-prism-chat-ai-toggle'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('Chat AI'),
+            value: prism.showAiChat,
+            onChanged: controller.setShowAiChat,
+          ),
+        ];
+        final menuSection = <Widget>[
+          if (menuModeController case final menuMode?)
+            ValueListenableBuilder<SpecForgeMenuMode>(
+              valueListenable: menuMode,
+              builder: (context, mode, _) => SwitchListTile(
+                key: const ValueKey('spec-forge-new-menu-toggle'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Nouveau menu'),
+                value: mode.isLifecycle,
+                onChanged: (enabled) => menuMode.setMode(
+                  enabled
+                      ? SpecForgeMenuMode.lifecycle
+                      : SpecForgeMenuMode.classic,
+                ),
+              ),
+            ),
+        ];
         return SizedBox(
           key: const ValueKey('spec-forge-prism-popover'),
           width: 344,
@@ -172,7 +409,9 @@ class _PrismPopoverPanel extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Prisme d’affichage',
+                        displayOptions == null
+                            ? 'Prisme d’affichage'
+                            : 'Affichage',
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -208,178 +447,65 @@ class _PrismPopoverPanel extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  'Mon rôle',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colors.onSurfaceVariant,
+                if (displayOptions case final options?) ...[
+                  ...roleSection,
+                  ...infoLevelSection,
+                  SwitchListTile(
+                    key: const ValueKey('spec-forge-display-read-only'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Lecture seule'),
+                    value: prism.isReadOnly,
+                    onChanged: (readOnly) => controller.setInteractionMode(
+                      readOnly
+                          ? SpecForgeInteractionMode.reader
+                          : SpecForgeInteractionMode.editor,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    for (var i = 0; i < SpecForgeRole.values.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 6),
-                      Expanded(
-                        child: _PrismChoiceTile(
-                          buttonKey: ValueKey(
-                            'spec-forge-prism-role-${SpecForgeRole.values[i].id}',
+                  if (options.uiScaleController case final scale?)
+                    _ScaleRow(controller: scale, onScaled: onScaled),
+                  ExpansionTile(
+                    key: const ValueKey('spec-forge-display-advanced'),
+                    tilePadding: EdgeInsets.zero,
+                    dense: true,
+                    shape: const Border(),
+                    title: const Text('Réglages avancés'),
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ...roleLevelSection,
+                          ...chatSection,
+                          ListTile(
+                            key: const ValueKey('spec-forge-display-page'),
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            enabled: options.onConfigurePage != null,
+                            title: const Text('Visibilité de la page'),
+                            subtitle: options.onConfigurePage == null
+                                ? const Text(
+                                    'Cette page n’a pas d’élément à masquer.',
+                                  )
+                                : null,
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () {
+                              onClose();
+                              options.onConfigurePage?.call();
+                            },
                           ),
-                          icon: SpecForgeRole.values[i].icon,
-                          label: SpecForgeRole.values[i].label,
-                          selected: prism.role == SpecForgeRole.values[i],
-                          onTap: () =>
-                              controller.setRole(SpecForgeRole.values[i]),
-                        ),
+                        ],
                       ),
                     ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  prism.role.description,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
                   ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Niveau métier (${prism.role.label})',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    for (
-                      var i = 0;
-                      i < SpecForgeRoleLevel.values.length;
-                      i++
-                    ) ...[
-                      if (i > 0) const SizedBox(width: 6),
-                      Expanded(
-                        child: _PrismChoiceTile(
-                          buttonKey: ValueKey(
-                            'spec-forge-prism-role-level-${SpecForgeRoleLevel.values[i].id}',
-                          ),
-                          icon: SpecForgeRoleLevel.values[i].icon,
-                          label: SpecForgeRoleLevel.values[i].label,
-                          selected:
-                              prism.roleLevel == SpecForgeRoleLevel.values[i],
-                          onTap: () => controller.setRoleLevel(
-                            SpecForgeRoleLevel.values[i],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  prism.roleLevel.description,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Divider(height: 1),
-                ),
-                Text(
-                  'Niveau d’information IHM',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    for (
-                      var i = 0;
-                      i < SpecForgeInfoLevel.values.length;
-                      i++
-                    ) ...[
-                      if (i > 0) const SizedBox(width: 6),
-                      Expanded(
-                        child: _PrismChoiceTile(
-                          buttonKey: ValueKey(
-                            'spec-forge-prism-level-${SpecForgeInfoLevel.values[i].id}',
-                          ),
-                          icon: SpecForgeInfoLevel.values[i].icon,
-                          label: SpecForgeInfoLevel.values[i].label,
-                          selected:
-                              prism.infoLevel == SpecForgeInfoLevel.values[i],
-                          onTap: () => controller.setInfoLevel(
-                            SpecForgeInfoLevel.values[i],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  prism.infoLevel.description,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Divider(height: 1),
-                ),
-                Text(
-                  'Mode d’utilisation',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    for (
-                      var i = 0;
-                      i < SpecForgeInteractionMode.values.length;
-                      i++
-                    ) ...[
-                      if (i > 0) const SizedBox(width: 6),
-                      Expanded(
-                        child: _PrismChoiceTile(
-                          buttonKey: ValueKey(
-                            'spec-forge-prism-mode-${SpecForgeInteractionMode.values[i].id}',
-                          ),
-                          icon: SpecForgeInteractionMode.values[i].icon,
-                          label: SpecForgeInteractionMode.values[i].label,
-                          selected:
-                              prism.interactionMode ==
-                              SpecForgeInteractionMode.values[i],
-                          onTap: () => controller.setInteractionMode(
-                            SpecForgeInteractionMode.values[i],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  prism.interactionMode.description,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                SwitchListTile(
-                  key: const ValueKey('spec-forge-prism-chat-ai-toggle'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('Chat AI'),
-                  value: prism.showAiChat,
-                  onChanged: controller.setShowAiChat,
-                ),
+                  ...menuSection,
+                ] else ...[
+                  ...roleSection,
+                  ...roleLevelSection,
+                  ...infoLevelSection,
+                  ...modeSection,
+                  ...chatSection,
+                  ...menuSection,
+                ],
               ],
             ),
           ),
@@ -387,6 +513,50 @@ class _PrismPopoverPanel extends StatelessWidget {
       },
     );
   }
+}
+
+class _ScaleRow extends StatelessWidget {
+  const _ScaleRow({required this.controller, required this.onScaled});
+
+  final SpecForgeUiScaleController controller;
+  final VoidCallback onScaled;
+
+  void _apply(VoidCallback change) {
+    change();
+    onScaled();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: controller,
+    builder: (context, _, _) => Row(
+      children: [
+        const Expanded(child: Text('Taille de l’interface')),
+        IconButton(
+          key: const ValueKey('spec-forge-display-zoom-out'),
+          tooltip: 'Réduire l’interface (Ctrl -)',
+          onPressed: controller.canZoomOut
+              ? () => _apply(controller.zoomOut)
+              : null,
+          icon: const Icon(Icons.remove_rounded, size: 18),
+        ),
+        TextButton(
+          onPressed: controller.isDefault
+              ? null
+              : () => _apply(controller.reset),
+          child: Text('${controller.percentage} %'),
+        ),
+        IconButton(
+          key: const ValueKey('spec-forge-display-zoom-in'),
+          tooltip: 'Agrandir l’interface (Ctrl +)',
+          onPressed: controller.canZoomIn
+              ? () => _apply(controller.zoomIn)
+              : null,
+          icon: const Icon(Icons.add_rounded, size: 18),
+        ),
+      ],
+    ),
+  );
 }
 
 class _PrismChoiceTile extends StatelessWidget {

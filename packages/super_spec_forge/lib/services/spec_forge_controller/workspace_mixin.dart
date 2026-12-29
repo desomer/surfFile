@@ -761,6 +761,7 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     _project = null;
     _recentProjects = const <SpecProjectSummary>[];
     _workspaceProjectsCache.clear();
+    _businessObjectsCache.clear();
     _undoStack.clear();
     _redoStack.clear();
     _companyGlossary = CompanyGlossary.empty;

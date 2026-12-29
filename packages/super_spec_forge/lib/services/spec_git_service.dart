@@ -597,7 +597,10 @@ class SpecGitService {
     };
     final process = await Process.start(
       'git',
-      args,
+      <String>[
+        if (Platform.isWindows) ...['-c', 'core.longpaths=true'],
+        ...args,
+      ],
       workingDirectory: workingDirectory,
       environment: env,
     );

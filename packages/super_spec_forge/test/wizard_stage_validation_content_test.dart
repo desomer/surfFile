@@ -446,5 +446,137 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'QaWizardStepper : bordure verte et coche sur les étapes terminées, active comprise',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final base = SpecForgeProject.fromIdea(
+          idea: 'Portail client',
+          name: 'ClientHub',
+        );
+        var qa = base.qaSpec
+            .copyWith(
+              fixtures: [
+                QaFixtureSpec(
+                  id: 'fix_login',
+                  code: 'FIX-001',
+                  name: 'Compte actif',
+                ),
+              ],
+            )
+            .moveToStage(
+              QaForgeStage.gherkinFeatures,
+              validateCurrentStage: true,
+            );
+
+        Future<void> pumpStepper() => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: QaWizardStepper(
+                project: base.copyWith(qaSpec: qa),
+                onSelectStage: (_) {},
+              ),
+            ),
+          ),
+        );
+        BorderSide borderOf(QaForgeStage stage) {
+          final card = tester.widget<Container>(
+            find.byKey(ValueKey('qa-step-card-${stage.name}')),
+          );
+          return ((card.decoration! as BoxDecoration).border! as Border).top;
+        }
+
+        // Étape terminée non active : verte ; étape active non terminée : non.
+        await pumpStepper();
+        expect(borderOf(QaForgeStage.testFixtures).color, Colors.green.shade600);
+        expect(borderOf(QaForgeStage.testFixtures).width, 1.5);
+        expect(
+          borderOf(QaForgeStage.gherkinFeatures).color,
+          isNot(Colors.green.shade600),
+        );
+
+        // Retour sur l’étape terminée : bordure renforcée et coche conservée.
+        qa = qa.copyWith(currentStage: QaForgeStage.testFixtures);
+        await pumpStepper();
+        expect(borderOf(QaForgeStage.testFixtures).color, Colors.green.shade600);
+        expect(borderOf(QaForgeStage.testFixtures).width, 2.0);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('qa-step-tile-testFixtures')),
+            matching: find.byIcon(Icons.check_rounded),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'UxWizardStepper : bordure verte et coche sur les étapes terminées, active comprise',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final base = SpecForgeProject.fromIdea(
+          idea: 'Portail client',
+          name: 'ClientHub',
+        );
+        var ux = base.uxSpec
+            .copyWith(
+              journeys: [
+                UxJourneySpec(
+                  id: 'jrn_login',
+                  code: 'JRN-001',
+                  name: 'Connexion',
+                ),
+              ],
+            )
+            .moveToStage(
+              UxForgeStage.iaNavigation,
+              validateCurrentStage: true,
+            );
+
+        Future<void> pumpStepper() => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UxWizardStepper(
+                project: base.copyWith(uxSpec: ux),
+                onSelectStage: (_) {},
+              ),
+            ),
+          ),
+        );
+        BorderSide borderOf(UxForgeStage stage) {
+          final card = tester.widget<Container>(
+            find.byKey(ValueKey('ux-step-card-${stage.name}')),
+          );
+          return ((card.decoration! as BoxDecoration).border! as Border).top;
+        }
+
+        // Étape terminée non active : verte ; étape active non terminée : non.
+        await pumpStepper();
+        expect(borderOf(UxForgeStage.userJourneys).color, Colors.green.shade600);
+        expect(borderOf(UxForgeStage.userJourneys).width, 1.5);
+        expect(
+          borderOf(UxForgeStage.iaNavigation).color,
+          isNot(Colors.green.shade600),
+        );
+
+        // Retour sur l’étape terminée : bordure renforcée et coche conservée.
+        ux = ux.copyWith(currentStage: UxForgeStage.userJourneys);
+        await pumpStepper();
+        expect(borderOf(UxForgeStage.userJourneys).color, Colors.green.shade600);
+        expect(borderOf(UxForgeStage.userJourneys).width, 2.0);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('ux-step-tile-userJourneys')),
+            matching: find.byIcon(Icons.check_rounded),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

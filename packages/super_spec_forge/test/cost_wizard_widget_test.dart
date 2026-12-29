@@ -304,16 +304,38 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Ouvre le Wizard BDD (étape 4) et bascule vers l'Estimation de coût IT
+        // Le Wizard BDD (étape 4) se clôture et se rouvre sur place.
         await tester.tap(qaCard);
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('qa-continue-to-cost-wizard-btn')),
-          findsOneWidget,
+          findsNothing,
         );
+        final closeStage = find.byKey(
+          const ValueKey('qa-review-close-stage-btn'),
+        );
+        SpecStageStatus status() => controller.project!.qaSpec
+            .stageStateFor(QaForgeStage.qaReviewExport)
+            .status;
+        if (status() == SpecStageStatus.validated) {
+          await tester.tap(closeStage);
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('Clôturer l’étape'), findsOneWidget);
+        await tester.tap(closeStage);
+        await tester.pumpAndSettle();
+        expect(status(), SpecStageStatus.validated);
+        expect(find.text('Étape clôturée'), findsOneWidget);
+        await tester.tap(closeStage);
+        await tester.pumpAndSettle();
+        expect(status(), SpecStageStatus.inProgress);
+
+        // L'estimation des coûts s'ouvre depuis sa propre carte.
         await tester.tap(
-          find.byKey(const ValueKey('qa-continue-to-cost-wizard-btn')),
+          find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         );
+        await tester.pumpAndSettle();
+        await tester.tap(costCard);
         await tester.pumpAndSettle();
 
         expect(

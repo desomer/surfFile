@@ -953,4 +953,91 @@ void main() {
       expect(tester.getSize(cardFinder).height, closeTo(60.0, 0.5));
     },
   );
+
+  testWidgets(
+    'SuperTreeView sliver mode virtualizes 200-row tree inside CustomScrollView and supports selection',
+    (tester) async {
+      final largeNodes = <Map<String, Object?>>[
+        for (var g = 0; g < 10; g++)
+          {
+            'key': 'Group $g',
+            'data': 'object',
+            'children': [
+              for (var c = 0; c < 19; c++)
+                {'key': 'Field_${g}_$c', 'data': 'string'},
+            ],
+          },
+      ];
+      final localStore = JsonRepositoryStore(Directory.systemTemp);
+      addTearDown(localStore.dispose);
+      localStore.registerRepository(
+        RepositoryImpl(id: 'large_tree_repo', json: {'nodes': largeNodes}),
+      );
+
+      String? selectedPath;
+      final builtRowPaths = <String>{};
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 520,
+              height: 360,
+              child: JsonRepositoryScope(
+                store: localStore,
+                child: CustomScrollView(
+                  slivers: [
+                    SliverMainAxisGroup(
+                      slivers: [
+                        SuperTreeView(
+                          id: 'sliver-tree',
+                          sliver: true,
+                          showScrollbar: false,
+                          config: SuperTreeViewConfig(
+                            binding: const JsonTextBinding(
+                              repositoryId: 'large_tree_repo',
+                              path: 'nodes',
+                            ),
+                            rowHeight: 34,
+                            headerSize: 220,
+                            initiallyExpanded: true,
+                            placements: {
+                              SuperTreeViewConfig.headerZone: ['header'],
+                              SuperTreeViewConfig.dataZone: ['data'],
+                            },
+                          ),
+                          onNodeSelected: (path) => selectedPath = path,
+                          header: Builder(
+                            builder: (ctx) {
+                              final path =
+                                  JsonListScope.maybeOf(ctx)?.nodePath ?? '';
+                              if (path.isNotEmpty) builtRowPaths.add(path);
+                              return Text(path);
+                            },
+                          ),
+                          data: const Text('type'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 200 total rows exist, but only rows within viewport + cacheExtent are built.
+      expect(find.byType(SuperTreeView), findsOneWidget);
+      expect(builtRowPaths.length, greaterThan(5));
+      expect(builtRowPaths.length, lessThan(45));
+
+      await tester.tap(
+        find.byKey(const ValueKey('super-tree-row-sliver-tree-nodes[0]')),
+      );
+      await tester.pumpAndSettle();
+      expect(selectedPath, 'nodes[0]');
+    },
+  );
 }

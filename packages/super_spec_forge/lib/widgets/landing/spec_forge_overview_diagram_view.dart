@@ -50,8 +50,8 @@ class _SpecForgeOverviewDiagramViewState
   };
 
   OverviewNodeCategory? _selectedCategoryFilter;
-  bool _rationaleExpanded = true;
-  bool _idealWorkflowExpanded = true;
+  bool _rationaleExpanded = false;
+  bool _idealWorkflowExpanded = false;
   String? _hoveredNodeId;
   String? _pendingHoverNodeId;
   String? _pinnedNodeId;

@@ -1566,11 +1566,11 @@ void main() {
         expect(idealWorkflowBox, findsOneWidget);
         expect(
           find.byKey(const ValueKey('overview-rationale-architect-hub')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('overview-rationale-domains-repo')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           tester.getBottomLeft(rationaleBox).dy,
@@ -1580,6 +1580,15 @@ void main() {
           tester.getBottomLeft(idealWorkflowBox).dy,
           lessThan(tester.getTopLeft(firstDiagramNode).dy),
         );
+
+        // Le workflow idéal est replié par défaut puis peut être développé.
+        final workflowToggle = find.byKey(
+          const ValueKey('overview-ideal-workflow-toggle'),
+        );
+        await tester.ensureVisible(workflowToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(workflowToggle);
+        await tester.pumpAndSettle();
 
         // Vérifie les 2 phases, le bandeau IA-first, le jalon Prêt, la boucle
         // continue et les 6 étapes du workflow idéal.
@@ -1624,9 +1633,6 @@ void main() {
         expect(openedDestination, SpecForgeSolutionDestination.specSiImpact);
 
         // Le schéma du workflow idéal peut être replié puis redéplié.
-        final workflowToggle = find.byKey(
-          const ValueKey('overview-ideal-workflow-toggle'),
-        );
         await tester.ensureVisible(workflowToggle);
         await tester.pumpAndSettle();
         await tester.tap(workflowToggle);
@@ -1642,7 +1648,7 @@ void main() {
           findsOneWidget,
         );
 
-        // Le bandeau d'explication peut être replié puis redéplié.
+        // Le bandeau d'explication est replié par défaut puis peut être développé.
         final rationaleToggle = find.byKey(
           const ValueKey('overview-rationale-toggle'),
         );
@@ -1652,13 +1658,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('overview-rationale-architect-hub')),
-          findsNothing,
+          findsOneWidget,
         );
         await tester.tap(rationaleToggle);
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('overview-rationale-architect-hub')),
-          findsOneWidget,
+          findsNothing,
         );
 
         // Tous les blocs du catalogue mis à jour sont rendus.
@@ -1875,6 +1881,13 @@ void main() {
           find.byKey(const ValueKey('overview-ideal-workflow')),
           findsOneWidget,
         );
+        final workflowToggle = find.byKey(
+          const ValueKey('overview-ideal-workflow-toggle'),
+        );
+        await tester.ensureVisible(workflowToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(workflowToggle);
+        await tester.pumpAndSettle();
         for (final step in SpecForgeIdealWorkflowSchema.steps) {
           expect(
             find.byKey(ValueKey('overview-ideal-workflow-step-${step.id}')),

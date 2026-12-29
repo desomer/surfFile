@@ -14,6 +14,7 @@ import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
+import '../../models/spec_forge_stage.dart';
 import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/exporters/gherkin_feature_exporter.dart';
@@ -30,7 +31,6 @@ class QaReviewExportView extends StatefulWidget {
   const QaReviewExportView({
     required this.controller,
     this.onContinueToProjectAudit,
-    this.onContinueToCostWizard,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
     super.key,
@@ -41,9 +41,6 @@ class QaReviewExportView extends StatefulWidget {
 
   /// Callback optionnel permettant d'enchaîner directement vers la Revue & Audit projet.
   final VoidCallback? onContinueToProjectAudit;
-
-  /// Callback optionnel permettant d'enchaîner directement vers l'Estimation de coût IT.
-  final VoidCallback? onContinueToCostWizard;
 
   /// Constructeur optionnel pour remplacer la WebView dans le visualisateur Markdown (tests).
   final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
@@ -96,14 +93,10 @@ class _QaReviewExportViewState extends State<QaReviewExportView> {
       QaForgeStage.tddSuites,
     );
     final showTddPromptTab = showTechnicalExports && showTddStage;
-    final showCostHandoff =
-        widget.onContinueToCostWizard != null &&
-        !isLight &&
-        SpecForgePageVisibilityScope.isNotionVisible(
-          context,
-          descriptor: SpecForgePageVisibilityCatalog.qaWizard,
-          notionId: QaWizardNotions.reviewCostHandoff,
-        );
+    final canEdit = prism.canEdit;
+    final isStageClosed =
+        project.qaSpec.stageStateFor(QaForgeStage.qaReviewExport).status ==
+        SpecStageStatus.validated;
 
     final primaryIssues = <QaCoherenceIssue>[];
     final hiddenByPrismIssues = <QaCoherenceIssue>[];
@@ -175,12 +168,27 @@ class _QaReviewExportViewState extends State<QaReviewExportView> {
                           icon: const Icon(Icons.fact_check_rounded, size: 16),
                           label: const Text('Revue & Audit projet / évolution'),
                         ),
-                      if (showCostHandoff)
-                        OutlinedButton.icon(
-                          key: const ValueKey('qa-continue-to-cost-wizard-btn'),
-                          onPressed: widget.onContinueToCostWizard,
-                          icon: const Icon(Icons.calculate_outlined, size: 16),
-                          label: const Text('Estimation de coût IT'),
+                      if (canEdit)
+                        _CloseStageButton(
+                          isClosed: isStageClosed,
+                          onChanged: widget.controller.isSending
+                              ? null
+                              : (status) => widget.controller.setQaStageStatus(
+                                  QaForgeStage.qaReviewExport,
+                                  status,
+                                ),
+                        )
+                      else if (isStageClosed)
+                        Chip(
+                          key: const ValueKey(
+                            'qa-review-stage-closed-readonly-badge',
+                          ),
+                          avatar: Icon(
+                            Icons.check_circle_rounded,
+                            size: 16,
+                            color: colors.primary,
+                          ),
+                          label: const Text('Étape clôturée'),
                         ),
                       FilledButton.icon(
                         key: const ValueKey('qa-export-all-btn'),
@@ -1048,6 +1056,46 @@ class _QaExportCodeTab extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Clôture ou rouvre l'étape « Couverture & Export ».
+class _CloseStageButton extends StatelessWidget {
+  const _CloseStageButton({required this.isClosed, required this.onChanged});
+
+  final bool isClosed;
+  final ValueChanged<SpecStageStatus>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const buttonKey = ValueKey('qa-review-close-stage-btn');
+    final change = onChanged;
+    return Tooltip(
+      message: isClosed
+          ? 'Étape Couverture & Export clôturée — cliquer pour repasser en cours'
+          : 'Clôturer et valider l’étape Couverture & Export sans changer de wizard',
+      child: isClosed
+          ? OutlinedButton.icon(
+              key: buttonKey,
+              onPressed: change == null
+                  ? null
+                  : () => change(SpecStageStatus.inProgress),
+              icon: Icon(
+                Icons.check_circle_rounded,
+                size: 16,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              label: const Text('Étape clôturée'),
+            )
+          : FilledButton.tonalIcon(
+              key: buttonKey,
+              onPressed: change == null
+                  ? null
+                  : () => change(SpecStageStatus.validated),
+              icon: const Icon(Icons.check_rounded, size: 16),
+              label: const Text('Clôturer l’étape'),
+            ),
     );
   }
 }

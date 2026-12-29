@@ -918,39 +918,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. État additif sain : 1 partagé, 1 propre, Extension additive, aucune icône d'alerte.
-      final sharedCard = find.byKey(
-        const ValueKey('portfolio-feature-shared-objects-card'),
-      );
-      expect(sharedCard, findsOneWidget);
+      // 1. État additif sain : l'objet commun n'apparaît qu'une fois, sans alerte.
       expect(
-        find.descendant(
-          of: sharedCard,
-          matching: find.text('1 partagé(s) inter-features'),
-        ),
-        findsOneWidget,
+        find.byKey(const ValueKey('portfolio-feature-shared-objects-card')),
+        findsNothing,
       );
-      expect(
-        find.descendant(
-          of: sharedCard,
-          matching: find.textContaining('1 propre(s)'),
-        ),
-        findsOneWidget,
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-feature-open-sharing')),
       );
-      expect(
-        find.descendant(
-          of: sharedCard,
-          matching: find.text('Extension additive'),
-        ),
-        findsOneWidget,
+      await tester.pumpAndSettle();
+      final sharing = find.byKey(const ValueKey('portfolio-sharing-view'));
+      Finder inSharing(String text) =>
+          find.descendant(of: sharing, matching: find.text(text));
+      expect(inSharing('1 objet partagé'), findsOneWidget);
+      expect(inSharing('Versions différentes'), findsOneWidget);
+      expect(inSharing('FEAT-01, FEAT-02'), findsOneWidget);
+      expect(inSharing('Réservation'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-wizard-step-initiatives')),
       );
-      expect(
-        find.descendant(
-          of: sharedCard,
-          matching: find.text('Partagé avec FEAT-01'),
-        ),
-        findsOneWidget,
-      );
+      await tester.pumpAndSettle();
       expect(
         find.byKey(ValueKey('portfolio-feature-obj-warning-${feat1.id}')),
         findsNothing,
@@ -1003,27 +990,16 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(
-        find.descendant(
-          of: sharedCard,
-          matching: find.text('1 alerte(s) Validée'),
-        ),
-        findsOneWidget,
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-wizard-step-sharing')),
       );
-      expect(
-        find.descendant(
-          of: sharedCard,
-          matching: find.text('⚠ Divergence cassante'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: sharedCard,
-          matching: find.text('1 impact(s) (1 RG)'),
-        ),
-        findsOneWidget,
-      );
+      await tester.pumpAndSettle();
+      expect(inSharing('Divergence cassante'), findsOneWidget);
+      expect(inSharing('1 impact'), findsOneWidget);
+      await tester.tap(inSharing('Divergence cassante'));
+      await tester.pumpAndSettle();
+      expect(inSharing('Impacts signalés'), findsOneWidget);
+      expect(inSharing('Ouvrir ses objets'), findsNWidgets(2));
     },
   );
 
@@ -1729,7 +1705,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Product · Intermédiaire · Normal : stats obj/RG/écr./BDD et carte Coût masquées par défaut, carte QA/Gherkin visible.
+      // 1. Product · Intermédiaire · Normal : stats obj/RG/écr./BDD masquées par défaut, carte QA/Gherkin visible.
       expect(
         find.byKey(const ValueKey('portfolio-feature-stats-feat_orders')),
         findsNothing,
@@ -1758,7 +1734,7 @@ void main() {
         findsOneWidget,
       );
 
-      // 2. Product · Expert · Normal : les 4 stats (obj, RG, écr., BDD) et les cartes QA & Coût apparaissent.
+      // 2. Product · Expert · Normal : les 4 stats (obj, RG, écr., BDD) et la carte QA apparaissent.
       prismController.setRoleLevel(SpecForgeRoleLevel.expert);
       await tester.pumpAndSettle();
       expect(
@@ -1772,10 +1748,10 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('portfolio-open-wizard-cost')),
-        findsOneWidget,
+        findsNothing,
       );
 
-      // 3. Architect · Intermédiaire · Normal : les 4 stats (obj, RG, écr., BDD) et les cartes QA & Coût sont affichées.
+      // 3. Architect · Intermédiaire · Normal : les 4 stats (obj, RG, écr., BDD) et la carte QA sont affichées.
       prismController.setPrism(
         const SpecForgePrism(
           role: SpecForgeRole.architect,
@@ -1791,7 +1767,7 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('portfolio-open-wizard-cost')),
-        findsOneWidget,
+        findsNothing,
       );
 
       // Surcharges individuelles : masquer RG et écr. sur Architect · Intermédiaire.
@@ -2619,8 +2595,13 @@ void main() {
         same(cachedBeforeSwitch),
       );
       expect(find.text('Analyse inter-features…'), findsNothing);
-      expect(find.text('⚠ Divergence cassante'), findsOneWidget);
-      expect(find.text('1 impact(s) (1 RG)'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-feature-open-sharing')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Analyse des partages en cours…'), findsNothing);
+      expect(find.text('Divergence cassante'), findsOneWidget);
+      expect(find.text('1 impact'), findsOneWidget);
     },
   );
 

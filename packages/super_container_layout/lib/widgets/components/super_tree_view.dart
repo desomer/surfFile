@@ -158,6 +158,7 @@ class SuperTreeView extends SuperStatefulComponent<SuperTreeViewConfig?> {
     this.treeController,
     this.scrollPhysics,
     this.showScrollbar = true,
+    this.sliver = false,
     this.renderToken,
     super.behaviours,
     super.key,
@@ -206,6 +207,11 @@ class SuperTreeView extends SuperStatefulComponent<SuperTreeViewConfig?> {
 
   /// Affiche la barre de défilement verticale de l'arbre.
   final bool showScrollbar;
+
+  /// Si vrai, rend l'arbre directement en tant que sliver virtualisé pour
+  /// intégration dans un [CustomScrollView] / [SliverMainAxisGroup] sans
+  /// `shrinkWrap` (mode exécution hors éditeur visuel).
+  final bool sliver;
 
   /// Jeton optionnel dont le changement force le recalcul des lignes en cache
   /// lors d'une mise à jour de décorateurs externes (ex. pastilles de diff).
@@ -1005,6 +1011,169 @@ class _SuperTreeViewState extends State<SuperTreeView> {
     );
   }
 
+  Widget _buildDirectZoneContent(
+    BuildContext context,
+    SuperTreeViewConfig config,
+    String zoneId,
+  ) {
+    final slotById = <String, SlotImplementation>{
+      for (final s in _slots) s.id: s,
+    };
+    final placedIds = config.placements[zoneId] ?? const <String>[];
+    final slots = <SlotImplementation>[
+      for (final id in placedIds) ?slotById[id],
+    ];
+    if (slots.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    if (slots.length == 1) {
+      return slots.first.build(context);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final slot in slots) Expanded(child: slot.build(context)),
+      ],
+    );
+  }
+
+  Widget _buildSliverTree(
+    BuildContext context, {
+    required SuperTreeViewConfig config,
+    required ValueNotifier<ContainerStyle> style,
+    required ContainerStyle currentRowStyle,
+    required String rowId,
+    required JsonListScope? listScope,
+  }) {
+    final placeholder = listScope?.placeholder ?? false;
+    final items = placeholder ? null : _rawNodes;
+    final templateMode = (items == null || items.isEmpty) && placeholder;
+    final message = placeholder
+        ? null
+        : config.binding == null
+        ? 'TreeView non lié : choisissez un repository dans les réglages.'
+        : _error ??
+              (_source?.unselected == true
+                  ? 'Aucune ligne parente sélectionnée.'
+                  : items != null && items.isEmpty && !_loading
+                  ? config.emptyText
+                  : null);
+
+    final treeNodes = _ensureTreeNodes(
+      config,
+      templateMode: templateMode,
+      editing: false,
+    );
+
+    final hasCustomSelectedStyle = currentRowStyle.states?.hasSelected == true;
+    final animateIndicators = config.animateSelectionAndHover;
+    final shouldApplyStaticBg = !animateIndicators && !hasCustomSelectedStyle;
+    final targetBgPath = shouldApplyStaticBg ? _currentSelectedNodePath : null;
+    final targetBgColor = shouldApplyStaticBg
+        ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14)
+        : null;
+    if (_appliedBgPath != targetBgPath || _appliedBgColor != targetBgColor) {
+      if (_appliedBgPath != null) {
+        _nodeByPath[_appliedBgPath]?.bgColor = null;
+      }
+      if (targetBgPath != null) {
+        final targetNode = _nodeByPath[targetBgPath];
+        if (targetNode != null && !targetNode.data.isTemplate) {
+          targetNode.bgColor = targetBgColor;
+        }
+      }
+      _appliedBgPath = targetBgPath;
+      _appliedBgColor = targetBgColor;
+    }
+
+    if (treeNodes.isEmpty) {
+      return SliverToBoxAdapter(
+        child: message == null
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.all(8),
+                child: Text(
+                  message,
+                  key: ValueKey('super-tree-message-${widget.id}'),
+                  style: _error != null || config.binding == null
+                      ? TextStyle(color: Theme.of(context).colorScheme.error)
+                      : null,
+                ),
+              ),
+      );
+    }
+
+    final rowExtraExtent =
+        currentRowStyle.contentPadding.vertical +
+        currentRowStyle.outerMargin.vertical;
+
+    return TreeView<SuperTreeNodeItem>(
+      key: ValueKey('super-tree-${widget.id}'),
+      sliver: true,
+      rowHeight: config.rowHeight,
+      rowExtraExtent: rowExtraExtent,
+      indentSize: config.indent,
+      showConnectors: config.showConnectors,
+      showCheckboxes: config.showCheckboxes,
+      animateSelectionAndHover: false,
+      scrollPhysics: widget.scrollPhysics,
+      showScrollbar: false,
+      canHoverNode: (node) => !node.data.isTemplate,
+      enableContextMenu: true,
+      onToggleNode: (node) {
+        if (!node.data.isTemplate) {
+          final expanded = !node.isToogleRequested && node.isExpanded;
+          _expandedByPath[node.data.nodePath] = expanded;
+          if (expanded && (widget.treeController?.singleExpand ?? false)) {
+            _collapseSiblingsOf(node.data.nodePath);
+          }
+          unawaited(
+            BehaviorDispatcher.dispatch(
+              context,
+              componentId: widget.id,
+              componentType: 'treeView',
+              event: expanded
+                  ? BehaviorEvent.onExpanded
+                  : BehaviorEvent.onCollapsed,
+              behaviors: widget.behaviours,
+              data: {
+                'nodePath': node.data.nodePath,
+                'rootIndex': node.data.rootIndex,
+                'expanded': expanded,
+              },
+            ),
+          );
+        }
+      },
+      isRowCached: (node) => node.data.revision,
+      getNodes: () => TreeViewData<SuperTreeNodeItem>(
+        nodes: treeNodes,
+        headerSize: config.headerSize,
+      ),
+      rowWrapper: (node, rowContent) => _buildRowWrapper(
+        context,
+        style,
+        rowId,
+        listScope,
+        node,
+        rowContent,
+        animateSelectionAndHover: false,
+        editing: false,
+      ),
+      getHeader: (node) => _buildDirectZoneContent(
+        context,
+        config,
+        SuperTreeViewConfig.headerZone,
+      ),
+      getDataRow: (node) => _buildDirectZoneContent(
+        context,
+        config,
+        SuperTreeViewConfig.dataZone,
+      ),
+      isSelected: (node, _, _) => _isNodeSelected(node.data),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = SuperApp.maybeOf(context);
@@ -1032,6 +1201,19 @@ class _SuperTreeViewState extends State<SuperTreeView> {
         );
 
         _observe(config, listScope, repositoryStore);
+        if (widget.sliver) {
+          return ValueListenableBuilder<ContainerStyle>(
+            valueListenable: style,
+            builder: (context, currentRowStyle, _) => _buildSliverTree(
+              context,
+              config: config,
+              style: style,
+              currentRowStyle: currentRowStyle,
+              rowId: rowId,
+              listScope: listScope,
+            ),
+          );
+        }
         final nativeConfig = _toNativeConfig(config);
 
         return ValueListenableBuilder<ContainerStyle>(

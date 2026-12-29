@@ -97,8 +97,12 @@ import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
+import '../models/spec_feature_handoff.dart';
+import '../models/impact_analysis_spec.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_lexicon.dart';
+import '../models/spec_remaining_work.dart';
+import '../models/spec_screens_scope.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/system_capability.dart';
 import '../models/technical_modeling_rule.dart';
@@ -112,6 +116,7 @@ import 'adr_catalog_store.dart';
 import 'brief_document_structure_extractor.dart';
 import 'ai_provider_settings_controller.dart';
 import 'business_object_operations.dart';
+import 'business_objects_workspace_cache.dart';
 import 'company_glossary_store.dart';
 import 'context_map_moderation_tracker.dart';
 import 'project_wizard_moderation_tracker.dart';
@@ -671,9 +676,19 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     }
     _searchIndexService?.dispose();
     _searchIndexService = null;
+    _businessObjectsCache.dispose();
     _isSavingNotifier.dispose();
     super.dispose();
   }
+
+  final BusinessObjectsWorkspaceCache _businessObjectsCache =
+      BusinessObjectsWorkspaceCache();
+
+  /// Cache réactif partagé de l'atelier « Objets métiers » (Value Objects,
+  /// analyse inter-features, diffs multi-sources, synchro 3-voies et validation
+  /// JSON Schema), invalidé automatiquement dès que les modèles immuables changent.
+  BusinessObjectsWorkspaceCache get businessObjectsCache =>
+      _businessObjectsCache;
 
   /// Gestionnaire de dossiers Workspace Git.
   SpecWorkspaceStore get workspaceStore => _workspaceStore;

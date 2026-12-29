@@ -2222,7 +2222,6 @@ void main() {
                     Expanded(
                       child: QaReviewExportView(
                         controller: controller,
-                        onContinueToCostWizard: () {},
                       ),
                     ),
                     Expanded(
@@ -2239,29 +2238,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Product · Intermédiaire : boutons Estimation de coût IT masqués.
-        expect(
-          find.byKey(const ValueKey('qa-continue-to-cost-wizard-btn')),
-          findsNothing,
-        );
+        // Product · Intermédiaire : bouton Estimation de coût IT masqué.
         expect(
           find.byKey(const ValueKey('project-audit-continue-to-cost-btn')),
           findsNothing,
         );
 
-        // Product · Expert : boutons Estimation de coût IT visibles.
+        // Product · Expert : bouton Estimation de coût IT visible.
         prismController.setRoleLevel(SpecForgeRoleLevel.expert);
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey('qa-continue-to-cost-wizard-btn')),
-          findsOneWidget,
-        );
-        expect(
           find.byKey(const ValueKey('project-audit-continue-to-cost-btn')),
           findsOneWidget,
         );
 
-        // Architect · Intermédiaire : boutons Estimation de coût IT visibles.
+        // Architect · Intermédiaire : bouton Estimation de coût IT visible.
         prismController.setPrism(
           const SpecForgePrism(
             role: SpecForgeRole.architect,
@@ -2270,10 +2261,6 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('qa-continue-to-cost-wizard-btn')),
-          findsOneWidget,
-        );
         expect(
           find.byKey(const ValueKey('project-audit-continue-to-cost-btn')),
           findsOneWidget,
@@ -2827,7 +2814,6 @@ void main() {
           wrap(
             QaReviewExportView(
               controller: controller,
-              onContinueToCostWizard: () {},
             ),
           ),
         );

@@ -59,9 +59,9 @@ class TestLinksView extends StatelessWidget {
   /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
   final VoidCallback? onOpenLandingPage;
 
-  @override
-  Widget build(BuildContext context) {
-    final sections = <DesignLinkSection>[
+  /// Construit les sections de cartes à jour, partagées par les deux menus.
+  List<DesignLinkSection> buildSections() {
+    return <DesignLinkSection>[
       DesignLinkSection(
         id: 'test_functional',
         title: 'Tests fonctionnels & Validation',
@@ -123,9 +123,12 @@ class TestLinksView extends StatelessWidget {
         ],
       ),
     ];
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return DesignLinksView(
-      sections: sections,
+      sections: buildSections(),
       keyPrefix: 'test',
       header: const DesignQuoteBanner(
         key: ValueKey('test-quote-banner'),

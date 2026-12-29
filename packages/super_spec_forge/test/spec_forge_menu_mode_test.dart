@@ -1,0 +1,1318 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:super_spec_forge/main.dart';
+import 'package:super_spec_forge/super_spec_forge.dart';
+
+void main() {
+  late Directory tempDir;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    tempDir = await Directory.systemTemp.createTemp('ssf_menu_test_');
+  });
+
+  tearDown(() async {
+    // Sous Windows, une écriture interrompue par la fin du test peut garder un
+    // fichier ouvert : le dossier temporaire est alors laissé au système.
+    try {
+      await tempDir.delete(recursive: true);
+    } on FileSystemException {
+      // Sans effet sur le résultat du test.
+    }
+  });
+
+  List<DesignLinkSection> legacySections() => <DesignLinkSection>[
+    ...const SpecLinksView().buildSections(),
+    ...DesignLinksView.defaultSections,
+    ...const BuildLinksView().buildSections(),
+    ...const TestLinksView().buildSections(),
+    ...const RunLinksView().buildSections(),
+  ];
+
+  test('chaque carte active du menu historique est dans le nouveau menu', () {
+    final pages = <SpecForgeNavPage>[
+      for (final section in SpecForgeNavSection.values) ...section.pages,
+    ];
+    final ids = pages.map((page) => page.id).toList();
+    expect(ids.toSet().length, ids.length, reason: 'identifiants uniques');
+
+    final items = legacySections().expand((section) => section.items);
+    final active = items.where((i) => !i.isComingSoon).map((i) => i.id).toSet();
+    final fromCards = pages
+        .where(
+          (page) => const <SpecForgeNavArea>{
+            SpecForgeNavArea.spec,
+            SpecForgeNavArea.design,
+            SpecForgeNavArea.build,
+            SpecForgeNavArea.run,
+          }.contains(page.area),
+        )
+        .map((page) => page.id)
+        .toSet();
+    expect(fromCards, active);
+  });
+
+  test('le choix du menu est mémorisé, menu historique par défaut', () async {
+    final writer = SpecForgeMenuModeController();
+    addTearDown(writer.dispose);
+    expect(writer.value, SpecForgeMenuMode.classic);
+    writer.setMode(SpecForgeMenuMode.lifecycle);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    final reader = SpecForgeMenuModeController();
+    addTearDown(reader.dispose);
+    await reader.load();
+    expect(reader.value, SpecForgeMenuMode.lifecycle);
+  });
+
+  Future<({SpecForgeController controller, SpecForgeMenuModeController menu})>
+  pumpApp(
+    WidgetTester tester, {
+    bool withProject = true,
+    SpecForgeProject? project,
+    SpecForgeMenuMode mode = SpecForgeMenuMode.lifecycle,
+    Size size = const Size(1600, 1000),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final store = SpecProjectStore(tempDir);
+    final controller = SpecForgeController(store: store);
+    addTearDown(controller.dispose);
+    if (withProject) {
+      final now = DateTime(2026);
+      final opened =
+          project ??
+          SpecForgeProject(
+            id: 'menu-project',
+            name: 'Projet menu',
+            initialIdea: 'Idée',
+            createdAt: now,
+            updatedAt: now,
+          );
+      await tester.runAsync(() async {
+        await store.saveProject(opened);
+        await controller.openProject(opened.id);
+      });
+    }
+    final menu = SpecForgeMenuModeController(initialMode: mode, persist: false);
+    addTearDown(menu.dispose);
+    await tester.pumpWidget(
+      SuperSpecForgeApp(
+        controller: controller,
+        menuModeController: menu,
+        restoreLastProject: false,
+        persistPrism: false,
+        persistPageVisibility: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    return (controller: controller, menu: menu);
+  }
+
+  /// Laisse aboutir les écritures disque réelles déclenchées par l'interface.
+  Future<void> settleWithDisk(WidgetTester tester) async {
+    for (var i = 0; i < 25; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      );
+    }
+    // Pas de pumpAndSettle : l'indicateur d'enregistrement peut encore tourner.
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  final lifecycleMenu = find.byKey(const ValueKey('spec-forge-lifecycle-menu'));
+  final classicRail = find.byKey(const ValueKey('spec-forge-nav-rail'));
+  Finder key(String value) => find.byKey(ValueKey(value));
+
+  testWidgets('l’interrupteur bascule dans les deux sens en gardant la page', (
+    tester,
+  ) async {
+    await pumpApp(tester, mode: SpecForgeMenuMode.classic);
+    expect(classicRail, findsOneWidget);
+    expect(lifecycleMenu, findsNothing);
+
+    await tester.tap(key('spec-link-company_glossary'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CompanyGlossaryView), findsOneWidget);
+
+    await tester.tap(key('spec-forge-prism-btn'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(key('spec-forge-new-menu-toggle'));
+    await tester.tap(key('spec-forge-new-menu-toggle'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('spec-forge-prism-close-btn'));
+    await tester.pumpAndSettle();
+    expect(lifecycleMenu, findsOneWidget);
+    expect(classicRail, findsNothing);
+    expect(find.byType(CompanyGlossaryView), findsOneWidget);
+    expect(key('nav-page-company_glossary'), findsOneWidget);
+
+    await tester.tap(key('nav-use-classic-btn'));
+    await tester.pumpAndSettle();
+    expect(classicRail, findsOneWidget);
+    expect(lifecycleMenu, findsNothing);
+    expect(find.byType(CompanyGlossaryView), findsOneWidget);
+  });
+
+  testWidgets('chaque rubrique s’ouvre et présente ses pages', (tester) async {
+    await pumpApp(tester, size: const Size(1600, 1800));
+    for (final section in SpecForgeNavSection.values) {
+      if (section == SpecForgeNavSection.home) continue;
+      await tester.ensureVisible(key('nav-section-${section.name}'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('nav-section-${section.name}'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(key('nav-section-title')).data, section.label);
+      for (final page in section.pages) {
+        expect(key('nav-link-${page.id}'), findsOneWidget, reason: page.id);
+      }
+      expect(tester.takeException(), isNull, reason: section.name);
+    }
+  });
+
+  testWidgets('le Retour d’une page ramène à sa rubrique', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(key('nav-section-specify'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('nav-link-wizard'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SpecWizardStepper), findsOneWidget);
+    expect(key('nav-section-title'), findsNothing);
+    expect(key('spec-forge-appbar-menu-btn'), findsNothing);
+
+    await tester.tap(key('spec-forge-appbar-back-btn'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(key('nav-section-title')).data,
+      SpecForgeNavSection.specify.label,
+    );
+  });
+
+  testWidgets('sans projet, une page de projet laisse l’écran en place', (
+    tester,
+  ) async {
+    await pumpApp(tester, withProject: false);
+    await tester.tap(key('nav-section-language'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('nav-page-company_glossary'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CompanyGlossaryView), findsOneWidget);
+
+    await tester.tap(key('nav-section-specify'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('nav-page-wizard'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SpecWizardStepper), findsNothing);
+    expect(key('nav-section-title'), findsOneWidget);
+  });
+
+  testWidgets('la feuille de route liste les fonctionnalités à venir', (
+    tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1600, 3000));
+    await tester.tap(key('nav-section-tools'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('nav-page-roadmap'));
+    await tester.pumpAndSettle();
+    for (final item in legacySections().expand((s) => s.items)) {
+      expect(
+        key('nav-link-${item.id}'),
+        item.isComingSoon ? findsOneWidget : findsNothing,
+        reason: item.id,
+      );
+    }
+  });
+
+  testWidgets('le menu se réduit sur une fenêtre étroite', (tester) async {
+    await pumpApp(tester, size: const Size(960, 700));
+    expect(tester.getSize(lifecycleMenu).width, 64);
+    await tester.tap(key('nav-collapse-btn'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(lifecycleMenu).width, 256);
+    expect(tester.takeException(), isNull);
+  });
+
+  group('Recherche Ctrl+K', () {
+    Future<void> pressCtrlK(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    final palette = key('spec-forge-command-palette');
+
+    test('trouve une page par son ancien nom, sans accents', () {
+      SpecForgeCommand command(String id, String label, String detail) =>
+          SpecForgeCommand(
+            id: id,
+            label: label,
+            detail: detail,
+            kind: 'Page',
+            icon: Icons.abc,
+            onSelected: () {},
+          );
+      final commands = [
+        command('a', 'Demandes', 'Exploitation'),
+        command('b', 'Impact sur le SI', 'Évaluer'),
+        command('c', 'Évaluer', 'Est-ce prêt ?'),
+      ];
+      expect(filterSpecForgeCommands(commands, 'EVALUER').map((c) => c.id), [
+        'c',
+        'b',
+      ]);
+      expect(filterSpecForgeCommands(commands, 'impact demandes'), isEmpty);
+      expect(filterSpecForgeCommands(commands, '  '), commands);
+    });
+
+    testWidgets('n’agit que dans le nouveau menu', (tester) async {
+      final app = await pumpApp(tester, mode: SpecForgeMenuMode.classic);
+      await pressCtrlK(tester);
+      expect(palette, findsNothing);
+      expect(key('spec-forge-search-btn'), findsNothing);
+
+      app.menu.setMode(SpecForgeMenuMode.lifecycle);
+      await tester.pumpAndSettle();
+      await pressCtrlK(tester);
+      expect(palette, findsOneWidget);
+      // Une boîte de dialogue ouverte garde l'usage de Ctrl+K.
+      await pressCtrlK(tester);
+      expect(palette, findsOneWidget);
+    });
+
+    testWidgets('ouvre une page par son ancien nom au clavier', (tester) async {
+      await pumpApp(tester);
+      await pressCtrlK(tester);
+      await tester.enterText(key('spec-forge-command-input'), 'tjm abaques');
+      await tester.pump();
+      expect(key('command-page-enterprise_rates'), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      expect(palette, findsNothing);
+      expect(find.byType(EnterpriseRateCardView), findsOneWidget);
+    });
+
+    testWidgets('ouvre l’étape choisie du wizard', (tester) async {
+      final app = await pumpApp(tester);
+      await tester.tap(key('spec-forge-search-btn'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        key('spec-forge-command-input'),
+        'regles de gestion',
+      );
+      await tester.pump();
+      await tester.tap(key('command-stage-wizard-businessRules'));
+      await settleWithDisk(tester);
+      expect(
+        app.controller.project!.currentStage,
+        SpecForgeStage.businessRules,
+      );
+      expect(find.byType(SpecWizardStepper), findsOneWidget);
+    });
+  });
+
+  group('Accueil', () {
+    SpecForgeProject project({
+      Set<SpecForgeStage> validated = const <SpecForgeStage>{},
+      List<BusinessRuleSpec> rules = const <BusinessRuleSpec>[],
+    }) => SpecForgeProject(
+      id: 'p',
+      name: 'P',
+      initialIdea: 'Idée',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      vision: SpecVision(
+        ideaSummary: 'Un vrai besoin',
+        problemStatement: 'Un problème',
+      ),
+      businessRules: rules,
+      disabledSpecStages: SpecForgeStage.optionalStages.toSet(),
+      stageStates: <SpecForgeStage, SpecStageState>{
+        for (final stage in validated)
+          stage: SpecStageState(
+            stage: stage,
+            status: SpecStageStatus.validated,
+          ),
+      },
+    );
+
+    test('la prochaine action suit les étapes validées', () {
+      final start = SpecForgeJourney(project()).nextAction;
+      expect(start.stage, SpecForgeStage.vision);
+
+      final framed = SpecForgeJourney(
+        project(validated: {SpecForgeStage.vision}),
+      );
+      expect(framed.nextAction.stage, SpecForgeStage.specifications);
+      expect(
+        framed.progressOf(SpecForgeNavSection.frame),
+        SpecForgeSectionProgress.done,
+      );
+      expect(
+        framed.progressOf(SpecForgeNavSection.specify),
+        SpecForgeSectionProgress.todo,
+      );
+      expect(
+        framed.progressOf(SpecForgeNavSection.design),
+        SpecForgeSectionProgress.todo,
+      );
+    });
+
+    test('compte les règles actives sans condition ou sans effet', () {
+      BusinessRuleSpec rule(String code, {String effect = '', bool? active}) =>
+          BusinessRuleSpec(
+            id: code,
+            code: code,
+            title: code,
+            condition: 'Si',
+            effect: effect,
+            active: active ?? true,
+          );
+      final feature = project(
+        rules: [
+          rule('RG-1', effect: 'Alors'),
+          rule('RG-2'),
+          rule('RG-3', active: false),
+        ],
+      ).activeFeature;
+      expect(SpecForgeJourney.incompleteRulesCount(feature), 1);
+    });
+
+    testWidgets('première visite sans projet, puis prochaine action', (
+      tester,
+    ) async {
+      await pumpApp(tester, withProject: false);
+      expect(
+        tester.widget<Text>(key('home-hero-title')).data,
+        'Découvrir SpecForge',
+      );
+      await tester.tap(key('home-hero-btn'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SuperSpecForgeLandingView), findsOneWidget);
+    });
+
+    testWidgets('propose la prochaine action et mémorise les pages', (
+      tester,
+    ) async {
+      final app = await pumpApp(tester);
+      expect(
+        tester.widget<Text>(key('home-hero-title')).data,
+        'Décrire le besoin',
+      );
+      await tester.tap(key('home-hero-btn'));
+      await settleWithDisk(tester);
+      expect(find.byType(SpecWizardStepper), findsOneWidget);
+      expect(app.menu.recentPageIds, ['wizard']);
+
+      await tester.tap(key('nav-section-home'));
+      await tester.pumpAndSettle();
+      expect(key('home-recent-wizard'), findsOneWidget);
+    });
+
+    testWidgets('chaque aide s’ouvre', (tester) async {
+      await pumpApp(tester, size: const Size(1600, 1400));
+      await tester.tap(key('nav-section-help'));
+      await tester.pumpAndSettle();
+      for (final id in const [
+        'help_notions',
+        'archimate_help',
+        'help_context_map',
+        'help_bdd_tdd',
+        'help_costs',
+      ]) {
+        await tester.tap(key('nav-page-$id'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsOneWidget, reason: id);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsNothing, reason: id);
+      }
+    });
+  });
+
+  group('Assistant et Affichage', () {
+    final assistant = key('spec-forge-assistant-btn');
+    final panel = key('spec-forge-assistant-panel');
+
+    testWidgets('l’assistant ouvre le chat de la page ou les questions', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await tester.tap(assistant);
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(key('nav-section-specify'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('nav-page-wizard'));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(find.byType(StageAiChatPane), findsOneWidget);
+      await tester.tap(assistant);
+      await tester.pumpAndSettle();
+      expect(find.byType(StageAiChatPane), findsNothing);
+      expect(panel, findsNothing);
+      await tester.tap(assistant);
+      await tester.pumpAndSettle();
+      expect(find.byType(StageAiChatPane), findsOneWidget);
+    });
+
+    testWidgets('Affichage conserve tous les réglages du prisme', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await tester.tap(key('nav-section-specify'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('nav-page-wizard'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('spec-forge-prism-btn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Affichage'), findsOneWidget);
+      expect(key('spec-forge-prism-role-level-expert'), findsNothing);
+
+      Future<void> tap(String id) async {
+        await tester.ensureVisible(key(id));
+        await tester.pumpAndSettle();
+        await tester.tap(key(id));
+        await tester.pumpAndSettle();
+      }
+
+      await tap('spec-forge-prism-role-dev');
+      await tap('spec-forge-prism-level-expert');
+      await tap('spec-forge-display-read-only');
+      await tap('spec-forge-display-zoom-in');
+      await tap('spec-forge-display-advanced');
+      await tap('spec-forge-prism-role-level-expert');
+      expect(find.text('Dev (Exp.) · Expert · Lecteur'), findsOneWidget);
+      expect(find.text('102 %'), findsOneWidget);
+      expect(key('spec-forge-prism-chat-ai-toggle'), findsOneWidget);
+
+      await tap('spec-forge-display-page');
+      expect(find.byType(SpecForgePageVisibilityTab), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Relais', () {
+    SpecForgeProject projectWithIncompleteRule() => SpecForgeProject(
+      id: 'relay',
+      name: 'Relais',
+      initialIdea: 'Idée',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      businessRules: [
+        BusinessRuleSpec(
+          id: 'r1',
+          code: 'RG-1',
+          title: 'Règle',
+          condition: 'Si',
+        ),
+      ],
+    );
+
+    test('une donnée absente ou inconnue laisse la main à Produit', () {
+      for (final raw in <Object?>[
+        null,
+        'dev',
+        {'step': 'inconnu'},
+      ]) {
+        expect(SpecFeatureHandoff.fromJson(raw), SpecFeatureHandoff.initial);
+      }
+      final feature = SpecFeatureSpec.createDefault();
+      expect(feature.toMetadataJson().containsKey('handoff'), isFalse);
+      expect(feature.isDefaultMetadata, isTrue);
+    });
+
+    test(
+      'survit au disque pour la feature initiale et les suivantes',
+      () async {
+        final store = SpecProjectStore(tempDir);
+        final controller = SpecForgeController(store: store);
+        addTearDown(controller.dispose);
+        final project = projectWithIncompleteRule();
+        await store.saveProject(project);
+        await controller.openProject(project.id);
+        final initial = controller.project!.activeFeature;
+        final second = await controller.addFeature(
+          initiativeId: controller.project!.initiatives.first.id,
+          name: 'Retours',
+        );
+        final date = DateTime.utc(2026, 5, 4);
+        const steps = SpecFeatureHandoffStep.values;
+        for (final (id, step) in [
+          (initial.id, steps[1]),
+          (second!.id, steps[2]),
+        ]) {
+          await controller.updateFeatureMetadata(
+            featureId: id,
+            handoff: SpecFeatureHandoff(step: step, updatedAt: date),
+          );
+        }
+
+        final reloaded = (await SpecProjectStore(tempDir)
+            .loadProject(project.id))!;
+        final first = reloaded.featureById(initial.id)!;
+        expect(first.handoff.step, SpecFeatureHandoffStep.architect);
+        expect(first.handoff.updatedAt, date);
+        expect(first.status, initial.status);
+        expect(
+          reloaded.featureById(second.id)!.handoff.step,
+          SpecFeatureHandoffStep.dev,
+        );
+      },
+    );
+
+    test('un projet à une seule feature conserve aussi son relais', () async {
+      final store = SpecProjectStore(tempDir);
+      final base = projectWithIncompleteRule();
+      final initiative = base.initiatives.single;
+      final moved = base.copyWith(
+        initiatives: [
+          initiative.copyWith(
+            features: [
+              initiative.features.single.copyWith(
+                handoff: const SpecFeatureHandoff(
+                  step: SpecFeatureHandoffStep.taken,
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+      await store.saveProject(base);
+      await store.saveProject(moved);
+      final reloaded = await SpecProjectStore(tempDir).loadProject(base.id);
+      expect(
+        reloaded!.activeFeature.handoff.step,
+        SpecFeatureHandoffStep.taken,
+      );
+    });
+
+    testWidgets('avertit, transmet, change de rôle et renvoie', (tester) async {
+      final app = await pumpApp(
+        tester,
+        project: projectWithIncompleteRule(),
+        size: const Size(1600, 1400),
+      );
+      SpecFeatureHandoffStep step() =>
+          app.controller.project!.activeFeature.handoff.step;
+      Finder hero(String text) => find.descendant(
+        of: find.byType(SpecForgeHomeView),
+        matching: find.textContaining(text),
+      );
+
+      await tester.tap(key('handoff-next-btn'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 règle incomplète'), findsOneWidget);
+      await tester.tap(find.text('Compléter d’abord'));
+      await tester.pumpAndSettle();
+      expect(step(), SpecFeatureHandoffStep.product);
+
+      await tester.tap(key('handoff-next-btn'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('handoff-confirm-btn'));
+      await settleWithDisk(tester);
+      expect(step(), SpecFeatureHandoffStep.architect);
+      // Le rôle par défaut est Architect : la feature lui revient.
+      expect(hero('Transmise par Produit, avec 1 règle'), findsOneWidget);
+
+      await tester.tap(key('handoff-next-btn'));
+      await settleWithDisk(tester);
+      expect(step(), SpecFeatureHandoffStep.dev);
+      expect(hero('La main est au Dev'), findsOneWidget);
+      await tester.tap(key('handoff-role-btn'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(hero('Transmise par Architecte'), findsOneWidget);
+
+      await tester.tap(key('handoff-previous-btn'));
+      await settleWithDisk(tester);
+      expect(step(), SpecFeatureHandoffStep.architect);
+    });
+
+    testWidgets('en lecture seule, le relais ne peut pas être déplacé', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await tester.tap(key('spec-forge-prism-btn'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('spec-forge-display-read-only'));
+      await tester.pumpAndSettle();
+      expect(key('handoff-next-btn'), findsNothing);
+      expect(key('home-hero-title'), findsOneWidget);
+    });
+  });
+
+  testWidgets('la barre et le wizard tiennent à 1100 pixels', (tester) async {
+    await pumpApp(tester, size: const Size(1100, 900));
+    await tester.tap(key('nav-section-specify'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('nav-link-wizard'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SpecWizardStepper), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('l’accueil reste en haut d’une grande fenêtre', (tester) async {
+    await pumpApp(tester, size: const Size(2000, 1800));
+    final body = tester.getTopLeft(lifecycleMenu).dy;
+    expect(tester.getTopLeft(key('spec-forge-home-view')).dy, body);
+    expect(tester.getTopLeft(key('home-hero-title')).dy, lessThan(body + 100));
+  });
+
+  testWidgets('le compteur Git ne recouvre pas « Outils »', (tester) async {
+    Future<void> pumpMenu(double width) async {
+      tester.view.physicalSize = Size(width, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final prism = SpecForgePrismController(persist: false);
+      addTearDown(prism.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SpecForgePrismScope(
+            controller: prism,
+            child: Row(
+              children: [
+                SpecForgeLifecycleMenu(
+                  activeSection: SpecForgeNavSection.home,
+                  activePageId: null,
+                  onOpenSection: (_) {},
+                  onOpenPage: (_) {},
+                  onUseClassicMenu: () {},
+                  gitChangesCount: 1500,
+                  isMcpRunning: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pumpMenu(1600);
+    final count = tester.getRect(key('nav-git-count'));
+    expect(count.left, greaterThan(tester.getRect(find.text('Outils')).right));
+    expect(count.right, lessThanOrEqualTo(256));
+
+    await pumpMenu(900);
+    expect(key('nav-git-count'), findsNothing);
+    expect(find.byTooltip('Outils · 1500 changement(s) Git'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  group('Sélecteur de feature', () {
+    const longName = 'Création et qualification des commandes clients';
+    SpecForgeProject manyFeatures() => SpecForgeProject(
+      id: 'feats',
+      name: 'Boutique',
+      initialIdea: 'Idée',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      activeFeatureId: 'f1',
+      initiatives: [
+        SpecInitiative(
+          id: 'i1',
+          code: 'INIT-01',
+          name: 'Commandes',
+          features: [
+            SpecFeatureSpec(id: 'f1', code: 'FEAT-01', name: longName),
+            for (var i = 2; i <= 5; i++)
+              SpecFeatureSpec(id: 'f$i', code: 'FEAT-0$i', name: 'Lot $i'),
+          ],
+        ),
+        SpecInitiative(
+          id: 'i2',
+          code: 'INIT-02',
+          name: 'Après-vente',
+          features: [
+            SpecFeatureSpec(id: 'f6', code: 'FEAT-06', name: 'Échanges'),
+          ],
+        ),
+      ],
+    );
+
+    testWidgets('montre le nom complet, filtre et change de feature', (
+      tester,
+    ) async {
+      final app = await pumpApp(tester, project: manyFeatures());
+      final trigger = key('nav-feature-switcher');
+      expect(trigger, findsNothing);
+      await tester.tap(key('nav-section-specify'));
+      await tester.pumpAndSettle();
+      expect(find.text('La main est à Produit'), findsOneWidget);
+      expect(
+        find.descendant(of: trigger, matching: find.text(longName)),
+        findsOneWidget,
+      );
+
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+      expect(find.text('INIT-01 · Commandes'), findsOneWidget);
+      expect(find.textContaining('étapes validées'), findsNWidgets(6));
+
+      await tester.enterText(key('nav-feature-search'), 'apres echanges');
+      await tester.pumpAndSettle();
+      expect(key('nav-feature-f1'), findsNothing);
+      await tester.tap(key('nav-feature-f6'));
+      await settleWithDisk(tester);
+      expect(app.controller.project!.activeFeatureId, 'f6');
+      expect(key('nav-feature-panel'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tient sur une fenêtre étroite', (tester) async {
+      await pumpApp(
+        tester,
+        project: manyFeatures(),
+        size: const Size(720, 600),
+      );
+      await tester.tap(key('nav-section-specify'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('nav-feature-switcher'));
+      await tester.pumpAndSettle();
+      expect(key('nav-feature-panel'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(key('nav-feature-manage'));
+      await tester.pumpAndSettle();
+      expect(key('nav-feature-panel'), findsNothing);
+      expect(find.byType(ProjectInitiativesView), findsOneWidget);
+      // Cette page déborde déjà avec la police de test à cette largeur.
+      tester.takeException();
+    });
+  });
+
+  group('Reste à faire', () {
+    ExampleMapStory story(String id, List<ExampleMapQuestion> questions) =>
+        ExampleMapStory(
+          id: id,
+          code: id.toUpperCase(),
+          title: id,
+          questions: questions,
+        );
+    ImpactFindingSpec impact(
+      String id, {
+      ImpactLevel level = ImpactLevel.high,
+    }) => ImpactFindingSpec(
+      id: id,
+      code: id.toUpperCase(),
+      targetKind: ImpactTargetKind.service,
+      targetId: 'billing',
+      targetName: 'Facturation',
+      impactLevel: level,
+      rationale: 'Doit recevoir les annulations',
+    );
+    SpecFeatureSpec feature(
+      String id, {
+      List<ExampleMapQuestion> questions = const [],
+      List<ImpactFindingSpec> impacts = const [],
+      SpecPortfolioStatus status = SpecPortfolioStatus.draft,
+    }) => SpecFeatureSpec(
+      id: id,
+      code: id.toUpperCase(),
+      name: 'Feature $id',
+      status: status,
+      vision: SpecVision(ideaSummary: 'Besoin', problemStatement: 'Problème'),
+      exampleMappings: [if (questions.isNotEmpty) story('em-$id', questions)],
+      impactAnalysis: ImpactAnalysisSpec(findings: impacts),
+      stageStates: {
+        SpecForgeStage.vision: SpecStageState(
+          stage: SpecForgeStage.vision,
+          status: SpecStageStatus.validated,
+        ),
+      },
+    );
+    SpecForgeProject project() => SpecForgeProject(
+      id: 'reste',
+      name: 'Reste',
+      initialIdea: 'Idée',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      activeFeatureId: 'f1',
+      initiatives: [
+        SpecInitiative(
+          id: 'i1',
+          code: 'INIT-01',
+          name: 'Commandes',
+          features: [
+            feature(
+              'f1',
+              questions: const [
+                ExampleMapQuestion(id: 'q0', question: 'Propre à F1 ?'),
+                ExampleMapQuestion(id: 'q1', question: 'Qui est responsable ?'),
+                ExampleMapQuestion(
+                  id: 'q2',
+                  question: 'Déjà tranchée ?',
+                  resolved: true,
+                ),
+              ],
+              impacts: [
+                impact('imp1'),
+                impact('imp2', level: ImpactLevel.low),
+              ],
+            ),
+            feature(
+              'f2',
+              questions: const [
+                ExampleMapQuestion(id: 'x', question: 'Qui est  responsable'),
+              ],
+            ),
+            feature(
+              'f3',
+              status: SpecPortfolioStatus.archived,
+              questions: const [
+                ExampleMapQuestion(id: 'y', question: 'Archivée ?'),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    ProjectAuditFinding finding(
+      String id,
+      ProjectAuditCategory category, {
+      String code = 'X',
+      String? title,
+      CoherenceSeverity severity = CoherenceSeverity.warning,
+    }) => ProjectAuditFinding(
+      id: id,
+      severity: severity,
+      category: category,
+      code: code,
+      title: title ?? 'Constat : $id',
+      description: '',
+      featureId: 'f1',
+    );
+
+    test('regroupe une question commune et ignore ce qui est clos', () {
+      final decisions = SpecPendingDecisions.of(project());
+      expect(decisions.all, hasLength(3));
+      expect(decisions.all.first.title, 'Qui est responsable ?');
+      expect(decisions.all.first.featureIds, ['f1', 'f2']);
+      expect(decisions.forFeature('f2'), hasLength(1));
+      expect(decisions.all.whereType<SpecPendingImpact>(), hasLength(1));
+    });
+
+    test('trie les constats et tient compte du périmètre des écrans', () {
+      final findings = [
+        finding('a', ProjectAuditCategory.qa, title: 'Règle non testée : RG-1'),
+        finding('b', ProjectAuditCategory.qa, title: 'Règle non testée : RG-2'),
+        finding('c', ProjectAuditCategory.spec, code: 'COH-EM-001'),
+        finding('d', ProjectAuditCategory.ux),
+        finding(
+          'e',
+          ProjectAuditCategory.spec,
+          severity: CoherenceSeverity.info,
+        ),
+      ];
+      final base = project();
+      final undecided = SpecRemainingWork.from(base, findings);
+      expect(undecided.toComplete.single.label, 'Règle non testée');
+      expect(undecided.toComplete.single.findings, hasLength(2));
+      expect(SpecRemainingWork.countOf(undecided.remarks), 1);
+      expect(undecided.undecidedScreenFindings, hasLength(1));
+
+      final withScreens = SpecRemainingWork.from(
+        base.copyWith(
+          projectAudit: ProjectAuditSpec(
+            screensScope: SpecScreensScope.inScope,
+          ),
+        ),
+        findings,
+      );
+      expect(SpecRemainingWork.countOf(withScreens.toComplete), 3);
+    });
+
+    test('nomme la nature d’un constat sans son élément', () {
+      expect(
+        SpecRemainingWork.natureOf('Règle active non testée : RG-1'),
+        'Règle active non testée',
+      );
+      expect(
+        SpecRemainingWork.natureOf('3 hotspot(s) ouvert(s) dans Ventes'),
+        'Hotspot(s) ouvert(s)',
+      );
+      expect(
+        SpecRemainingWork.natureOf('2 hotspot(s) ouvert(s) dans « Ventes »'),
+        'Hotspot(s) ouvert(s)',
+      );
+      expect(
+        SpecRemainingWork.natureOf('[Cartes] GRAM-ES-EVT : trop court'),
+        'Contrôle GRAM-ES-EVT',
+      );
+      expect(SpecRemainingWork.natureOf('Lexique vide'), 'Lexique vide');
+    });
+
+    test('réponses, arbitrages et périmètre sont enregistrés', () async {
+      final store = SpecProjectStore(tempDir);
+      final controller = SpecForgeController(store: store);
+      addTearDown(controller.dispose);
+      await store.saveProject(project());
+      await controller.openProject('reste');
+      final decisions = SpecPendingDecisions.of(controller.project!).all;
+      await controller.answerPendingQuestion(
+        decisions.first as SpecPendingQuestion,
+        'L’équipe Ventes',
+      );
+      await controller.decidePendingImpact(
+        decisions.whereType<SpecPendingImpact>().single,
+        accepted: false,
+      );
+      await controller.setProjectScreensScope(SpecScreensScope.outOfScope);
+
+      final reloaded = (await SpecProjectStore(tempDir).loadProject('reste'))!;
+      expect(
+        SpecPendingDecisions.of(reloaded).all.single.title,
+        'Propre à F1 ?',
+      );
+      for (final id in ['f1', 'f2']) {
+        expect(
+          reloaded
+              .featureById(id)!
+              .exampleMappings
+              .single
+              .questions
+              .where((q) => q.answer == 'L’équipe Ventes'),
+          hasLength(1),
+          reason: id,
+        );
+      }
+      final findings = reloaded.featureById('f1')!.impactAnalysis.findings;
+      expect(findings.first.status, ImpactDecisionStatus.rejected);
+      expect(findings.last.status, ImpactDecisionStatus.proposed);
+      expect(reloaded.projectAudit.screensScope, SpecScreensScope.outOfScope);
+      // Le reste de l'audit partage la même sauvegarde.
+      await controller.acknowledgeProjectAuditFindings(['c1', 'c2']);
+      await controller.updateProjectAuditDecision(
+        decision: ProjectAuditDecision.go,
+      );
+      final audit = (await SpecProjectStore(tempDir).loadProject('reste'))!
+          .projectAudit;
+      expect(audit.acknowledgedFindingIds, {'c1', 'c2'});
+      expect(audit.decision, ProjectAuditDecision.go);
+      await controller.undo();
+      await controller.undo();
+
+      // Une réponse commune s'annule en une seule fois.
+      await controller.undo();
+      await controller.undo();
+      await controller.undo();
+      expect(SpecPendingDecisions.of(controller.project!).all, hasLength(3));
+    });
+
+    testWidgets('se répond depuis la vue et met l’accueil à jour', (
+      tester,
+    ) async {
+      final app = await pumpApp(
+        tester,
+        project: project(),
+        size: const Size(1600, 1600),
+      );
+      expect(
+        tester.widget<Text>(key('home-hero-title')).data,
+        '3 décisions à prendre sur cette feature',
+      );
+      await tester.tap(key('home-hero-btn'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SpecRemainingWorkView), findsOneWidget);
+      expect(
+        find.descendant(
+          of: key('nav-decisions-count'),
+          matching: find.text('3'),
+        ),
+        findsOneWidget,
+      );
+
+      final shared = SpecPendingDecisions.questionKey('Qui est responsable ?');
+      await tester.tap(key('answer-$shared'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(key('remaining-work-save-answer'))
+            .onPressed,
+        isNull,
+      );
+      await tester.enterText(key('remaining-work-answer'), 'Ventes');
+      await tester.pump();
+      await tester.tap(key('remaining-work-save-answer'));
+      await settleWithDisk(tester);
+      expect(key('decision-$shared'), findsNothing);
+      expect(
+        SpecPendingDecisions.of(app.controller.project!).all,
+        hasLength(2),
+      );
+
+      await tester.tap(key('remaining-work-tab-complete'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(key('remaining-work-tab-clean'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('chaque constat s’ignore séparément', (tester) async {
+      final ignored = <String>[];
+      Future<void> pumpView({required bool canEdit}) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SpecRemainingWorkView(
+              project: project(),
+              work: SpecRemainingWork.from(project(), [
+                finding('a', ProjectAuditCategory.spec, title: 'Écart : a'),
+                finding('b', ProjectAuditCategory.spec, title: 'Écart : b'),
+              ]),
+              onOpenFinding: (_) => fail('Ignorer ne doit pas ouvrir'),
+              onIgnore: canEdit
+                  ? (findings) => ignored.addAll(findings.map((f) => f.id))
+                  : null,
+            ),
+          ),
+        ),
+      );
+      await pumpView(canEdit: true);
+      await tester.tap(key('remaining-work-tab-complete'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('work-group-Écart'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('ignore-finding-b'));
+      expect(ignored, ['b']);
+
+      await pumpView(canEdit: false);
+      expect(
+        tester.widget<ButtonStyleButton>(key('ignore-finding-b')).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('en lecture seule, aucune décision n’est modifiable', (
+      tester,
+    ) async {
+      await pumpApp(tester, project: project(), size: const Size(1100, 900));
+      await tester.tap(key('spec-forge-prism-btn'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('spec-forge-display-read-only'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('spec-forge-prism-close-btn'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('home-hero-btn'));
+      await tester.pumpAndSettle();
+      final shared = SpecPendingDecisions.questionKey('Qui est responsable ?');
+      expect(
+        tester.widget<ButtonStyleButton>(key('answer-$shared')).onPressed,
+        isNull,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Écrans et partages par feature', () {
+    SpecForgeProject project() => SpecForgeProject(
+      id: 'ecrans',
+      name: 'Écrans',
+      initialIdea: 'Idée',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      activeFeatureId: 'f1',
+      initiatives: [
+        SpecInitiative(
+          id: 'i1',
+          code: 'INIT-01',
+          name: 'Commandes',
+          features: [
+            for (final id in ['f1', 'f2', 'f3'])
+              SpecFeatureSpec(
+                id: id,
+                code: id.toUpperCase(),
+                name: 'Feature $id',
+                businessObjects: [
+                  BusinessObjectSpec(
+                    id: 'vente',
+                    name: 'Vente',
+                    technicalName: 'Sale',
+                  ),
+                  if (id == 'f3')
+                    BusinessObjectSpec(
+                      id: 'seul',
+                      name: 'Propre',
+                      technicalName: 'Own',
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
+
+    test('un objet commun à trois features ne forme qu’un partage', () {
+      final value = project();
+      final groups = SharedObjectGroup.fromSummary(
+        value,
+        CrossFeatureObjectAnalyzer.analyzePortfolio(value),
+      );
+      expect(groups.single.name, 'Vente');
+      expect(groups.single.featureIds, ['f1', 'f2', 'f3']);
+      expect(groups.single.needsReview, isFalse);
+    });
+
+    test('le choix de la feature prime sur celui du projet', () {
+      final base = project().copyWith(
+        projectAudit: ProjectAuditSpec(
+          screensScope: SpecScreensScope.outOfScope,
+        ),
+      );
+      final own = base.activeFeature.copyWith(
+        screensScope: SpecScreensScope.inScope,
+      );
+      expect(base.screensScopeOf(own), SpecScreensScope.inScope);
+      expect(
+        base.screensScopeOf(base.featureById('f2')!),
+        SpecScreensScope.outOfScope,
+      );
+
+      final findings = [
+        for (final id in ['f1', 'f2'])
+          ProjectAuditFinding(
+            id: id,
+            severity: CoherenceSeverity.warning,
+            category: ProjectAuditCategory.ux,
+            code: 'UX',
+            title: 'Écran manquant',
+            description: '',
+            featureId: id,
+          ),
+      ];
+      final work = SpecRemainingWork.from(base.updateFeature(own), findings);
+      expect(work.toComplete.single.findings.single.featureId, 'f1');
+      expect(work.excludedScreenFindings.single.featureId, 'f2');
+    });
+
+    testWidgets('se déclare sur la fiche et survit au disque', (tester) async {
+      final app = await pumpApp(
+        tester,
+        project: project(),
+        size: const Size(1700, 1300),
+      );
+      await tester.tap(key('nav-section-frame'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('nav-page-initiatives'));
+      await tester.pumpAndSettle();
+      expect(key('portfolio-open-wizard-cost'), findsNothing);
+      expect(key('portfolio-feature-screens-f1'), findsNothing);
+
+      await tester.tap(find.text('Sans écran'));
+      await settleWithDisk(tester);
+      expect(
+        app.controller.project!.activeFeature.screensScope,
+        SpecScreensScope.outOfScope,
+      );
+      expect(key('portfolio-feature-screens-f1'), findsOneWidget);
+      expect(find.textContaining('déclarée sans écran'), findsOneWidget);
+      final reloaded = await tester.runAsync(
+        () => SpecProjectStore(tempDir).loadProject('ecrans'),
+      );
+      expect(reloaded!.activeFeature.screensScope, SpecScreensScope.outOfScope);
+
+      await tester.tap(key('portfolio-wizard-step-sharing'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(PortfolioSharingView), findsOneWidget);
+      expect(find.text('1 objet partagé'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Statut d’une feature importée', () {
+    SpecFeatureSpec feature({
+      SpecPortfolioStatus status = SpecPortfolioStatus.inProgress,
+      bool resolved = true,
+      Set<SpecForgeStage> disabled = const {},
+      Set<SpecForgeStage> open = const {},
+    }) => SpecFeatureSpec(
+      id: 'f',
+      code: 'FEAT-01',
+      name: 'Commandes',
+      status: status,
+      disabledSpecStages: {
+        SpecForgeStage.eventStorming,
+        SpecForgeStage.impactAnalysis,
+        ...disabled,
+      },
+      vision: SpecVision(ideaSummary: 'Besoin', problemStatement: 'Problème'),
+      cahierDesCharges: SpecCahierDesCharges(
+        functionalRequirements: [
+          FunctionalRequirement(id: 'e', code: 'EXF-1', title: 'Exigence'),
+        ],
+      ),
+      businessObjects: [
+        BusinessObjectSpec(id: 'o', name: 'Vente', technicalName: 'Sale'),
+      ],
+      businessRules: [BusinessRuleSpec(id: 'r', code: 'RG-1', title: 'Règle')],
+      exampleMappings: [
+        ExampleMapStory(
+          id: 'em',
+          code: 'EM-1',
+          title: 'Atelier',
+          questions: [
+            ExampleMapQuestion(id: 'q', question: 'Qui ?', resolved: resolved),
+          ],
+        ),
+      ],
+      stageStates: {
+        for (final stage in SpecFeatureSpec.featureScopedStages)
+          if (!open.contains(stage))
+            stage: SpecStageState(
+              stage: stage,
+              status: SpecStageStatus.validated,
+            ),
+      },
+    );
+
+    test('« En cours » devient « Validée » quand tout est fait', () {
+      expect(feature().effectiveStatus, SpecPortfolioStatus.validated);
+      expect(feature().blockingReason, isNull);
+      final initiative = SpecInitiative(
+        id: 'i',
+        code: 'INIT-01',
+        name: 'I',
+        status: SpecPortfolioStatus.inProgress,
+        features: [feature()],
+      );
+      expect(initiative.effectiveStatus, SpecPortfolioStatus.validated);
+    });
+
+    test('une question ouverte ou une étape restante la retient', () {
+      final waiting = feature(
+        resolved: false,
+        open: {SpecForgeStage.reviewExport},
+      );
+      expect(waiting.effectiveStatus, SpecPortfolioStatus.inProgress);
+      expect(
+        waiting.blockingReason,
+        '1 étape à valider, 1 question à trancher',
+      );
+      // Une étape désactivée n'attend plus de réponse.
+      expect(
+        feature(
+          resolved: false,
+          disabled: {SpecForgeStage.exampleMapping},
+        ).effectiveStatus,
+        SpecPortfolioStatus.validated,
+      );
+    });
+
+    test('un statut choisi à la main est respecté', () {
+      for (final status in [
+        SpecPortfolioStatus.validated,
+        SpecPortfolioStatus.archived,
+      ]) {
+        final value = feature(status: status, resolved: false);
+        expect(value.effectiveStatus, status);
+        expect(value.blockingReason, isNull);
+      }
+    });
+  });
+}

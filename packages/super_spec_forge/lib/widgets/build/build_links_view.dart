@@ -64,9 +64,9 @@ class BuildLinksView extends StatelessWidget {
   /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
   final VoidCallback? onOpenLandingPage;
 
-  @override
-  Widget build(BuildContext context) {
-    final sections = <DesignLinkSection>[
+  /// Construit les sections de cartes à jour, partagées par les deux menus.
+  List<DesignLinkSection> buildSections() {
+    return <DesignLinkSection>[
       DesignLinkSection(
         id: 'build_backlog_management',
         title: buildBacklogSectionTitle,
@@ -143,9 +143,12 @@ class BuildLinksView extends StatelessWidget {
         ],
       ),
     ];
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return DesignLinksView(
-      sections: sections,
+      sections: buildSections(),
       keyPrefix: 'build',
       header: const DesignQuoteBanner(
         key: ValueKey('build-quote-banner'),

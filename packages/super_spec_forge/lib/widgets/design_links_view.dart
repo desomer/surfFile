@@ -249,8 +249,12 @@ class DesignLinksView extends StatefulWidget {
     this.keyPrefix = 'design',
     this.header,
     this.showDefaultHeader = true,
+    this.footer,
     super.key,
   });
+
+  /// Contenu affiché sous les cartes, dans la même zone défilante.
+  final Widget? footer;
 
   /// Citation affichée par défaut en tête de la page Design.
   static const quoteText =
@@ -1622,6 +1626,10 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                 otherSections,
                 otherItemsCount,
               ),
+            ],
+            if (widget.footer case final footer?) ...[
+              const SizedBox(height: 32),
+              footer,
             ],
           ],
         ),

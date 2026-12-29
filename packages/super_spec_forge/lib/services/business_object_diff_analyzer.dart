@@ -985,16 +985,62 @@ abstract final class BusinessObjectDiffAnalyzer {
   static Map<String, ObjectMultiSourceDiffBundle> analyzeActiveFeature({
     required SpecForgeProject project,
     DomainCatalog? domainCatalog,
+  }) => analyzeActiveFeatureDetailed(
+    project: project,
+    domainCatalog: domainCatalog,
+  ).bundles;
+
+  /// Analyse tous les objets métiers de la Feature active de [project] en
+  /// ne projetant depuis les domaines Design que les contrats effectivement
+  /// appariés, et retourne à la fois les bundles de diff et le pool de
+  /// candidats Design déjà projetés (réutilisable pour les vérifications de
+  /// synchro 3-voies sans double projection).
+  static ({
+    Map<String, ObjectMultiSourceDiffBundle> bundles,
+    Map<String, List<FeatureObjectSyncCandidate>> projectedDesignCandidates,
+  })
+  analyzeActiveFeatureDetailed({
+    required SpecForgeProject project,
+    DomainCatalog? domainCatalog,
   }) {
     final activeFeature = project.activeFeature;
     if (activeFeature.businessObjects.isEmpty) {
-      return const <String, ObjectMultiSourceDiffBundle>{};
+      return (
+        bundles: const <String, ObjectMultiSourceDiffBundle>{},
+        projectedDesignCandidates:
+            const <String, List<FeatureObjectSyncCandidate>>{},
+      );
     }
 
     final designCandidatesCache = <String, List<FeatureObjectSyncCandidate>>{};
+    final designStubsCache = <String, List<BusinessObjectSpec>>{};
     if (domainCatalog != null) {
       for (final domain in domainCatalog.domains) {
         if (!domain.isActive || domain.contracts == null) continue;
+        final matchedEntryIds = <String>{};
+        for (final obj in activeFeature.businessObjects) {
+          final matchedEntry =
+              SpecDesignPromoter.findEntryForSpecObject(
+                domain.contracts,
+                obj,
+                projectId: project.id,
+              ) ??
+              SpecDesignPromoter.findExistingEntry(
+                domain.contracts,
+                obj.technicalName,
+              );
+          if (matchedEntry != null) {
+            matchedEntryIds.add(matchedEntry.id);
+          }
+          final syncBase = activeFeature.syncBaselineFor(obj.id);
+          if (syncBase != null &&
+              syncBase.sourceKind == ObjectSyncSourceKind.designDomain &&
+              syncBase.sourceDomainId.trim() == domain.id &&
+              syncBase.sourceEntryId.trim().isNotEmpty) {
+            matchedEntryIds.add(syncBase.sourceEntryId.trim());
+          }
+        }
+        if (matchedEntryIds.isEmpty) continue;
         designCandidatesCache[domain.id] =
             FeatureObjectSyncEngine.listCandidatesFromDesignDomain(
               domain: domain,
@@ -1002,6 +1048,12 @@ abstract final class BusinessObjectDiffAnalyzer {
               project: project,
               modelPreferences: project.businessObjectModelPreferences,
               includeDtosAndMessages: true,
+              onlyEntryIds: matchedEntryIds,
+            );
+        designStubsCache[domain.id] =
+            FeatureObjectSyncEngine.listDesignDomainIdentityStubs(
+              domain: domain,
+              project: project,
             );
       }
     }
@@ -1014,9 +1066,16 @@ abstract final class BusinessObjectDiffAnalyzer {
         featureId: activeFeature.id,
         domainCatalog: domainCatalog,
         designCandidatesCache: designCandidatesCache,
+        designStubsCache: designStubsCache,
       );
     }
-    return Map<String, ObjectMultiSourceDiffBundle>.unmodifiable(bundles);
+    return (
+      bundles: Map<String, ObjectMultiSourceDiffBundle>.unmodifiable(bundles),
+      projectedDesignCandidates:
+          Map<String, List<FeatureObjectSyncCandidate>>.unmodifiable(
+            designCandidatesCache,
+          ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1030,6 +1089,7 @@ abstract final class BusinessObjectDiffAnalyzer {
     required DomainCatalog? domainCatalog,
     required Map<String, List<FeatureObjectSyncCandidate>>?
     designCandidatesCache,
+    Map<String, List<BusinessObjectSpec>>? designStubsCache,
   }) {
     final effectiveFeatureId =
         (featureId != null && featureId.trim().isNotEmpty)
@@ -1176,6 +1236,7 @@ abstract final class BusinessObjectDiffAnalyzer {
                     project: project,
                     modelPreferences: project.businessObjectModelPreferences,
                     includeDtosAndMessages: true,
+                    onlyEntryIds: <String>{matchedEntry.id},
                   ))
             : FeatureObjectSyncEngine.listCandidatesFromDesignDomain(
                 domain: domain,
@@ -1183,6 +1244,7 @@ abstract final class BusinessObjectDiffAnalyzer {
                 project: project,
                 modelPreferences: project.businessObjectModelPreferences,
                 includeDtosAndMessages: true,
+                onlyEntryIds: <String>{matchedEntry.id},
               );
 
         final candidate = candidates
@@ -1193,8 +1255,15 @@ abstract final class BusinessObjectDiffAnalyzer {
             .firstOrNull;
         if (candidate == null) continue;
 
+        final domainStubs =
+            designStubsCache?[domain.id] ??
+            FeatureObjectSyncEngine.listDesignDomainIdentityStubs(
+              domain: domain,
+              project: project,
+            );
         final domainProjectedObjects = <BusinessObjectSpec>[
           for (final c in candidates) c.rawObject,
+          ...domainStubs,
         ];
         final normalizedDesignObj = _normalizeReferenceObjectForComparison(
           referenceObject: candidate.rawObject,

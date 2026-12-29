@@ -59,16 +59,26 @@ Future<BusinessAttribute?> showBusinessAttributeEditorDialog(
 /// Carte affichant les contraintes JSON Schema actives et un aperçu Draft 2020-12 dépliable.
 class AttributeSchemaPreviewCard extends StatefulWidget {
   /// Crée une carte de prévisualisation pour un [attribute] (ou un [schemaMap] libre).
+  ///
+  /// Privilégiez [schemaBuilder] afin de ne calculer et formater le JSON Schema
+  /// qu'au moment où l'utilisateur déplie l'aperçu (« Voir JSON Schema »).
   const AttributeSchemaPreviewCard({
-    required this.schemaMap,
+    this.schemaMap,
+    this.schemaBuilder,
     this.badges = const <String>[],
     this.title = 'Contraintes & Aperçu JSON Schema',
     this.trailing,
     super.key,
-  });
+  }) : assert(
+         schemaMap != null || schemaBuilder != null,
+         'schemaMap ou schemaBuilder doit être fourni.',
+       );
 
-  /// Fragment JSON Schema à prévisualiser.
-  final Map<String, Object?> schemaMap;
+  /// Fragment JSON Schema pré-calculé à prévisualiser.
+  final Map<String, Object?>? schemaMap;
+
+  /// Fabrique paresseuse du fragment JSON Schema (évaluée uniquement si déplié).
+  final Map<String, Object?> Function()? schemaBuilder;
 
   /// Puces résumant les contraintes actives.
   final List<String> badges;
@@ -92,7 +102,11 @@ class _AttributeSchemaPreviewCardState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final pretty = const JsonEncoder.withIndent('  ').convert(widget.schemaMap);
+    final pretty = _showJson
+        ? const JsonEncoder.withIndent('  ').convert(
+            widget.schemaBuilder?.call() ?? widget.schemaMap!,
+          )
+        : null;
 
     return Card(
       elevation: 0,
@@ -208,7 +222,7 @@ class _AttributeSchemaPreviewCardState
                       border: Border.all(color: colors.outlineVariant),
                     ),
                     child: SelectableText(
-                      pretty,
+                      pretty!,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 12,

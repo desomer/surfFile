@@ -282,10 +282,10 @@ class SpecLinksView extends StatelessWidget {
     return '$buildDays · Build $buildCost';
   }
 
-  @override
-  Widget build(BuildContext context) {
+  /// Construit les sections de cartes à jour, partagées par les deux menus.
+  List<DesignLinkSection> buildSections() {
     final project = activeProject;
-    final sections = <DesignLinkSection>[
+    return <DesignLinkSection>[
       DesignLinkSection(
         id: 'enterprise',
         title: 'Entreprise',
@@ -578,9 +578,12 @@ class SpecLinksView extends StatelessWidget {
         ],
       ),
     ];
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return DesignLinksView(
-      sections: sections,
+      sections: buildSections(),
       keyPrefix: 'spec',
       header: const DesignQuoteBanner(
         key: ValueKey('spec-quote-banner'),

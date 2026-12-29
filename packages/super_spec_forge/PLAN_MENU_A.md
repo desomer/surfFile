@@ -30,7 +30,7 @@ Référence visuelle : maquette « Menu proposition A » du canevas « SuperSpec
 | `cost_wizard` | Estimation de coût IT | Évaluer › Estimation des coûts |
 | `promote_to_design` | Promouvoir les objets métier | Concevoir › Reprendre les objets métier |
 | `models_contracts` | Modèles & Contrats | Concevoir › Modèles et contrats |
-| `value_objects` | Catalogue des Value Objects | Concevoir › Valeurs métier |
+| `value_objects` | Catalogue des Value Objects | Concevoir › Value Objects |
 | `usecase_orchestration` | Cas d'usage & orchestration | Concevoir › Cas d'usage |
 | `inbound_entry_points` | Points d'entrée entrants | Concevoir › Entrées |
 | `outbound_mapping` | Mapping sortant | Concevoir › Sorties |
@@ -48,7 +48,7 @@ Référence visuelle : maquette « Menu proposition A » du canevas « SuperSpec
 | `architecture_plan` | Plan interactif du SI | Architecture du SI › Plan interactif |
 | `domain_management` | Gestion des domaines applicatifs | Architecture du SI › Domaines |
 | `systems_services` | Applicatifs | Architecture du SI › Applications |
-| `context_map` | Urbanisation & Context Map | Architecture du SI › Carte des responsabilités |
+| `context_map` | Urbanisation & Context Map | Architecture du SI › Urbanisation |
 | `architecture_decisions` | Décisions d'architecture (ADR) | Architecture du SI › Décisions d'architecture |
 | `company_glossary` | Glossaire d'entreprise | Langage et normes › Glossaire d'entreprise |
 | `glossary_governance` | Gouvernance Glossaire | Langage et normes › Contrôle du vocabulaire |
@@ -70,33 +70,33 @@ Toutes vont dans Outils › Feuille de route.
 
 ## 3. Inventaire du reste de l'écran
 
-Les lignes marquées **(maquette)** ne sont pas encore représentées dans la maquette A.
+Tous ces éléments sont représentés dans la maquette A.
 
 ### Barre du haut
 
 | Élément actuel | Dans A |
 |---|---|
 | Titre de page | Fil d'Ariane cliquable, au même format partout |
-| Bouton Retour | Conservé à gauche du fil d'Ariane **(maquette)** : il ramène à la page d'origine, ce que le fil ne sait pas faire |
+| Bouton Retour | Conservé à gauche du fil d'Ariane : il ramène à la page d'origine, ce que le fil ne sait pas faire |
 | Bouton « Menu Spec / Design… » | Retiré, le menu est permanent |
-| Indicateur d'enregistrement | Conservé à droite du fil d'Ariane **(maquette)** |
-| Sélecteur de feature | Déplacé en haut du menu, visible partout |
-| Portée « Tout le projet » (coûts) | Conservée dans la page Estimation **(maquette)** |
-| Raccourci Lexique et son compteur | Conservé dans les pages Spécifier **(maquette)** ; la page est aussi dans Cadrer |
-| Renommer le projet | Dans le sélecteur de projet **(maquette)** |
+| Indicateur d'enregistrement | Conservé à droite du fil d'Ariane |
+| Sélecteur de feature | Dans l’en-tête de Spécifier, seule rubrique dont toutes les pages en dépendent ; conservé dans la barre des ateliers |
+| Portée « Tout le projet » (coûts) | Conservée dans la page Estimation |
+| Raccourci Lexique et son compteur | Conservé dans les pages Spécifier ; la page est aussi dans Cadrer |
+| Renommer le projet | Retiré de la barre ; reste dans Mes projets, Trouver un projet et Brief et découpage |
 | Aide ArchiMate | Aide et découverte, et bouton conservé dans Architecture du SI |
-| Réglages IA (niveau, questionnement) | Dans le panneau Assistant **(maquette)** |
-| Annuler / Rétablir | Conservés dans la barre du haut **(maquette)** |
+| Réglages IA (niveau, questionnement) | Dans le panneau Assistant |
+| Annuler / Rétablir | Conservés dans la barre du haut |
 | Prisme | Bouton Affichage, avec tous ses réglages |
-| Badge d'échelle de l'interface | Dans Affichage **(maquette)** |
-| Paramètres | Conservés dans la barre du haut **(maquette)** |
+| Badge d'échelle de l'interface | Dans Affichage |
+| Paramètres | Conservés dans la barre du haut |
 
 ### Rail de gauche
 
 | Élément actuel | Dans A |
 |---|---|
-| MCP et voyant « serveur démarré » | Outils › Connexion aux agents IA, voyant sur l'entrée Outils **(maquette)** |
-| Git et nombre de changements | Outils › Versions, compteur sur l'entrée Outils **(maquette)** |
+| MCP et voyant « serveur démarré » | Outils › Connexion aux agents IA, voyant sur l'entrée Outils |
+| Git et nombre de changements | Outils › Versions, compteur sur l'entrée Outils |
 | Question | Bouton Assistant |
 
 ### Pages de cartes
@@ -105,10 +105,10 @@ Les lignes marquées **(maquette)** ne sont pas encore représentées dans la ma
 |---|---|
 | Citations et illustrations | En bas des pages d'étape, masquées en Light |
 | Carte « Découvrir SpecForge » | Accueil et Aide et découverte |
-| Compteurs, scores et alertes des cartes | Sous-titres des pages d'étape **(maquette)** ; à ne pas perdre, ils montrent l'état réel |
-| Sélecteur de domaine des en-têtes Design | En haut de Concevoir **(maquette)** |
+| Compteurs, scores et alertes des cartes | Sous-titres des pages d'étape ; à ne pas perdre, ils montrent l'état réel |
+| Sélecteur de domaine des en-têtes Design | En haut de Concevoir |
 | Sélecteur de feature des en-têtes Spec | Remplacé par celui du menu |
-| Synchro temps réel de l'aperçu navigateur | Sur la ligne de l'aperçu, dans Livrables **(maquette)** |
+| Synchro temps réel de l'aperçu navigateur | Sur la ligne de l'aperçu, dans Livrables |
 | Sections repliables | Retirées, les pages d'étape sont courtes |
 | « Autres vues, hors prisme » | Retiré, le menu est le même pour tous |
 | Cartes désactivées sans projet | Message « Ouvrez ou créez d'abord un projet » |
@@ -119,11 +119,20 @@ Chats par étape et leur taille réglable, ateliers collaboratifs, boutons Aide,
 
 ## 4. Lots
 
+### État d'avancement
+
+- **Fait, dans le nouveau menu uniquement :** catalogue (lot 1, sans le regroupement des trois fonctions de navigation existantes), recherche, fil d'Ariane et feuille de route (lot 2), menu et interrupteur (lot 3), accueil et aide (lot 4), Assistant et Affichage (lot 5), relais (lot 6).
+- **Interrupteur :** Prisme › « Nouveau menu », désactivé par défaut et mémorisé. Retour par « Menu précédent », en bas du nouveau menu.
+- **Écarts avec la maquette :** « Concevoir » et « Construire » ne sont jamais « Terminé », faute de critère sûr ; les réglages IA restent un bouton à côté de l'Assistant ; tant que le relais n'a jamais servi, il ne change pas la prochaine action.
+- **Ajouté ensuite :** « Reste à faire » dans Spécifier (décisions regroupées, constats d'audit triés, périmètre des écrans). L'accueil lit désormais l'avancement de toutes les features et ces décisions. L'audit projet (Go / No-Go, constats acquittés) est maintenant enregistré sur disque ; il ne l'était pas.
+- **Carte d'avancement :** dans Spécifier, une ligne par feature et une case par étape, avec les écrans et les tests. Une décision attendue prime sur une étape validée ; une étape désactivée ou une feature sans écran ne compte pas.
+- **Reste :** noms de l'ancien menu dans les textes de la présentation (lot 4) et bascule (lot 7).
+
 ### Lot 0. Préparer
 
 - Mettre à l'abri le travail en cours : `spec_forge_shell.dart`, `spec_links_view.dart` et `design_links_view.dart` ont des modifications non commitées.
 - Créer une branche dédiée et relever l'état des tests avant tout changement.
-- Compléter la maquette avec les éléments marqués ci-dessus, puis valider les décisions de la section 6.
+- Relire la maquette complétée à l'écran.
 
 **Terminé quand :** la base est propre et chaque élément de l'inventaire a une place validée.
 
@@ -147,7 +156,7 @@ Chats par étape et leur taille réglable, ateliers collaboratifs, boutons Aide,
 ### Lot 3. Nouveau menu et pages d'étape (grand)
 
 - Menu latéral, sélecteurs de projet et de feature, pages d'étape avec compteurs et citations, distinction visuelle Projet / Entreprise.
-- Menu repliable en icônes, car il est plus large que le rail actuel.
+- Menu repliable en icônes, car il est plus large que le rail actuel (absent de la maquette).
 - Préférence « Nouveau menu », désactivée au départ.
 
 **Terminé quand :** les 40 pages, MCP et Git s'ouvrent depuis le nouveau menu, avec et sans projet, et le Retour ramène à la bonne page.
@@ -170,7 +179,7 @@ Chats par étape et leur taille réglable, ateliers collaboratifs, boutons Aide,
 ### Lot 6. Relais (moyen, nouveauté)
 
 - Enregistrer sur chaque feature qui a la main : Produit, Architecte, Dev ou prise en charge, avec la date.
-- Transmettre, renvoyer, et afficher « La main est à… » dans le menu.
+- Transmettre (avec avertissement si des règles sont incomplètes), renvoyer, et afficher « La main est à… » dans le menu.
 - Une feature sans cette information est considérée à Produit : les projets existants s'ouvrent sans migration.
 
 **Terminé quand :** le relais survit à la fermeture, passe par Git et ne modifie pas le statut de la feature.
@@ -194,10 +203,10 @@ Chats par étape et leur taille réglable, ateliers collaboratifs, boutons Aide,
 | Avancement trompeur | Règle de calcul explicite et testée ; en cas de doute, afficher « En cours » |
 | Moins de place pour les ateliers | Menu repliable, à tester sur petit écran et avec l'échelle agrandie |
 
-## 6. Décisions à prendre
+## 6. Décisions validées
 
-1. **Noms simplifiés.** Recommandé : garder « Context Map » et « Value Objects » comme libellés, car « Carte des responsabilités » et « Valeurs métier » sont ambigus.
-2. **Concevoir (9 pages).** Recommandé : une seule entrée, avec des intertitres Reprise, Backend et Frontend.
-3. **Calcul de l'avancement.** Recommandé : le déduire des étapes déjà suivies, sans case à cocher.
-4. **Portée du relais.** L'application n'a pas de comptes : le rôle est un réglage d'affichage. Recommandé : un relais indicatif, sans blocage de droits.
-5. **Condition de transmission.** Recommandé : avertir s'il reste des règles incomplètes, sans interdire. La maquette, elle, attend que tout soit complet.
+1. **Noms.** « Urbanisation & Context Map » devient « Urbanisation » ; « Context Map » reste le terme expert et un mot de recherche. « Value Objects » garde son nom.
+2. **Concevoir (9 pages).** Une seule entrée, avec les intertitres Reprise, Backend et Frontend.
+3. **Avancement.** Il est déduit des étapes déjà suivies, sans case à cocher.
+4. **Portée du relais.** Il est indicatif : il montre qui a la main et ne bloque aucun droit. L'application n'a pas de comptes, le rôle y est un réglage d'affichage.
+5. **Condition de transmission.** S'il reste des règles incomplètes, l'application avertit sans interdire. Le destinataire voit combien il en reste.

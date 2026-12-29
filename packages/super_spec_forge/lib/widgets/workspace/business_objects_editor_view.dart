@@ -27,10 +27,10 @@ import '../../models/spec_initiative.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/business_object_diff_analyzer.dart';
 import '../../services/business_object_operations.dart';
+import '../../services/business_objects_workspace_cache.dart';
 import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/exporters/spec_markdown_exporter.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
-import '../../services/feature_object_sync_engine.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
@@ -84,6 +84,8 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   late final JsonRepositoryStore _treeRepoStore;
   final Map<String, String> _repoIdByObjectId = <String, String>{};
   final Set<String> _registeredRepoIds = <String>{};
+  final Map<String, List<Map<String, Object?>>> _syncedNodesByRepoId =
+      <String, List<Map<String, Object?>>>{};
   int _nextRepoSeq = 0;
   bool _onlyPendingModeration = false;
   final ValueNotifier<String> _yamlErrorNotifier = ValueNotifier<String>('');
@@ -104,6 +106,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   List<String> _lastFocusedAttrPath = const <String>[];
   String _lastSyncedFilter = '';
   List<BusinessObjectSpec>? _lastSyncedObjects;
+  DomainCatalog? _lastSyncedVoCatalog;
   List<RepoTreeEntry> _repoEntries = const <RepoTreeEntry>[];
   Map<String, RepoTreeEntry> _repoEntriesByObjectId =
       const <String, RepoTreeEntry>{};
@@ -119,53 +122,17 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   double _treePaneFraction = 5 / 11;
   double _treeDragOffset = SpecSplitHandle.width / 2;
 
-  // Caches d'analyse inter-features / diff hors build() pour éviter de rescanner
-  // toutes les features sœurs à chaque sélection d'attribut ou rebuild UI.
-  SpecForgeProject? _cachedCrossReportProject;
-  FeatureCrossObjectReport? _cachedCrossReport;
-  SpecForgeProject? _cachedDiffProject;
-  DomainCatalog? _cachedDiffCatalog;
-  Map<String, ObjectMultiSourceDiffBundle>? _cachedDiffBundles;
-  DomainCatalog? _cachedVoCatalog;
-  List<ValueObjectSpec> _cachedValueObjects = const <ValueObjectSpec>[];
-  Map<String, ValueObjectScope> _cachedValueObjectScopes =
-      const <String, ValueObjectScope>{};
   List<BusinessObjectSpec>? _cachedReposObjects;
   BusinessObjectModelPreferences? _cachedReposPrefs;
   DomainCatalog? _cachedReposVoCatalog;
   SuperDesignerExportBundle? _cachedReposBundle;
 
+  BusinessObjectsWorkspaceCache get _workspaceCache =>
+      widget.controller.businessObjectsCache;
+
   ({List<ValueObjectSpec> specs, Map<String, ValueObjectScope> scopes})
-  _resolveWorkspaceValueObjects() {
-    final catalog = widget.controller.domainCatalog;
-    if (identical(_cachedVoCatalog, catalog)) {
-      return (specs: _cachedValueObjects, scopes: _cachedValueObjectScopes);
-    }
-    final specs = <ValueObjectSpec>[];
-    final scopes = <String, ValueObjectScope>{};
-    final seenIds = <String>{};
-    final seenTech = <String>{};
-    for (final vo in catalog.sharedValueObjects) {
-      if (seenIds.add(vo.id) && seenTech.add(vo.technicalName.toLowerCase())) {
-        specs.add(vo);
-        scopes[vo.id] = ValueObjectScope.shared;
-      }
-    }
-    for (final domain in catalog.domains) {
-      for (final vo in domain.valueObjects) {
-        if (seenIds.add(vo.id) && seenTech.add(vo.technicalName.toLowerCase())) {
-          specs.add(vo);
-          scopes[vo.id] = ValueObjectScope.domain;
-        }
-      }
-    }
-    _cachedVoCatalog = catalog;
-    _cachedValueObjects = List<ValueObjectSpec>.unmodifiable(specs);
-    _cachedValueObjectScopes = Map<String, ValueObjectScope>.unmodifiable(
-      scopes,
-    );
-    return (specs: _cachedValueObjects, scopes: _cachedValueObjectScopes);
-  }
+  _resolveWorkspaceValueObjects() =>
+      _workspaceCache.resolveValueObjects(widget.controller.domainCatalog);
 
   SuperDesignerExportBundle _resolveRepositoriesBundle(
     SpecForgeProject project,
@@ -192,34 +159,35 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     return bundle;
   }
 
-  FeatureCrossObjectReport _resolveCrossReport(SpecForgeProject project) {
-    if (identical(_cachedCrossReportProject, project) &&
-        _cachedCrossReport != null) {
-      return _cachedCrossReport!;
-    }
-    _cachedCrossReportProject = project;
-    final report = CrossFeatureObjectAnalyzer.analyzeFeature(project);
-    _cachedCrossReport = report;
-    return report;
-  }
+  FeatureCrossObjectReport _resolveCrossReport(SpecForgeProject project) =>
+      _workspaceCache.resolveCrossReport(project);
 
-  Map<String, ObjectMultiSourceDiffBundle> _resolveDiffBundles(
+  BusinessObjectsDiffSnapshot _resolveDiffSnapshot(
     SpecForgeProject project,
     DomainCatalog domainCatalog,
-  ) {
-    if (identical(_cachedDiffProject, project) &&
-        identical(_cachedDiffCatalog, domainCatalog) &&
-        _cachedDiffBundles != null) {
-      return _cachedDiffBundles!;
+  ) => _workspaceCache.resolveDiffSnapshot(
+    project: project,
+    domainCatalog: domainCatalog,
+    modelPreferences: widget.controller.modelPreferences,
+  );
+
+  void _ensureRepoSynced(RepoTreeEntry entry) {
+    final repoId = entry.repoId;
+    if (!_registeredRepoIds.contains(repoId)) {
+      _treeRepoStore.registerRepository(
+        RepositoryImpl(
+          id: repoId,
+          json: <String, Object?>{'nodes': entry.childNodes},
+        ),
+      );
+      _registeredRepoIds.add(repoId);
+      _syncedNodesByRepoId[repoId] = entry.childNodes;
+      return;
     }
-    _cachedDiffProject = project;
-    _cachedDiffCatalog = domainCatalog;
-    final bundles = BusinessObjectDiffAnalyzer.analyzeActiveFeature(
-      project: project,
-      domainCatalog: domainCatalog,
-    );
-    _cachedDiffBundles = bundles;
-    return bundles;
+    if (!identical(_syncedNodesByRepoId[repoId], entry.childNodes)) {
+      _syncedNodesByRepoId[repoId] = entry.childNodes;
+      unawaited(_treeRepoStore.replaceArray(repoId, 'nodes', entry.childNodes));
+    }
   }
 
   void _ensureYamlSynced(SpecForgeProject project) {
@@ -305,6 +273,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   @override
   void reassemble() {
     super.reassemble();
+    _workspaceCache.clear();
     _syncFromProject(widget.controller.project, forceTree: true);
   }
 
@@ -548,6 +517,19 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     });
   }
 
+  static bool _sameObjectInstances(
+    List<BusinessObjectSpec>? a,
+    List<BusinessObjectSpec> b,
+  ) {
+    if (a == null) return false;
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
   void _syncFromProject(
     SpecForgeProject? project, {
     bool forceYaml = false,
@@ -566,13 +548,18 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
             focusedId.isNotEmpty &&
             focusedId != _lastFocusedObjectId) ||
         !listEquals(focusedAttrPath, _lastFocusedAttrPath);
+    final voCatalogChanged = !identical(
+      _lastSyncedVoCatalog,
+      widget.controller.domainCatalog,
+    );
 
     if (!forceYaml &&
         !forceTree &&
         !projectChanged &&
         !focusChanged &&
         !filterChanged &&
-        identical(_lastSyncedObjects, project.businessObjects)) {
+        !voCatalogChanged &&
+        _sameObjectInstances(_lastSyncedObjects, project.businessObjects)) {
       return;
     }
 
@@ -582,6 +569,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     _lastSyncedProjectId = project.id;
     _lastSyncedFeatureId = project.activeFeatureId;
     _lastSyncedObjects = project.businessObjects;
+    _lastSyncedVoCatalog = widget.controller.domainCatalog;
     _lastSyncedFilter = rawFilter;
     if (_filterCtrl.text != rawFilter) {
       _filterCtrl.text = rawFilter;
@@ -626,15 +614,8 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     final entries = <RepoTreeEntry>[];
     for (var i = 0; i < project.businessObjects.length; i++) {
       final obj = project.businessObjects[i];
-      final preview = SpecSuperDesignerExporter.buildRepositoryPreview(
-        project,
-        obj,
-        modelPreferencesOverride: widget.controller.modelPreferences,
-        valueObjects: vos.specs,
-        valueObjectScopes: vos.scopes,
-        aliasOverride: resolvedAliases[obj.id],
-        resolvedAliases: resolvedAliases,
-      );
+      final repoAlias =
+          resolvedAliases[obj.id] ?? SpecSuperDesignerExporter.repoAliasFor(obj);
 
       final rootNode =
           rootByObjectId[obj.id] ?? (i < rootNodes.length ? rootNodes[i] : null);
@@ -650,7 +631,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
           lowerFilter.isEmpty ||
           obj.name.toLowerCase().contains(lowerFilter) ||
           obj.technicalName.toLowerCase().contains(lowerFilter) ||
-          preview.alias.toLowerCase().contains(lowerFilter) ||
+          repoAlias.toLowerCase().contains(lowerFilter) ||
           obj.description.toLowerCase().contains(lowerFilter);
 
       final filteredChildren = lowerFilter.isEmpty
@@ -706,52 +687,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         indexNode(children[c], 'nodes[$c]');
       }
 
-      var isSchemaValid = true;
-      var schemaIssueCount = 0;
-      var schemaAnomalies = const <SpecAnomalyCauseItem>[];
-      try {
-        final validation = JsonSchemaValidator.validate(
-          preview.seed,
-          preview.schema,
-        );
-        isSchemaValid = validation.isValid;
-        schemaIssueCount = validation.issues.length;
-        if (!isSchemaValid) {
-          schemaAnomalies = <SpecAnomalyCauseItem>[
-            for (final issue in validation.issues)
-              SpecAnomalyCauseItem(
-                code: '${issue.instancePath} · ${issue.keyword}',
-                title: 'Violation sur ${issue.instancePath}',
-                description: issue.message,
-                suggestion:
-                    'Vérifiez les contraintes JSON Schema ou la valeur d’exemple associée à cet attribut.',
-              ),
-          ];
-        }
-      } on FormatException catch (e) {
-        isSchemaValid = false;
-        schemaIssueCount = 1;
-        schemaAnomalies = <SpecAnomalyCauseItem>[
-          SpecAnomalyCauseItem(
-            code: preview.alias,
-            title: 'JSON Schema invalide',
-            description: e.message,
-            suggestion:
-                'Corrigez le type, l’expression régulière ou les bornes définies sur les attributs de cet objet.',
-          ),
-        ];
-      }
-
       final repoId = _repoIdForObject(obj.id);
-      if (!_registeredRepoIds.contains(repoId)) {
-        _treeRepoStore.registerRepository(
-          RepositoryImpl(
-            id: repoId,
-            json: <String, Object?>{'nodes': children},
-          ),
-        );
-        _registeredRepoIds.add(repoId);
-      } else {
+      if (_registeredRepoIds.contains(repoId) &&
+          _expandedObjectIds.contains(obj.id)) {
+        _syncedNodesByRepoId[repoId] = children;
         unawaited(_treeRepoStore.replaceArray(repoId, 'nodes', children));
       }
 
@@ -759,10 +698,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         RepoTreeEntry(
           object: obj,
           repoId: repoId,
-          repoAlias: preview.alias,
-          isSchemaValid: isSchemaValid,
-          schemaIssueCount: schemaIssueCount,
-          schemaAnomalies: schemaAnomalies,
+          repoAlias: repoAlias,
+          isSchemaValid: true,
+          schemaIssueCount: 0,
+          schemaAnomalies: const <SpecAnomalyCauseItem>[],
           childNodes: children,
           targetsByNodePath: targets,
         ),
@@ -805,6 +744,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
           .where((e) => e.object.id == focusedId)
           .firstOrNull;
       if (focusedAttrPath.isNotEmpty && focusedEntry != null) {
+        _ensureRepoSynced(focusedEntry);
         final matched = focusedEntry.targetsByNodePath.entries
             .where((e) => listEquals(e.value.attributePath, focusedAttrPath))
             .firstOrNull;
@@ -934,7 +874,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: Listenable.merge(<Listenable>[
+        widget.controller,
+        _workspaceCache,
+      ]),
       builder: (context, _) {
         final project = widget.controller.project;
         if (project == null) return const SizedBox.shrink();
@@ -1347,9 +1290,16 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       );
     }
 
-    final diffBundles = _resolveDiffBundles(
+    final diffSnapshot = _resolveDiffSnapshot(
       project,
       widget.controller.domainCatalog,
+    );
+    final diffBundles = diffSnapshot.bundles;
+    final syncStatuses = diffSnapshot.syncStatusByObjectId;
+    final schemaValidations = _workspaceCache.resolveSchemaValidations(
+      project: project,
+      domainCatalog: widget.controller.domainCatalog,
+      modelPreferences: widget.controller.modelPreferences,
     );
     _diffBundles = diffBundles;
 
@@ -1595,6 +1545,11 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                                     entry,
                                     crossReport: crossReport,
                                     bundle: diffBundles[entry.object.id],
+                                    syncStatus:
+                                        syncStatuses[entry.object.id] ??
+                                        BusinessObjectSyncUpToDateStatus.none,
+                                    schemaValidation:
+                                        schemaValidations?[entry.object.id],
                                     onOpenDiffDialog: ({initialTargetKey}) =>
                                         openObjectDiffDialog(
                                           context,
@@ -1728,6 +1683,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                       object: selectedObject,
                       controller: widget.controller,
                       diffBundle: selectedBundle,
+                      isThreeWaySyncedUpToDateOverride:
+                          syncStatuses[selectedObject.id]
+                              ?.isPrimaryTargetSyncedUpToDate ??
+                          false,
                       onOpenObject: (targetObj) =>
                           _openAndScrollToObject(targetObj.id),
                       onOpenDiffDialog:
@@ -1799,6 +1758,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     required ObjectCrossFeatureReport? objReport,
     required FeatureObjectSyncBaseline? syncBase,
     required ObjectMultiSourceDiffBundle? bundle,
+    required BusinessObjectSyncUpToDateStatus syncStatus,
     required void Function({String? initialTargetKey}) onOpenDiffDialog,
     required ColorScheme colors,
     required bool isDark,
@@ -1867,15 +1827,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
             matchedSiblingId.isNotEmpty &&
             syncBase.sourceFeatureId.trim() == matchedSiblingId;
         isFeatureSyncedUpToDate =
-            hasFeatureSyncBase &&
-            FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
-              project: project,
-              objectId: object.id,
-              sourceKind: ObjectSyncSourceKind.feature,
-              sourceFeatureId: matchedSiblingId,
-              catalog: widget.controller.domainCatalog,
-              modelPreferences: widget.controller.modelPreferences,
-            );
+            hasFeatureSyncBase && syncStatus.isFeatureSyncedUpToDate;
         final isFeatureDrifted =
             hasFeatureSyncBase && !isFeatureSyncedUpToDate;
 
@@ -1970,15 +1922,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       final isAdditive =
           effectiveDesignReport != null &&
           _isPurelyAdditiveReport(effectiveDesignReport);
-      isDesignSyncedUpToDate =
-          FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
-            project: project,
-            objectId: object.id,
-            sourceKind: ObjectSyncSourceKind.designDomain,
-            sourceDomainId: syncBase.sourceDomainId,
-            catalog: widget.controller.domainCatalog,
-            modelPreferences: widget.controller.modelPreferences,
-          );
+      isDesignSyncedUpToDate = syncStatus.isDesignSyncedUpToDate;
 
       final Color bgColor;
       final Color fgColor;
@@ -2116,6 +2060,8 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     RepoTreeEntry entry, {
     required FeatureCrossObjectReport crossReport,
     required ObjectMultiSourceDiffBundle? bundle,
+    required BusinessObjectSyncUpToDateStatus syncStatus,
+    required BusinessObjectSchemaValidationSummary? schemaValidation,
     required void Function({String? initialTargetKey}) onOpenDiffDialog,
     required double treeWidth,
     required ThemeData theme,
@@ -2123,7 +2069,14 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     required bool showTechnicalInfo,
     required bool canEdit,
   }) {
-    final obj = entry.object;
+    final effectiveEntry = schemaValidation == null
+        ? entry
+        : entry.withSchemaValidation(
+            isSchemaValid: schemaValidation.isValid,
+            schemaIssueCount: schemaValidation.issueCount,
+            schemaAnomalies: schemaValidation.anomalies,
+          );
+    final obj = effectiveEntry.object;
     final isExpanded = _expandedObjectIds.contains(obj.id);
     final isObjectSelected = _selectedObjectId == obj.id;
     final isHeaderHighlighted = isObjectSelected && _selectedNodePath == null;
@@ -2135,6 +2088,12 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         isObjectSelected ? colors.primary : colors.outlineVariant;
     final borderWidth = isObjectSelected ? 1.35 : 1.0;
     final isDark = theme.brightness == Brightness.dark;
+    final hasActiveFilter =
+        widget.controller.businessObjectFilter.trim().isNotEmpty;
+    final shouldInitiallyExpandSubNodes =
+        hasActiveFilter ||
+        (_lastFocusedObjectId == obj.id && _lastFocusedAttrPath.length > 1) ||
+        totalAttrs <= 40;
 
     final objReport = crossReport.reportFor(obj.id);
     final syncBase = project.activeFeature.syncBaselineFor(obj.id);
@@ -2145,6 +2104,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       objReport: objReport,
       syncBase: syncBase,
       bundle: bundle,
+      syncStatus: syncStatus,
       onOpenDiffDialog: onOpenDiffDialog,
       colors: colors,
       isDark: isDark,
@@ -2199,7 +2159,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
 
     final baseHeaderDelegate = syncBadge == null
         ? RepoStickyHeaderDelegate(
-            entry: entry,
+            entry: effectiveEntry,
             isExpanded: isExpanded,
             isObjectSelected: isObjectSelected,
             isHeaderHighlighted: isHeaderHighlighted,
@@ -2213,7 +2173,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
             onToggleExpanded: handleToggleExpanded,
           )
         : _RepoStickyHeaderWithSyncBadgeDelegate(
-            entry: entry,
+            entry: effectiveEntry,
             isExpanded: isExpanded,
             isObjectSelected: isObjectSelected,
             isHeaderHighlighted: isHeaderHighlighted,
@@ -2228,12 +2188,12 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
             moderationEntry: project.activeFeature.reverseSpecModeration
                 .entryFor(
                   ReverseSpecArtifactKind.businessObject,
-                  entry.object.id,
+                  effectiveEntry.object.id,
                 ),
             onModerate: (status, {reviewerNote}) => widget.controller
                 .moderateReverseSpecArtifact(
                   kind: ReverseSpecArtifactKind.businessObject,
-                  artifactId: entry.object.id,
+                  artifactId: effectiveEntry.object.id,
                   status: status,
                   reviewerNote: reviewerNote,
                 ),
@@ -2245,9 +2205,13 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         ? RepoStickyHeaderDelegate.headerHeight
         : _RepoStickyHeaderWithSyncBadgeDelegate._headerHeight;
 
+    if (isExpanded && effectiveEntry.childNodes.isNotEmpty) {
+      _ensureRepoSynced(effectiveEntry);
+    }
+
     return [
       SliverPadding(
-        key: _sliverKeyForObject(entry.object.id),
+        key: _sliverKeyForObject(effectiveEntry.object.id),
         padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
         sliver: SliverMainAxisGroup(
           slivers: [
@@ -2255,14 +2219,14 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
               pinned: true,
               delegate: _HighlightedStickyHeaderDelegate(
                 inner: baseHeaderDelegate,
-                objectId: entry.object.id,
+                objectId: effectiveEntry.object.id,
                 highlightActive:
                     widget.controller.focusHighlightTargetKey ==
-                    'object:${entry.object.id}',
+                    'object:${effectiveEntry.object.id}',
                 highlightRevision: widget.controller.focusHighlightRevision,
               ),
             ),
-            if (isExpanded)
+            if (isExpanded && effectiveEntry.childNodes.isEmpty)
               SliverToBoxAdapter(
                 child: ClipRRect(
                   borderRadius: const BorderRadius.vertical(
@@ -2283,58 +2247,69 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                         ),
                       ),
                     ),
-                    child: entry.childNodes.isEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Aucun attribut ni relation.',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Aucun attribut ni relation.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
                               ),
-                              if (canEdit)
-                                TextButton.icon(
-                                  onPressed: () => _editAttributeDialog(
-                                    context,
-                                    project,
-                                    obj,
-                                    showTechnicalInfo: showTechnicalInfo,
-                                  ),
-                                  icon: const Icon(Icons.add_rounded, size: 15),
-                                  label: const Text('Ajouter'),
-                                ),
-                            ],
-                          ),
-                        )
-                      : Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: SuperTreeView(
-                            key: ValueKey('spec-objects-tree-${obj.id}'),
-                            id: 'spec-objects-tree-${obj.id}',
-                            renderToken: badgeSignature,
-                            scrollPhysics:
-                                const NeverScrollableScrollPhysics(),
-                            showScrollbar: false,
-                            config: SuperTreeViewConfig(
-                              binding: JsonTextBinding(
-                                repositoryId: entry.repoId,
-                                path: 'nodes',
-                              ),
-                              rowHeight: 34,
-                              headerSize: headerColumnWidth,
-                              indent: 18,
-                              initiallyExpanded: true,
-                              showConnectors: true,
-                              emptyText: 'Aucun attribut défini',
-                              placements: const {
-                                SuperTreeViewConfig.headerZone: ['header'],
-                                SuperTreeViewConfig.dataZone: ['data'],
-                              },
                             ),
+                          ),
+                          if (canEdit)
+                            TextButton.icon(
+                              onPressed: () => _editAttributeDialog(
+                                context,
+                                project,
+                                obj,
+                                showTechnicalInfo: showTechnicalInfo,
+                              ),
+                              icon: const Icon(Icons.add_rounded, size: 15),
+                              label: const Text('Ajouter'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else if (isExpanded)
+              DecoratedSliver(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  border: Border(
+                    left: BorderSide(color: borderColor, width: borderWidth),
+                    right: BorderSide(color: borderColor, width: borderWidth),
+                    bottom: BorderSide(color: borderColor, width: borderWidth),
+                  ),
+                ),
+                sliver: SliverPadding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  sliver: SuperTreeView(
+                    key: ValueKey('spec-objects-tree-${obj.id}'),
+                    id: 'spec-objects-tree-${obj.id}',
+                    sliver: true,
+                    renderToken: badgeSignature,
+                    showScrollbar: false,
+                    config: SuperTreeViewConfig(
+                      binding: JsonTextBinding(
+                        repositoryId: effectiveEntry.repoId,
+                        path: 'nodes',
+                      ),
+                      rowHeight: 34,
+                      headerSize: headerColumnWidth,
+                      indent: 18,
+                      initiallyExpanded: shouldInitiallyExpandSubNodes,
+                      showConnectors: true,
+                      emptyText: 'Aucun attribut défini',
+                      placements: const {
+                        SuperTreeViewConfig.headerZone: ['header'],
+                        SuperTreeViewConfig.dataZone: ['data'],
+                      },
+                    ),
                             onNodeSelected: (nodePath) {
                               _clearTreeSelections(exceptObjectId: obj.id);
                               final liveEntry =
@@ -2614,8 +2589,6 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                               },
                             ),
                           ),
-                        ),
-                  ),
                 ),
               ),
           ],
@@ -3177,43 +3150,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     bool showTechnicalInfo = true,
   }) {
     if (meta == null) return child;
-    final object = project.findBusinessObject(meta.objectId);
-    if (object == null) return child;
-    final attr = meta.attributePath.isNotEmpty
-        ? BusinessObjectOperations.findAttributeByPath(
-            object.attributes,
-            meta.attributePath,
-          )
-        : null;
-    final rel = meta.isRelation && meta.relationId.isNotEmpty
-        ? object.relations.where((r) => r.id == meta.relationId).firstOrNull
-        : null;
-    final theme = Theme.of(context);
-    final visual = visualForBusinessObjectNode(
-      meta,
-      theme.colorScheme,
-      theme.brightness,
+    return _LazyTreeNodeTooltip(
+      project: project,
+      meta: meta,
       showTechnicalInfo: showTechnicalInfo,
-    );
-
-    return Tooltip(
-      waitDuration: const Duration(seconds: 2),
-      showDuration: const Duration(seconds: 12),
-      preferBelow: false,
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(),
-      decoration: const BoxDecoration(color: Colors.transparent),
-      richMessage: WidgetSpan(
-        child: TreeNodeTooltipCard(
-          project: project,
-          object: object,
-          attribute: attr,
-          attributePath: meta.attributePath,
-          relation: rel,
-          visual: visual,
-          showTechnicalInfo: showTechnicalInfo,
-        ),
-      ),
       child: child,
     );
   }
@@ -3677,5 +3617,137 @@ class _HighlightedStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
       oldDelegate.inner.runtimeType != inner.runtimeType ||
       inner.shouldRebuild(oldDelegate.inner);
 }
+
+/// Tooltip paresseux pour les cellules de `SuperTreeView` : ne résout l'objet,
+/// l'attribut/relation et ne construit [TreeNodeTooltipCard] qu'après 2 secondes
+/// de survol effectif, évitant des centaines d'allocations au montage de l'arbre.
+class _LazyTreeNodeTooltip extends StatefulWidget {
+  const _LazyTreeNodeTooltip({
+    required this.project,
+    required this.meta,
+    required this.showTechnicalInfo,
+    required this.child,
+  });
+
+  final SpecForgeProject project;
+  final BusinessObjectTreeSelectionTarget meta;
+  final bool showTechnicalInfo;
+  final Widget child;
+
+  @override
+  State<_LazyTreeNodeTooltip> createState() => _LazyTreeNodeTooltipState();
+}
+
+class _LazyTreeNodeTooltipState extends State<_LazyTreeNodeTooltip> {
+  static const Duration _waitDuration = Duration(seconds: 2);
+  static const Duration _showDuration = Duration(seconds: 12);
+
+  final OverlayPortalController _portalController = OverlayPortalController();
+  Timer? _showTimer;
+  Timer? _hideTimer;
+  Offset _anchorGlobal = Offset.zero;
+  Size _anchorSize = Size.zero;
+
+  void _cancelTimers() {
+    _showTimer?.cancel();
+    _showTimer = null;
+    _hideTimer?.cancel();
+    _hideTimer = null;
+  }
+
+  void _onEnter() {
+    _cancelTimers();
+    _showTimer = Timer(_waitDuration, () {
+      if (!mounted) return;
+      final ro = context.findRenderObject();
+      if (ro is RenderBox && ro.attached) {
+        _anchorGlobal = ro.localToGlobal(Offset.zero);
+        _anchorSize = ro.size;
+      }
+      _portalController.show();
+      _hideTimer = Timer(_showDuration, _hide);
+    });
+  }
+
+  void _hide() {
+    _cancelTimers();
+    if (_portalController.isShowing) {
+      _portalController.hide();
+    }
+  }
+
+  @override
+  void dispose() {
+    _cancelTimers();
+    super.dispose();
+  }
+
+  Widget _buildOverlay(BuildContext context) {
+    final object = widget.project.findBusinessObject(widget.meta.objectId);
+    if (object == null) return const SizedBox.shrink();
+    final attr = widget.meta.attributePath.isNotEmpty
+        ? BusinessObjectOperations.findAttributeByPath(
+            object.attributes,
+            widget.meta.attributePath,
+          )
+        : null;
+    final rel = widget.meta.isRelation && widget.meta.relationId.isNotEmpty
+        ? object.relations
+            .where((r) => r.id == widget.meta.relationId)
+            .firstOrNull
+        : null;
+    final theme = Theme.of(context);
+    final visual = visualForBusinessObjectNode(
+      widget.meta,
+      theme.colorScheme,
+      theme.brightness,
+      showTechnicalInfo: widget.showTechnicalInfo,
+    );
+    final screen = MediaQuery.sizeOf(context);
+    const maxTooltipWidth = 420.0;
+    const margin = 12.0;
+    final preferredLeft = _anchorGlobal.dx.clamp(
+      margin,
+      (screen.width - maxTooltipWidth - margin).clamp(margin, screen.width),
+    );
+    final showAbove = _anchorGlobal.dy > 260;
+
+    return Positioned(
+      left: preferredLeft,
+      top: showAbove ? null : (_anchorGlobal.dy + _anchorSize.height + 6),
+      bottom: showAbove ? (screen.height - _anchorGlobal.dy + 6) : null,
+      child: IgnorePointer(
+        child: Material(
+          type: MaterialType.transparency,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: maxTooltipWidth),
+            child: TreeNodeTooltipCard(
+              project: widget.project,
+              object: object,
+              attribute: attr,
+              attributePath: widget.meta.attributePath,
+              relation: rel,
+              visual: visual,
+              showTechnicalInfo: widget.showTechnicalInfo,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: _portalController,
+    overlayChildBuilder: _buildOverlay,
+    child: MouseRegion(
+      opaque: false,
+      onEnter: (_) => _onEnter(),
+      onExit: (_) => _hide(),
+      child: widget.child,
+    ),
+  );
+}
+
 
 

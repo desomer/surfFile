@@ -3,6 +3,7 @@
 /// Un workspace regroupe dans un même dossier racine :
 /// - `workspace.json` : métadonnées du workspace ;
 /// - `.gitignore` : ignore l'état machine local (`.local/`), `exports/` et `*.tmp.*` ;
+/// - `.gitattributes` : fins de ligne cohérentes entre systèmes ;
 /// - `.local/state.json` : dernier projet actif sur cette machine ;
 /// - `glossary/` : glossaire terminologique d'entreprise ;
 /// - `dictionary/` : dictionnaire technique et préférences globales ;
@@ -176,6 +177,12 @@ class SpecWorkspaceStore {
       '# Fichiers temporaires d’écriture atomique\n'
       '*.tmp.*\n';
 
+  /// Attributs Git par défaut pour les workspaces multiplateformes.
+  static const String defaultGitattributesContent =
+      '* text=auto eol=lf\n'
+      '*.bat text eol=crlf\n'
+      '*.cmd text eol=crlf\n';
+
   final Directory? fallbackRootDirectory;
 
   /// Nombre maximal de workspaces récents conservés dans `SharedPreferences`.
@@ -210,6 +217,11 @@ class SpecWorkspaceStore {
   /// Fichier `.gitignore` d'un dossier [workspaceDir].
   static File gitignoreFileFor(Directory workspaceDir) => File(
     '${_normalizeDirPath(workspaceDir.path)}${Platform.pathSeparator}.gitignore',
+  );
+
+  /// Fichier `.gitattributes` d'un dossier [workspaceDir].
+  static File gitattributesFileFor(Directory workspaceDir) => File(
+    '${_normalizeDirPath(workspaceDir.path)}${Platform.pathSeparator}.gitattributes',
   );
 
   /// Résout le dossier workspace à ouvrir au démarrage.
@@ -359,6 +371,7 @@ class SpecWorkspaceStore {
     }
 
     await ensureGitignore(normalizedDir);
+    await ensureGitattributes(normalizedDir);
     if (recordAsActive) {
       await _recordWorkspaceOpened(normalizedDir, metadata);
     }
@@ -393,6 +406,7 @@ class SpecWorkspaceStore {
       nextTmpId: () => _tmpCounter++,
     );
     await ensureGitignore(normalizedDir);
+    await ensureGitattributes(normalizedDir);
     if (recordAsActive) {
       await _recordWorkspaceOpened(normalizedDir, metadata);
     }
@@ -406,6 +420,17 @@ class SpecWorkspaceStore {
     await SpecStorageIo.writeTextAtomicallyIfChanged(
       file,
       SpecStorageIo.normalizeLf(defaultGitignoreContent),
+      nextTmpId: () => _tmpCounter++,
+    );
+  }
+
+  /// Crée `<workspaceDir>/.gitattributes` uniquement s'il n'existe pas encore.
+  Future<void> ensureGitattributes(Directory workspaceDir) async {
+    final file = gitattributesFileFor(workspaceDir);
+    if (await file.exists()) return;
+    await SpecStorageIo.writeTextAtomicallyIfChanged(
+      file,
+      defaultGitattributesContent,
       nextTmpId: () => _tmpCounter++,
     );
   }

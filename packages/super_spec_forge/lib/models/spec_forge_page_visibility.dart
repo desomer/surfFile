@@ -501,14 +501,11 @@ abstract final class InitiativesPageNotions {
   /// Carte « Étapes de spécification » par feature (activation des étapes optionnelles).
   static const String specStagesCard = 'portfolio.spec_stages_card';
 
-  /// Carte « Objets métiers & Partage inter-features ».
+  /// Étape 3 : Partages (objets communs) et alertes de divergence par feature.
   static const String sharedObjectsCard = 'portfolio.shared_objects_card';
 
   /// Carte de lancement « Wizard BDD / Gherkin & TDD » sur la fiche feature.
   static const String wizardQaCard = 'portfolio.wizard_qa_card';
-
-  /// Carte de lancement « Estimation de coût IT » sur la fiche feature.
-  static const String wizardCostCard = 'portfolio.wizard_cost_card';
 
   /// Statistique compteur d'objets métiers (`obj`) par feature.
   static const String featureStatsObjects = 'portfolio.stats.objects';
@@ -570,9 +567,6 @@ abstract final class QaWizardNotions {
 
   /// Onglets d'exports techniques (Prompt Agent TDD, .feature, Fixtures JSON) dans Couverture & Export.
   static const String reviewTechnicalExports = 'qa.review_technical_exports';
-
-  /// Bouton « Estimation de coût IT » dans Couverture & Export.
-  static const String reviewCostHandoff = 'qa.review_cost_handoff';
 
   /// Retourne l'identifiant de notion associé à une étape [QaForgeStage].
   static String forStage(QaForgeStage stage) => switch (stage) {
@@ -852,7 +846,7 @@ abstract final class SpecForgePageVisibilityCatalog {
         pageId: InitiativesPageNotions.pageId,
         title: 'Spec · Initiatives & Features',
         subtitle:
-            'Personnalisez les étapes du wizard (Brief, Initiatives & Features), l’assistant IA et les sections affichées selon le profil métier.',
+            'Personnalisez les étapes du wizard (Brief, Initiatives & Features, Partages), l’assistant IA et les sections affichées selon le profil métier.',
         notions: <PageVisibilityNotion>[
           // --- Groupe 1 : Étapes du wizard ---
           PageVisibilityNotion(
@@ -866,7 +860,14 @@ abstract final class SpecForgePageVisibilityCatalog {
             id: InitiativesPageNotions.stepInitiatives,
             label: 'Étape 2 · Initiatives & Features',
             description:
-                'Arbre des initiatives et features, filtres, fiches détail et lancement des 4 Wizards',
+                'Arbre des initiatives et features, filtres, fiches détail et lancement des Wizards',
+            group: 'Étapes du wizard',
+          ),
+          PageVisibilityNotion(
+            id: InitiativesPageNotions.sharedObjectsCard,
+            label: 'Étape 3 · Partages',
+            description:
+                'Objets métiers communs à plusieurs features et alertes de divergence',
             group: 'Étapes du wizard',
           ),
           // --- Groupe 2 : Assistant IA & Cadrage ---
@@ -917,27 +918,11 @@ abstract final class SpecForgePageVisibilityCatalog {
             defaultHiddenProfileIds: <String>{_productIntermediate},
           ),
           PageVisibilityNotion(
-            id: InitiativesPageNotions.sharedObjectsCard,
-            label: 'Carte « Objets métiers & Partage inter-features »',
-            description:
-                'Synthèse des objets partagés entre features et alertes de divergence',
-            group: 'Sections Initiatives & Features',
-            defaultHiddenProfileIds: <String>{_productIntermediate},
-          ),
-          PageVisibilityNotion(
             id: InitiativesPageNotions.wizardQaCard,
             label: 'Carte « Wizard BDD / Gherkin & TDD »',
             description:
                 'Accès au wizard jeux d’essais, scénarios Gherkin et suites TDD dans la fiche feature',
             group: 'Sections Initiatives & Features',
-          ),
-          PageVisibilityNotion(
-            id: InitiativesPageNotions.wizardCostCard,
-            label: 'Carte « Estimation de coût IT »',
-            description:
-                'Accès au wizard de chiffrage PERT (j/h), Build/Run et TCO dans la fiche feature',
-            group: 'Sections Initiatives & Features',
-            defaultHiddenProfileIds: <String>{_productIntermediate},
           ),
           // --- Groupe 4 : Statistiques par feature ---
           PageVisibilityNotion(
@@ -1098,14 +1083,6 @@ abstract final class SpecForgePageVisibilityCatalog {
               _productIntermediate,
               _productExpert,
             },
-          ),
-          PageVisibilityNotion(
-            id: QaWizardNotions.reviewCostHandoff,
-            label: 'Raccourci « Estimation de coût IT » (Couverture & Export)',
-            description:
-                'Bouton permettant d’enchaîner directement vers le wizard d’estimation de coût IT',
-            group: 'Notions des ateliers BDD / TDD',
-            defaultHiddenProfileIds: <String>{_productIntermediate},
           ),
         ],
       );
