@@ -255,7 +255,7 @@ mixin _SpecForgeDesignDomainsMixin
         domains: [
           for (final domain in _domainCatalog.domains)
             if (domain.id == domainId)
-              domain.copyWith(contracts: document)
+              ContractRenameService.applyContracts(domain, document)
             else
               domain,
         ],

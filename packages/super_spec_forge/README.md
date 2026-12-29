@@ -476,3 +476,11 @@ niveau Light.
 #### Onglet « Utilisé par »
 
 La fiche d'un objet réunit ses règles de gestion, les cas d'usage qui le manipulent, ses objets parents et ses objets liés (`ContractUsagesTab`, calculé par `ContractUsageResolver`). Le Reverse Design Backend alimente les cas d'usage par `useCases[].usedObjects` (`[{"object": "SaleData", "access": ["read", "write"]}]`, accès `input`, `output`, `read` ou `write`). Sans ce champ, les liens sont déduits de l'agrégat cible, des entrées et sorties, des routes, des ports de persistance et des règles citées.
+
+### Utiliser les BDD et TDD avec un agent IA
+
+- **Lire** : `get_qa_overview` liste les scénarios et les cas TDD avec leur état (`existing` ou `missing`) ; `presence: "missing"` ne garde que les tests à écrire. `inspect_qa_artifact` donne le détail. Les deux acceptent `featureIdOrCode`.
+- **Déclarer** : après avoir écrit et lancé les tests, `update_qa_test_presence` passe les cas à `existing` avec l'emplacement du test (mode écriture MCP). Un audit antérieur à cette déclaration ne l'annule pas ; un audit plus récent fait foi.
+- **Construire** : les prompts d'implémentation et de tests unitaires des modèles et des cas d'usage citent les scénarios et cas liés par l'objet métier, les règles et les exigences (`LinkedTestsResolver`), à partir du projet ouvert.
+- **Suivre** : `import_qa_test_report` (MCP) ou « Importer les résultats » (étape Couverture & Export) lit un rapport JUnit XML et reporte réussite, échec et date sur les cas TDD et scénarios BDD (`QaTestReportImporter`, enregistré dans `qa/test_runs.json`). Le nom du test porte l'étiquette `[FEAT-01/TDD-001/TC-001]` ou `[FEAT-01/SCN-001]` ; sans étiquette, le `testRef` du cas sert de lien.
+- **Jeux d'essai** : le Reverse Spec relève les données des tests et des mocks dans `bdd/<slug>.bdd.json -> fixtures[]`. Chaque jeu est `complete` (utilisable tel quel) ou `partial` ; ceux tirés des étapes des scénarios sont partiels, limités à 25 par feature, et le bilan d'import dit combien n'ont pas été repris. Chaque scénario (`fixtureIds`) et chaque cas TDD (`fixtureId`) indique son jeu : la ligne « Données » au-dessus des étapes l'affiche, un clic montre son contenu, et l'absence de jeu est signalée.

@@ -231,6 +231,7 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
             label: page.label,
             detail: showExpertTerms ? page.expertTerm : null,
             indent: 30,
+            disabledTooltip: _outOfScopeReason(section, page),
             trailing: <Widget>[
               if (page.area == SpecForgeNavArea.remainingWork && decisions > 0)
                 _CountBadge(
@@ -244,10 +245,34 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
             ],
             selected: page.id == widget.activePageId,
             emphasized: page.id == widget.activePageId,
-            onTap: () => widget.onOpenPage(page),
+            onTap: _outOfScopeReason(section, page) == null
+                ? () => widget.onOpenPage(page)
+                : null,
           ),
         ],
     ];
+  }
+
+  /// Raison pour laquelle [page] de « Spécifier » est sans objet sur la
+  /// feature active (toutes ses étapes le sont, comme les écrans hors
+  /// périmètre), sinon `null`.
+  String? _outOfScopeReason(
+    SpecForgeNavSection section,
+    SpecForgeNavPage page,
+  ) {
+    final project = widget.project;
+    if (project == null || section != SpecForgeNavSection.specify) return null;
+    final row = widget.progressMap?.rowOf(project.activeFeature.id);
+    if (row == null) return null;
+    final cells = row.cells.where((cell) => cell.step.pageId == page.id);
+    if (cells.isEmpty ||
+        cells.any((cell) => cell.state != SpecProgressState.notApplicable)) {
+      return null;
+    }
+    final feature = row.feature.code.isEmpty
+        ? row.feature.name
+        : row.feature.code;
+    return 'Sans objet pour $feature';
   }
 
   /// Avancement de [page] sur la feature active : un décompte si la page mène
@@ -466,6 +491,7 @@ class _MenuTile extends StatelessWidget {
     this.collapsed = false,
     this.collapsedTooltip,
     this.trailing = const <Widget>[],
+    this.disabledTooltip,
   });
 
   final Key tileKey;
@@ -483,15 +509,23 @@ class _MenuTile extends StatelessWidget {
   final List<Widget> trailing;
   final bool selected;
   final bool emphasized;
-  final VoidCallback onTap;
+
+  /// `null` quand l'entrée est désactivée.
+  final VoidCallback? onTap;
+
+  /// Raison de la désactivation, affichée en infobulle.
+  final String? disabledTooltip;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final foreground = selected
+    final baseForeground = selected
         ? colors.onSecondaryContainer
         : colors.onSurface;
+    final foreground = onTap == null
+        ? baseForeground.withValues(alpha: 0.38)
+        : baseForeground;
     final leading = icon;
     final tile = Material(
       color: selected ? colors.secondaryContainer : Colors.transparent,
@@ -557,8 +591,11 @@ class _MenuTile extends StatelessWidget {
       child: Semantics(
         selected: selected,
         button: true,
+        enabled: onTap != null,
         child: collapsed
             ? Tooltip(message: collapsedTooltip ?? label, child: tile)
+            : disabledTooltip != null
+            ? Tooltip(message: disabledTooltip, child: tile)
             : tile,
       ),
     );

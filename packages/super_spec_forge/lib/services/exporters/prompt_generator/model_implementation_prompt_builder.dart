@@ -6,6 +6,7 @@ import '../../../models/build_design_item.dart';
 import '../../../models/build_tech_stack_profile.dart';
 import '../../../models/business_object_model_preferences.dart';
 import '../../../models/company_glossary.dart';
+import '../../linked_tests_resolver.dart';
 import '../../spec_storage_slug.dart';
 import 'model_prompt_context.dart';
 import 'prompt_evolution_sections.dart';
@@ -23,6 +24,7 @@ BuildHexaPromptSpec buildModelImplementationPrompt({
   BusinessObjectModelPreferences? modelPreferences,
   PromptEvolutionDecision evolutionDecision =
       const PromptEvolutionDecision.none(),
+  LinkedTests? linkedTests,
 }) {
   final domain = ctx.domain;
   final item = ctx.item;
@@ -78,6 +80,7 @@ BuildHexaPromptSpec buildModelImplementationPrompt({
     glossary: glossary,
     modelPreferences: modelPreferences,
     evolutionDecision: evolutionDecision,
+    linkedTests: linkedTests ?? LinkedTests.none,
   );
 
   return BuildHexaPromptSpec(
@@ -101,6 +104,7 @@ String _formatBody({
   CompanyGlossary? glossary,
   BusinessObjectModelPreferences? modelPreferences,
   required PromptEvolutionDecision evolutionDecision,
+  required LinkedTests linkedTests,
 }) {
   final domain = ctx.domain;
   final objectSpec = ctx.objectSpec;
@@ -228,6 +232,12 @@ String _formatBody({
     ..writeln(
       '3. Vérifie la compilation et l’analyse statique sans introduire aucune dépendance vers `infrastructure/` ou `presentation/`.',
     );
+
+  PromptMarkdownSections.writeLinkedTestsSection(
+    buf,
+    linkedTests,
+    role: BuildHexaPromptRole.implementation,
+  );
 
   PromptMarkdownSections.writeTechStackExtensionSection(
     buf,

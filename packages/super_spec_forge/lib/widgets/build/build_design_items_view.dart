@@ -847,6 +847,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
             glossary: widget.controller.companyGlossary,
             modelPreferences: widget.controller.modelPreferences,
             mode: _promptMode,
+            specProject: widget.controller.project,
           )
         : const <BuildItemPromptGroup>[];
 

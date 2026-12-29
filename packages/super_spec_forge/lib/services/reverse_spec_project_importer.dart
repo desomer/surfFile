@@ -50,6 +50,7 @@ class ReverseSpecImportStats {
     this.businessRulesCount = 0,
     this.openQuestionsCount = 0,
     this.qaFixturesCount = 0,
+    this.qaFixturesSkippedCount = 0,
     this.gherkinScenariosCount = 0,
     this.tddExistingCasesCount = 0,
     this.tddMissingCasesCount = 0,
@@ -101,6 +102,10 @@ class ReverseSpecImportStats {
 
   /// Nombre de fixtures QA (`FIX-xxx`) générées.
   final int qaFixturesCount;
+
+  /// Jeux partiels tirés des scénarios et non repris, au-delà de la limite par
+  /// feature.
+  final int qaFixturesSkippedCount;
 
   /// Nombre de scénarios Gherkin BDD injectés.
   final int gherkinScenariosCount;
@@ -433,6 +438,7 @@ abstract final class ReverseSpecProjectImporter {
     var totalRules = 0;
     var totalOpenQuestions = importedLexicon.ambiguousTerms.length;
     var totalQaFixtures = 0;
+    var totalQaFixturesSkipped = 0;
     var totalGherkinScenarios = 0;
     var totalTddExisting = 0;
     var totalTddMissing = 0;
@@ -654,6 +660,7 @@ abstract final class ReverseSpecProjectImporter {
         totalRules += built.businessRulesCount;
         totalOpenQuestions += built.openQuestionsCount;
         totalQaFixtures += built.qaFixturesCount;
+        totalQaFixturesSkipped += built.qaFixturesSkippedCount;
         totalGherkinScenarios += built.gherkinScenariosCount;
         for (final suite in built.feature.qaSpec.tddSuites) {
           for (final testCase in suite.cases) {
@@ -671,6 +678,7 @@ abstract final class ReverseSpecProjectImporter {
             imported: built.feature,
             foldedObjects: built.foldedObjects,
             acceptedRuleKeys: options.acceptedAuditRuleKeys,
+            auditedAt: DateTime.tryParse(bundle.audit.generatedAt),
           );
           keptFoldableObjects.addAll(outcome.keptFoldableObjects);
           ruleDivergences.addAll(outcome.ruleDivergences);
@@ -849,6 +857,7 @@ abstract final class ReverseSpecProjectImporter {
         businessRulesCount: totalRules,
         openQuestionsCount: totalOpenQuestions,
         qaFixturesCount: totalQaFixtures,
+        qaFixturesSkippedCount: totalQaFixturesSkipped,
         gherkinScenariosCount: totalGherkinScenarios,
         tddExistingCasesCount: totalTddExisting,
         tddMissingCasesCount: totalTddMissing,
@@ -1194,6 +1203,7 @@ abstract final class ReverseSpecProjectImporter {
     int businessRulesCount,
     int openQuestionsCount,
     int qaFixturesCount,
+    int qaFixturesSkippedCount,
     int gherkinScenariosCount,
     int externalObjectLinksCount,
     List<BusinessObjectSpec> foldedObjects,
@@ -1865,6 +1875,28 @@ abstract final class ReverseSpecProjectImporter {
       }
     }
 
+    // Jeux d'essai FIX-xxx (étape QA 1), avant les tests qui les utilisent.
+    final (
+      fixtures: qaFixtures,
+      skipped: skippedFixtures,
+      idsByScenario: fixtureIdsByScenario,
+      idByAuditId: fixtureIdByAuditId,
+    ) = options.importQaFixtures
+        ? _buildQaFixturesFromBdd(
+            bundle: bundle,
+            bcIds: bcIds,
+            sourceFeatIds: sourceFeatIds,
+            reverseObjIdToSpecId: reverseObjIdToSpecId,
+            reverseRuleIdToCode: reverseRuleIdToCode,
+            onTrack: trackModeration,
+          )
+        : (
+            fixtures: const <QaFixtureSpec>[],
+            skipped: 0,
+            idsByScenario: const <String, List<String>>{},
+            idByAuditId: const <String, String>{},
+          );
+
     // 4) Cahier des charges (étape 3) & BDD Gherkin (Wizard QA étape 2)
     final specModules = <SpecModule>[];
     final functionalRequirements = <FunctionalRequirement>[];
@@ -1968,6 +2000,9 @@ abstract final class ReverseSpecProjectImporter {
                         ? <String>[exfCode]
                         : const <String>[],
                     businessRuleIds: mappedRuleCodes,
+                    fixtureIds:
+                        fixtureIdsByScenario['$bcId|${req.id}|${scn.id}'] ??
+                        const <String>[],
                   ),
                 );
                 trackModeration(
@@ -2223,17 +2258,7 @@ abstract final class ReverseSpecProjectImporter {
       (sum, story) => sum + story.questions.length,
     );
 
-    // 7) QA : Fixtures FIX-xxx (étape QA 1) + BDD Gherkin & Catalogue (étape QA 2)
-    final qaFixtures = options.importQaFixtures
-        ? _buildQaFixturesFromBdd(
-            bundle: bundle,
-            bcIds: bcIds,
-            sourceFeatIds: sourceFeatIds,
-            reverseObjIdToSpecId: reverseObjIdToSpecId,
-            reverseRuleIdToCode: reverseRuleIdToCode,
-            onTrack: trackModeration,
-          )
-        : const <QaFixtureSpec>[];
+    // 7) QA : BDD Gherkin & Catalogue (étape QA 2)
     final importedStepCatalog = options.importBddGherkin
         ? _buildStepCatalogForFeature(
             bundle: bundle,
@@ -2256,6 +2281,7 @@ abstract final class ReverseSpecProjectImporter {
             reverseObjIdToSpecId: reverseObjIdToSpecId,
             reverseRuleIdToCode: reverseRuleIdToCode,
             exfCodeByReqId: exfCodeByReqId,
+            fixtureIdByAuditId: fixtureIdByAuditId,
             withModules: options.importSpecifications,
             onTrack: trackModeration,
           )
@@ -2393,6 +2419,7 @@ abstract final class ReverseSpecProjectImporter {
       businessRulesCount: businessRules.length,
       openQuestionsCount: openQuestionsCount,
       qaFixturesCount: qaFixtures.length,
+      qaFixturesSkippedCount: skippedFixtures,
       gherkinScenariosCount: qaSpec.totalScenarioCount,
       externalObjectLinksCount: externalObjectLinksCount,
       foldedObjects: foldedObjects,
@@ -2991,6 +3018,7 @@ abstract final class ReverseSpecProjectImporter {
     required Map<String, String> reverseObjIdToSpecId,
     required Map<String, String> reverseRuleIdToCode,
     required Map<String, String> exfCodeByReqId,
+    required Map<String, String> fixtureIdByAuditId,
     required bool withModules,
     required void Function({
       required ReverseSpecArtifactKind kind,
@@ -3037,6 +3065,8 @@ abstract final class ReverseSpecProjectImporter {
                 for (final id in source.requirementIds)
                   ?exfCodeByReqId['$bcId|$id'],
               ],
+              fixtureId:
+                  fixtureIdByAuditId['$bcId|${source.fixtureId}'] ?? '',
               presence: presence,
               // Sans les lignes : elles bougent à chaque modification du
               // fichier et rouvriraient la modération sans raison.
@@ -3075,7 +3105,49 @@ abstract final class ReverseSpecProjectImporter {
     return suites;
   }
 
-  static List<QaFixtureSpec> _buildQaFixturesFromBdd({
+  /// Nombre de jeux partiels tirés des scénarios par feature. Les jeux relevés
+  /// dans le dépôt ne sont pas limités.
+  static const int maxScenarioFixturesPerFeature = 25;
+
+  /// Objet que représentent les données [payload] d'un scénario : parmi ceux des
+  /// règles testées puis de l'exigence, celui qui en porte le plus de champs.
+  static String _fixtureObjectId({
+    required Map<String, Object?> payload,
+    required List<String> ruleObjectIds,
+    required List<String> requirementObjectIds,
+    required Map<String, String> reverseObjIdToSpecId,
+    required Map<String, Set<String>> attributeNamesByObjectId,
+  }) {
+    final fields = {
+      for (final key in payload.keys) key.split('.').last.trim().toLowerCase(),
+    };
+    String? best;
+    var bestScore = -1;
+    for (final id in {...ruleObjectIds, ...requirementObjectIds}) {
+      if (!reverseObjIdToSpecId.containsKey(id)) continue;
+      final score = fields
+          .intersection(attributeNamesByObjectId[id] ?? const <String>{})
+          .length;
+      if (score > bestScore) {
+        best = id;
+        bestScore = score;
+      }
+    }
+    return best == null ? '' : reverseObjIdToSpecId[best]!;
+  }
+
+  /// Construit les jeux d'essai de l'étape QA 1 : d'abord ceux relevés dans le
+  /// dépôt, puis les valeurs citées par les scénarios. `skipped` compte les jeux
+  /// partiels écartés par [maxScenarioFixturesPerFeature], `idsByScenario` donne
+  /// les jeux de chaque scénario (`bc|exigence|scénario`) et `idByAuditId` celui
+  /// de chaque jeu relevé (`bc|fix-...`).
+  static ({
+    List<QaFixtureSpec> fixtures,
+    int skipped,
+    Map<String, List<String>> idsByScenario,
+    Map<String, String> idByAuditId,
+  })
+  _buildQaFixturesFromBdd({
     required ReverseSpecBundle bundle,
     required List<String> bcIds,
     required Set<String> sourceFeatIds,
@@ -3092,7 +3164,95 @@ abstract final class ReverseSpecProjectImporter {
   }) {
     final fixtures = <QaFixtureSpec>[];
     var seq = 1;
-    final seenSignatures = <String>{};
+    var skipped = 0;
+    final idsByScenario = <String, List<String>>{};
+    final idByAuditId = <String, String>{};
+    // `null` : jeu écarté par la limite.
+    final idBySignature = <String, String?>{};
+
+    for (final bcId in bcIds) {
+      final bdd = bundle.bddFilesByBcId[bcId];
+      if (bdd == null) continue;
+      // Un jeu cité par un test de la feature la suit, quelles que soient les
+      // features qu'il déclare.
+      final usedIds = <String>{
+        for (final cap in bdd.capabilities)
+          for (final req in _scopedBddRequirementsForCapability(
+            bdd,
+            cap,
+            sourceFeatIds,
+          ))
+            for (final scn in req.scenarios) ...scn.fixtureIds,
+        for (final suite in _scopedTddSuites(bundle, bdd, sourceFeatIds))
+          for (final testCase in suite.cases) testCase.fixtureId,
+      };
+      for (final source in bdd.fixtures) {
+        if (sourceFeatIds.isNotEmpty &&
+            !usedIds.contains(source.id) &&
+            !bundle.featureIdsOfFixture(source).any(sourceFeatIds.contains)) {
+          continue;
+        }
+        final evidence = source.evidenceIds
+            .map((id) => bundle.evidenceById[id])
+            .nonNulls
+            .firstOrNull;
+        final id = _safeId('fix', '${bcId}_${source.id}');
+        idByAuditId['$bcId|${source.id}'] = id;
+        fixtures.add(
+          QaFixtureSpec(
+            id: id,
+            code: 'FIX-${fixtures.length + 1}'.replaceFirstMapped(
+              RegExp(r'\d+$'),
+              (m) => m.group(0)!.padLeft(3, '0'),
+            ),
+            name: source.name,
+            kind: source.kind.isEmpty && !source.expectedValid
+                ? QaFixtureKind.invalid
+                : QaFixtureKind.fromJson(source.kind),
+            businessObjectId:
+                reverseObjIdToSpecId[source.businessObjectId] ?? '',
+            businessRuleIds: [
+              for (final ruleId in source.businessRuleIds)
+                reverseRuleIdToCode[ruleId] ?? ruleId,
+            ],
+            description: source.description,
+            payload: source.payload,
+            expectedValid: source.expectedValid,
+            expectedErrorHint: source.expectedErrorMessage,
+            completeness:
+                QaFixtureCompleteness.tryFromJson(source.completeness) ??
+                QaFixtureCompleteness.partial,
+            sourceRef: evidence == null
+                ? ''
+                : '${evidence.path}${evidence.symbol.isEmpty ? '' : ' (${evidence.symbol})'}',
+          ),
+        );
+        onTrack(
+          kind: ReverseSpecArtifactKind.qaFixture,
+          id: id,
+          assessment: source.assessment,
+          sourceContext: bundle.boundedContextById(bcId)?.name ?? bdd.slug,
+          evidenceIds: source.evidenceIds,
+        );
+      }
+    }
+    final auditedCount = fixtures.length;
+
+    final ruleObjectIds = <String, List<String>>{
+      for (final rule in bundle.macroBusinessRules)
+        rule.id: rule.targetObjectIds,
+      for (final context in bundle.contextFilesByBcId.values)
+        for (final rule in context.businessRules)
+          rule.id: rule.targetObjectIds,
+    };
+    final attributeNamesByObjectId = <String, Set<String>>{
+      for (final context in bundle.contextFilesByBcId.values)
+        for (final object in context.businessObjects)
+          object.id: {
+            for (final attribute in object.attributes)
+              attribute.trim().toLowerCase(),
+          },
+    };
 
     for (final bcId in bcIds) {
       final bdd = bundle.bddFilesByBcId[bcId];
@@ -3106,20 +3266,32 @@ abstract final class ReverseSpecProjectImporter {
         );
         if (effectiveReqs.isEmpty) continue;
         for (final req in effectiveReqs) {
-          final primaryObjId = req.businessObjectIds
-                  .map((id) => reverseObjIdToSpecId[id])
-                  .whereType<String>()
-                  .firstOrNull ??
-              '';
           for (final scn in req.scenarios) {
+            // Le jeu relevé dans le dépôt d'abord, puis les valeurs des étapes.
+            final linkedIds = idsByScenario['$bcId|${req.id}|${scn.id}'] = [
+              for (final id in scn.fixtureIds.toSet())
+                ?idByAuditId['$bcId|$id'],
+            ];
             final payload = <String, Object?>{};
             for (final step in scn.steps) {
               payload.addAll(step.arguments);
             }
             if (payload.isEmpty) continue;
             final sig = '${scn.category}|${payload.toString()}';
-            if (!seenSignatures.add(sig)) continue;
+            if (idBySignature.containsKey(sig)) {
+              if (idBySignature[sig] case final sharedId?) {
+                linkedIds.add(sharedId);
+              }
+              continue;
+            }
+            if (seq > maxScenarioFixturesPerFeature) {
+              idBySignature[sig] = null;
+              skipped++;
+              continue;
+            }
             final fixId = _safeId('fix', '${seq}_${scn.id}');
+            idBySignature[sig] = fixId;
+            linkedIds.add(fixId);
             final kind = switch (scn.category) {
               'edge' || 'empty' => QaFixtureKind.boundary,
               'refusal' || 'error' => QaFixtureKind.invalid,
@@ -3135,15 +3307,28 @@ abstract final class ReverseSpecProjectImporter {
             fixtures.add(
               QaFixtureSpec(
                 id: fixId,
-                code: 'FIX-${seq.toString().padLeft(3, '0')}',
+                code: 'FIX-${(auditedCount + seq).toString().padLeft(3, '0')}',
                 name: '${scn.name} (${scn.category})',
                 kind: kind,
-                businessObjectId: primaryObjId,
+                businessObjectId: _fixtureObjectId(
+                  payload: payload,
+                  ruleObjectIds: [
+                    for (final id
+                        in scn.businessRuleIds.isEmpty
+                            ? req.businessRuleIds
+                            : scn.businessRuleIds)
+                      ...?ruleObjectIds[id],
+                  ],
+                  requirementObjectIds: req.businessObjectIds,
+                  reverseObjIdToSpecId: reverseObjIdToSpecId,
+                  attributeNamesByObjectId: attributeNamesByObjectId,
+                ),
                 businessRuleIds: ruleCodes,
                 description:
                     'Jeu de données concret extrait des arguments du scénario BDD « ${scn.name} ».',
                 payload: payload,
                 expectedValid: kind != QaFixtureKind.invalid,
+                completeness: QaFixtureCompleteness.partial,
               ),
             );
             onTrack(
@@ -3154,12 +3339,16 @@ abstract final class ReverseSpecProjectImporter {
               evidenceIds: scn.evidenceIds,
             );
             seq++;
-            if (fixtures.length >= 25) return fixtures;
           }
         }
       }
     }
-    return fixtures;
+    return (
+      fixtures: fixtures,
+      skipped: skipped,
+      idsByScenario: idsByScenario,
+      idByAuditId: idByAuditId,
+    );
   }
 
   static List<ExampleMapStory> _buildExampleMappingsForOpenQuestions({

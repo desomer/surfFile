@@ -182,6 +182,9 @@ abstract final class ReverseEvidenceVerifier {
       }
     }
     for (final bdd in bundle.bddFilesByBcId.values) {
+      for (final fixture in bdd.fixtures) {
+        use(fixture.evidenceIds, fixture.name);
+      }
       for (final suite in bdd.tddSuites) {
         for (final testCase in suite.cases) {
           use(testCase.evidenceIds, '${suite.name} / ${testCase.title}');

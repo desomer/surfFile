@@ -600,6 +600,10 @@ abstract final class QaPatchApplier {
           if (idx >= 0) {
             final prev = mergedFixtures[idx];
             final mergedFixture = QaFixtureSpec(
+              completeness: map.containsKey('completeness')
+                  ? incoming.completeness
+                  : prev.completeness,
+              sourceRef: prev.sourceRef,
               id: hasExplicitId ? incoming.id : prev.id,
               code: map.containsKey('code') ? incoming.code : prev.code,
               name:
@@ -1110,6 +1114,7 @@ abstract final class QaPatchApplier {
                 ? incoming.requirementIds
                 : prev.requirementIds,
             presence: incoming.presence ?? prev.presence,
+            presenceSetAt: prev.presenceSetAt,
             testRef: map.containsKey('testRef')
                 ? incoming.testRef
                 : prev.testRef,

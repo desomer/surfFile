@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
@@ -455,7 +456,10 @@ void main() {
       ContractStage.code: ContractStatus.done,
     };
     ReverseDesignBackendBundle bundle([String assessment = 'observed']) {
-      final extra = <String, Object?>{'assessment': assessment};
+      final extra = <String, Object?>{
+        'assessment': assessment,
+        'evidenceRefs': ['src/orders.ts:1-20 (Order)'],
+      };
       return _bundle(
         contracts: [
           {..._model('Order'), ...extra},
@@ -551,5 +555,294 @@ void main() {
       expect(states(again).values, everyElement(coded));
       expect(again.reverseSpecModeration.pendingCount, 0);
     });
+  });
+
+  group('Contrat renommé', () {
+    _Json order(String evidence) => {
+      ..._model('OrderData'),
+      'evidenceRefs': [evidence],
+    };
+    ReverseDesignBackendBundle bundle([
+      String evidence = 'src/order.ts:1-20 (OrderData)',
+    ]) => _bundle(
+      contracts: [
+        order(evidence),
+        {
+          ..._model('InvoiceData'),
+          'attributes': [
+            {'name': 'order', 'type': 'ref', 'referenceObject': 'OrderData'},
+          ],
+        },
+      ],
+      useCases: [
+        _useCase('UC-001', 'CreateOrder', {
+          'targetAggregate': 'OrderData',
+          'usedObjects': ['OrderData'],
+        }),
+      ],
+      endpoints: [
+        {
+          'group': 'orders',
+          'method': 'POST',
+          'path': '/orders',
+          'title': 'Créer',
+          'requestSource': 'body: OrderData!\n',
+          'responsesSource': '201:\n  order: OrderData!\n',
+        },
+      ],
+    );
+    DomainContracts renamed(DomainContracts contracts) => contracts.patch(
+      contracts.source.replaceFirst('OrderData', 'PurchaseData'),
+    );
+    List<String> names(DomainCatalog catalog) => [
+      for (final group in catalog.domains.single.contracts!.groups)
+        for (final entry in group.children) entry.name,
+    ];
+
+    test('les cas d’usage et les routes suivent le nouveau nom', () {
+      final domain = _import(
+        DomainCatalog.empty,
+        bundle(),
+      ).catalog.domains.single;
+      final next = ContractRenameService.applyContracts(
+        domain,
+        renamed(domain.contracts!),
+      );
+      final useCase = next.useCaseOrchestration!.useCases.single;
+      expect(useCase.targetAggregate, 'PurchaseData');
+      expect(useCase.usedObjects.single.object, 'PurchaseData');
+      final endpoint = next.inboundEndpoints!.details.values.firstWhere(
+        (d) => d.requestSource.isNotEmpty,
+      );
+      expect(endpoint.requestSource, contains('PurchaseData!'));
+      expect(endpoint.responsesSource, contains('PurchaseData!'));
+      final node = _node(next.contracts!, 'PurchaseData');
+      expect(next.contracts!.details[node.id]!.auditName, 'OrderData');
+      expect(FunctionalDomain.fromJson(next.toJson()), next);
+    });
+
+    for (final strategy in ReverseDesignConflictStrategy.values) {
+      test('le réimport le reconnaît (${strategy.name})', () {
+        final first = _import(DomainCatalog.empty, bundle()).catalog;
+        final edited = _withDomain(
+          first,
+          (d) => ContractRenameService.applyContracts(d, renamed(d.contracts!)),
+        );
+        final again = _import(edited, bundle(), strategy).catalog;
+        expect(names(again), names(edited));
+        expect(
+          again
+              .domains
+              .single
+              .useCaseOrchestration!
+              .useCases
+              .single
+              .targetAggregate,
+          'PurchaseData',
+        );
+        final contracts = again.domains.single.contracts!;
+        expect(
+          contracts
+              .objectFor(_node(contracts, 'InvoiceData'))
+              .attributes
+              .single
+              .referenceObjectId,
+          _node(contracts, 'PurchaseData').id,
+        );
+      });
+    }
+
+    test('renommé avant la mémorisation, il est reconnu par sa preuve', () {
+      final first = _import(DomainCatalog.empty, bundle()).catalog;
+      final edited = _withDomain(
+        first,
+        (d) => d.copyWith(contracts: renamed(d.contracts!)),
+      );
+      final again = _import(
+        edited,
+        bundle('src/order.ts:5-30 (OrderData)'),
+      ).catalog;
+      expect(names(again), names(edited));
+      final contracts = again.domains.single.contracts!;
+      expect(
+        contracts.details[_node(contracts, 'PurchaseData').id]!.auditName,
+        'OrderData',
+      );
+    });
+  });
+
+  group('Fichiers synchronisés', () {
+    ReverseDesignBackendBundle written(DomainCatalog catalog) =>
+        ReverseDesignBackendBundleLoader.loadFromInMemoryFiles({
+          for (final file in ReverseDesignBackendExporter.buildFiles(
+            catalog: catalog,
+            domain: catalog.domains.single,
+          ).entries)
+            file.key: jsonEncode(file.value),
+        });
+
+    test('gardent l’état, les exemples et le détail des règles, et les '
+        'design patterns', () {
+      final pattern = parseAppliedDesignPatterns([
+        {'pattern': 'strategy', 'rationale': 'Tarifs'},
+      ]);
+      final catalog = _withDomain(
+        _import(
+          DomainCatalog.empty,
+          _bundle(
+            contracts: [
+              _model(
+                'Order',
+                rules: [
+                  {'code': 'RG-001', 'title': 'Une ligne au moins'},
+                ],
+              ),
+            ],
+            useCases: [_useCase('UC-001', 'CreateOrder')],
+          ),
+        ).catalog,
+        (d) {
+          final contracts = d.contracts!;
+          final node = _node(contracts, 'Order');
+          final orchestration = d.useCaseOrchestration!;
+          return d.copyWith(
+            contracts: contracts.withBusinessRules(node.id, [
+              contracts
+                  .businessRulesFor(node)
+                  .single
+                  .copyWith(
+                    active: false,
+                    examples: ['Panier vide'],
+                    detailedSpec: '# Détail',
+                  ),
+            ]),
+            useCaseOrchestration: orchestration.copyWith(
+              useCases: [
+                orchestration.useCases.single.copyWith(
+                  designPatterns: pattern,
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      final files = written(catalog);
+      expect(files.validationReport.issues, isEmpty);
+      final fresh = _import(DomainCatalog.empty, files).catalog.domains.single;
+      final rule = fresh.contracts!
+          .businessRulesFor(_node(fresh.contracts!, 'Order'))
+          .single;
+      expect(rule.active, isFalse);
+      expect(rule.examples, ['Panier vide']);
+      expect(rule.detailedSpec, '# Détail');
+      expect(
+        fresh.useCaseOrchestration!.useCases.single.designPatterns,
+        pattern,
+      );
+    });
+
+    test('n’annoncent pas comme observé un élément créé à la main', () {
+      final catalog = _withDomain(
+        _import(
+          DomainCatalog.empty,
+          _bundle(contracts: [_model('Order')]),
+        ).catalog,
+        (d) => d.copyWith(
+          useCaseOrchestration: UseCaseOrchestrationSpec.empty.copyWith(
+            useCases: [
+              ApplicationUseCaseSpec(id: 'uc_me', code: 'UC-9', name: 'Later'),
+            ],
+          ),
+        ),
+      );
+      final files = written(catalog);
+      expect(
+        files.useCaseProvenanceById['uc_me']!.assessment,
+        ReverseSpecAssessment.documentedOnly,
+      );
+      final again = _import(catalog, files).catalog.domains.single;
+      expect(again.useCaseOrchestration!.useCases.single.states, isEmpty);
+    });
+  });
+
+  test('la synchronisation Spec garde les liens vers les objets des autres '
+      'features', () async {
+    final dir = Directory.systemTemp.createTempSync('reverse_spec_links');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    _Json object(String id, String name) => {
+      'id': id,
+      'name': name,
+      'technicalNames': [name],
+    };
+    File('${dir.path}/index.json').writeAsStringSync('{}');
+    final file = File('${dir.path}/bounded-contexts/ventes.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode({
+          'businessObjects': [
+            object('obj-a', 'Alpha'),
+            object('obj-b', 'Beta'),
+            object('obj-c', 'Gamma'),
+            object('obj-d', 'Delta'),
+          ],
+          'businessRules': [
+            {
+              'id': 'rg-1',
+              'code': 'RG-001',
+              'title': 'Règle',
+              'targetObjectIds': ['obj-a', 'obj-b', 'obj-c', 'obj-d'],
+            },
+          ],
+        }),
+      );
+    SpecFeatureSpec feature(
+      String id,
+      List<String> objects,
+      List<String> targets,
+    ) => SpecFeatureSpec(
+      id: id,
+      code: id,
+      name: id,
+      businessObjects: [
+        for (final name in objects)
+          BusinessObjectSpec(id: 'p_$name', name: name, technicalName: name),
+      ],
+      businessRules: [
+        BusinessRuleSpec(
+          id: 'r_$id',
+          code: 'RG-001',
+          title: 'Règle',
+          targetObjectIds: targets,
+        ),
+      ],
+    );
+    final now = DateTime.utc(2026);
+    await ReverseSpecDiskSyncService.syncDirectory(
+      directoryPath: dir.path,
+      project: SpecForgeProject(
+        id: 'p',
+        name: 'P',
+        initialIdea: '',
+        createdAt: now,
+        updatedAt: now,
+        initiatives: [
+          SpecInitiative(
+            id: 'i',
+            code: 'I',
+            name: 'I',
+            features: [
+              // Delta, objet de la feature, a été délié par l'utilisateur.
+              feature('F1', ['Alpha', 'Delta'], ['p_Alpha']),
+              feature('F2', ['Beta'], ['p_Beta']),
+            ],
+          ),
+        ],
+      ),
+    );
+    final rule =
+        ((jsonDecode(file.readAsStringSync()) as Map)['businessRules'] as List)
+                .single
+            as Map;
+    expect(rule['targetObjectIds'], ['obj-a', 'obj-b', 'obj-c']);
   });
 }

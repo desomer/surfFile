@@ -17,11 +17,14 @@ import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
+import '../../services/qa_test_report_importer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import 'qa_bdd_tdd_help_dialog.dart';
+import 'qa_fixture_line.dart';
+import 'qa_test_run_badge.dart';
 
 /// Vue Maître / Détail permettant de concevoir, filtrer, amorcer depuis les
 /// règles `RG-xxx` et ordonner les suites et cas unitaires TDD ([TddTestSuiteSpec]).
@@ -1159,9 +1162,6 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final linkedFixture = testCase.fixtureId.trim().isNotEmpty
-        ? project.qaSpec.findFixture(testCase.fixtureId)
-        : null;
     final isRejection =
         testCase.outcomeKind == TddExpectedOutcomeKind.rejectsWithError ||
         testCase.outcomeKind == TddExpectedOutcomeKind.deniesAction;
@@ -1265,6 +1265,16 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                               foregroundColor: colors.onSurfaceVariant,
                             ),
                           ),
+                        if (project.qaSpec.testRuns.isNotEmpty)
+                          QaTestRunBadge(
+                            key: ValueKey('qa-tdd-case-run-${testCase.id}'),
+                            run: project
+                                .qaSpec
+                                .testRuns[QaTestReportImporter.caseKey(
+                              suite.id,
+                              testCase.id,
+                            )],
+                          ),
                       ],
                     ),
                     Wrap(
@@ -1360,6 +1370,13 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                     ],
                   ),
                 ],
+                const SizedBox(height: 8),
+                QaFixtureLine(
+                  key: ValueKey('qa-tdd-case-data-${testCase.id}'),
+                  controller: widget.controller,
+                  qaSpec: project.qaSpec,
+                  fixtureRefs: [testCase.fixtureId],
+                ),
                 if (cardIsLight) ...[
                   if (testCase.assertExpected.trim().isNotEmpty) ...[
                     const SizedBox(height: 6),
@@ -1378,16 +1395,6 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                     content: testCase.arrange.trim().isEmpty
                         ? 'Non renseigné'
                         : testCase.arrange,
-                    trailingChip: testCase.fixtureId.trim().isEmpty
-                        ? null
-                        : _TddBadge(
-                            icon: Icons.dataset_outlined,
-                            label: linkedFixture != null
-                                ? '${linkedFixture.code} · ${linkedFixture.name}'
-                                : testCase.fixtureId,
-                            backgroundColor: colors.primaryContainer,
-                            foregroundColor: colors.onPrimaryContainer,
-                          ),
                   ),
                   const SizedBox(height: 6),
                   _AaaBlock(
@@ -1484,14 +1491,12 @@ class _AaaBlock extends StatelessWidget {
     required this.tag,
     required this.accentColor,
     required this.content,
-    this.trailingChip,
     this.errorDetail,
   });
 
   final String tag;
   final Color accentColor;
   final String content;
-  final Widget? trailingChip;
   final String? errorDetail;
 
   @override
@@ -1522,7 +1527,6 @@ class _AaaBlock extends StatelessWidget {
                   letterSpacing: 0.5,
                 ),
               ),
-              ?trailingChip,
             ],
           ),
           const SizedBox(height: 4),
@@ -1934,6 +1938,7 @@ class _TddCaseFormDialogState extends State<_TddCaseFormDialog> {
       requirementIds: _selectedReqIds.toList(),
       screenIds: _selectedScreenIds.toList(),
       presence: widget.existing?.presence,
+      presenceSetAt: widget.existing?.presenceSetAt,
       testRef: widget.existing?.testRef ?? '',
     );
     Navigator.of(context).pop(spec);

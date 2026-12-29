@@ -158,17 +158,33 @@ abstract final class ReverseSpecDiskSyncService {
     final allProjectRules = <BusinessRuleSpec>[];
     final allProjectObjects = <BusinessObjectSpec>[];
     final seenRuleKeys = <String>{};
+    // Noms des objets de toutes les features qui portent la règle.
+    final objectNamesByRuleKey = <String, Set<String>>{};
     for (final feat in project.allFeatures) {
       for (final obj in feat.businessObjects) {
         allProjectObjects.add(obj);
       }
       for (final rule in feat.businessRules) {
-        final codeLower = rule.code.trim().toLowerCase();
-        final dedupKey = codeLower.isNotEmpty
-            ? '$codeLower|${rule.title.trim().toLowerCase()}'
-            : rule.id;
+        final dedupKey = _ruleKey(rule);
+        objectNamesByRuleKey.putIfAbsent(dedupKey, () => <String>{}).addAll([
+          for (final obj in feat.businessObjects) ...[
+            obj.technicalName.trim().toLowerCase(),
+            obj.name.trim().toLowerCase(),
+          ],
+        ]);
         if (seenRuleKeys.add(dedupKey)) {
           allProjectRules.add(rule);
+        } else {
+          // Une règle transverse a, dans chaque feature, ses propres liens.
+          final first = allProjectRules.indexWhere(
+            (r) => _ruleKey(r) == dedupKey,
+          );
+          allProjectRules[first] = allProjectRules[first].copyWith(
+            targetObjectIds: {
+              ...allProjectRules[first].targetObjectIds,
+              ...rule.targetObjectIds,
+            }.toList(),
+          );
         }
       }
     }
@@ -246,6 +262,23 @@ abstract final class ReverseSpecDiskSyncService {
               .where((r) => targetCodesLower.contains(r.code.trim().toLowerCase()))
               .toList(growable: false);
 
+    final allDiskObjects = <Object?>[
+      for (final bcMap in bcMapsByRelPath.values)
+        if (bcMap['businessObjects'] case final List<Object?> objects)
+          ...objects,
+    ];
+    bool isFeatureObject(BusinessRuleSpec rule, String diskId) {
+      final names = objectNamesByRuleKey[_ruleKey(rule)] ?? const <String>{};
+      return allDiskObjects.whereType<Map<Object?, Object?>>().any(
+        (o) =>
+            _str(o['id']) == diskId &&
+            (names.contains(_str(o['name']).toLowerCase()) ||
+                _strList(
+                  o['technicalNames'],
+                ).any((t) => names.contains(t.toLowerCase()))),
+      );
+    }
+
     // Suivre quelles règles ont trouvé une correspondance existante sur disque
     final matchedRuleKeys = <String>{};
     final macroRaw = indexJson['macroBusinessRules'];
@@ -269,7 +302,8 @@ abstract final class ReverseSpecDiskSyncService {
             existing: itemMap,
             rule: match,
             projectObjectById: projectObjectById,
-            diskObjectsList: const <Object?>[],
+            diskObjectsList: allDiskObjects,
+            isFeatureObject: isFeatureObject,
           );
           if (!_jsonEquals(itemMap, updated)) {
             macroRaw[i] = updated;
@@ -371,7 +405,8 @@ abstract final class ReverseSpecDiskSyncService {
             existing: ruleMap,
             rule: match,
             projectObjectById: projectObjectById,
-            diskObjectsList: diskObjectsList,
+            diskObjectsList: [...diskObjectsList, ...allDiskObjects],
+            isFeatureObject: isFeatureObject,
           );
           if (!_jsonEquals(ruleMap, updated)) {
             rulesRaw[i] = updated;
@@ -455,7 +490,7 @@ abstract final class ReverseSpecDiskSyncService {
           _buildNewRuleReverseJson(
             rule: rule,
             projectObjectById: projectObjectById,
-            diskObjectsList: diskObjectsList,
+            diskObjectsList: [...diskObjectsList, ...allDiskObjects],
           ),
         );
         rulesAdded++;
@@ -750,11 +785,19 @@ abstract final class ReverseSpecDiskSyncService {
     return bcMapsByRelPath.entries.first;
   }
 
+  /// Clé d'une règle, commune aux features qui la portent.
+  static String _ruleKey(BusinessRuleSpec rule) {
+    final code = rule.code.trim().toLowerCase();
+    return code.isEmpty ? rule.id : '$code|${rule.title.trim().toLowerCase()}';
+  }
+
   static Map<String, Object?> _mergeRuleIntoReverseJson({
     required Map<String, Object?> existing,
     required BusinessRuleSpec rule,
     required Map<String, BusinessObjectSpec> projectObjectById,
     required List<Object?> diskObjectsList,
+    required bool Function(BusinessRuleSpec rule, String diskId)
+    isFeatureObject,
   }) {
     final next = Map<String, Object?>.from(existing);
     next['code'] = rule.code.trim().isNotEmpty ? rule.code.trim() : next['code'];
@@ -780,8 +823,17 @@ abstract final class ReverseSpecDiskSyncService {
       projectObjectById: projectObjectById,
       diskObjectsList: diskObjectsList,
     );
-    if (resolvedTargets.isNotEmpty) {
-      next['targetObjectIds'] = resolvedTargets;
+    // La règle ne connaît que les objets de sa feature : un lien du dossier vers
+    // un autre objet n'a pas été retiré par l'utilisateur, il est gardé.
+    final diskTargets = _strList(existing['targetObjectIds']);
+    final targets = <String>[
+      for (final id in diskTargets)
+        if (resolvedTargets.contains(id) || !isFeatureObject(rule, id)) id,
+      for (final id in resolvedTargets)
+        if (!diskTargets.contains(id)) id,
+    ];
+    if (targets.isNotEmpty || diskTargets.isNotEmpty) {
+      next['targetObjectIds'] = targets;
     }
     return next;
   }

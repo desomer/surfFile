@@ -2354,6 +2354,8 @@ abstract final class ReverseAutomationToolExecutor {
           'businessRulesCount': result.stats.businessRulesCount,
           'requirementsCount': result.stats.requirementsCount,
           'gherkinScenariosCount': result.stats.gherkinScenariosCount,
+          'qaFixturesCount': result.stats.qaFixturesCount,
+          'qaFixturesSkippedCount': result.stats.qaFixturesSkippedCount,
           'tddExistingCasesCount': result.stats.tddExistingCasesCount,
           'tddMissingCasesCount': result.stats.tddMissingCasesCount,
           'moderationPendingCount': result.stats.moderationPendingCount,

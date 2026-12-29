@@ -19,6 +19,7 @@ import '../models/impact_analysis_spec.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
+import '../models/qa/qa_fixture_spec.dart';
 import '../models/qa/tdd_suite_spec.dart';
 import '../models/reverse_spec_moderation.dart';
 import '../models/spec_cahier_des_charges.dart';
@@ -115,6 +116,7 @@ abstract final class ReverseSpecFeatureMerger {
     required SpecFeatureSpec imported,
     List<BusinessObjectSpec> foldedObjects = const <BusinessObjectSpec>[],
     Set<String> acceptedRuleKeys = const <String>{},
+    DateTime? auditedAt,
   }) {
     final keptFoldable = <String, String>{};
     if (foldedObjects.isNotEmpty) {
@@ -361,7 +363,7 @@ abstract final class ReverseSpecFeatureMerger {
       touch: touch,
       touchedKinds: touchedKinds,
       mergeSuite: (kept, incoming) => noting(
-        _mergeTddSuite(kept, incoming),
+        _mergeTddSuite(kept, incoming, auditedAt),
         incoming,
         kept.name,
         (s) => s.toJson(),
@@ -1125,20 +1127,73 @@ abstract final class ReverseSpecFeatureMerger {
     final suiteCodes = _codes(kept.tddSuites.map((s) => s.code));
     final fixtureCodes = _codes(kept.fixtures.map((f) => f.code));
     final featureCodes = _codes(kept.features.map((f) => f.code));
-    return kept.copyWith(
-      fixtures: _mergeList(
-        kept.fixtures,
-        incoming.fixtures,
-        id: (f) => f.id,
-        keys: (f) => ['${f.name}|${f.payload}'],
-        skip: (f) => rejected(ReverseSpecArtifactKind.qaFixture, f.id),
-        prepare: (f) =>
-            f.copyWith(code: _uniqueCode(f.code, 'FIX', fixtureCodes)),
-        onAdded: (f) => touch(ReverseSpecArtifactKind.qaFixture, f.id),
+    String fixtureKey(QaFixtureSpec f) => '${f.name}|${f.payload}';
+    final fixtures = _mergeList(
+      kept.fixtures,
+      incoming.fixtures,
+      id: (f) => f.id,
+      keys: (f) => [fixtureKey(f)],
+      skip: (f) => rejected(ReverseSpecArtifactKind.qaFixture, f.id),
+      prepare: (f) =>
+          f.copyWith(code: _uniqueCode(f.code, 'FIX', fixtureCodes)),
+      // Les jeux des premiers imports, sans étendue, étaient tous rattachés à
+      // l'objet principal : l'audit corrige ceux restés tels quels.
+      combine: (current, next) => current.copyWith(
+        completeness: current.completeness ?? next.completeness,
+        sourceRef: _keep(current.sourceRef, next.sourceRef),
+        businessObjectId:
+            current.completeness == null &&
+                next.businessObjectId.isNotEmpty &&
+                current.description == next.description &&
+                current.kind == next.kind
+            ? next.businessObjectId
+            : _keep(current.businessObjectId, next.businessObjectId),
       ),
+      onAdded: (f) => touch(ReverseSpecArtifactKind.qaFixture, f.id),
+      onEnriched: (f) => touch(ReverseSpecArtifactKind.qaFixture, f.id),
+    );
+    final merged = kept.copyWith(fixtures: fixtures);
+
+    // Les liens de l'audit visent ses propres identifiants : les ramener à ceux
+    // du projet, sans ceux des jeux écartés.
+    final fixtureIds = <String, String>{
+      for (final f in incoming.fixtures)
+        if (_findMatch(
+              kept.fixtures,
+              f,
+              id: (f) => f.id,
+              keys: (f) => [fixtureKey(f)],
+            ) ??
+            fixtures.where((k) => k.id == f.id).firstOrNull
+            case final match?)
+          f.id: match.id,
+    };
+    final incomingFeatures = [
+      for (final f in incoming.features)
+        f.copyWith(
+          scenarios: [
+            for (final s in f.scenarios)
+              s.copyWith(
+                fixtureIds: {
+                  for (final id in s.fixtureIds) ?fixtureIds[id],
+                }.toList(),
+              ),
+          ],
+        ),
+    ];
+    final incomingSuites = [
+      for (final s in incoming.tddSuites)
+        s.copyWith(
+          cases: [
+            for (final c in s.cases)
+              c.copyWith(fixtureId: fixtureIds[c.fixtureId] ?? ''),
+          ],
+        ),
+    ];
+    return merged.copyWith(
       features: _mergeList<GherkinFeatureSpec>(
         kept.features,
-        incoming.features,
+        incomingFeatures,
         id: (f) => f.id,
         keys: (f) => [f.title],
         skip: (f) => rejected(ReverseSpecArtifactKind.gherkinFeature, f.id),
@@ -1157,6 +1212,15 @@ abstract final class ReverseSpecFeatureMerger {
                   rejected(ReverseSpecArtifactKind.gherkinScenario, s.id),
               prepare: (s) =>
                   s.copyWith(code: _uniqueCode(s.code, 'SCN', codes)),
+              // Le lien ne change pas le comportement décrit : le scénario
+              // garde sa validation.
+              combine: (current, next) => current.copyWith(
+                fixtureIds: _mergeFixtureLinks(
+                  merged,
+                  current.fixtureIds,
+                  next.fixtureIds,
+                ),
+              ),
               onAdded: (s) =>
                   touch(ReverseSpecArtifactKind.gherkinScenario, s.id),
             ),
@@ -1172,7 +1236,7 @@ abstract final class ReverseSpecFeatureMerger {
       ),
       tddSuites: _mergeList<TddTestSuiteSpec>(
         kept.tddSuites,
-        incoming.tddSuites,
+        incomingSuites,
         id: (s) => s.id,
         keys: (s) => [s.name],
         skip: (s) => rejected(ReverseSpecArtifactKind.tddSuite, s.id),
@@ -1205,12 +1269,40 @@ abstract final class ReverseSpecFeatureMerger {
     );
   }
 
+  /// Garde les jeux choisis dans le projet. S'ils ne sont que partiels, les jeux
+  /// complets relevés par l'audit sont ajoutés devant.
+  static List<String> _mergeFixtureLinks(
+    QaForgeSpec qa,
+    List<String> kept,
+    List<String> incoming,
+  ) {
+    if (kept.isEmpty) return incoming;
+    bool has(String ref, QaFixtureCompleteness completeness) =>
+        qa.findFixture(ref)?.completeness == completeness;
+    if (!kept.every((ref) => has(ref, QaFixtureCompleteness.partial))) {
+      return kept;
+    }
+    return [
+      for (final id in incoming)
+        if (has(id, QaFixtureCompleteness.complete)) id,
+      ...kept,
+    ];
+  }
+
   /// Ajoute les cas inconnus et complète les champs vides des autres. Seule la
-  /// présence du test dans le code, simple constat, suit toujours l'audit.
+  /// présence du test dans le code, simple constat, suit l'audit le plus récent.
   static TddTestSuiteSpec _mergeTddSuite(
     TddTestSuiteSpec kept,
     TddTestSuiteSpec incoming,
+    DateTime? auditedAt,
   ) {
+    // Un test déclaré écrit après l'audit : celui-ci ne pouvait pas le voir.
+    bool isNewerThanAudit(TddTestCaseSpec testCase) {
+      final setAt = testCase.presenceSetAt;
+      return setAt != null &&
+          (auditedAt == null || auditedAt.isBefore(setAt));
+    }
+
     final codes = _codes(kept.cases.map((c) => c.code));
     var order = kept.cases.fold<int>(0, (m, c) => c.order > m ? c.order : m);
     return kept.copyWith(
@@ -1239,8 +1331,13 @@ abstract final class ReverseSpecFeatureMerger {
             next.businessRuleIds,
           ),
           requirementIds: _keepAll(current.requirementIds, next.requirementIds),
-          presence: next.presence,
-          testRef: next.presence == null ? null : next.testRef,
+          fixtureId: _keep(current.fixtureId, next.fixtureId),
+          presence: isNewerThanAudit(current) ? null : next.presence,
+          testRef: next.presence == null || isNewerThanAudit(current)
+              ? null
+              : next.testRef,
+          clearPresenceSetAt:
+              next.presence != null && !isNewerThanAudit(current),
         ),
       ),
     );

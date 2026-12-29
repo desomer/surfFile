@@ -64,13 +64,9 @@ abstract final class QaCoherenceAnalyzer {
     final ux = project.uxSpec;
 
     // 1. COH-QA-FIX-001 : Couverture des objets métiers par les fixtures & validité des fixtures
+    final coveredObjectIds = _objectIdsCoveredByFixtures(project);
     for (final obj in project.businessObjects) {
-      final hasFixture = qa.fixtures.any(
-        (f) =>
-            f.businessObjectId.trim().isNotEmpty &&
-            _matchesBusinessObject(obj, f.businessObjectId),
-      );
-      if (!hasFixture) {
+      if (!coveredObjectIds.contains(obj.id)) {
         addIssue(
           id: 'qa_fix_uncovered_obj_${obj.id}',
           severity: CoherenceSeverity.warning,
@@ -1085,6 +1081,45 @@ abstract final class QaCoherenceAnalyzer {
     return rule.id.toLowerCase() == needle ||
         (rule.code.trim().isNotEmpty &&
             rule.code.trim().toLowerCase() == needle);
+  }
+
+  /// Objets qui ont un jeu d'essai, et ceux qu'ils contiennent : une adresse est
+  /// testée avec sa commande. Une autre racine d'agrégat a sa vie propre et
+  /// demande son jeu.
+  static Set<String> _objectIdsCoveredByFixtures(SpecForgeProject project) {
+    final covered = <String>[
+      for (final obj in project.businessObjects)
+        if (project.qaSpec.fixtures.any(
+          (f) =>
+              f.businessObjectId.trim().isNotEmpty &&
+              _matchesBusinessObject(obj, f.businessObjectId),
+        ))
+          obj.id,
+    ];
+    final byId = {for (final obj in project.businessObjects) obj.id: obj};
+    Iterable<String> references(List<BusinessAttribute> attributes) sync* {
+      for (final attribute in attributes) {
+        yield attribute.referenceObjectId;
+        yield* references(attribute.children);
+      }
+    }
+
+    final seen = covered.toSet();
+    for (var i = 0; i < covered.length; i++) {
+      final owner = byId[covered[i]]!;
+      for (final reference in [
+        ...references(owner.attributes),
+        for (final relation in owner.relations) relation.targetObjectId,
+      ]) {
+        if (reference.trim().isEmpty) continue;
+        final part = project.findBusinessObject(reference);
+        if (part == null || part.aggregateRoot || !byId.containsKey(part.id)) {
+          continue;
+        }
+        if (seen.add(part.id)) covered.add(part.id);
+      }
+    }
+    return seen;
   }
 
   static bool _matchesBusinessObject(BusinessObjectSpec obj, String ref) {

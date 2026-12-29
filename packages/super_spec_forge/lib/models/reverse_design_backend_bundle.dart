@@ -345,6 +345,23 @@ class ReverseDesignBackendContractEntry {
   /// Preuves source associées.
   final List<String> evidenceRefs;
 
+  /// Même entrée portant un autre nom et la définition [object].
+  ReverseDesignBackendContractEntry withObject({
+    required String technicalName,
+    required BusinessObjectSpec object,
+  }) => ReverseDesignBackendContractEntry(
+    group: group,
+    contractType: contractType,
+    technicalName: technicalName,
+    title: title,
+    version: version,
+    object: object,
+    domainLayer: domainLayer,
+    assessment: assessment,
+    businessRules: businessRules,
+    evidenceRefs: evidenceRefs,
+  );
+
   /// Indique si cette entrée possède une couche Domain Hexagonale non vide.
   bool get hasDomainLayer => domainLayer != null && domainLayer!.isNotEmpty;
 }
@@ -402,6 +419,23 @@ class ReverseDesignBackendOutboundCallEntry {
   /// Preuves source associées.
   final List<String> evidenceRefs;
 
+  /// Même appel, avec [item] comme objet à fusionner.
+  ReverseDesignBackendOutboundCallEntry withRawPatchItem(
+    Map<String, Object?> item,
+  ) => ReverseDesignBackendOutboundCallEntry(
+    group: group,
+    method: method,
+    path: path,
+    title: title,
+    outboundPortName: outboundPortName,
+    outboundPortMethod: outboundPortMethod,
+    targetService: targetService,
+    mappingsCount: mappingsCount,
+    assessment: assessment,
+    rawPatchItem: item,
+    evidenceRefs: evidenceRefs,
+  );
+
   /// Indique s'il s'agit d'une publication AsyncAPI sortante (`PUBLISH` / `SEND`).
   bool get isAsync => DomainOutboundMappings.asyncMethods.contains(method);
 
@@ -453,6 +487,21 @@ class ReverseDesignBackendInboundEndpointEntry {
 
   /// Preuves source associées.
   final List<String> evidenceRefs;
+
+  /// Même point d'entrée, avec [item] comme objet à fusionner.
+  ReverseDesignBackendInboundEndpointEntry withRawPatchItem(
+    Map<String, Object?> item,
+  ) => ReverseDesignBackendInboundEndpointEntry(
+    group: group,
+    method: method,
+    path: path,
+    title: title,
+    operationId: operationId,
+    security: security,
+    assessment: assessment,
+    rawPatchItem: item,
+    evidenceRefs: evidenceRefs,
+  );
 
   /// Indique s'il s'agit d'un consommateur AsyncAPI entrant (`SUBSCRIBE`/`RECEIVE`).
   bool get isAsync => DomainInboundEndpoints.asyncMethods.contains(method);
@@ -523,6 +572,29 @@ class ReverseDesignBackendBundle {
        ),
        warnings = List<String>.unmodifiable(warnings),
        validationReport = validationReport ?? ReverseDesignValidationReport.empty;
+
+  /// Même audit, avec d'autres contrats, cas d'usage et routes.
+  ReverseDesignBackendBundle withContent({
+    required List<ReverseDesignBackendContractEntry> contracts,
+    required UseCaseOrchestrationSpec orchestration,
+    required List<ReverseDesignBackendOutboundCallEntry> outboundCalls,
+    required List<ReverseDesignBackendInboundEndpointEntry> inboundEndpoints,
+  }) => ReverseDesignBackendBundle(
+    sourceLocation: sourceLocation,
+    audit: audit,
+    services: services,
+    valueObjects: valueObjects,
+    contracts: contracts,
+    outboundCalls: outboundCalls,
+    orchestration: orchestration,
+    useCaseProvenanceById: useCaseProvenanceById,
+    useCaseApplicationFunctionCodesById: useCaseApplicationFunctionCodesById,
+    sagaProvenanceById: sagaProvenanceById,
+    inboundEndpoints: inboundEndpoints,
+    openQuestions: openQuestions,
+    warnings: warnings,
+    validationReport: validationReport,
+  );
 
   /// Chemin du dossier ou libellé de provenance des fichiers JSON.
   final String sourceLocation;

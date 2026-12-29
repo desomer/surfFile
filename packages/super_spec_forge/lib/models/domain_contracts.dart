@@ -26,6 +26,7 @@ class ContractDetails {
     Map<ContractStage, ContractStatus> states = const {},
     this.specOrigin,
     this.serviceId,
+    this.auditName = '',
   }) : states = Map.unmodifiable(states) {
     validate();
   }
@@ -52,6 +53,10 @@ class ContractDetails {
 
   /// Identifiant optionnel du service backend propriétaire (`null` = partagé sur tout le domaine).
   final String? serviceId;
+
+  /// Nom lu dans le code par le Reverse, gardé quand l'entrée est renommée pour
+  /// la reconnaître au réimport (vide si l'entrée n'a jamais changé de nom).
+  final String auditName;
 
   /// Indique si cette entrée est visible pour le service [targetServiceId].
   ///
@@ -84,12 +89,14 @@ class ContractDetails {
     bool clearSpecOrigin = false,
     String? serviceId,
     bool clearServiceId = false,
+    String? auditName,
   }) => ContractDetails(
     title: title ?? this.title,
     version: version ?? this.version,
     states: states ?? this.states,
     specOrigin: clearSpecOrigin ? null : (specOrigin ?? this.specOrigin),
     serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
+    auditName: auditName ?? this.auditName,
   );
 
   /// Sérialise les métadonnées du contrat en JSON.
@@ -99,6 +106,7 @@ class ContractDetails {
     'states': contractStatesToJson(states),
     if (specOrigin != null) 'specOrigin': specOrigin!.toJson(),
     if (serviceId != null) 'serviceId': serviceId,
+    if (auditName.isNotEmpty) 'auditName': auditName,
   };
 
   /// Désérialise les métadonnées du contrat depuis JSON.
@@ -121,6 +129,7 @@ class ContractDetails {
         serviceId: (rawServiceId == null || rawServiceId.isEmpty)
             ? null
             : rawServiceId,
+        auditName: (raw['auditName'] as String?)?.trim() ?? '',
       );
     }
     throw const FormatException('Métadonnées du contrat invalides.');
@@ -134,7 +143,8 @@ class ContractDetails {
           other.version == version &&
           mapEquals(other.states, states) &&
           other.specOrigin == specOrigin &&
-          other.serviceId == serviceId;
+          other.serviceId == serviceId &&
+          other.auditName == auditName;
 
   @override
   int get hashCode => Object.hash(
@@ -145,6 +155,7 @@ class ContractDetails {
     ]),
     specOrigin,
     serviceId,
+    auditName,
   );
 }
 

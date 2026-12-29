@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/business_rule_spec.dart';
 import '../../models/qa/qa_coherence_issue.dart';
 import '../../models/qa/qa_forge_stage.dart';
+import '../../models/qa/qa_test_run.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_page_visibility.dart';
@@ -21,9 +22,11 @@ import '../../services/exporters/gherkin_feature_exporter.dart';
 import '../../services/exporters/qa_markdown_exporter.dart';
 import '../../services/exporters/qa_tdd_prompt_exporter.dart';
 import '../../services/qa_coherence_analyzer.dart';
+import '../../services/qa_test_report_importer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 import '../workspace/markdown_viewer_dialog.dart';
+import 'qa_agent_prompt_dialog.dart';
 
 /// Vue d'audit de couverture 360° Métier+UX↔QA, de prévisualisation des livrables Gherkin/TDD et d'export sur disque.
 class QaReviewExportView extends StatefulWidget {
@@ -190,16 +193,23 @@ class _QaReviewExportViewState extends State<QaReviewExportView> {
                           ),
                           label: const Text('Étape clôturée'),
                         ),
+                      if (canEdit)
+                        OutlinedButton.icon(
+                          key: const ValueKey('qa-import-report-btn'),
+                          onPressed: () => _importReport(context),
+                          icon: const Icon(Icons.fact_check_outlined, size: 16),
+                          label: const Text('Importer les résultats'),
+                        ),
                       FilledButton.icon(
-                        key: const ValueKey('qa-export-all-btn'),
-                        onPressed: () => _exportAllDialog(
+                        key: const ValueKey('qa-agent-prompt-btn'),
+                        onPressed: () => _openAgentPrompt(
                           context,
                           project: project,
                           defaultExportDir: exportDirPath,
                         ),
-                        icon: const Icon(Icons.save_alt_rounded, size: 16),
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 16),
                         label: const Text(
-                          'Exporter BDD / Gherkin & TDD',
+                          'Prompt IA BDD / TDD',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -336,6 +346,53 @@ class _QaReviewExportViewState extends State<QaReviewExportView> {
     );
   }
 
+  String _reportPath = '';
+
+  Future<void> _importReport(BuildContext context) async {
+    final path = await showDialog<String>(
+      context: context,
+      builder: (_) => _QaReportPathDialog(initialPath: _reportPath),
+    );
+    final project = widget.controller.project;
+    if (path == null || path.trim().isEmpty || project == null) return;
+    String message;
+    try {
+      // Un chemin copié depuis l'explorateur Windows arrive entre guillemets.
+      final result = await QaTestReportImporter.importFile(
+        project,
+        path.trim().replaceAll('"', ''),
+      );
+      _reportPath = path;
+      if (result.updatedCount > 0) {
+        await widget.controller.updateProject(result.project);
+      }
+      message = result.unknownTags.isEmpty
+          ? result.summary
+          : '${result.summary}\n${result.unknownTags.take(3).join('\n')}';
+    } on Object catch (e) {
+      message = e is FormatException ? e.message : '$e';
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> _openAgentPrompt(
+    BuildContext context, {
+    required SpecForgeProject project,
+    required String defaultExportDir,
+  }) async {
+    final wantsFiles = await showQaAgentPromptDialog(context, project: project);
+    if (!wantsFiles || !context.mounted) return;
+    await _exportAllDialog(
+      context,
+      project: project,
+      defaultExportDir: defaultExportDir,
+    );
+  }
+
   Future<void> _exportAllDialog(
     BuildContext context, {
     required SpecForgeProject project,
@@ -368,6 +425,70 @@ class _QaReviewExportViewState extends State<QaReviewExportView> {
         .replaceAll(RegExp(r'^_+|_+$'), '');
     return clean.isEmpty ? 'spec' : clean;
   }
+}
+
+class _QaReportPathDialog extends StatefulWidget {
+  const _QaReportPathDialog({required this.initialPath});
+
+  final String initialPath;
+
+  @override
+  State<_QaReportPathDialog> createState() => _QaReportPathDialogState();
+}
+
+class _QaReportPathDialogState extends State<_QaReportPathDialog> {
+  late final TextEditingController _pathCtrl = TextEditingController(
+    text: widget.initialPath,
+  );
+
+  @override
+  void dispose() {
+    _pathCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Importer les résultats des tests'),
+    content: SizedBox(
+      width: 540,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          TextField(
+            key: const ValueKey('qa-report-path-field'),
+            controller: _pathCtrl,
+            autofocus: true,
+            onSubmitted: (value) => Navigator.pop(context, value),
+            decoration: const InputDecoration(
+              labelText: 'Chemin du rapport JUnit (.xml)',
+              hintText: r'C:\depot\junit.xml',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          Text(
+            'Le rapport couvre toutes les features. Un test est reconnu par l’étiquette de son nom, par exemple [FEAT-01/TDD-001/TC-001] ou [FEAT-01/SCN-001].',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(
+        key: const ValueKey('qa-report-import-confirm'),
+        onPressed: () => Navigator.pop(context, _pathCtrl.text),
+        child: const Text('Importer'),
+      ),
+    ],
+  );
 }
 
 class _QaExportDialog extends StatefulWidget {
@@ -468,6 +589,11 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
     final showTddMetrics = isExpert || isStageVisible(QaForgeStage.tddSuites);
     final qa = project.qaSpec;
     final ux = project.uxSpec;
+    final runs = qa.currentTestRuns;
+    int countRuns(QaTestStatus status) =>
+        runs.where((r) => r?.status == status).length;
+    final passedTests = countRuns(QaTestStatus.passed);
+    final failedTests = countRuns(QaTestStatus.failed);
 
     final mustReqs = project.cahierDesCharges.functionalRequirements
         .where((r) => r.priority == RequirementPriority.must)
@@ -628,6 +754,15 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
                         value: '${qa.tddSuites.length} / ${qa.totalTddCaseCount}',
                         colors: colors,
                       ),
+                    _QaCoverageMetricBadge(
+                      key: const ValueKey('qa-metric-tests-passed'),
+                      icon: Icons.play_circle_outline_rounded,
+                      label: failedTests > 0
+                          ? 'Tests réussis · $failedTests en échec'
+                          : 'Tests réussis',
+                      value: '$passedTests / ${runs.length}',
+                      colors: colors,
+                    ),
                     _QaCoverageMetricBadge(
                       icon: Icons.checklist_rtl_rounded,
                       label: 'EXF Must couvertes',
@@ -805,6 +940,7 @@ class _QaCoverageMetricBadge extends StatelessWidget {
     required this.label,
     required this.value,
     required this.colors,
+    super.key,
   });
 
   final IconData icon;

@@ -28,6 +28,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/usecase_orchestration_spec.dart';
 import '../models/value_object_spec.dart';
+import 'contract_rename_service.dart';
 import 'reverse_kept_difference.dart';
 import 'reverse_spec_feature_merger.dart';
 import 'reverse_spec_project_importer.dart';
@@ -486,6 +487,11 @@ abstract final class ReverseDesignBackendImporter {
         (requestedDomainId != null && requestedDomainId.isNotEmpty)
         ? existing.domains.where((d) => d.id == requestedDomainId).firstOrNull
         : null;
+    bundle = ContractRenameService.alignBundle(
+      bundle,
+      domain: targetDomain,
+      moderation: existing.reverseSpecModeration,
+    ).bundle;
 
     final conflicts = <ReverseDesignConflictItem>[];
 
@@ -885,6 +891,15 @@ abstract final class ReverseDesignBackendImporter {
         throw FormatException(validationReport.formatAllErrors());
       }
     }
+    // Un contrat renommé dans le projet reste celui que l'audit décrit.
+    final (bundle: aligned, :auditNames) = ContractRenameService.alignBundle(
+      bundle,
+      domain: existing.domains
+          .where((d) => d.id == options.targetDomainId?.trim())
+          .firstOrNull,
+      moderation: existing.reverseSpecModeration,
+    );
+    bundle = aligned;
     final timestamp = (now ?? DateTime.now()).toUtc();
     final warnings = <String>[...bundle.warnings];
     final strategy = options.effectiveConflictStrategy;
@@ -1166,7 +1181,7 @@ abstract final class ReverseDesignBackendImporter {
               sharedVos[existingIdx] = sharedVos[existingIdx].copyWith(
                 states: _auditedStates(
                   sharedVos[existingIdx].states,
-                  entry.assessment,
+                  entry.assessment, entry.evidenceRefs,
                 ),
               );
             }
@@ -1181,7 +1196,7 @@ abstract final class ReverseDesignBackendImporter {
             final safeId = _ensureUniqueId(entry.spec.id, usedIds);
             final created = entry.spec.copyWith(
               id: safeId,
-              states: _auditedStates(entry.spec.states, entry.assessment),
+              states: _auditedStates(entry.spec.states, entry.assessment, entry.evidenceRefs),
               clearServiceId: true,
             );
             sharedVos.add(created);
@@ -1256,7 +1271,7 @@ abstract final class ReverseDesignBackendImporter {
               domainVos[existingIdx] = domainVos[existingIdx].copyWith(
                 states: _auditedStates(
                   domainVos[existingIdx].states,
-                  entry.assessment,
+                  entry.assessment, entry.evidenceRefs,
                 ),
               );
             }
@@ -1271,7 +1286,7 @@ abstract final class ReverseDesignBackendImporter {
             final safeId = _ensureUniqueId(scopedSpec.id, usedIds);
             final created = scopedSpec.copyWith(
               id: safeId,
-              states: _auditedStates(scopedSpec.states, entry.assessment),
+              states: _auditedStates(scopedSpec.states, entry.assessment, entry.evidenceRefs),
             );
             domainVos.add(created);
             domainIndexByTech[key] = domainVos.length - 1;
@@ -1406,6 +1421,10 @@ abstract final class ReverseDesignBackendImporter {
         final isNew = newlyCreatedTechLower.contains(techLower);
         final currentDetail = nextDetails[node.id] ?? ContractDetails.defaults;
 
+        final auditName = currentDetail.auditName.isEmpty
+            ? auditNames[techLower]
+            : null;
+
         var nextSpecOrigin = currentDetail.specOrigin;
         if (nextSpecOrigin == null &&
             HexagonalDomainLayerSpec.isEligibleType(node.type)) {
@@ -1425,18 +1444,20 @@ abstract final class ReverseDesignBackendImporter {
             title: entry.title,
             // La version SemVer d'un contrat existant est gérée côté Design.
             version: isNew ? entry.version : currentDetail.version,
-            states: _auditedStates(currentDetail.states, entry.assessment),
+            states: _auditedStates(currentDetail.states, entry.assessment, entry.evidenceRefs),
             serviceId: normalizedServiceId ?? currentDetail.serviceId,
             specOrigin: nextSpecOrigin,
+            auditName: auditName,
           );
         } else if (strategy == ReverseDesignConflictStrategy.smartMerge) {
           nextDetails[node.id] = currentDetail.copyWith(
             title: currentDetail.title.trim().isEmpty
                 ? entry.title
                 : currentDetail.title,
-            states: _auditedStates(currentDetail.states, entry.assessment),
+            states: _auditedStates(currentDetail.states, entry.assessment, entry.evidenceRefs),
             serviceId: currentDetail.serviceId ?? normalizedServiceId,
             specOrigin: nextSpecOrigin,
+            auditName: auditName,
           );
         } else if (nextSpecOrigin != currentDetail.specOrigin) {
           nextDetails[node.id] = currentDetail.copyWith(
@@ -1880,13 +1901,13 @@ abstract final class ReverseDesignBackendImporter {
           // Après la comparaison : l'avancement seul ne rouvre pas la modération.
           if (strategy != ReverseDesignConflictStrategy.skipExisting) {
             mergedUseCases[idx] = mergedUseCases[idx].copyWith(
-              states: _auditedStates(mergedUseCases[idx].states, assessment),
+              states: _auditedStates(mergedUseCases[idx].states, assessment, provenance?.evidenceRefs ?? const []),
             );
           }
         } else {
           final added = scopedUc.copyWith(
             id: _ensureUniqueId(scopedUc.id, usedUseCaseIds),
-            states: _auditedStates(scopedUc.states, assessment),
+            states: _auditedStates(scopedUc.states, assessment, provenance?.evidenceRefs ?? const []),
           );
           mergedUseCases.add(added);
           persistedUseCaseIdByBundleId[uc.id] = added.id;
@@ -1983,13 +2004,13 @@ abstract final class ReverseDesignBackendImporter {
           }
           if (strategy != ReverseDesignConflictStrategy.skipExisting) {
             mergedSagas[idx] = mergedSagas[idx].copyWith(
-              states: _auditedStates(mergedSagas[idx].states, assessment),
+              states: _auditedStates(mergedSagas[idx].states, assessment, provenance?.evidenceRefs ?? const []),
             );
           }
         } else {
           final added = scopedSaga.copyWith(
             id: _ensureUniqueId(scopedSaga.id, usedSagaIds),
-            states: _auditedStates(scopedSaga.states, assessment),
+            states: _auditedStates(scopedSaga.states, assessment, provenance?.evidenceRefs ?? const []),
           );
           mergedSagas.add(added);
           sagasImported++;
@@ -2228,7 +2249,7 @@ abstract final class ReverseDesignBackendImporter {
               nextDetail.copyWith(
                 states: _auditedStates(
                   previousDetail?.states ?? nextDetail.states,
-                  call.assessment,
+                  call.assessment, call.evidenceRefs,
                 ),
               ),
             );
@@ -2488,7 +2509,7 @@ abstract final class ReverseDesignBackendImporter {
               detail.copyWith(
                 states: _auditedStates(
                   previousDetail?.states ?? detail.states,
-                  ep.assessment,
+                  ep.assessment, ep.evidenceRefs,
                 ),
               ),
             );
@@ -2911,13 +2932,18 @@ abstract final class ReverseDesignBackendImporter {
     );
   }
 
-  /// Avancement d'un élément audité : observé dans le code, il est conçu et codé.
+  /// Avancement d'un élément audité : observé dans le code, preuve à l'appui, il
+  /// est conçu et codé.
   /// La validation et la livraison restent à décider, et un avancement déjà
   /// renseigné dans le projet n'est jamais modifié.
   static Map<ContractStage, ContractStatus> _auditedStates(
     Map<ContractStage, ContractStatus> current,
     ReverseSpecAssessment assessment,
-  ) => current.isNotEmpty || assessment != ReverseSpecAssessment.observed
+    List<String> evidenceRefs,
+  ) =>
+      current.isNotEmpty ||
+          assessment != ReverseSpecAssessment.observed ||
+          evidenceRefs.isEmpty
       ? current
       : const <ContractStage, ContractStatus>{
           ContractStage.design: ContractStatus.done,
@@ -2946,6 +2972,10 @@ abstract final class ReverseDesignBackendImporter {
           ? incoming.concurrencyAndIdempotency
           : existing.concurrencyAndIdempotency,
       serviceId: existing.serviceId ?? incoming.serviceId,
+      designPatterns: _keepList(
+        existing.designPatterns,
+        incoming.designPatterns,
+      ),
       triggerInputs: _smartMergeUseCaseFields(
         existing.triggerInputs,
         incoming.triggerInputs,
@@ -3017,6 +3047,10 @@ abstract final class ReverseDesignBackendImporter {
           ? incoming.mermaidDiagram
           : existing.mermaidDiagram,
       serviceId: existing.serviceId ?? incoming.serviceId,
+      designPatterns: _keepList(
+        existing.designPatterns,
+        incoming.designPatterns,
+      ),
       boundedContexts: _mergeUniqueStrings(
         existing.boundedContexts,
         incoming.boundedContexts,
@@ -3323,6 +3357,8 @@ abstract final class ReverseDesignBackendImporter {
           condition: _keepText(cur.condition, rule.condition),
           effect: _keepText(cur.effect, rule.effect),
           errorMessage: _keepText(cur.errorMessage, rule.errorMessage),
+          examples: _keepList(cur.examples, rule.examples),
+          detailedSpec: _keepText(cur.detailedSpec, rule.detailedSpec),
           targetAttributes: _mergeUniqueStrings(
             cur.targetAttributes,
             rule.targetAttributes,

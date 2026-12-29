@@ -207,7 +207,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
     final target = widget.controller.focusHighlightTargetKey;
     if (revision == _revealedHighlight || target == null) return;
     final index = visible.indexWhere((uc) => 'usecase:${uc.id}' == target);
-    if (index < 0) return;
+    if (index < 0 || !widget.controller.consumeFocusHighlight()) return;
     _revealedHighlight = revision;
     _collapsedUseCaseIds
       ..addAll([for (final uc in visible) uc.id])
@@ -1032,7 +1032,8 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     final highlightRevision =
                         widget.controller.focusHighlightRevision;
                     final isHighlightedUseCase =
-                        highlightTarget == 'usecase:${uc.id}';
+                        highlightTarget == 'usecase:${uc.id}' &&
+                        _revealedHighlight == highlightRevision;
                     final ucEvolution = domainEvolution.useCases[uc.id];
                     final ucSpecRefDrifts =
                         specDriftReport?.driftsForUseCase(uc.id) ??

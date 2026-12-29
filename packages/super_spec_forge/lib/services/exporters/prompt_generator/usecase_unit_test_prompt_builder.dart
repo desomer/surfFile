@@ -6,6 +6,7 @@ import '../../../models/build_design_item.dart';
 import '../../../models/build_tech_stack_profile.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/usecase_orchestration_spec.dart';
+import '../../linked_tests_resolver.dart';
 import '../../spec_storage_slug.dart';
 import 'prompt_evolution_sections.dart';
 import 'prompt_generator_models.dart';
@@ -21,6 +22,7 @@ BuildHexaPromptSpec buildUseCaseUnitTestPrompt({
   BuildTechStackProfile? techStack,
   PromptEvolutionDecision evolutionDecision =
       const PromptEvolutionDecision.none(),
+  LinkedTests? linkedTests,
 }) {
   final title =
       '${useCase.code} · ${useCase.name} — Tests unitaires Couche Application';
@@ -75,6 +77,7 @@ BuildHexaPromptSpec buildUseCaseUnitTestPrompt({
     useCase: useCase,
     techStack: techStack,
     evolutionDecision: evolutionDecision,
+    linkedTests: linkedTests ?? LinkedTests.none,
   );
 
   return BuildHexaPromptSpec(
@@ -97,6 +100,7 @@ String _formatBody({
   required ApplicationUseCaseSpec useCase,
   BuildTechStackProfile? techStack,
   required PromptEvolutionDecision evolutionDecision,
+  required LinkedTests linkedTests,
 }) {
   final buf = StringBuffer()
     ..writeln(
@@ -159,6 +163,12 @@ String _formatBody({
     ..writeln(
       'Vérifie les mutations persistées dans les fakes, la publication exacte des événements (${useCase.emittedEvents.isEmpty ? 'si applicable' : useCase.emittedEvents.map((e) => '`$e`').join(', ')}) et l’absence d’effets de bord en cas d’erreur, puis exécute les tests jusqu’à **100 % de réussite**.',
     );
+
+  PromptMarkdownSections.writeLinkedTestsSection(
+    buf,
+    linkedTests,
+    role: BuildHexaPromptRole.unitTest,
+  );
 
   PromptMarkdownSections.writeTechStackExtensionSection(
     buf,

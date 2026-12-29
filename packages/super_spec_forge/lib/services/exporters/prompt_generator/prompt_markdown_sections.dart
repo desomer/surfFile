@@ -10,10 +10,93 @@ import '../../../models/company_glossary.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/domain_layer_spec.dart';
 import '../../../models/value_object_spec.dart';
+import '../../linked_tests_resolver.dart';
 import 'prompt_generator_models.dart';
+import '../../../models/qa/tdd_suite_spec.dart';
 
 /// Écrit les blocs Markdown réutilisés par plusieurs types de prompts.
 abstract final class PromptMarkdownSections {
+  /// Nombre maximal de scénarios et de cas détaillés dans un prompt.
+  static const int _maxLinkedScenarios = 20;
+  static const int _maxLinkedCases = 40;
+
+  /// Écrit les scénarios BDD et cas TDD de la spécification liés à l'élément.
+  /// Le prompt de tests les détaille ; celui d'implémentation les résume.
+  static void writeLinkedTestsSection(
+    StringBuffer buf,
+    LinkedTests tests, {
+    required BuildHexaPromptRole role,
+  }) {
+    if (tests.isEmpty) return;
+    final writesTests = role == BuildHexaPromptRole.unitTest;
+    buf
+      ..writeln()
+      ..writeln('## Tests de la Spécification (BDD & TDD)')
+      ..writeln(
+        writesTests
+            ? 'Écris les cas « à écrire » dans l’ordre indiqué, un seul test en échec à la fois. Ne réécris pas les tests déjà présents. Cite le code du cas dans le nom du test.'
+            : 'Le code doit satisfaire ces cas et scénarios. Garde verts les tests déjà présents.',
+      );
+
+    var remaining = _maxLinkedCases;
+    var hidden = 0;
+    if (tests.suites.isNotEmpty) buf.writeln('\n### Cas unitaires (TDD)');
+    for (final (:feature, :suite, :cases) in tests.suites) {
+      final shown = cases.take(remaining).toList();
+      remaining -= shown.length;
+      hidden += cases.length - shown.length;
+      if (shown.isEmpty) continue;
+      buf.writeln(
+        '- **${feature.code} · `${suite.code}` — ${suite.name}** (${suite.layer.label})',
+      );
+      for (final c in shown) {
+        final state = switch (c.presence) {
+          TddTestPresence.existing =>
+            ' — déjà présent${c.testRef.isEmpty ? '' : ' : `${c.testRef}`'}',
+          TddTestPresence.missing => ' — à écrire',
+          null => '',
+        };
+        buf.writeln('  - `${c.code}` ${c.title}$state');
+        final expected = [
+          c.assertExpected.trim(),
+          if (c.expectedErrorMessage.trim().isNotEmpty)
+            'erreur « ${c.expectedErrorMessage.trim()} »',
+        ].where((t) => t.isNotEmpty).join(' ; ');
+        if (writesTests && c.presence != TddTestPresence.existing) {
+          if (c.arrange.trim().isNotEmpty) {
+            buf.writeln('    - Préparer : ${c.arrange.trim()}');
+          }
+          if (c.act.trim().isNotEmpty) {
+            buf.writeln('    - Agir : ${c.act.trim()}');
+          }
+        }
+        if (expected.isNotEmpty) buf.writeln('    - Vérifier : $expected');
+      }
+    }
+    if (hidden > 0) {
+      buf.writeln('- _$hidden autre(s) cas lié(s) non détaillé(s) ici._');
+    }
+
+    if (tests.scenarios.isNotEmpty) {
+      buf.writeln('\n### Scénarios d’acceptation (BDD)');
+      for (final (:feature, :scenario) in tests.scenarios.take(
+        _maxLinkedScenarios,
+      )) {
+        buf.writeln(
+          '- **${feature.code} · `${scenario.code}` — ${scenario.title}**',
+        );
+        for (final step in scenario.steps) {
+          buf.writeln('  - ${step.keyword.label} ${step.text}');
+        }
+      }
+      final others = tests.scenarios.length - _maxLinkedScenarios;
+      if (others > 0) {
+        buf.writeln('- _$others autre(s) scénario(s) lié(s) non détaillé(s) ici._');
+      }
+    }
+    buf.writeln();
+  }
+
   /// Rédige la section « Contexte du Domaine Fonctionnel ».
   static void writeDomainContextSection(
     StringBuffer buf,

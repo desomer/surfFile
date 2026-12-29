@@ -85,6 +85,31 @@ enum QaFixtureKind {
   }
 }
 
+/// Étendue des données d'un jeu d'essai.
+enum QaFixtureCompleteness {
+  /// Enregistrement entier, utilisable tel quel (création, appel d'API).
+  complete('Complet', 'Enregistrement entier, utilisable tel quel dans un test'),
+
+  /// Quelques valeurs seulement, à compléter avant usage.
+  partial('Partiel', 'Quelques valeurs seulement, à compléter avant usage');
+
+  const QaFixtureCompleteness(this.label, this.description);
+
+  /// Libellé français.
+  final String label;
+
+  /// Explication affichée en infobulle.
+  final String description;
+
+  /// Lit une étendue, ou `null` si elle n'est pas précisée.
+  static QaFixtureCompleteness? tryFromJson(Object? raw) =>
+      switch ('${raw ?? ''}'.trim().toLowerCase()) {
+        'complete' || 'complet' => complete,
+        'partial' || 'partiel' => partial,
+        _ => null,
+      };
+}
+
 /// Jeu d'essai concret réutilisable par les scénarios Gherkin et les cas unitaires TDD (étape QA 1).
 @immutable
 class QaFixtureSpec {
@@ -101,6 +126,8 @@ class QaFixtureSpec {
     Map<String, Object?> payload = const <String, Object?>{},
     this.expectedValid = true,
     this.expectedErrorHint = '',
+    this.completeness,
+    this.sourceRef = '',
   }) : businessRuleIds = List<String>.unmodifiable(businessRuleIds),
        payload = _freezeJsonMap(payload);
 
@@ -137,6 +164,12 @@ class QaFixtureSpec {
   /// Code ou message d'erreur attendu lorsque [expectedValid] vaut `false`.
   final String expectedErrorHint;
 
+  /// Étendue des données (`null` si elle n'est pas connue).
+  final QaFixtureCompleteness? completeness;
+
+  /// Emplacement des données dans le code audité (ex. `test/mocks/x.ts (mockSale)`).
+  final String sourceRef;
+
   /// Vérifie les invariants structurels de la fixture.
   void validate() {
     if (id.trim().isEmpty) {
@@ -160,6 +193,8 @@ class QaFixtureSpec {
     Map<String, Object?>? payload,
     bool? expectedValid,
     String? expectedErrorHint,
+    QaFixtureCompleteness? completeness,
+    String? sourceRef,
   }) => QaFixtureSpec(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -172,6 +207,8 @@ class QaFixtureSpec {
     payload: payload ?? this.payload,
     expectedValid: expectedValid ?? this.expectedValid,
     expectedErrorHint: expectedErrorHint ?? this.expectedErrorHint,
+    completeness: completeness ?? this.completeness,
+    sourceRef: sourceRef ?? this.sourceRef,
   );
 
   /// Sérialise la fixture en JSON.
@@ -187,6 +224,8 @@ class QaFixtureSpec {
     'payload': payload,
     'expectedValid': expectedValid,
     'expectedErrorHint': expectedErrorHint,
+    if (completeness != null) 'completeness': completeness!.name,
+    if (sourceRef.isNotEmpty) 'sourceRef': sourceRef,
   };
 
   /// Désérialise une fixture QA depuis JSON avec valeurs de repli tolérantes.
@@ -222,6 +261,10 @@ class QaFixtureSpec {
           ? raw['expectedValid'] as bool
           : true,
       expectedErrorHint: (raw['expectedErrorHint'] as String?)?.trim() ?? '',
+      completeness: QaFixtureCompleteness.tryFromJson(raw['completeness']),
+      sourceRef: raw['sourceRef'] is String
+          ? (raw['sourceRef'] as String).trim()
+          : '',
     );
     fixture.validate();
     return fixture;
@@ -241,7 +284,9 @@ class QaFixtureSpec {
           other.description == description &&
           _jsonValueEquals(other.payload, payload) &&
           other.expectedValid == expectedValid &&
-          other.expectedErrorHint == expectedErrorHint;
+          other.expectedErrorHint == expectedErrorHint &&
+          other.completeness == completeness &&
+          other.sourceRef == sourceRef;
 
   @override
   int get hashCode => Object.hash(
@@ -256,6 +301,8 @@ class QaFixtureSpec {
     _jsonValueHash(payload),
     expectedValid,
     expectedErrorHint,
+    completeness,
+    sourceRef,
   );
 }
 

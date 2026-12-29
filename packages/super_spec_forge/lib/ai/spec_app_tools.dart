@@ -52,6 +52,7 @@ import '../services/cost_coherence_analyzer.dart';
 import '../services/cost_project_aggregator.dart';
 import '../services/exporters/event_storming_dsl_codec.dart';
 import '../services/feature_object_sync_engine.dart';
+import '../services/qa_test_report_importer.dart';
 import '../services/reverse_import_approval_controller.dart';
 import '../services/reverse_import_history_store.dart';
 import '../services/spec_coherence_analyzer.dart';
@@ -1150,10 +1151,18 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'get_qa_overview',
-      description: 'Retourne un aperçu synthétique du volet QA BDD/TDD : langue Gherkin active (fr / en), jeux d’essais (FIX-xxx), features et scénarios Gherkin (BDD-xxx / SCN-xxx), et suites/cas TDD (TDD-xxx / TC-xxx).',
+      description: 'Retourne un aperçu synthétique du volet QA BDD/TDD : langue Gherkin active (fr / en), jeux d’essais (FIX-xxx), features et scénarios Gherkin (BDD-xxx / SCN-xxx), et suites/cas TDD (TDD-xxx / TC-xxx) avec leur état : `existing` (déjà dans le code, voir testRef) ou `missing` (à écrire), et le dernier résultat connu (`lastRun`).',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
+          'featureIdOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Feature du projet (id, code FEAT-xxx ou nom) ; feature active si omis.',
+          },
+          'presence': <String, Object?>{
+            'type': 'string',
+            'description': 'Ne liste que les cas TDD dans cet état : "existing" ou "missing" (tests à écrire).',
+          },
           'objectId': <String, Object?>{
             'type': 'string',
             'description': 'Filtre optionnel par identifiant ou nom technique d’objet métier cible.',
@@ -1172,6 +1181,10 @@ abstract final class SpecForgeToolRegistry {
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
+          'featureIdOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Feature du projet (id, code FEAT-xxx ou nom) ; feature active si omis.',
+          },
           'idOrCode': <String, Object?>{
             'type': 'string',
             'description': 'Identifiant, code (FIX-001, BDD-001, SCN-001, TDD-001, TC-001) ou nom/titre de l’artefact QA à inspecter.',
@@ -4323,13 +4336,34 @@ abstract final class SpecForgeToolRegistry {
         );
       },
       'get_qa_overview': (call) async {
-        final project = readProject();
+        var project = readProject();
         if (project == null) {
           return VibeToolResult.error(
             callId: call.id,
             name: call.name,
             message: 'Aucun projet actif.',
           );
+        }
+        final featureRef =
+            (call.arguments['featureIdOrCode'] as String?)?.trim() ?? '';
+        if (featureRef.isNotEmpty) {
+          final wanted = featureRef.toLowerCase();
+          final feature = project.allFeatures
+              .where(
+                (f) =>
+                    f.id.toLowerCase() == wanted ||
+                    f.code.trim().toLowerCase() == wanted ||
+                    f.name.trim().toLowerCase() == wanted,
+              )
+              .firstOrNull;
+          if (feature == null) {
+            return VibeToolResult.error(
+              callId: call.id,
+              name: call.name,
+              message: 'Feature introuvable : $featureRef',
+            );
+          }
+          project = project.copyWith(activeFeatureId: feature.id);
         }
         final qa = project.qaSpec;
         final objFilter = (call.arguments['objectId'] as String?)?.trim() ?? '';
@@ -4364,7 +4398,15 @@ abstract final class SpecForgeToolRegistry {
                         f.moduleId.toLowerCase() == moduleFilter.toLowerCase(),
                   )
                   .toList();
+        final presenceFilter = TddTestPresence.tryFromJson(
+          call.arguments['presence'],
+        );
+        List<TddTestCaseSpec> casesOf(TddTestSuiteSpec suite) => [
+          for (final c in suite.cases)
+            if (presenceFilter == null || c.presence == presenceFilter) c,
+        ];
         final suites = qa.tddSuites.where((s) {
+          if (presenceFilter != null && casesOf(s).isEmpty) return false;
           if (objFilter.isNotEmpty && !matchesObject(s.targetObjectId)) {
             return false;
           }
@@ -4381,13 +4423,19 @@ abstract final class SpecForgeToolRegistry {
         );
         final tddCaseCount = suites.fold<int>(
           0,
-          (sum, s) => sum + s.cases.length,
+          (sum, s) => sum + casesOf(s).length,
+        );
+        int countPresence(TddTestPresence? presence) => suites.fold<int>(
+          0,
+          (sum, s) => sum + casesOf(s).where((c) => c.presence == presence).length,
         );
 
         return VibeToolResult(
           callId: call.id,
           name: call.name,
           data: <String, Object?>{
+            'featureId': project.activeFeature.id,
+            'featureCode': project.activeFeature.code,
             'currentQaStage': qa.currentStage.name,
             'gherkinLanguage': qa.gherkinLanguage.name,
             'gherkinHeader': qa.gherkinLanguage.gherkinHeader,
@@ -4404,6 +4452,9 @@ abstract final class SpecForgeToolRegistry {
                   'personaId': f.personaId,
                   'businessRuleIds': f.businessRuleIds,
                   'expectedValid': f.expectedValid,
+                  if (f.completeness != null)
+                    'completeness': f.completeness!.name,
+                  if (f.sourceRef.isNotEmpty) 'sourceRef': f.sourceRef,
                 },
             ],
             'featureCount': features.length,
@@ -4428,6 +4479,7 @@ abstract final class SpecForgeToolRegistry {
                         'isOutline': sc.isOutline,
                         'tags': sc.tags,
                         'stepCount': sc.steps.length,
+                        'lastRun': ?qa.testRuns[sc.id]?.toJson(),
                         'requirementIds': sc.requirementIds,
                         'useCaseIds': sc.useCaseIds,
                         'businessRuleIds': sc.businessRuleIds,
@@ -4440,6 +4492,9 @@ abstract final class SpecForgeToolRegistry {
             ],
             'tddSuiteCount': suites.length,
             'tddCaseCount': tddCaseCount,
+            'tddExistingCaseCount': countPresence(TddTestPresence.existing),
+            'tddMissingCaseCount': countPresence(TddTestPresence.missing),
+            'tddUnknownCaseCount': countPresence(null),
             'tddSuites': [
               for (final s in suites)
                 <String, Object?>{
@@ -4449,9 +4504,9 @@ abstract final class SpecForgeToolRegistry {
                   'layer': s.layer.name,
                   'targetObjectId': s.targetObjectId,
                   'moduleId': s.moduleId,
-                  'caseCount': s.cases.length,
+                  'caseCount': casesOf(s).length,
                   'cases': [
-                    for (final c in s.cases)
+                    for (final c in casesOf(s))
                       <String, Object?>{
                         'id': c.id,
                         'code': c.code,
@@ -4459,6 +4514,11 @@ abstract final class SpecForgeToolRegistry {
                         'title': c.title,
                         'fixtureId': c.fixtureId,
                         'outcomeKind': c.outcomeKind.name,
+                        if (c.presence != null) 'presence': c.presence!.name,
+                        if (c.testRef.isNotEmpty) 'testRef': c.testRef,
+                        'lastRun': ?qa
+                            .testRuns[QaTestReportImporter.caseKey(s.id, c.id)]
+                            ?.toJson(),
                         'businessRuleIds': c.businessRuleIds,
                         'requirementIds': c.requirementIds,
                         'screenIds': c.screenIds,
@@ -4471,13 +4531,34 @@ abstract final class SpecForgeToolRegistry {
         );
       },
       'inspect_qa_artifact': (call) async {
-        final project = readProject();
+        var project = readProject();
         if (project == null) {
           return VibeToolResult.error(
             callId: call.id,
             name: call.name,
             message: 'Aucun projet actif.',
           );
+        }
+        final featureRef =
+            (call.arguments['featureIdOrCode'] as String?)?.trim() ?? '';
+        if (featureRef.isNotEmpty) {
+          final wanted = featureRef.toLowerCase();
+          final feature = project.allFeatures
+              .where(
+                (f) =>
+                    f.id.toLowerCase() == wanted ||
+                    f.code.trim().toLowerCase() == wanted ||
+                    f.name.trim().toLowerCase() == wanted,
+              )
+              .firstOrNull;
+          if (feature == null) {
+            return VibeToolResult.error(
+              callId: call.id,
+              name: call.name,
+              message: 'Feature introuvable : $featureRef',
+            );
+          }
+          project = project.copyWith(activeFeatureId: feature.id);
         }
         final qa = project.qaSpec;
         String readArg(List<String> keys) {
@@ -6886,6 +6967,8 @@ abstract final class SpecForgeToolRegistry {
       case 'upsert_design_inbound_endpoint':
       case 'upsert_design_outbound_mapping':
       case 'upsert_spec_business_rule':
+      case 'update_qa_test_presence':
+      case 'import_qa_test_report':
         return (data['summary'] as String?)?.trim().isNotEmpty == true
             ? data['summary'] as String
             : 'CRUD ${call.name} OK';

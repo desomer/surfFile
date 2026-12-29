@@ -346,7 +346,31 @@ $existingContextGuidance
     - Les tests ne sont jamais exécutés : un test existant n'est pas un test qui
       réussit. Si les fichiers de test sont hors périmètre ou illisibles,
       dis-le dans `coverage` et ne conclus pas qu'ils manquent.
-11. Termine par une vérification croisée de tous les fichiers écrits sous
+11. **Jeux d'essai (`bdd/<slug-bc>.bdd.json -> fixtures[]`)** : relève les données
+    que les tests du dépôt utilisent déjà (fabriques et fichiers de mocks,
+    `fixtures`, constructeurs de test, corps de requête des tests d'API).
+    - Garde les jeux qui représentent un objet métier ou une demande au système :
+      au moins un par objet racine quand il existe, puis les variantes qui changent
+      le comportement (nature, statut, valeur limite, donnée refusée). Ignore les
+      réponses purement techniques et les doublons.
+    - `payload` reprend les valeurs **exactes** du code, avec les noms de champs
+      techniques ; résous les constantes, énumérations et fabriques appelées. Une
+      valeur calculée ou aléatoire devient un exemple fixe, signalé dans
+      `description`. N'invente aucun champ.
+    - `completeness` vaut `"complete"` si tous les champs obligatoires de l'objet
+      sont présents, sinon `"partial"`.
+    - **Aucun secret ni donnée personnelle réelle** : remplace mot de passe, jeton,
+      clé, nom, adresse électronique ou téléphone réels par une valeur fictive de
+      même forme, et dis-le dans `description`.
+    - La preuve est le fichier de données (`evidence.kind: "test"`, nom de la
+      fabrique dans `symbol`). Sans donnée de test dans le dépôt, laisse
+      `fixtures` vide et indique-le dans `coverage`.
+    - **Relie chaque test à ses données** : renseigne `fixtureIds` de chaque
+      scénario et `fixtureId` de chaque cas TDD avec le jeu qu'il faut charger
+      pour l'exécuter (même objet, même situation de départ). Pour un test
+      existant, c'est le jeu que le test utilise réellement. Si aucun jeu ne
+      convient, laisse vide : ne relie pas un jeu approchant.
+12. Termine par une vérification croisée de tous les fichiers écrits sous
     `$normalizedOutputDir/`, des références d'IDs, des doublons, de la discipline
     BDD et de la couverture. Ne coupe pas arbitrairement l'inventaire aux premiers
     résultats. Si le budget est insuffisant, rends des fichiers JSON valides avec
@@ -393,7 +417,8 @@ environnement le permet.
      d'étapes dans `$normalizedOutputDir/bdd/step-catalog.json` (réutilisation
      mot pour mot, paramètres typés), puis écrit chaque
      `$normalizedOutputDir/bdd/<slug-bc>.bdd.json` conforme aux 15 règles BDD ;
-   - **Tests & TDD** : lit les fichiers de test, remplit `tddSuites` (étape 10)
+   - **Tests & TDD** : lit les fichiers de test et leurs données, remplit
+     `tddSuites` (étape 10) et `fixtures` (étape 11)
      et confronte chaque cas `missing` à l'ensemble des tests lus ;
    - **Vérificateur (relecture indépendante face au code)** : confié en mode
      `multiAgent` à un ou plusieurs sous-agents qui **n'ont pas rédigé** les
@@ -685,7 +710,8 @@ Format : `super_spec_forge.reverse_engineering.bdd`, `schemaVersion: 1`.
   `evidenceIds`) et ses `scenarios[]`.
 - Chaque scénario porte `id` (`scn-...`), `name` (court, unique dans l'exigence,
   stable), `category` (`"empty"`, `"nominal"`, `"edge"`, `"refusal"` ou
-  `"error"`), `businessRuleIds`, `assessment`, `evidenceIds` et `steps[]`.
+  `"error"`), `businessRuleIds`, `fixtureIds` (`fix-...` du même fichier, ou
+  `[]`), `assessment`, `evidenceIds` et `steps[]`.
 - Chaque élément de `steps` porte `keyword` (`"GIVEN"`, `"WHEN"`, `"THEN"`,
   `"AND"` ou `"BUT"`), `stepCatalogId` (pointant vers `bdd/step-catalog.json`),
   `text` (phrase instanciée mot pour mot à partir du `pattern` du catalogue) et
@@ -700,7 +726,14 @@ Format : `super_spec_forge.reverse_engineering.bdd`, `schemaVersion: 1`.
   `outcomeKind` (`"returnsValue"`, `"mutatesState"`, `"rejectsWithError"`,
   `"allowsAction"` ou `"deniesAction"`), `assertExpected`,
   `expectedErrorMessage` (message exact ou `null`), `businessRuleIds`,
-  `requirementIds` (`req-...` du même fichier) et `evidenceIds`.
+  `requirementIds` (`req-...` du même fichier), `fixtureId` (`fix-...` du même
+  fichier, ou `null`) et `evidenceIds`.
+- `fixtures[]` (à la racine, voir étape 11) porte `id` (`fix-...`, stable d'un
+  audit à l'autre), `name`, `kind` (`"nominal"`, `"boundary"`, `"invalid"`,
+  `"permission"` ou `"lifecycle"`), `completeness` (`"complete"` ou
+  `"partial"`), `businessObjectId` (`obj-...`), `featureIds` (non vide),
+  `businessRuleIds`, `description`, `payload` (objet JSON), `expectedValid`,
+  `expectedErrorMessage` (message exact ou `null`), `assessment` et `evidenceIds`.
 
 Exemple de forme pour `$normalizedOutputDir/bdd/gestion-commandes.bdd.json` :
 <!-- EXAMPLE:bdd-context.json -->
@@ -727,6 +760,9 @@ $_bddContextExample
    Vérifie aussi que chaque règle micro a au moins un cas dans `tddSuites`, que
    chaque cas `existing` cite un fichier de test réellement lu et qu'aucun cas
    `missing` ne correspond à un test existant.
+   Vérifie que chaque jeu de `fixtures` dit `complete` porte tous les champs
+   obligatoires de son objet, qu'aucun ne contient de secret et que chacun est
+   utilisé par au moins un scénario ou un cas TDD.
 5. Vérifie la **granularité des initiatives et features** (2 à 6 initiatives
    globales, 2 à 6 features par Bounded Context sauf justification explicite dans
    `audit.summary`, aucun mapping 1:1 endpoint = feature, regroupement des CRUD,
@@ -1086,6 +1122,7 @@ const _bddContextExample = r'''{
               "name": "Soumission d'une commande brouillon par son propriétaire",
               "category": "nominal",
               "businessRuleIds": ["rg-submit-order"],
+              "fixtureIds": ["fix-ordering-draft-order"],
               "assessment": "observed",
               "evidenceIds": ["ev-order-submit"],
               "steps": [
@@ -1180,6 +1217,7 @@ const _bddContextExample = r'''{
           "expectedErrorMessage": null,
           "businessRuleIds": ["rg-submit-order"],
           "requirementIds": ["req-ordering-submit"],
+          "fixtureId": "fix-ordering-draft-order",
           "evidenceIds": ["ev-order-submit-test"]
         },
         {
@@ -1193,9 +1231,31 @@ const _bddContextExample = r'''{
           "expectedErrorMessage": "Seul le propriétaire peut soumettre la commande",
           "businessRuleIds": ["rg-order-ownership"],
           "requirementIds": ["req-ordering-refuse-other-buyer"],
+          "fixtureId": null,
           "evidenceIds": ["ev-order-submit"]
         }
       ]
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "fix-ordering-draft-order",
+      "name": "Commande brouillon de Dupont",
+      "kind": "nominal",
+      "completeness": "complete",
+      "businessObjectId": "obj-order",
+      "featureIds": ["feat-order-lifecycle"],
+      "businessRuleIds": ["rg-submit-order"],
+      "description": "Commande de référence des tests de soumission. Identifiant du propriétaire fictif.",
+      "payload": {
+        "orderId": "CMD-2024-001",
+        "ownerId": "11111111-1111-4111-8111-111111111111",
+        "status": "draft"
+      },
+      "expectedValid": true,
+      "expectedErrorMessage": null,
+      "assessment": "observed",
+      "evidenceIds": ["ev-order-submit-test"]
     }
   ],
   "evidence": [

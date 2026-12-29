@@ -9,7 +9,6 @@ import 'package:shortid/shortid.dart';
 import '../../models/business_rule_spec.dart';
 import '../../models/qa/bdd_step_catalog_entry.dart';
 import '../../models/qa/gherkin_feature_spec.dart';
-import '../../models/qa/qa_fixture_spec.dart';
 import '../../models/qa/qa_forge_stage.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_cahier_des_charges.dart';
@@ -25,6 +24,8 @@ import '../spec_anomaly_dialog.dart';
 import '../spec_forge_prism_scope.dart';
 import 'qa_bdd_step_catalog_pane.dart';
 import 'qa_bdd_tdd_help_dialog.dart';
+import 'qa_fixture_line.dart';
+import 'qa_test_run_badge.dart';
 
 /// Vue Maître / Détail permettant d'éditer les fonctionnalités Gherkin BDD
 /// ([GherkinFeatureSpec]), leurs scénarios ([GherkinScenarioSpec]), leurs étapes
@@ -176,9 +177,6 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
     }
     return null;
   }
-
-  QaFixtureSpec? _findFixture(SpecForgeProject project, String ref) =>
-      project.qaSpec.findFixture(ref);
 
   Future<void> _saveFeature(
     SpecForgeProject project,
@@ -1653,6 +1651,11 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                                 ? colors.onTertiaryContainer
                                 : colors.onSecondaryContainer,
                           ),
+                          if (project.qaSpec.testRuns.isNotEmpty)
+                            QaTestRunBadge(
+                              key: ValueKey('qa-scenario-run-${scenario.id}'),
+                              run: project.qaSpec.testRuns[scenario.id],
+                            ),
                           ReverseSpecModerationBadge(
                             entry: scenarioMod,
                             showQuickApprove: cardCanEdit,
@@ -1759,7 +1762,15 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                       ],
                     ),
                   ],
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
+                  QaFixtureLine(
+                    key: ValueKey('qa-scenario-data-${scenario.id}'),
+                    controller: widget.controller,
+                    qaSpec: project.qaSpec,
+                    fixtureRefs: scenario.fixtureIds,
+                    usesExamplesTable: scenario.isOutline,
+                  ),
+                  const SizedBox(height: 10),
                   if (scenario.steps.isEmpty)
                     Container(
                       width: double.infinity,
@@ -1924,16 +1935,6 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
           prefix: 'SCR',
           label: scr != null && scr.code.isNotEmpty ? scr.code : ref,
           tooltip: scr?.name,
-        ),
-      );
-    }
-    for (final ref in scenario.fixtureIds) {
-      final fix = _findFixture(project, ref);
-      chips.add(
-        _TraceChip(
-          prefix: 'FIX',
-          label: fix != null && fix.code.isNotEmpty ? fix.code : ref,
-          tooltip: fix?.name,
         ),
       );
     }

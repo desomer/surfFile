@@ -1594,4 +1594,186 @@ void main() {
       expect(find.byKey(const ValueKey('qa-bdd-tdd-help-dialog')), findsNothing);
     },
   );
+
+  testWidgets('Couverture & Export importe un rapport JUnit et les cas TDD '
+      'affichent leur résultat', (tester) async {
+    tester.view.physicalSize = const Size(1700, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final dir = Directory.systemTemp.createTempSync('qa_report_ui');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final report = File('${dir.path}/junit.xml')
+      ..writeAsStringSync(
+        '<testsuite timestamp="2026-01-01T00:00:00">'
+        '<testcase name="[TDD-900/TC-901] ok"/>'
+        '<testcase name="[TDD-900/TC-902] ko"><failure message="raté"/></testcase>'
+        '</testsuite>',
+      );
+    final store = _MemorySpecProjectStore();
+    final project = _buildSampleProject(
+      qaSpec: QaForgeSpec(
+        tddSuites: [
+          TddTestSuiteSpec(
+            id: 'suite',
+            code: 'TDD-900',
+            name: 'Suite',
+            cases: [
+              for (final code in ['TC-901', 'TC-902', 'TC-903'])
+                TddTestCaseSpec(id: code, code: code, title: 'Cas $code'),
+            ],
+          ),
+        ],
+      ),
+    );
+    store.seedProject(project);
+    final controller = _createController(store: store);
+    addTearDown(controller.dispose);
+    await controller.openProject(project.id);
+
+    Future<void> show(Widget Function() view) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => view(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(() => QaReviewExportView(controller: controller));
+    expect(find.text('0 / 3'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('qa-import-report-btn')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('qa-report-path-field')),
+      '"${report.path}"',
+    );
+    await tester.tap(find.byKey(const ValueKey('qa-report-import-confirm')));
+    // La lecture du fichier avance hors du temps simulé, la suite dedans.
+    for (var i = 0; i < 40 && controller.project!.qaSpec.testRuns.isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controller.project!.qaSpec.testRuns, hasLength(2));
+    expect(find.text('Tests réussis · 1 en échec'), findsOneWidget);
+    expect(find.textContaining('2 résultat(s) mis à jour'), findsOneWidget);
+    expect(controller.canUndo, isTrue);
+
+    await show(() => QaTddEditorView(controller: controller));
+    for (final (code, label) in [
+      ('TC-901', 'Réussi'),
+      ('TC-902', 'En échec'),
+      ('TC-903', 'Jamais lancé'),
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('qa-tdd-case-run-$code')),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Un scénario et un cas TDD affichent leur jeu d’essai, son '
+      'contenu ou son absence', (tester) async {
+    tester.view.physicalSize = const Size(1700, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = _MemorySpecProjectStore();
+    final project = _buildSampleProject(
+      qaSpec: QaForgeSpec(
+        fixtures: [
+          QaFixtureSpec(
+            id: 'fix_a',
+            code: 'FIX-001',
+            name: 'Devis commandé',
+            completeness: QaFixtureCompleteness.partial,
+            payload: const {'numero': 'DEV-77'},
+          ),
+        ],
+        features: [
+          GherkinFeatureSpec(
+            id: 'bdd',
+            code: 'BDD-001',
+            title: 'Devis',
+            scenarios: [
+              GherkinScenarioSpec(
+                id: 's1',
+                code: 'SCN-001',
+                title: 'Avec jeu',
+                fixtureIds: const ['FIX-001'],
+              ),
+              GherkinScenarioSpec(id: 's2', code: 'SCN-002', title: 'Sans jeu'),
+            ],
+          ),
+        ],
+        tddSuites: [
+          TddTestSuiteSpec(
+            id: 'suite',
+            code: 'TDD-001',
+            name: 'Suite',
+            cases: [
+              TddTestCaseSpec(
+                id: 'c1',
+                code: 'TC-001',
+                title: 'Avec',
+                fixtureId: 'fix_a',
+              ),
+              TddTestCaseSpec(id: 'c2', code: 'TC-002', title: 'Sans'),
+            ],
+          ),
+        ],
+      ),
+    );
+    store.seedProject(project);
+    final controller = _createController(store: store);
+    addTearDown(controller.dispose);
+    await controller.openProject(project.id);
+    Future<void> show(Widget Function() view) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => view(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Finder inLine(String key, String text) => find.descendant(
+      of: find.byKey(ValueKey(key)),
+      matching: find.text(text),
+    );
+    const label = 'FIX-001 — Devis commandé (Partiel)';
+
+    await show(() => QaTddEditorView(controller: controller));
+    expect(inLine('qa-tdd-case-data-c1', label), findsOneWidget);
+    expect(inLine('qa-tdd-case-data-c2', 'Aucun jeu d’essai'), findsOneWidget);
+
+    await show(() => QaGherkinEditorView(controller: controller));
+    expect(
+      inLine('qa-scenario-data-s2', 'Aucun jeu d’essai'),
+      findsOneWidget,
+    );
+    await tester.tap(inLine('qa-scenario-data-s1', label));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('DEV-77'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('qa-fixture-dialog-open')));
+    await tester.pumpAndSettle();
+    expect(controller.project!.qaSpec.currentStage, QaForgeStage.testFixtures);
+    expect(controller.focusedFixtureId, 'fix_a');
+    expect(tester.takeException(), isNull);
+  });
 }

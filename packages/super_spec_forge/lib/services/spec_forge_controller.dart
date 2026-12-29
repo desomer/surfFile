@@ -1,6 +1,7 @@
 /// Contrôleur réactif principal du wizard `super_spec_forge` ([SpecForgeController]).
 library;
 
+import 'contract_rename_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -495,6 +496,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   String? _focusedBusinessRuleId;
   String? _focusHighlightTargetKey;
   int _focusHighlightRevision = 0;
+  int _consumedFocusHighlight = 0;
   String? _focusedEventStormFlowId;
   String? _focusedEventStormNodeId;
   String? _focusedExampleStoryId;

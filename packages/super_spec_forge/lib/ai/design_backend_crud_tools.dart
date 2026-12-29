@@ -22,6 +22,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/usecase_orchestration_spec.dart';
 import '../models/value_object_spec.dart';
+import '../services/qa_test_report_importer.dart';
 import '../services/reverse_design_backend_exporter.dart';
 import '../services/reverse_import_history_store.dart';
 import '../services/reverse_spec_disk_sync_service.dart';
@@ -32,6 +33,7 @@ import 'inbound_endpoints_ai.dart';
 import 'outbound_mappings_ai.dart';
 import 'usecase_orchestration_ai.dart';
 import 'value_objects_ai.dart';
+import '../models/qa/tdd_suite_spec.dart';
 
 /// Enregistre les outils MCP / IA de CRUD direct sur le Design Backend et les
 /// règles de gestion Spec.
@@ -47,9 +49,12 @@ abstract final class DesignBackendCrudToolExecutor {
     'upsert_design_outbound_mapping',
   };
 
-  /// Outil CRUD sur les règles de gestion Spec (`RG-xxx`).
+  /// Outils d'écriture sur la Spec : règles de gestion (`RG-xxx`) et état des
+  /// tests TDD.
   static const Set<String> specRuleCrudToolNames = <String>{
     'upsert_spec_business_rule',
+    'update_qa_test_presence',
+    'import_qa_test_report',
   };
 
   /// Ensemble complet des outils CRUD gérés par ce module.
@@ -87,6 +92,14 @@ abstract final class DesignBackendCrudToolExecutor {
     (
       'upsert_spec_business_rule',
       'crée, met à jour ou supprime une règle de gestion `RG-xxx` dans la feature active (ou ciblée) du projet Spec actif et synchronise les dossiers `reverse-spec/` mémorisés.',
+    ),
+    (
+      'update_qa_test_presence',
+      'déclare des cas TDD `TC-xxx` écrits dans le code (`existing` + emplacement du test) ou de nouveau à écrire (`missing`). À n’utiliser que si l’outil de test ne produit pas de rapport JUnit.',
+    ),
+    (
+      'import_qa_test_report',
+      'lit un rapport JUnit (`junit.xml`) et reporte réussite, échec et date sur les cas TDD et scénarios BDD de tout le projet. À appeler après chaque lancement des tests.',
     ),
   ];
 
@@ -349,6 +362,62 @@ abstract final class DesignBackendCrudToolExecutor {
             'description': 'Synchronise automatiquement le dossier reverse-spec/ mémorisé (true par défaut).',
           },
         },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'update_qa_test_presence',
+      description:
+          'Déclare l’état de cas TDD (TC-xxx) après les avoir écrits et lancés dans le code : "existing" avec l’emplacement du test, ou "missing" si le test est à écrire. Ne change rien d’autre ; si un cas est introuvable ou ambigu, aucun n’est modifié. Lister les cas avec get_qa_overview (presence="missing").',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'featureIdOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Feature du projet (id, code FEAT-xxx ou nom) ; feature active si omis.',
+          },
+          'tests': <String, Object?>{
+            'type': 'array',
+            'description': 'Cas à mettre à jour.',
+            'items': <String, Object?>{
+              'type': 'object',
+              'properties': <String, Object?>{
+                'caseIdOrCode': <String, Object?>{
+                  'type': 'string',
+                  'description': 'Identifiant ou code (TC-001) du cas.',
+                },
+                'suiteIdOrCode': <String, Object?>{
+                  'type': 'string',
+                  'description': 'Suite (TDD-001) du cas, nécessaire si le code TC existe dans plusieurs suites.',
+                },
+                'presence': <String, Object?>{
+                  'type': 'string',
+                  'description': '"existing" (défaut) ou "missing".',
+                },
+                'testRef': <String, Object?>{
+                  'type': 'string',
+                  'description': 'Emplacement du test : "chemin/fichier.spec.ts (nom du test)". Obligatoire pour "existing".',
+                },
+              },
+              'required': <String>['caseIdOrCode'],
+            },
+          },
+        },
+        'required': <String>['tests'],
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'import_qa_test_report',
+      description:
+          'Lit un rapport de tests JUnit XML et reporte le résultat (réussi, en échec, ignoré), la date et le message d’échec sur les cas TDD et scénarios BDD du projet actif, toutes features confondues. Un test est relié par une étiquette dans son nom : [FEAT-01/TDD-001/TC-001] ou [FEAT-01/SCN-001] ; à défaut, par le testRef du cas. Un cas dont le test a été lancé passe à "existing". Un résultat plus ancien que celui déjà connu n’est pas repris.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'reportPath': <String, Object?>{
+            'type': 'string',
+            'description': 'Chemin absolu du rapport .xml (ex. C:/depot/junit.xml).',
+          },
+        },
+        'required': <String>['reportPath'],
       },
     ),
   ];
@@ -1102,6 +1171,178 @@ abstract final class DesignBackendCrudToolExecutor {
           message: 'CRUD Mapping sortant échoué : $error',
         );
       }
+    };
+
+    handlers['import_qa_test_report'] = (call) async {
+      VibeToolResult fail(String message) => VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: message,
+      );
+      if (onUpdateProject == null) {
+        return fail(
+          'Modification bloquée : activez l’interrupteur Reverse/Backend ou le mode écriture MCP.',
+        );
+      }
+      final project = readProject();
+      if (project == null) return fail('Aucun projet Spec actif.');
+      final path = _str(call.arguments['reportPath']);
+      if (path.isEmpty) return fail('Paramètre "reportPath" obligatoire.');
+      final QaTestReportResult result;
+      try {
+        result = await QaTestReportImporter.importFile(project, path);
+        if (result.updatedCount > 0) await onUpdateProject(result.project);
+      } on Object catch (e) {
+        return fail(e is FormatException ? e.message : '$e');
+      }
+      return VibeToolResult(
+        callId: call.id,
+        name: call.name,
+        data: <String, Object?>{
+          'summary': result.summary,
+          'testCount': result.testCount,
+          'linkedTestCount': result.linkedTestCount,
+          'passed': result.passed,
+          'failed': result.failed,
+          'skipped': result.skipped,
+          'outdated': result.outdated,
+          'failures': result.failures,
+          'unknownTags': result.unknownTags,
+        },
+      );
+    };
+
+    handlers['update_qa_test_presence'] = (call) async {
+      VibeToolResult fail(String message) => VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: message,
+      );
+      if (onUpdateProject == null) {
+        return fail(
+          'Modification bloquée : activez l’interrupteur Reverse/Backend ou le mode écriture MCP.',
+        );
+      }
+      final project = readProject();
+      if (project == null) return fail('Aucun projet Spec actif.');
+      final featureRef = _str(call.arguments['featureIdOrCode']);
+      final feature = featureRef.isEmpty
+          ? project.activeFeature
+          : _resolveFeature(project, featureRef);
+      if (feature == null) return fail('Feature introuvable : "$featureRef".');
+      final rawTests = call.arguments['tests'];
+      if (rawTests is! List || rawTests.isEmpty) {
+        return fail('Paramètre "tests" (liste non vide) obligatoire.');
+      }
+
+      final now = DateTime.now().toUtc();
+      final updates = <(String, String), TddTestCaseSpec>{};
+      final errors = <String>[];
+      for (final raw in rawTests) {
+        if (raw is! Map) {
+          errors.add('élément invalide : objet attendu');
+          continue;
+        }
+        final caseRef = _str(raw['caseIdOrCode']);
+        final suiteRef = _str(raw['suiteIdOrCode']);
+        bool matches(String ref, String id, String code) =>
+            id == ref || code.toLowerCase() == ref.toLowerCase();
+        final found = [
+          if (caseRef.isNotEmpty)
+            for (final suite in feature.qaSpec.tddSuites)
+              if (suiteRef.isEmpty || matches(suiteRef, suite.id, suite.code))
+                for (final testCase in suite.cases)
+                  if (matches(caseRef, testCase.id, testCase.code))
+                    (suite, testCase),
+        ];
+        if (found.length != 1) {
+          errors.add(
+            found.isEmpty
+                ? '"$caseRef" introuvable'
+                : '"$caseRef" existe dans ${found.map((f) => f.$1.code).join(', ')} : précisez suiteIdOrCode',
+          );
+          continue;
+        }
+        final presence = _str(raw['presence']).isEmpty
+            ? TddTestPresence.existing
+            : TddTestPresence.tryFromJson(raw['presence']);
+        final testRef = _str(raw['testRef']);
+        if (presence == null) {
+          errors.add('"$caseRef" : presence vaut "existing" ou "missing"');
+          continue;
+        }
+        if (presence == TddTestPresence.existing && testRef.isEmpty) {
+          errors.add('"$caseRef" : testRef obligatoire pour "existing"');
+          continue;
+        }
+        final (suite, testCase) = found.single;
+        updates[(suite.id, testCase.id)] = testCase.copyWith(
+          presence: presence,
+          testRef: presence == TddTestPresence.existing ? testRef : '',
+          presenceSetAt: now,
+        );
+      }
+      if (errors.isNotEmpty) {
+        return fail(
+          'Aucun cas modifié dans ${feature.code} : ${errors.join(' ; ')}.',
+        );
+      }
+
+      final suites = [
+        for (final suite in feature.qaSpec.tddSuites)
+          suite.copyWith(
+            cases: [
+              for (final testCase in suite.cases)
+                updates[(suite.id, testCase.id)] ?? testCase,
+            ],
+          ),
+      ];
+      try {
+        await onUpdateProject(
+          project.copyWith(
+            initiatives: [
+              for (final init in project.initiatives)
+                init.copyWith(
+                  features: [
+                    for (final f in init.features)
+                      f.id == feature.id
+                          ? f.copyWith(
+                              qaSpec: f.qaSpec.copyWith(tddSuites: suites),
+                            )
+                          : f,
+                  ],
+                ),
+            ],
+          ),
+        );
+      } on Object catch (e) {
+        return fail(e is FormatException ? e.message : '$e');
+      }
+      int count(TddTestPresence presence) => suites
+          .expand((s) => s.cases)
+          .where((c) => c.presence == presence)
+          .length;
+      return VibeToolResult(
+        callId: call.id,
+        name: call.name,
+        data: <String, Object?>{
+          'featureId': feature.id,
+          'featureCode': feature.code,
+          'summary': '${updates.length} test(s) mis à jour dans ${feature.code}.',
+          'updatedCases': [
+            for (final MapEntry(key: (suiteId, _), value: c) in updates.entries)
+              <String, Object?>{
+                'suiteId': suiteId,
+                'caseId': c.id,
+                'code': c.code,
+                'presence': c.presence!.name,
+                if (c.testRef.isNotEmpty) 'testRef': c.testRef,
+              },
+          ],
+          'tddExistingCaseCount': count(TddTestPresence.existing),
+          'tddMissingCaseCount': count(TddTestPresence.missing),
+        },
+      );
     };
 
     handlers['upsert_spec_business_rule'] = (call) async {

@@ -291,6 +291,7 @@ abstract final class ReverseSpecBundleValidator {
 
       final bdd = bundle.bddFilesByBcId[bc.id];
       if (bdd == null) continue;
+      final fixtureIds = {for (final fixture in bdd.fixtures) fixture.id};
       for (final capability in bdd.capabilities) {
         for (final requirement in capability.requirements) {
           final path = '${bdd.sourcePath}#${requirement.id}';
@@ -317,6 +318,12 @@ abstract final class ReverseSpecBundleValidator {
             );
             requireRefs(
               scenarioPath,
+              'fixtureIds',
+              scenario.fixtureIds,
+              fixtureIds,
+            );
+            requireRefs(
+              scenarioPath,
               'stepCatalogId',
               scenario.steps.map((s) => s.stepCatalogId),
               stepIds,
@@ -325,6 +332,16 @@ abstract final class ReverseSpecBundleValidator {
           }
         }
       }
+      _checkFixtures(
+        bundle,
+        bdd,
+        featureIds: featureIds,
+        ruleIds: ruleIds,
+        objectIds: objectIds,
+        requireRefs: requireRefs,
+        error: error,
+        warn: warn,
+      );
       _checkTddSuites(
         bundle,
         bdd,
@@ -339,6 +356,123 @@ abstract final class ReverseSpecBundleValidator {
 
     return ReverseSpecValidationReport(errors: errors, warnings: warnings);
   }
+
+  /// Vérifie les jeux de données relevés dans le dépôt.
+  static void _checkFixtures(
+    ReverseSpecBundle bundle,
+    ReverseSpecBddFile bdd, {
+    required Set<String> featureIds,
+    required Set<String> ruleIds,
+    required Set<String> objectIds,
+    required void Function(
+      String path,
+      String field,
+      Iterable<String> ids,
+      Set<String> known, {
+      bool blocking,
+    })
+    requireRefs,
+    required void Function(String path, String message) error,
+    required void Function(String path, String message) warn,
+  }) {
+    final objectsById = {
+      for (final context in bundle.contextFilesByBcId.values)
+        for (final object in context.businessObjects) object.id: object,
+    };
+    final usedIds = <String>{
+      for (final capability in bdd.capabilities)
+        for (final requirement in capability.requirements)
+          for (final scenario in requirement.scenarios) ...scenario.fixtureIds,
+      for (final suite in bdd.tddSuites)
+        for (final testCase in suite.cases) testCase.fixtureId,
+    };
+    final unused = [
+      for (final fixture in bdd.fixtures)
+        if (!usedIds.contains(fixture.id)) fixture.id,
+    ];
+    if (unused.isNotEmpty) {
+      warn(
+        '${bdd.sourcePath}#fixtures',
+        '${unused.length} jeu(x) d’essai qu’aucun scénario ni cas TDD n’utilise : ${unused.take(20).join(', ')}${unused.length > 20 ? ', …' : ''}. Renseigne `fixtureIds` / `fixtureId` des tests concernés.',
+      );
+    }
+    final ids = <String>{};
+    for (final fixture in bdd.fixtures) {
+      final path = '${bdd.sourcePath}#${fixture.id}';
+      if (!ids.add(fixture.id)) {
+        error(path, 'Identifiant de jeu d’essai en double.');
+      }
+      requireRefs(path, 'featureIds', fixture.featureIds, featureIds);
+      requireRefs(path, 'businessObjectId', [
+        fixture.businessObjectId,
+      ], objectIds);
+      requireRefs(path, 'businessRuleIds', fixture.businessRuleIds, ruleIds);
+      if (featureIds.isNotEmpty &&
+          !usedIds.contains(fixture.id) &&
+          bundle.featureIdsOfFixture(fixture).isEmpty) {
+        error(
+          path,
+          'Jeu sans `featureIds`, ni règle rattachée à une feature, ni test qui l’utilise : il ne serait pas importé.',
+        );
+      }
+      _checkEvidence(bundle, path, fixture.evidenceIds, warn);
+      if (fixture.payload.isEmpty) {
+        warn(path, 'Jeu d’essai sans données (`payload`).');
+        continue;
+      }
+      final secrets = _secretFields(fixture.payload);
+      if (secrets.isNotEmpty) {
+        warn(
+          path,
+          'Valeur peut-être secrète dans ${secrets.join(', ')} : remplace-la par une valeur fictive.',
+        );
+      }
+      if (!const {'complete', 'partial'}.contains(fixture.completeness)) {
+        warn(path, '`completeness` doit valoir "complete" ou "partial".');
+      } else if (fixture.completeness == 'complete' && fixture.expectedValid) {
+        final given = {
+          for (final key in fixture.payload.keys) key.trim().toLowerCase(),
+        };
+        final missing = [
+          for (final MapEntry(key: name, value: attribute)
+              in objectsById[fixture.businessObjectId]
+                      ?.attributeDetails
+                      .entries ??
+                  const <MapEntry<String, BusinessAttribute>>[])
+            if (attribute.required && !given.contains(name.toLowerCase())) name,
+        ];
+        if (missing.isNotEmpty) {
+          warn(
+            path,
+            'Jeu dit complet sans ${missing.map((n) => '`$n`').join(', ')}, obligatoire(s) : complète-le depuis le code, ou passe `completeness` à "partial".',
+          );
+        }
+      }
+    }
+  }
+
+  static final RegExp _secretKeyRegex = RegExp(
+    r'(password|passwd|secret|api_?key|private_?key|access_?token|auth_?token)$',
+    caseSensitive: false,
+  );
+
+  /// Champs de [payload] dont le nom annonce un secret et qui portent une valeur.
+  static List<String> _secretFields(Object? value, [String path = '']) =>
+      switch (value) {
+        final Map<Object?, Object?> map => [
+          for (final MapEntry(:key, value: child) in map.entries)
+            if (child is String &&
+                child.trim().isNotEmpty &&
+                _secretKeyRegex.hasMatch('$key'))
+              '$path$key'
+            else
+              ..._secretFields(child, '$path$key.'),
+        ],
+        final List<Object?> list => [
+          for (final child in list) ..._secretFields(child, path),
+        ],
+        _ => const [],
+      };
 
   /// Contrôle les suites TDD : liens, preuve des tests dits existants et règles
   /// micro sans aucun cas. Un audit antérieur, sans suites, n'est pas signalé.
@@ -398,6 +532,9 @@ abstract final class ReverseSpecBundleValidator {
           testCase.requirementIds,
           requirementIds,
         );
+        requireRefs(casePath, 'fixtureId', [testCase.fixtureId], {
+          for (final fixture in bdd.fixtures) fixture.id,
+        });
         _checkEvidence(bundle, casePath, testCase.evidenceIds, warn);
         if (!const {'existing', 'missing'}.contains(testCase.status)) {
           warn(casePath, '`status` doit valoir "existing" ou "missing".');

@@ -9,6 +9,7 @@ import 'gherkin_feature_spec.dart';
 import 'qa_coherence_issue.dart';
 import 'qa_fixture_spec.dart';
 import 'qa_forge_stage.dart';
+import 'qa_test_run.dart';
 import 'tdd_suite_spec.dart';
 
 /// Spécification QA complète d'un projet (jeux d'essais, features Gherkin BDD, suites TDD et couverture 360°).
@@ -24,6 +25,7 @@ class QaForgeSpec {
     List<TddTestSuiteSpec> tddSuites = const <TddTestSuiteSpec>[],
     Map<QaForgeStage, QaStageState>? stageStates,
     List<QaCoherenceIssue> coherenceIssues = const <QaCoherenceIssue>[],
+    Map<String, QaTestRun> testRuns = const <String, QaTestRun>{},
   }) : fixtures = List<QaFixtureSpec>.unmodifiable(fixtures),
        features = List<GherkinFeatureSpec>.unmodifiable(features),
        stepCatalog = List<BddStepCatalogEntry>.unmodifiable(stepCatalog),
@@ -31,7 +33,8 @@ class QaForgeSpec {
        stageStates = Map<QaForgeStage, QaStageState>.unmodifiable(
          _normalizeStageStates(stageStates),
        ),
-       coherenceIssues = List<QaCoherenceIssue>.unmodifiable(coherenceIssues);
+       coherenceIssues = List<QaCoherenceIssue>.unmodifiable(coherenceIssues),
+       testRuns = Map<String, QaTestRun>.unmodifiable(testRuns);
 
   /// Spécification QA vide initiale.
   static final QaForgeSpec empty = QaForgeSpec();
@@ -59,6 +62,21 @@ class QaForgeSpec {
 
   /// Diagnostics de couverture 360° et cohérence Métier+UX↔Tests relevés (locaux et/ou IA).
   final List<QaCoherenceIssue> coherenceIssues;
+
+  /// Dernier résultat connu des tests, par scénario (`id`) et par cas TDD
+  /// (`idSuite/idCas`). Tenu hors des scénarios et des cas : un résultat ne
+  /// modifie pas la spécification.
+  final Map<String, QaTestRun> testRuns;
+
+  /// Résultats des scénarios et cas actuels ; `null` s'ils n'ont jamais été
+  /// lancés.
+  List<QaTestRun?> get currentTestRuns => [
+    for (final feature in features)
+      for (final scenario in feature.scenarios) testRuns[scenario.id],
+    for (final suite in tddSuites)
+      for (final testCase in suite.cases)
+        testRuns['${suite.id}/${testCase.id}'],
+  ];
 
   /// Vrai si au moins un livrable QA, réglage de langue, diagnostic ou échange d'étape a été amorcé.
   bool get hasContent =>
@@ -307,6 +325,7 @@ class QaForgeSpec {
     List<TddTestSuiteSpec>? tddSuites,
     Map<QaForgeStage, QaStageState>? stageStates,
     List<QaCoherenceIssue>? coherenceIssues,
+    Map<String, QaTestRun>? testRuns,
   }) => QaForgeSpec(
     currentStage: currentStage ?? this.currentStage,
     gherkinLanguage: gherkinLanguage ?? this.gherkinLanguage,
@@ -316,6 +335,7 @@ class QaForgeSpec {
     tddSuites: tddSuites ?? this.tddSuites,
     stageStates: stageStates ?? this.stageStates,
     coherenceIssues: coherenceIssues ?? this.coherenceIssues,
+    testRuns: testRuns ?? this.testRuns,
   );
 
   /// Sérialise la spécification QA complète en JSON.
@@ -332,6 +352,11 @@ class QaForgeSpec {
         entry.key.name: entry.value.toJson(),
     },
     'coherenceIssues': [for (final i in coherenceIssues) i.toJson()],
+    if (testRuns.isNotEmpty)
+      'testRuns': <String, Object?>{
+        for (final MapEntry(:key, :value) in testRuns.entries)
+          key: value.toJson(),
+      },
   };
 
   /// Désérialise une spécification QA depuis JSON (retourne [empty] si `raw == null`).
@@ -444,6 +469,7 @@ class QaForgeSpec {
       tddSuites: parsedSuites,
       stageStates: parsedStageStates,
       coherenceIssues: parsedIssues,
+      testRuns: QaTestRun.mapFromJson(raw['testRuns']),
     );
     spec.validate();
     return spec;
@@ -467,7 +493,8 @@ class QaForgeSpec {
           listEquals(other.stepCatalog, stepCatalog) &&
           listEquals(other.tddSuites, tddSuites) &&
           mapEquals(other.stageStates, stageStates) &&
-          listEquals(other.coherenceIssues, coherenceIssues);
+          listEquals(other.coherenceIssues, coherenceIssues) &&
+          mapEquals(other.testRuns, testRuns);
 
   @override
   int get hashCode => Object.hash(
@@ -479,5 +506,8 @@ class QaForgeSpec {
     Object.hashAll(tddSuites),
     Object.hashAll(stageStates.values),
     Object.hashAll(coherenceIssues),
+    Object.hashAllUnordered([
+      for (final e in testRuns.entries) Object.hash(e.key, e.value),
+    ]),
   );
 }

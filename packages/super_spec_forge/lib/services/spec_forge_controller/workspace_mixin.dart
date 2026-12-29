@@ -30,6 +30,15 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     notifyListeners();
   }
 
+  /// Réserve la mise en évidence courante à la page qui l'affiche : rouverte
+  /// plus tard sans nouveau lien, elle ne doit pas y revenir. Retourne `false`
+  /// si elle a déjà servi.
+  bool consumeFocusHighlight() {
+    if (_consumedFocusHighlight == _focusHighlightRevision) return false;
+    _consumedFocusHighlight = _focusHighlightRevision;
+    return true;
+  }
+
   /// Efface la cible de clignotement courante.
   void clearFocusHighlight() {
     if (_focusHighlightTargetKey == null) return;

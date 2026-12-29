@@ -8,6 +8,7 @@ import '../../../models/business_object_model_preferences.dart';
 import '../../../models/company_glossary.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/usecase_orchestration_spec.dart';
+import '../../linked_tests_resolver.dart';
 import '../../spec_storage_slug.dart';
 import 'prompt_evolution_sections.dart';
 import 'prompt_generator_models.dart';
@@ -26,6 +27,7 @@ BuildHexaPromptSpec buildUseCaseImplementationPrompt({
   BusinessObjectModelPreferences? modelPreferences,
   PromptEvolutionDecision evolutionDecision =
       const PromptEvolutionDecision.none(),
+  LinkedTests? linkedTests,
 }) {
   final title =
       '${useCase.code} · ${useCase.name} — Implémentation Couche Application';
@@ -85,6 +87,7 @@ BuildHexaPromptSpec buildUseCaseImplementationPrompt({
     glossary: glossary,
     modelPreferences: modelPreferences,
     evolutionDecision: evolutionDecision,
+    linkedTests: linkedTests ?? LinkedTests.none,
   );
 
   return BuildHexaPromptSpec(
@@ -109,6 +112,7 @@ String _formatBody({
   CompanyGlossary? glossary,
   BusinessObjectModelPreferences? modelPreferences,
   required PromptEvolutionDecision evolutionDecision,
+  required LinkedTests linkedTests,
 }) {
   final inbound = useCase.inboundPort.trim().isNotEmpty
       ? useCase.inboundPort.trim()
@@ -261,6 +265,12 @@ String _formatBody({
       '2. Déclare ou complète les interfaces des ports sortants manquants dans `domain/ports/outbound/` ou `application/ports/outbound/`.',
     )
     ..writeln('3. Vérifie la compilation et l’analyse statique du projet.');
+
+  PromptMarkdownSections.writeLinkedTestsSection(
+    buf,
+    linkedTests,
+    role: BuildHexaPromptRole.implementation,
+  );
 
   PromptMarkdownSections.writeTechStackExtensionSection(
     buf,

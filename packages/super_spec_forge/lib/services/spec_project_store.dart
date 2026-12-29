@@ -13,6 +13,7 @@
 /// - `qa/meta.json` : étape QA courante et langue des mots-clés Gherkin ;
 /// - `qa/coherence_issues.json` : diagnostics de couverture 360° et cohérence Métier+UX↔QA ;
 /// - `qa/step_catalog.json` : catalogue des étapes BDD réutilisables ;
+/// - `qa/test_runs.json` : derniers résultats des tests BDD et TDD ;
 /// - `qa/fixtures/<slug>.json` : 1 fichier par jeu d'essai QA (+ `_order.json`) ;
 /// - `qa/features/<slug>.json` : 1 fichier par fonctionnalité Gherkin BDD (+ `_order.json`) ;
 /// - `qa/tdd_suites/<slug>.json` : 1 fichier par suite de tests TDD (+ `_order.json`) ;
@@ -56,6 +57,7 @@ import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_fixture_spec.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
+import '../models/qa/qa_test_run.dart';
 import '../models/qa/tdd_suite_spec.dart';
 import '../models/reverse_spec_moderation.dart';
 import '../models/spec_brief_index.dart';
@@ -233,6 +235,9 @@ class SpecProjectStore {
   /// Identifiant de format du catalogue d'étapes BDD (`qa/step_catalog.json`).
   static const String qaStepCatalogFormat = 'super_spec_forge.qa_step_catalog';
 
+  /// Identifiant de format des résultats de tests (`qa/test_runs.json`).
+  static const String qaTestRunsFormat = 'super_spec_forge.qa_test_runs';
+
   /// Identifiant de format d'un fichier jeu d'essai QA unitaire (`qa/fixtures/*.json`).
   static const String qaFixtureFormat = 'super_spec_forge.qa_fixture';
 
@@ -374,6 +379,10 @@ class SpecProjectStore {
 
   File _qaStepCatalogFile(Directory projectDir) => File(
     '${_qaDir(projectDir).path}${Platform.pathSeparator}step_catalog.json',
+  );
+
+  File _qaTestRunsFile(Directory projectDir) => File(
+    '${_qaDir(projectDir).path}${Platform.pathSeparator}test_runs.json',
   );
 
   Directory _qaFixturesDir(Directory projectDir) =>
@@ -1607,6 +1616,23 @@ class SpecProjectStore {
             'items': [
               for (final entry in feature.qaSpec.stepCatalog) entry.toJson(),
             ],
+          }),
+        );
+      }
+
+      if (((forceInitQa || prev == null) &&
+              feature.qaSpec.testRuns.isNotEmpty) ||
+          (prev != null &&
+              !mapEquals(prev.qaSpec.testRuns, feature.qaSpec.testRuns))) {
+        writes.add(
+          _writeJson(_qaTestRunsFile(baseDir), <String, Object?>{
+            'format': qaTestRunsFormat,
+            'version': storageVersion,
+            'items': <String, Object?>{
+              for (final MapEntry(:key, :value)
+                  in feature.qaSpec.testRuns.entries)
+                key: value.toJson(),
+            },
           }),
         );
       }
@@ -3032,6 +3058,7 @@ class SpecProjectStore {
     final qaStepCatalogFuture = _readOptionalJsonValue(
       _qaStepCatalogFile(baseDir),
     );
+    final qaTestRunsFuture = _readOptionalJsonMap(_qaTestRunsFile(baseDir));
     final qaFixturesFuture = _loadSplitEntities<QaFixtureSpec>(
       _qaFixturesDir(baseDir),
       parseItem: QaFixtureSpec.fromJson,
@@ -3096,6 +3123,7 @@ class SpecProjectStore {
       qaMetaFuture,
       qaIssuesFuture,
       qaStepCatalogFuture,
+      qaTestRunsFuture,
       qaFixturesFuture,
       qaFeaturesFuture,
       qaTddSuitesFuture,
@@ -3130,6 +3158,7 @@ class SpecProjectStore {
     final qaMetaMap = await qaMetaFuture;
     final qaIssuesRaw = await qaIssuesFuture;
     final qaStepCatalogRaw = await qaStepCatalogFuture;
+    final qaTestRunsMap = await qaTestRunsFuture;
     final qaFixtures = await qaFixturesFuture;
     final qaFeatures = await qaFeaturesFuture;
     final qaTddSuites = await qaTddSuitesFuture;
@@ -3295,6 +3324,7 @@ class SpecProjectStore {
           withId: (s, id) => s.copyWith(id: id),
         ),
         stepCatalog: _parseQaStepCatalog(qaStepCatalogRaw),
+        testRuns: QaTestRun.mapFromJson(qaTestRunsMap?['items']),
         stageStates: qaStageStates,
         coherenceIssues: _parseQaCoherenceIssues(qaIssuesRaw),
       );

@@ -2791,10 +2791,12 @@ class ReverseSpecBddScenario {
     required this.name,
     this.category = 'nominal',
     List<String> businessRuleIds = const <String>[],
+    List<String> fixtureIds = const <String>[],
     List<ReverseSpecBddStep> steps = const <ReverseSpecBddStep>[],
     this.assessment = 'observed',
     List<String> evidenceIds = const <String>[],
   }) : businessRuleIds = List<String>.unmodifiable(businessRuleIds),
+       fixtureIds = List<String>.unmodifiable(fixtureIds),
        steps = List<ReverseSpecBddStep>.unmodifiable(steps),
        evidenceIds = List<String>.unmodifiable(evidenceIds);
 
@@ -2809,6 +2811,9 @@ class ReverseSpecBddScenario {
 
   /// Règles métier vérifiées.
   final List<String> businessRuleIds;
+
+  /// Jeux du même fichier à utiliser (`fix-...`).
+  final List<String> fixtureIds;
 
   /// Étapes ordonnées `GIVEN`/`WHEN`/`THEN`.
   final List<ReverseSpecBddStep> steps;
@@ -2828,6 +2833,7 @@ class ReverseSpecBddScenario {
       name: name.isEmpty ? 'Scénario' : name,
       category: _str(map['category']).isEmpty ? 'nominal' : _str(map['category']),
       businessRuleIds: _strList(map['businessRuleIds']),
+      fixtureIds: _strList(map['fixtureIds']),
       steps: _parseList(map['steps'], ReverseSpecBddStep.fromJson),
       assessment: _str(map['assessment']).isEmpty
           ? 'observed'
@@ -2964,6 +2970,7 @@ class ReverseSpecTddCase {
     this.outcomeKind = '',
     this.assertExpected = '',
     this.expectedErrorMessage = '',
+    this.fixtureId = '',
     List<String> businessRuleIds = const <String>[],
     List<String> requirementIds = const <String>[],
     List<String> evidenceIds = const <String>[],
@@ -2995,6 +3002,9 @@ class ReverseSpecTddCase {
   /// Message ou code d'erreur attendu en cas de rejet.
   final String expectedErrorMessage;
 
+  /// Jeu du même fichier à utiliser (`fix-...`).
+  final String fixtureId;
+
   /// Règles métier vérifiées.
   final List<String> businessRuleIds;
 
@@ -3019,8 +3029,102 @@ class ReverseSpecTddCase {
       outcomeKind: _str(map['outcomeKind']),
       assertExpected: _str(map['assertExpected']),
       expectedErrorMessage: _str(map['expectedErrorMessage']),
+      fixtureId: _str(map['fixtureId']),
       businessRuleIds: _strList(map['businessRuleIds']),
       requirementIds: _strList(map['requirementIds']),
+      evidenceIds: _strList(map['evidenceIds']),
+    );
+  }
+}
+
+/// Jeu de données relevé dans le dépôt (`bdd/<slug-bc>.bdd.json -> fixtures[]`).
+@immutable
+class ReverseSpecFixture {
+  /// Construit un jeu de données audité.
+  ReverseSpecFixture({
+    required this.id,
+    required this.name,
+    this.kind = '',
+    this.completeness = '',
+    this.businessObjectId = '',
+    this.description = '',
+    this.expectedValid = true,
+    this.expectedErrorMessage = '',
+    this.assessment = 'observed',
+    Map<String, Object?> payload = const <String, Object?>{},
+    List<String> businessRuleIds = const <String>[],
+    List<String> featureIds = const <String>[],
+    List<String> evidenceIds = const <String>[],
+  }) : payload = Map<String, Object?>.unmodifiable(payload),
+       businessRuleIds = List<String>.unmodifiable(businessRuleIds),
+       featureIds = List<String>.unmodifiable(featureIds),
+       evidenceIds = List<String>.unmodifiable(evidenceIds);
+
+  /// Identifiant (`fix-...`).
+  final String id;
+
+  /// Situation représentée.
+  final String name;
+
+  /// Nature (`nominal`, `boundary`, `invalid`, `permission`, `lifecycle`).
+  final String kind;
+
+  /// `complete` (enregistrement entier) ou `partial`.
+  final String completeness;
+
+  /// Objet métier représenté (`obj-...`).
+  final String businessObjectId;
+
+  /// Particularité du jeu.
+  final String description;
+
+  /// Vrai si le système accepte ces données.
+  final bool expectedValid;
+
+  /// Message ou code d'erreur attendu en cas de refus.
+  final String expectedErrorMessage;
+
+  /// Niveau de certitude.
+  final String assessment;
+
+  /// Données exactes.
+  final Map<String, Object?> payload;
+
+  /// Règles exercées.
+  final List<String> businessRuleIds;
+
+  /// Features qui utilisent le jeu.
+  final List<String> featureIds;
+
+  /// Preuves : le fichier de données ou de test.
+  final List<String> evidenceIds;
+
+  /// Désérialise depuis JSON.
+  factory ReverseSpecFixture.fromJson(Object? raw) {
+    final map = raw is Map ? raw : const <Object?, Object?>{};
+    final name = _str(map['name']).isEmpty
+        ? _str(map['title'])
+        : _str(map['name']);
+    final payload = map['payload'];
+    return ReverseSpecFixture(
+      id: _str(map['id']).isEmpty
+          ? 'fix_${name.hashCode.abs()}'
+          : _str(map['id']),
+      name: name.isEmpty ? 'Jeu d’essai' : name,
+      kind: _str(map['kind']),
+      completeness: _str(map['completeness']).toLowerCase(),
+      businessObjectId: _str(map['businessObjectId']),
+      description: _str(map['description']),
+      expectedValid: map['expectedValid'] != false,
+      expectedErrorMessage: _str(map['expectedErrorMessage']),
+      assessment: _str(map['assessment']).isEmpty
+          ? 'observed'
+          : _str(map['assessment']),
+      payload: payload is Map
+          ? {for (final e in payload.entries) '${e.key}': e.value}
+          : const <String, Object?>{},
+      businessRuleIds: _strList(map['businessRuleIds']),
+      featureIds: _strList(map['featureIds']),
       evidenceIds: _strList(map['evidenceIds']),
     );
   }
@@ -3089,11 +3193,13 @@ class ReverseSpecBddFile {
     List<ReverseSpecBddCapability> capabilities =
         const <ReverseSpecBddCapability>[],
     List<ReverseSpecTddSuite> tddSuites = const <ReverseSpecTddSuite>[],
+    List<ReverseSpecFixture> fixtures = const <ReverseSpecFixture>[],
     List<ReverseSpecEvidence> evidence = const <ReverseSpecEvidence>[],
     List<ReverseSpecOpenQuestion> openQuestions =
         const <ReverseSpecOpenQuestion>[],
   }) : capabilities = List<ReverseSpecBddCapability>.unmodifiable(capabilities),
        tddSuites = List<ReverseSpecTddSuite>.unmodifiable(tddSuites),
+       fixtures = List<ReverseSpecFixture>.unmodifiable(fixtures),
        evidence = List<ReverseSpecEvidence>.unmodifiable(evidence),
        openQuestions = List<ReverseSpecOpenQuestion>.unmodifiable(openQuestions);
 
@@ -3111,6 +3217,9 @@ class ReverseSpecBddFile {
 
   /// Suites de tests unitaires existantes ou à écrire.
   final List<ReverseSpecTddSuite> tddSuites;
+
+  /// Jeux de données relevés dans les tests du dépôt.
+  final List<ReverseSpecFixture> fixtures;
 
   /// Preuves locales au fichier BDD.
   final List<ReverseSpecEvidence> evidence;
@@ -3160,6 +3269,7 @@ class ReverseSpecBddFile {
         ReverseSpecBddCapability.fromJson,
       ),
       tddSuites: _parseList(map['tddSuites'], ReverseSpecTddSuite.fromJson),
+      fixtures: _parseList(map['fixtures'], ReverseSpecFixture.fromJson),
       evidence: _parseList(map['evidence'], ReverseSpecEvidence.fromJson),
       openQuestions: _parseList(
         map['openQuestions'],
@@ -3403,15 +3513,22 @@ class ReverseSpecBundle {
   /// Features qui portent [suite], à défaut celles des règles qu'elle vérifie.
   Set<String> featureIdsOfTddSuite(ReverseSpecTddSuite suite) {
     if (suite.featureIds.isNotEmpty) return suite.featureIds.toSet();
-    final ruleIds = <String>{
+    return _featureIdsOfRules({
       for (final testCase in suite.cases) ...testCase.businessRuleIds,
-    };
-    return <String>{
-      for (final ctx in contextFilesByBcId.values)
-        for (final rule in ctx.businessRules)
-          if (ruleIds.contains(rule.id)) ...rule.featureIds,
-    };
+    });
   }
+
+  /// Features qui utilisent [fixture], à défaut celles des règles exercées.
+  Set<String> featureIdsOfFixture(ReverseSpecFixture fixture) =>
+      fixture.featureIds.isNotEmpty
+      ? fixture.featureIds.toSet()
+      : _featureIdsOfRules(fixture.businessRuleIds.toSet());
+
+  Set<String> _featureIdsOfRules(Set<String> ruleIds) => <String>{
+    for (final ctx in contextFilesByBcId.values)
+      for (final rule in ctx.businessRules)
+        if (ruleIds.contains(rule.id)) ...rule.featureIds,
+  };
 
   /// Première preuve de nature `test` citée par [testCase], s'il y en a une.
   ReverseSpecEvidence? testEvidenceOf(ReverseSpecTddCase testCase) => testCase

@@ -18,6 +18,7 @@ import '../../services/reverse_evidence_verifier.dart';
 import '../../services/reverse_spec_bundle_validator.dart';
 import '../../services/reverse_spec_feature_merger.dart';
 import '../../services/reverse_spec_import_preview.dart';
+import '../../services/reverse_spec_project_importer.dart';
 import 'reverse_rule_arbitration_dialog.dart';
 
 /// Panneau « Contrôle avant import » de l'étape 3 du wizard Reverse Spec.
@@ -426,7 +427,8 @@ class _ReverseSpecImportReportPanelState
         '${stats.mergedFeaturesCount} complétée(s), '
         '${stats.businessRulesCount} règle(s) et '
         '${stats.gherkinScenariosCount} scénario(s) BDD dans l’audit.'
-        '${stats.tddExistingCasesCount + stats.tddMissingCasesCount == 0 ? '' : ' Tests unitaires : ${stats.tddExistingCasesCount} existant(s), ${stats.tddMissingCasesCount} à écrire.'}',
+        '${stats.tddExistingCasesCount + stats.tddMissingCasesCount == 0 ? '' : ' Tests unitaires : ${stats.tddExistingCasesCount} existant(s), ${stats.tddMissingCasesCount} à écrire.'}'
+        '${stats.qaFixturesSkippedCount == 0 ? '' : ' ${stats.qaFixturesSkippedCount} jeu(x) d’essai partiel(s) non repris : limite de ${ReverseSpecProjectImporter.maxScenarioFixturesPerFeature} par feature.'}',
         key: const ValueKey('reverse-spec-report-summary'),
       ),
       if (added.isNotEmpty)

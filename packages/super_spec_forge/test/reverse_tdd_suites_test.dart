@@ -310,4 +310,370 @@ void main() {
       {SpecForgeStage.businessRules, QaForgeStage.tddSuites},
     );
   });
+
+  group('Jeux d’essai', () {
+    ReverseSpecBundle withBdd(void Function(Map<String, Object?> bdd) edit) {
+      final files = _promptExampleFiles();
+      final bdd = jsonDecode(files[_bddPath]!) as Map<String, Object?>;
+      edit(bdd);
+      files[_bddPath] = jsonEncode(bdd);
+      return ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+    }
+
+    Map<String, Object?> firstFixture(Map<String, Object?> bdd) =>
+        (bdd['fixtures']! as List).first as Map<String, Object?>;
+    List<String> issues(ReverseSpecBundle bundle, {bool errors = false}) {
+      final report = ReverseSpecBundleValidator.validate(
+        bundle,
+        selectedBoundedContextIds: {
+          for (final bc in bundle.boundedContexts) bc.id,
+        },
+      );
+      return [
+        for (final issue in errors ? report.errors : report.warnings)
+          if (issue.path.contains('fix-')) issue.message,
+      ];
+    }
+
+    List<QaFixtureSpec> fixturesOf(SpecForgeProject project) => [
+      for (final f in project.allFeatures) ...f.qaSpec.fixtures,
+    ];
+
+    test('les données du dépôt deviennent un jeu complet et sourcé', () {
+      final bundle = _bundle();
+      expect(issues(bundle), isEmpty);
+      expect(issues(bundle, errors: true), isEmpty);
+      final project = _import(bundle).project;
+      final audited = fixturesOf(project)
+          .where((f) => f.completeness == QaFixtureCompleteness.complete)
+          .single;
+      expect(audited.code, 'FIX-001');
+      expect(audited.payload['orderId'], 'CMD-2024-001');
+      expect(
+        audited.sourceRef,
+        'test/orders/submit_order_test.dart (soumet une commande brouillon)',
+      );
+      expect(
+        project.allFeatures
+            .expand((f) => f.businessObjects)
+            .map((o) => o.id),
+        contains(audited.businessObjectId),
+      );
+      expect(QaFixtureSpec.fromJson(audited.toJson()), audited);
+      final others = fixturesOf(project).where((f) => f != audited);
+      expect(others, isNotEmpty);
+      expect(
+        others.map((f) => f.completeness),
+        everyElement(QaFixtureCompleteness.partial),
+      );
+      expect(
+        fixturesOf(project).map((f) => f.code).toSet(),
+        hasLength(fixturesOf(project).length),
+      );
+      expect(_import(bundle, into: project).project.allFeatures, project.allFeatures);
+    });
+
+    test('signale un faux jeu complet, un secret et un jeu perdu', () {
+      final bundle = withBdd((bdd) {
+        final fixture = firstFixture(bdd);
+        fixture['payload'] = {
+          'orderId': 'CMD-2024-001',
+          'auth': {'apiKey': 'abc123'},
+        };
+        fixture['featureIds'] = <String>[];
+        fixture['businessRuleIds'] = <String>[];
+        fixture['id'] = 'fix-perdu';
+      });
+      expect(
+        issues(bundle),
+        containsAll([
+          contains('auth.apiKey'),
+          allOf(contains('`ownerId`'), contains('`status`')),
+        ]),
+      );
+      expect(issues(bundle, errors: true), [contains('ne serait pas importé')]);
+    });
+
+    SpecForgeProject mapQa(
+      SpecForgeProject project,
+      QaForgeSpec Function(QaForgeSpec) edit,
+    ) => project.copyWith(
+      initiatives: [
+        for (final init in project.initiatives)
+          init.copyWith(
+            features: [
+              for (final f in init.features) f.copyWith(qaSpec: edit(f.qaSpec)),
+            ],
+          ),
+      ],
+    );
+    Map<String, List<String>> scenarioLinks(SpecForgeProject project) => {
+      for (final f in project.allFeatures)
+        for (final g in f.qaSpec.features)
+          for (final s in g.scenarios)
+            s.title: [
+              for (final id in s.fixtureIds)
+                f.qaSpec.findFixture(id)?.completeness?.name ?? '?$id',
+            ],
+    };
+    QaForgeSpec withLinks(
+      QaForgeSpec qa,
+      List<String> Function(GherkinScenarioSpec) links,
+    ) => qa.copyWith(
+      features: [
+        for (final g in qa.features)
+          g.copyWith(
+            scenarios: [
+              for (final s in g.scenarios) s.copyWith(fixtureIds: links(s)),
+            ],
+          ),
+      ],
+    );
+
+    test('chaque scénario et cas TDD désigne son jeu, même importé avant', () {
+      final bundle = _bundle();
+      final project = _import(bundle).project;
+      final links = scenarioLinks(project);
+      expect(links.values, contains(['complete', 'partial']));
+      expect(links.values, contains(['partial']));
+      final qa = project.allFeatures
+          .map((f) => f.qaSpec)
+          .firstWhere((q) => q.tddSuites.isNotEmpty);
+      expect(
+        [
+          for (final c in qa.tddSuites.first.cases)
+            qa.findFixture(c.fixtureId)?.code,
+        ],
+        ['FIX-001', null],
+      );
+
+      // Projet importé avant les liens.
+      final bare = mapQa(
+        project,
+        (qa) => withLinks(qa, (_) => const []).copyWith(
+          tddSuites: [
+            for (final s in qa.tddSuites)
+              s.copyWith(
+                cases: [for (final c in s.cases) c.copyWith(fixtureId: '')],
+              ),
+          ],
+        ),
+      );
+      expect(
+        _import(bundle, into: bare).project.allFeatures,
+        project.allFeatures,
+      );
+
+      // Seul le jeu partiel était lié : le jeu complet passe devant.
+      final partialOnly = mapQa(
+        project,
+        (qa) => withLinks(
+          qa,
+          (s) => [
+            for (final id in s.fixtureIds)
+              if (qa.findFixture(id)!.completeness ==
+                  QaFixtureCompleteness.partial)
+                id,
+          ],
+        ),
+      );
+      expect(
+        scenarioLinks(_import(bundle, into: partialOnly).project),
+        links,
+      );
+    });
+
+    test('un choix du projet est gardé, un jeu renommé reste relié', () {
+      final bundle = _bundle();
+      final project = _import(bundle).project;
+      final chosen = mapQa(
+        project,
+        (qa) => withLinks(
+          qa.copyWith(
+            fixtures: [
+              ...qa.fixtures,
+              QaFixtureSpec(id: 'mien', code: 'FIX-900', name: 'Mon jeu'),
+            ],
+          ),
+          (_) => const ['FIX-900'],
+        ),
+      );
+      final kept = _import(bundle, into: chosen).project;
+      expect([
+        for (final f in kept.allFeatures)
+          for (final g in f.qaSpec.features)
+            for (final s in g.scenarios) ...s.fixtureIds,
+      ], everyElement('FIX-900'));
+
+      // Même jeu sous un autre identifiant dans le projet.
+      final renumbered = mapQa(
+        project,
+        (qa) => withLinks(
+          qa.copyWith(
+            fixtures: [
+              for (final f in qa.fixtures) f.copyWith(id: 'ancien_${f.id}'),
+            ],
+          ),
+          (_) => const [],
+        ),
+      );
+      final relinked = _import(bundle, into: renumbered).project;
+      expect(scenarioLinks(relinked), scenarioLinks(project));
+      expect([
+        for (final f in relinked.allFeatures)
+          for (final g in f.qaSpec.features)
+            for (final s in g.scenarios) ...s.fixtureIds,
+      ], everyElement(startsWith('ancien_')));
+    });
+
+    test('un jeu cité par un test suit sa feature, un lien faux est refusé', () {
+      final cited = withBdd((bdd) {
+        firstFixture(bdd)
+          ..['featureIds'] = <String>[]
+          ..['businessRuleIds'] = <String>[];
+      });
+      expect(issues(cited, errors: true), isEmpty);
+      expect(
+        fixturesOf(_import(cited).project).map((f) => f.completeness),
+        contains(QaFixtureCompleteness.complete),
+      );
+
+      final wrong = withBdd(
+        (bdd) => firstFixture(bdd)['id'] = 'fix-autre',
+      );
+      final report = ReverseSpecBundleValidator.validate(
+        wrong,
+        selectedBoundedContextIds: {
+          for (final bc in wrong.boundedContexts) bc.id,
+        },
+      );
+      expect(
+        report.errors.map((e) => e.message).join(' '),
+        allOf(contains('fixtureIds'), contains('fixtureId')),
+      );
+      expect(
+        report.warnings.map((e) => e.message),
+        contains(contains('fix-autre')),
+      );
+    });
+
+    test('dit combien de jeux partiels n’ont pas été repris', () {
+      final bundle = withBdd((bdd) {
+        final requirement =
+            (((bdd['capabilities']! as List).first as Map)['requirements']
+                        as List)
+                    .first
+                as Map;
+        final scenarios = requirement['scenarios'] as List;
+        final model = jsonEncode(scenarios.first);
+        for (var i = 0; i < 40; i++) {
+          final copy = jsonDecode(model) as Map<String, Object?>;
+          copy['id'] = 'scn-extra-$i';
+          copy['name'] = 'Extra $i';
+          ((copy['steps']! as List).first as Map)['arguments'] = {'n': i};
+          scenarios.add(copy);
+        }
+      });
+      final result = _import(bundle);
+      final partial = fixturesOf(result.project)
+          .where((f) => f.completeness == QaFixtureCompleteness.partial)
+          .length;
+      expect(partial, ReverseSpecProjectImporter.maxScenarioFixturesPerFeature);
+      expect(result.stats.qaFixturesSkippedCount, greaterThanOrEqualTo(15));
+      expect(_import(_bundle()).stats.qaFixturesSkippedCount, 0);
+    });
+
+    test('un ancien jeu resté tel quel est rattaché au bon objet, un jeu '
+        'modifié est gardé', () {
+      final bundle = _bundle();
+      final project = _import(bundle).project;
+      final right = fixturesOf(
+        project,
+      ).firstWhere((f) => f.completeness == QaFixtureCompleteness.partial);
+      expect(right.businessObjectId, isNotEmpty);
+      QaFixtureSpec reimported(QaFixtureSpec old) => fixturesOf(
+        _import(
+          bundle,
+          into: project.copyWith(
+            initiatives: [
+              for (final init in project.initiatives)
+                init.copyWith(
+                  features: [
+                    for (final f in init.features)
+                      f.copyWith(
+                        qaSpec: f.qaSpec.copyWith(
+                          fixtures: [
+                            for (final fix in f.qaSpec.fixtures)
+                              fix.id == old.id ? old : fix,
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ).project,
+      ).firstWhere((f) => f.id == right.id);
+      final json = right.toJson()
+        ..remove('completeness')
+        ..['businessObjectId'] = 'obj_autre';
+      expect(reimported(QaFixtureSpec.fromJson(json)), right);
+      json['description'] = 'Mon texte';
+      expect(
+        reimported(QaFixtureSpec.fromJson(json)).businessObjectId,
+        'obj_autre',
+      );
+    });
+
+    test('un objet contenu dans un objet couvert ne lève plus d’alerte', () {
+      BusinessObjectSpec object(
+        String id, {
+        bool root = false,
+        List<String> refs = const [],
+      }) => BusinessObjectSpec(
+        id: id,
+        name: id,
+        technicalName: id,
+        aggregateRoot: root,
+        attributes: [
+          for (final ref in refs)
+            BusinessAttribute(
+              id: 'a_$ref',
+              name: ref.toLowerCase(),
+              type: BusinessAttributeType.reference,
+              referenceObjectId: ref,
+            ),
+        ],
+      );
+      final base = _import(_bundle()).project;
+      final feature = base.activeFeature.copyWith(
+        businessObjects: [
+          object('Sale', root: true, refs: ['Address', 'Invoice']),
+          object('Address', refs: ['Country']),
+          object('Country'),
+          object('Invoice', root: true, refs: ['InvoiceLine']),
+          object('InvoiceLine'),
+        ],
+        businessRules: const [],
+        qaSpec: QaForgeSpec(
+          fixtures: [
+            QaFixtureSpec(id: 'f', name: 'Vente', businessObjectId: 'Sale'),
+          ],
+        ),
+      );
+      final project = base.copyWith(
+        initiatives: [
+          base.initiatives.first.copyWith(features: [feature]),
+        ],
+        activeFeatureId: feature.id,
+      );
+      expect(
+        [
+          for (final issue in QaCoherenceAnalyzer.analyze(project))
+            if (issue.title.startsWith('Objet métier sans jeu')) issue.targetRef,
+        ],
+        ['Invoice', 'InvoiceLine'],
+      );
+    });
+  });
 }

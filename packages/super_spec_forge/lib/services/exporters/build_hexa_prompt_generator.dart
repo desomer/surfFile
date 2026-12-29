@@ -12,9 +12,11 @@ import '../../models/company_glossary.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_iteration_snapshot.dart';
 import '../../models/frontend_design_spec.dart';
+import '../../models/spec_forge_project.dart';
 import '../../models/usecase_orchestration_spec.dart';
 import '../../models/value_object_spec.dart';
 import '../design_evolution_analyzer.dart';
+import '../linked_tests_resolver.dart';
 import '../spec_storage_slug.dart';
 import 'prompt_generator/domain_boilerplate_prompt_builders.dart';
 import 'prompt_generator/domain_check_integration_prompt_builders.dart';
@@ -84,6 +86,7 @@ abstract final class BuildHexaPromptGenerator {
     BuildPromptGenerationMode mode = BuildPromptGenerationMode.autoByBaseline,
     DomainIterationSnapshot? baselineOverride,
     DomainEvolutionReport? evolutionReport,
+    SpecForgeProject? specProject,
   }) {
     final dates = PromptYamlHeaderBuilder.resolveMetadataDates(
       domain: domain,
@@ -135,6 +138,7 @@ abstract final class BuildHexaPromptGenerator {
           modelPreferences: modelPreferences,
           mode: mode,
           evolutionReport: effectiveEvolution,
+          specProject: specProject,
         ),
         BuildDesignItemKind.useCase => _buildUseCasePrompts(
           domain: domain,
@@ -145,6 +149,7 @@ abstract final class BuildHexaPromptGenerator {
           modelPreferences: modelPreferences,
           mode: mode,
           evolutionReport: effectiveEvolution,
+          specProject: specProject,
         ),
         BuildDesignItemKind.saga => _buildSagaPrompts(
           domain: domain,
@@ -617,7 +622,15 @@ abstract final class BuildHexaPromptGenerator {
     BusinessObjectModelPreferences? modelPreferences,
     required BuildPromptGenerationMode mode,
     DomainEvolutionReport? evolutionReport,
+    SpecForgeProject? specProject,
   }) {
+    final linkedTests = specProject == null
+        ? null
+        : LinkedTestsResolver.forModel(
+            project: specProject,
+            domain: domain,
+            entryId: item.id,
+          );
     final ctx = ModelPromptContext.resolve(
       domain: domain,
       item: item,
@@ -640,12 +653,14 @@ abstract final class BuildHexaPromptGenerator {
         glossary: glossary,
         modelPreferences: modelPreferences,
         evolutionDecision: decision,
+        linkedTests: linkedTests,
       ),
       buildModelUnitTestPrompt(
         ctx: ctx,
         dates: dates,
         techStack: techStack,
         evolutionDecision: decision,
+        linkedTests: linkedTests,
       ),
       if (includePersistence) ...<BuildHexaPromptSpec>[
         buildModelPersistencePrompt(
@@ -674,6 +689,7 @@ abstract final class BuildHexaPromptGenerator {
     BusinessObjectModelPreferences? modelPreferences,
     required BuildPromptGenerationMode mode,
     DomainEvolutionReport? evolutionReport,
+    SpecForgeProject? specProject,
   }) {
     final existing = domain.useCaseOrchestration?.useCases
         .where((uc) => uc.id == item.id)
@@ -695,6 +711,13 @@ abstract final class BuildHexaPromptGenerator {
       evolutionReport: evolutionReport,
     );
 
+    final linkedTests = specProject == null
+        ? null
+        : LinkedTestsResolver.forUseCase(
+            project: specProject,
+            domain: domain,
+            useCase: useCase,
+          );
     return <BuildHexaPromptSpec>[
       buildUseCaseImplementationPrompt(
         domain: domain,
@@ -705,6 +728,7 @@ abstract final class BuildHexaPromptGenerator {
         glossary: glossary,
         modelPreferences: modelPreferences,
         evolutionDecision: decision,
+        linkedTests: linkedTests,
       ),
       buildUseCaseUnitTestPrompt(
         domain: domain,
@@ -713,6 +737,7 @@ abstract final class BuildHexaPromptGenerator {
         dates: dates,
         techStack: techStack,
         evolutionDecision: decision,
+        linkedTests: linkedTests,
       ),
     ];
   }

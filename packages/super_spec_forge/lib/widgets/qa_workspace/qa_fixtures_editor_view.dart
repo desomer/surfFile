@@ -767,6 +767,21 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                         backgroundColor: colors.surfaceContainerHighest,
                         foregroundColor: colors.onSurfaceVariant,
                       ),
+                      if (fixture.completeness case final completeness?)
+                        Tooltip(
+                          message: [
+                            completeness.description,
+                            if (fixture.sourceRef.isNotEmpty) fixture.sourceRef,
+                          ].join('\n'),
+                          child: _FixtureBadge(
+                            icon: completeness == QaFixtureCompleteness.complete
+                                ? Icons.inventory_2_outlined
+                                : Icons.data_object_rounded,
+                            label: completeness.label,
+                            backgroundColor: colors.surfaceContainerHighest,
+                            foregroundColor: colors.onSurfaceVariant,
+                          ),
+                        ),
                       _FixtureBadge(
                         icon: Icons.category_outlined,
                         label: objectLabel,
@@ -939,6 +954,21 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                       backgroundColor: colors.secondaryContainer,
                       foregroundColor: colors.onSecondaryContainer,
                     ),
+                    if (fixture.completeness case final completeness?)
+                      Tooltip(
+                        message: [
+                          completeness.description,
+                          if (fixture.sourceRef.isNotEmpty) fixture.sourceRef,
+                        ].join('\n'),
+                        child: _FixtureBadge(
+                          icon: completeness == QaFixtureCompleteness.complete
+                              ? Icons.inventory_2_outlined
+                              : Icons.data_object_rounded,
+                          label: completeness.label,
+                          backgroundColor: colors.surfaceContainerHighest,
+                          foregroundColor: colors.onSurfaceVariant,
+                        ),
+                      ),
                     _FixtureBadge(
                       icon: fixture.expectedValid
                           ? Icons.verified_outlined
@@ -1531,6 +1561,8 @@ class _FixtureFormDialogState extends State<_FixtureFormDialog> {
       payload: widget.existing?.payload ?? const <String, Object?>{},
       expectedValid: _expectedValid,
       expectedErrorHint: _errorHintCtrl.text.trim(),
+      completeness: widget.existing?.completeness,
+      sourceRef: widget.existing?.sourceRef ?? '',
     );
     Navigator.of(context).pop(spec);
   }

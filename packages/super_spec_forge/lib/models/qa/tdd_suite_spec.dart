@@ -213,6 +213,7 @@ class TddTestCaseSpec {
     List<String> screenIds = const <String>[],
     this.presence,
     this.testRef = '',
+    this.presenceSetAt,
   }) : businessRuleIds = List<String>.unmodifiable(businessRuleIds),
        requirementIds = List<String>.unmodifiable(requirementIds),
        screenIds = List<String>.unmodifiable(screenIds);
@@ -262,6 +263,10 @@ class TddTestCaseSpec {
   /// Emplacement du test existant (ex. `src/sale.spec.ts (refuse …)`).
   final String testRef;
 
+  /// Date à laquelle [presence] a été déclarée hors d'un audit (`null` si elle
+  /// en vient) : un audit antérieur ne doit pas l'annuler.
+  final DateTime? presenceSetAt;
+
   /// Vérifie les invariants du cas de test TDD.
   void validate() {
     if (id.trim().isEmpty) {
@@ -296,6 +301,8 @@ class TddTestCaseSpec {
     List<String>? screenIds,
     TddTestPresence? presence,
     String? testRef,
+    DateTime? presenceSetAt,
+    bool clearPresenceSetAt = false,
   }) => TddTestCaseSpec(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -312,6 +319,9 @@ class TddTestCaseSpec {
     screenIds: screenIds ?? this.screenIds,
     presence: presence ?? this.presence,
     testRef: testRef ?? this.testRef,
+    presenceSetAt: clearPresenceSetAt
+        ? null
+        : (presenceSetAt ?? this.presenceSetAt),
   );
 
   /// Sérialise le cas de test TDD en JSON.
@@ -331,6 +341,8 @@ class TddTestCaseSpec {
     'screenIds': screenIds,
     if (presence != null) 'presence': presence!.name,
     if (testRef.isNotEmpty) 'testRef': testRef,
+    if (presenceSetAt != null)
+      'presenceSetAt': presenceSetAt!.toIso8601String(),
   };
 
   /// Désérialise un cas de test TDD depuis JSON avec valeurs de repli tolérantes.
@@ -386,6 +398,7 @@ class TddTestCaseSpec {
       testRef: raw['testRef'] is String
           ? (raw['testRef'] as String).trim()
           : '',
+      presenceSetAt: DateTime.tryParse('${raw['presenceSetAt'] ?? ''}'),
     );
     testCase.validate();
     return testCase;
@@ -409,7 +422,8 @@ class TddTestCaseSpec {
           listEquals(other.requirementIds, requirementIds) &&
           listEquals(other.screenIds, screenIds) &&
           other.presence == presence &&
-          other.testRef == testRef;
+          other.testRef == testRef &&
+          other.presenceSetAt == presenceSetAt;
 
   @override
   int get hashCode => Object.hash(

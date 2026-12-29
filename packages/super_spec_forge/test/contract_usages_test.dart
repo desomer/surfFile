@@ -583,6 +583,24 @@ void main() {
     expect(tester.getTopLeft(card).dy, inInclusiveRange(0, 850));
     expect(find.text('But 48'), findsOneWidget);
     expect(find.text('But 47'), findsNothing);
+
+    // Rouverte par le menu, la page n'y revient pas.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UseCaseOrchestrationView(
+            controller: controller,
+            initialDomainId: domain.id,
+            onBack: () {},
+            onManageDomains: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+    expect(find.text('But 1'), findsOneWidget);
   });
 
   testWidgets('le retour depuis un cas d’usage rouvre l’objet et son onglet', (

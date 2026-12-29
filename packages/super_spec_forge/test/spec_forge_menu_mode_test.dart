@@ -1306,6 +1306,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(PortfolioSharingView), findsOneWidget);
       expect(find.text('1 objet partagé'), findsOneWidget);
+
+      await tester.tap(key('nav-section-specify'));
+      await tester.pumpAndSettle();
+      InkWell entry(String id) => tester.widget<InkWell>(key('nav-page-$id'));
+      expect(entry('ux_wizard').onTap, isNull);
+      expect(find.byTooltip('Sans objet pour F1'), findsOneWidget);
+      expect(entry('qa_wizard').onTap, isNotNull);
       expect(tester.takeException(), isNull);
     });
   });

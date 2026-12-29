@@ -870,6 +870,9 @@ abstract final class ReverseDesignBackendBundleLoader {
                 condition: _str(rawRule['condition']),
                 effect: _str(rawRule['effect']),
                 errorMessage: _str(rawRule['errorMessage']),
+                examples: _stringList(rawRule['examples']),
+                active: rawRule['active'] != false,
+                detailedSpec: _str(rawRule['detailedSpec']),
               ),
             );
           }
@@ -2035,6 +2038,7 @@ abstract final class ReverseDesignBackendBundleLoader {
     'linkedCapabilityCodes',
     'linkedSpecRefs',
     'usedObjects',
+    'designPatterns',
     'assessment',
     'evidenceRefs',
     'evidenceIds',
@@ -2053,6 +2057,7 @@ abstract final class ReverseDesignBackendBundleLoader {
     'failureRecoveryStrategy',
     'mermaidDiagram',
     'compensationMatrix',
+    'designPatterns',
     'assessment',
     'evidenceRefs',
     'evidenceIds',

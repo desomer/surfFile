@@ -19,6 +19,7 @@ import '../models/domain_contracts.dart';
 import '../models/domain_inbound_endpoints.dart';
 import '../models/domain_layer_spec.dart';
 import '../models/domain_outbound_mappings.dart';
+import '../models/reverse_spec_moderation.dart';
 import '../models/spec_forge_project.dart';
 import '../models/usecase_orchestration_spec.dart';
 import '../models/value_object_spec.dart';
@@ -142,6 +143,30 @@ abstract final class ReverseDesignBackendExporter {
           '${_str(m['method']).toUpperCase()} ${_normalizeSigPath(_str(m['path']))}',
     );
 
+    // Provenance du fichier existant, sinon celle relevée à l'import. Un élément
+    // créé dans SpecForge n'a été observé nulle part dans le code.
+    Map<String, Object?> provenance(
+      Map<String, Object?>? prev,
+      ReverseSpecArtifactKind kind,
+      String id,
+    ) {
+      if (prev != null) {
+        return <String, Object?>{
+          'assessment': _str(prev['assessment']).isNotEmpty
+              ? _str(prev['assessment'])
+              : ReverseSpecAssessment.observed.name,
+          if (prev['evidenceRefs'] is List) 'evidenceRefs': prev['evidenceRefs'],
+        };
+      }
+      final known = catalog.reverseSpecModeration.entryFor(kind, id);
+      return <String, Object?>{
+        'assessment':
+            (known?.assessment ?? ReverseSpecAssessment.documentedOnly).name,
+        if (known != null && known.evidenceRefs.isNotEmpty)
+          'evidenceRefs': known.evidenceRefs,
+      };
+    }
+
     // Tables de résolution ID -> code/technicalName
     final voTechById = <String, String>{
       for (final vo in catalog.sharedValueObjects) vo.id: vo.technicalName,
@@ -204,10 +229,7 @@ abstract final class ReverseDesignBackendExporter {
         if (vo.crossFieldRules.isNotEmpty) 'crossFieldRules': vo.crossFieldRules,
         if (vo.examples.isNotEmpty)
           'examples': [for (final ex in vo.examples) ex.toJson()],
-        'assessment': _str(prev?['assessment']).isNotEmpty
-            ? _str(prev?['assessment'])
-            : 'observed',
-        if (prev?['evidenceRefs'] is List) 'evidenceRefs': prev!['evidenceRefs'],
+        ...provenance(prev, ReverseSpecArtifactKind.valueObject, vo.id),
       });
     }
 
@@ -318,16 +340,17 @@ abstract final class ReverseDesignBackendExporter {
                     'targetAttributes': r.targetAttributes,
                   if (r.description.trim().isNotEmpty)
                     'description': r.description,
+                  if (r.examples.isNotEmpty) 'examples': r.examples,
+                  if (!r.active) 'active': false,
+                  if (r.detailedSpec.trim().isNotEmpty)
+                    'detailedSpec': r.detailedSpec,
                 },
             ],
           if (layer != null &&
               layer.isNotEmpty &&
               HexagonalDomainLayerSpec.isEligibleType(node.type))
             'domainLayer': _exportDomainLayer(layer),
-          'assessment': _str(prev?['assessment']).isNotEmpty
-              ? _str(prev?['assessment'])
-              : 'observed',
-          if (prev?['evidenceRefs'] is List) 'evidenceRefs': prev!['evidenceRefs'],
+          ...provenance(prev, ReverseSpecArtifactKind.domainContract, node.id),
         });
       }
     }
@@ -421,10 +444,7 @@ abstract final class ReverseDesignBackendExporter {
           ],
           'errorMappings': [for (final e in detail.errorMappings) e.toJson()],
           'resilience': detail.resilience.toJson(),
-          'assessment': _str(prev?['assessment']).isNotEmpty
-              ? _str(prev?['assessment'])
-              : 'observed',
-          if (prev?['evidenceRefs'] is List) 'evidenceRefs': prev!['evidenceRefs'],
+          ...provenance(prev, ReverseSpecArtifactKind.outboundCall, node.id),
         });
       }
     }
@@ -494,10 +514,9 @@ abstract final class ReverseDesignBackendExporter {
         if (uc.linkedSpecRefs.isNotEmpty) 'linkedSpecRefs': uc.linkedSpecRefs,
         if (uc.usedObjects.isNotEmpty)
           'usedObjects': [for (final u in uc.usedObjects) u.toJson()],
-        'assessment': _str(prev?['assessment']).isNotEmpty
-            ? _str(prev?['assessment'])
-            : 'observed',
-        if (prev?['evidenceRefs'] is List) 'evidenceRefs': prev!['evidenceRefs'],
+        if (uc.designPatterns.isNotEmpty)
+          'designPatterns': [for (final p in uc.designPatterns) p.toJson()],
+        ...provenance(prev, ReverseSpecArtifactKind.useCaseOrchestration, uc.id),
       });
     }
 
@@ -529,10 +548,9 @@ abstract final class ReverseDesignBackendExporter {
           'compensationMatrix': [
             for (final r in saga.compensationMatrix) r.toJson(),
           ],
-        'assessment': _str(prev?['assessment']).isNotEmpty
-            ? _str(prev?['assessment'])
-            : 'observed',
-        if (prev?['evidenceRefs'] is List) 'evidenceRefs': prev!['evidenceRefs'],
+        if (saga.designPatterns.isNotEmpty)
+          'designPatterns': [for (final p in saga.designPatterns) p.toJson()],
+        ...provenance(prev, ReverseSpecArtifactKind.orchestrationSaga, saga.id),
       });
     }
 
@@ -597,10 +615,7 @@ abstract final class ReverseDesignBackendExporter {
               for (final e in detail.responsePropertyMeta.entries)
                 e.key: e.value.toJson(),
             },
-          'assessment': _str(prev?['assessment']).isNotEmpty
-              ? _str(prev?['assessment'])
-              : 'observed',
-          if (prev?['evidenceRefs'] is List) 'evidenceRefs': prev!['evidenceRefs'],
+          ...provenance(prev, ReverseSpecArtifactKind.inboundEndpoint, node.id),
         });
       }
     }

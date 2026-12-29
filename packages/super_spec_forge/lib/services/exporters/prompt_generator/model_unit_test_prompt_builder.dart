@@ -4,6 +4,7 @@ library;
 
 import '../../../models/build_design_item.dart';
 import '../../../models/build_tech_stack_profile.dart';
+import '../../linked_tests_resolver.dart';
 import '../../spec_storage_slug.dart';
 import 'model_prompt_context.dart';
 import 'prompt_evolution_sections.dart';
@@ -19,6 +20,7 @@ BuildHexaPromptSpec buildModelUnitTestPrompt({
   BuildTechStackProfile? techStack,
   PromptEvolutionDecision evolutionDecision =
       const PromptEvolutionDecision.none(),
+  LinkedTests? linkedTests,
 }) {
   final domain = ctx.domain;
   final item = ctx.item;
@@ -71,6 +73,7 @@ BuildHexaPromptSpec buildModelUnitTestPrompt({
     ctx,
     techStack: techStack,
     evolutionDecision: evolutionDecision,
+    linkedTests: linkedTests ?? LinkedTests.none,
   );
 
   return BuildHexaPromptSpec(
@@ -92,6 +95,7 @@ String _formatBody(
   ModelPromptContext ctx, {
   BuildTechStackProfile? techStack,
   required PromptEvolutionDecision evolutionDecision,
+  required LinkedTests linkedTests,
 }) {
   final domain = ctx.domain;
   final objectSpec = ctx.objectSpec;
@@ -196,6 +200,12 @@ String _formatBody(
     ..writeln(
       '2. Lance la commande de tests du projet et corrige toute régression jusqu’à obtenir **100 % des tests au vert**.',
     );
+
+  PromptMarkdownSections.writeLinkedTestsSection(
+    buf,
+    linkedTests,
+    role: BuildHexaPromptRole.unitTest,
+  );
 
   PromptMarkdownSections.writeTechStackExtensionSection(
     buf,
