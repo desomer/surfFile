@@ -31,6 +31,20 @@ void main() {
       expect(EnterpriseRateCardStore.decodeJsonString(exported), equals(customCard));
     });
 
+    testWidgets(
+      'EnterpriseRateCardStore.load se termine sous temps simulé quand le fichier est absent',
+      (tester) async {
+        final tempDir = Directory.systemTemp.createTempSync('ssf_rate_fake_');
+        addTearDown(() => tempDir.deleteSync(recursive: true));
+
+        EnterpriseRateCard? loaded;
+        EnterpriseRateCardStore(tempDir).load().then((card) => loaded = card);
+        await tester.pump();
+
+        expect(loaded, equals(EnterpriseRateCard.defaults));
+      },
+    );
+
     test('SpecProjectStore persiste cost/assumptions.json, wbs/, run/, risks/, coherence_issues.json et chats/cost_*.json', () async {
       final tempDir = await Directory.systemTemp.createTemp('ssf_cost_pers_');
       addTearDown(() async {

@@ -544,14 +544,9 @@ void main() {
         find.byKey(const ValueKey('qa-switch-to-spec-wizard-btn')),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('spec-switch-to-qa-wizard-btn')),
-        findsOneWidget,
-      );
+      expect(find.byType(ReviewExportView), findsOneWidget);
 
-      await tester.tap(
-        find.byKey(const ValueKey('spec-switch-to-qa-wizard-btn')),
-      );
+      await tester.tap(specContinueToQaBtn);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('spec-forge-qa-wizard-view')),

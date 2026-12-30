@@ -17,9 +17,11 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../ai/reverse_bff_audit_guide.dart';
 import '../ai/reverse_design_backend_prompt.dart';
 import '../ai/reverse_engineering_prompt.dart';
 import '../ai/spec_app_tools.dart';
+import '../models/domain_catalog.dart';
 import '../models/run/codebase_source_root.dart';
 import '../models/run/run_requests_ui_state.dart';
 import '../widgets/design/reverse_design_backend_view.dart'
@@ -877,6 +879,7 @@ class SpecMcpServerController extends ChangeNotifier {
 2. **Workflow Reverse Design Backend (`reverse-design-backend/`)** :
    - Appelle `prepare_reverse_design_backend_audit` pour récupérer les VO, contrats, systèmes, Use Cases et règles Spec existants ; lis toutes les parties des consignes (`promptId` + `part`) avant d'auditer.
    - Écris les 6 fichiers JSON sous `reverse-design-backend/`, valide et prévisualise les conflits via `validate_and_preview_reverse_design_backend_bundle`, corrige toute erreur signalée, puis importe via `import_reverse_design_backend_bundle`.
+   - Pour un BFF, ajoute `auditProfile: "bff"` à l'audit et écris sous `reverse-design-bff/` ; importe d'abord les microservices qu'il appelle.
 3. **Workflow Reverse Design Front (`reverse-design-front/`)** :
    - Appelle `prepare_reverse_design_front_audit` avec `framework` (lu dans `package.json` ou `pubspec.yaml`), écris les 3 fichiers JSON, corrige les `errors` de `validate_and_preview_reverse_design_front_bundle` jusqu'à `valid: true`, puis importe via `import_reverse_design_front_bundle`.
    - L'import ne remplace rien : présente les `keptDifferences` à l'utilisateur. Les `pendingApiCalls` se relient d'eux-mêmes une fois le BFF importé dans le même domaine.
@@ -1548,7 +1551,12 @@ class SpecMcpServerController extends ChangeNotifier {
                   },
                   <String, Object?>{
                     'name': 'outputDirectory',
-                    'description': 'Dossier de sortie (défaut "reverse-design-backend").',
+                    'description': 'Dossier de sortie (défaut "reverse-design-backend", ou "reverse-design-bff" pour un BFF).',
+                    'required': false,
+                  },
+                  <String, Object?>{
+                    'name': 'auditProfile',
+                    'description': '"bff" pour auditer un BFF (déduit de serviceIdOrCode s’il désigne un BFF).',
                     'required': false,
                   },
                   <String, Object?>{
@@ -1740,10 +1748,17 @@ class SpecMcpServerController extends ChangeNotifier {
         contextService: service,
         specProject: specController.project,
       );
+      final profile = argStr('auditProfile').toLowerCase();
+      final isBff = profile.isEmpty
+          ? service?.kind == DomainSystemKind.bff
+          : profile == 'bff';
       final promptText = buildReverseDesignBackendPrompt(
+        isBff: isBff,
         repository: argStr('repository'),
         revision: argStr('revision'),
-        outputDirectory: argStr('outputDirectory'),
+        outputDirectory: argStr('outputDirectory').isEmpty && isBff
+            ? defaultReverseDesignBffOutputDirectory
+            : argStr('outputDirectory'),
         includedPaths: argStr('includedPaths'),
         excludedPaths: argStr('excludedPaths'),
         instructions: argStr('instructions'),

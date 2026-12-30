@@ -358,6 +358,14 @@ Sous **Design → Pour le concepteur frontend**, trois ateliers interactifs stru
 - **Maquettes locales & Liens Figma structurés** (`FigmaNodeReference`, `FrontendMockupStore`) : extraction automatique de `fileKey` et `nodeId` depuis les URLs Figma (`?node-id=12-34` → `12:34`), statut de synchronisation (*Brouillon*, *Prêt pour dev*, *À mettre à jour*), captures externalisées sous `<workspace>/domains/mockups/` et analyse visuelle en 1 clic par l’agent IA (`FrontendDesignAiAgent`, nourri des ADR Acceptés).
 - **Pont direct vers Build & Figma MCP** : suivi des 4 jalons sur les **Composants UI**, **Écrans & Vues**, **Routes Front** et **Guards Navigation** dans **Build → Prompts agentiques**, génération de prompts unitaires par composant/écran/route/guard et injection automatique dans les prompts `frontPresentation`, `frontNavigation` et `boilerplate`.
 
+## Reverse Design d'un BFF
+
+Un BFF s'importe avec le Reverse API Backend, par le scénario MCP **Audit BFF** ou avec `auditProfile: "bff"` dans `prepare_reverse_design_backend_audit` (automatique si le service ciblé est un BFF) :
+- **Consignes dédiées** (`reverse_bff_audit_guide.dart`) : ViewModels classés en DTO, modèles des microservices jamais recopiés, un cas d'usage par endpoint avec l'ordre des appels et les réponses de secours, session et transmission du jeton.
+- **Même format et même import** que les microservices ; le dossier par défaut est `reverse-design-bff/`, pour ne pas écraser leur audit.
+- **Ordre conseillé** : microservices, BFF, puis front, dans le même domaine.
+- **Limite** : dans un domaine, une route (méthode + chemin) ou un contrat n'existe qu'une fois. Un BFF qui expose exactement la même route qu'un microservice serait fusionné avec lui ; le scénario s'arrête et le signale.
+
 ## Reverse Design Front (Web & mobile)
 
 **Design → Reverse Design → Reverse Front** récupère un front existant (Nuxt, Vue, Next.js, React, Angular, SvelteKit, Flutter, React Native, ou une autre technologie avec un guide générique) dans la conception Frontend d'un domaine :

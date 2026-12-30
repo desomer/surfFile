@@ -395,9 +395,9 @@ void main() {
             isTrue,
           );
         }
-        // Une seule notification globale (le changement de feature), pas de
-        // double rebuild parasite pour isSaving=true/false.
-        expect(controllerNotifications, 1);
+        // Une notification pour la feature active et une pour la mise à jour
+        // des projets récents ; les transitions isSaving restent séparées.
+        expect(controllerNotifications, 2);
         expect(savingChanges, 2);
         // initiatives/_order.json n'a pas été réécrit par selectActiveFeature.
         expect((await orderFile.stat()).modified, orderMtimeBefore);

@@ -58,7 +58,9 @@ class EnterpriseRateCardStore {
   /// Charge la grille tarifaire d'entreprise depuis le disque
   /// (retourne [EnterpriseRateCard.defaults] si le fichier est absent).
   Future<EnterpriseRateCard> load() => _enqueue(() async {
-    if (!await rateCardFile.exists()) {
+    // Vérification synchrone : sans fichier, aucune E/S réelle n'est attendue
+    // (sinon `load` ne se termine jamais sous le temps simulé de `testWidgets`).
+    if (!rateCardFile.existsSync()) {
       return EnterpriseRateCard.defaults;
     }
     final raw = jsonDecode(await rateCardFile.readAsString());

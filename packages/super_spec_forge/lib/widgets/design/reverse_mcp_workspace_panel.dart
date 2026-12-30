@@ -574,6 +574,8 @@ class ReverseMcpWorkspacePanel extends StatefulWidget {
     this.onSwitchToManualMode,
     this.onOpenSavedEntryInManual,
     this.frontFramework = '',
+    this.bffAuditPrompt = '',
+    this.serviceIsBff = false,
     super.key,
   });
 
@@ -635,6 +637,12 @@ class ReverseMcpWorkspacePanel extends StatefulWidget {
   /// Technologie du front audité (Reverse Front), vide si à détecter.
   final String frontFramework;
 
+  /// Consignes complètes du scénario BFF (Backend) ; vide si indisponibles.
+  final String bffAuditPrompt;
+
+  /// Le service cible est un BFF (Backend).
+  final bool serviceIsBff;
+
   @override
   State<ReverseMcpWorkspacePanel> createState() =>
       _ReverseMcpWorkspacePanelState();
@@ -666,6 +674,7 @@ class _ReverseMcpWorkspacePanelState extends State<ReverseMcpWorkspacePanel> {
     lastSavedDirectoryPath: _effectiveLastSavedPath,
     pauseAfterPreviews: _pauseAfterPreviews,
     frontFramework: widget.frontFramework,
+    serviceIsBff: widget.serviceIsBff,
   );
 
   Future<void> _copyTemplate(ReverseMcpPromptTemplate tpl) async {
@@ -710,6 +719,11 @@ class _ReverseMcpWorkspacePanelState extends State<ReverseMcpWorkspacePanel> {
     final prepareTool = widget.mode.prepareToolName;
     final usesFullPrompt = selected.promptText.contains(prepareTool);
     final showFullPrompt = usesFullPrompt && _showFullPrompt;
+    final fullPrompt =
+        selected.id == reverseBffAuditTemplateId &&
+            widget.bffAuditPrompt.isNotEmpty
+        ? widget.bffAuditPrompt
+        : widget.fullAuditPrompt;
 
     final pauseSwitch = SwitchListTile(
       key: const ValueKey('reverse-mcp-pause-switch'),
@@ -837,7 +851,7 @@ class _ReverseMcpWorkspacePanelState extends State<ReverseMcpWorkspacePanel> {
         child: SingleChildScrollView(
           key: ValueKey('${selected.id}-$showFullPrompt'),
           child: SelectableText(
-            showFullPrompt ? widget.fullAuditPrompt : selected.promptText,
+            showFullPrompt ? fullPrompt : selected.promptText,
             key: const ValueKey('reverse-mcp-prompt-preview'),
             style: theme.textTheme.bodySmall?.copyWith(
               fontFamily: 'monospace',

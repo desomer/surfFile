@@ -439,14 +439,9 @@ void main() {
         find.byKey(const ValueKey('spec-forge-ux-wizard-view')),
         findsNothing,
       );
-      expect(
-        find.byKey(const ValueKey('spec-switch-to-ux-wizard-btn')),
-        findsOneWidget,
-      );
+      expect(find.byType(ReviewExportView), findsOneWidget);
 
-      await tester.tap(
-        find.byKey(const ValueKey('spec-switch-to-ux-wizard-btn')),
-      );
+      await tester.tap(continueToUxBtn);
       await tester.pumpAndSettle();
 
       expect(

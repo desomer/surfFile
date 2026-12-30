@@ -7,6 +7,7 @@ library;
 
 import 'dart:convert';
 
+import 'reverse_bff_audit_guide.dart';
 import 'reverse_constraints_guide.dart';
 
 /// Dossier relatif par défaut dans lequel l'IA crée les fichiers JSON d'audit
@@ -28,6 +29,8 @@ String normalizeReverseDesignBackendOutputDirectory(String outputDirectory) {
 
 /// Construit le prompt d'audit technique Reverse Design (API Backend) à confier
 /// à une IA disposant d'un accès au dépôt source.
+///
+/// [isBff] ajoute les règles propres à un BFF ([reverseBffAuditGuide]).
 String buildReverseDesignBackendPrompt({
   String repository = '',
   String revision = '',
@@ -48,6 +51,7 @@ String buildReverseDesignBackendPrompt({
   List<String> specBusinessObjects = const <String>[],
   List<String> specBusinessRules = const <String>[],
   List<String> specLexiconTerms = const <String>[],
+  bool isBff = false,
 }) {
   final normalizedOutputDir = normalizeReverseDesignBackendOutputDirectory(
     outputDirectory,
@@ -62,6 +66,7 @@ String buildReverseDesignBackendPrompt({
     'includedPaths': includedPaths.trim(),
     'excludedPaths': excludedPaths.trim(),
     'instructions': instructions.trim(),
+    if (isBff) 'auditProfile': 'bff',
     if (targetDomainName.trim().isNotEmpty)
       'targetDomainName': targetDomainName.trim(),
     if (targetDomainCode.trim().isNotEmpty)
@@ -139,11 +144,11 @@ Une `revision` vide signifie : relever la branche et le commit inspectés, ainsi
 `includedPaths` vide signifie tout le code backend du dépôt hors exclusions. Les exclusions priment.
 Exclus TOUJOURS `$normalizedOutputDir/` et `reverse-spec/` du périmètre de code
 audité afin de ne jamais ré-auditer d'anciens artefacts ni prendre des exports
-Reverse Spec pour du code source.
+Reverse Spec pour du code source.${isBff ? ' Exclus de même `$defaultReverseDesignBackendOutputDirectory/`, `$defaultReverseDesignBffOutputDirectory/` et `reverse-design-front/`.' : ''}
 Si un `targetDomainName` / `targetServiceName` (`targetServiceCode`) est précisé, concentre l'audit sur ce périmètre ; sinon audite le backend principal (ou regroupe clairement les modules dans les rubriques).
 Si des `existingValueObjects` ou `existingSystems` sont fournis, réutilise exactement leurs noms techniques / codes lorsqu'ils correspondent au code inspecté.$reverseSpecGuidance$systemReuseGuidance$appFunctionsGuidance$richContextGuidance
 
-## Garde-fous absolus
+${isBff ? reverseBffAuditGuide : ''}## Garde-fous absolus
 - **Lecture seule sur le code source** : ne modifie aucun fichier du dépôt audité, n'installe rien et n'exécute ni code, ni migrations, ni tests. Lis les tests unitaires/d'intégration et les fichiers OpenAPI/AsyncAPI existants comme preuves.
 - **Seule écriture autorisée** : créer ou mettre à jour les 6 fichiers JSON uniquement dans `$normalizedOutputDir/`. Si ton environnement interdit l'écriture sur disque, signale-le dans `audit.summary` et restitue un unique bloc JSON regroupant `audit`, `manifest`, `valueObjects`, `contracts`, `outboundCalls`, `orchestration`, `inboundEndpoints`, `openQuestions`, `evidence` (format monolithique accepté par l'importeur).
 - **Scripts de contrôle** : les scripts de contrôle sont autorisés dans un dossier temporaire hors du dépôt ; ils n'exécutent jamais le code audité.

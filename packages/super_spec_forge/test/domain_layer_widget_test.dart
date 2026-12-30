@@ -564,6 +564,9 @@ void main() {
         ),
         glossaryStore: _MemoryCompanyGlossaryStore(),
         modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        adrCatalogStore: _MemoryAdrCatalogStore(),
+        runCatalogStore: _MemoryRunCatalogStore(),
         aiService: _FakeDomainLayerAiService(),
       );
       addTearDown(controller.dispose);

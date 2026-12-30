@@ -422,7 +422,7 @@ void main() {
           .textSpan!
           .toPlainText();
       expect(systemText, contains('Lexique'));
-      expect(systemText, isNot(contains('=== 4. OUTILS DÉCLARÉS')));
+      expect(systemText, isNot(contains('OUTILS DÉCLARÉS')));
 
       await tester.tap(find.byKey(const ValueKey('spec-ai-context-tab-tools')));
       await tester.pumpAndSettle();
@@ -451,7 +451,7 @@ void main() {
       await tester.pump();
       expect(clipboardText, isNotNull);
       expect(clipboardText, contains('=== 1. SYSTEM INSTRUCTION'));
-      expect(clipboardText, contains('=== 4. OUTILS DÉCLARÉS'));
+      expect(clipboardText, contains('OUTILS DÉCLARÉS — functionDeclarations'));
 
       // Ferme la modale.
       await tester.tap(find.byKey(const ValueKey('spec-ai-context-close-btn')));

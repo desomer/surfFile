@@ -815,6 +815,7 @@ void main() {
         domainCatalogStore: _MemoryDomainCatalogStore(catalog),
         glossaryStore: _MemoryCompanyGlossaryStore(),
         modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
         aiService: _FakeUseCaseAiService(),
       );
       addTearDown(controller.dispose);

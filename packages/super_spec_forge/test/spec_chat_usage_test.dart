@@ -121,7 +121,6 @@ void main() {
             status: 'Rédaction en cours…',
             partialText: 'Analyse des entités…',
             toolTraces: const <VibeToolTrace>[],
-            startedAt: DateTime.now().subtract(const Duration(seconds: 4)),
             liveUsage: const AiUsageMetrics(
               model: 'gemini-2.5-flash',
               inputTokens: 8000,

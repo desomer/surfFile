@@ -477,9 +477,23 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
     return null;
   }
 
-  String get _prompt {
+  bool get _contextServiceIsBff =>
+      _promptContextService?.kind == DomainSystemKind.bff;
+
+  String get _prompt => _buildPrompt(isBff: _contextServiceIsBff);
+
+  /// Consignes du scénario MCP « Audit BFF ».
+  String get _bffPrompt => _buildPrompt(
+    isBff: true,
+    outputDirectory: reverseBffOutputDirectory(_outputDirectory.text),
+  );
+
+  String _buildPrompt({required bool isBff, String? outputDirectory}) {
     final ctxDomain = _promptContextDomain;
-    final ctxService = _promptContextService;
+    // Un microservice sélectionné ne désigne pas le BFF à auditer.
+    final ctxService = isBff && !_contextServiceIsBff
+        ? null
+        : _promptContextService;
     final ctx = collectReverseDesignBackendPromptContext(
       catalog: _catalog,
       contextDomain: ctxDomain,
@@ -488,7 +502,8 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
     );
 
     return buildReverseDesignBackendPrompt(
-      outputDirectory: _outputDirectory.text,
+      isBff: isBff,
+      outputDirectory: outputDirectory ?? _outputDirectory.text,
       includedPaths: _includedPaths.text,
       excludedPaths: _excludedPaths.text,
       instructions: _instructions.text,
@@ -628,6 +643,8 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
       serviceCode: ctxService?.serviceCode ?? '',
       reverseSpecDirectory: _reverseSpecDirectory.text,
       reverseImportHistory: widget.controller?.reverseImportHistory,
+      bffAuditPrompt: _bffPrompt,
+      serviceIsBff: _contextServiceIsBff,
     );
   }
 
@@ -1192,6 +1209,8 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
         ),
         ReverseMcpWorkspacePanel(
           fullAuditPrompt: _prompt,
+          bffAuditPrompt: _bffPrompt,
+          serviceIsBff: _contextServiceIsBff,
           mode: ReverseMcpPromptMode.reverseDesignBackend,
           outputDirectory: _normalizedOutputDirectory,
           includedPaths: _includedPaths.text,

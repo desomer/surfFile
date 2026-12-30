@@ -2053,14 +2053,12 @@ void main() {
       },
     );
 
+    final omsBundlePath = Platform.environment['SPECFORGE_OMS_BUNDLE'];
     test(
-      'validation réelle sur app-oms-main/reverse-design-backend si présent sur disque',
+      'validation sur un bundle OMS historique fourni explicitement',
       () async {
-        const realPath = r'C:\dev\src-illi\app-oms-main\reverse-design-backend';
-        if (!await Directory(realPath).exists()) return;
-
         final bundle = await ReverseDesignBackendBundleLoader.loadFromPath(
-          realPath,
+          omsBundlePath!,
         );
         expect(
           bundle.warnings.where((w) => w.contains('is not a subtype of type')),
@@ -2083,6 +2081,9 @@ void main() {
           isTrue,
         );
       },
+      skip: omsBundlePath == null
+          ? 'Définir SPECFORGE_OMS_BUNDLE avec le chemin du bundle OMS de référence.'
+          : false,
     );
 
     test(

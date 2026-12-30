@@ -39,6 +39,7 @@ import '../widgets/design/reverse_design_backend_view.dart'
     show collectReverseDesignBackendPromptContext;
 import '../widgets/design/reverse_engineering_dialog.dart'
     show collectReverseEngineeringPromptContext;
+import 'reverse_bff_audit_guide.dart';
 import 'reverse_design_backend_prompt.dart';
 import 'reverse_design_front_tools.dart';
 import 'reverse_engineering_prompt.dart';
@@ -225,6 +226,11 @@ abstract final class ReverseAutomationToolExecutor {
             'type': 'string',
             'description': 'Identifiant, serviceCode ou nom du microservice backend cible (optionnel).',
           },
+          'auditProfile': <String, Object?>{
+            'type': 'string',
+            'enum': <String>['backend', 'bff'],
+            'description': 'Nature du service audité : "bff" ajoute les règles propres à un BFF (ViewModels, agrégation, appels aux microservices, session). Par défaut, "bff" si serviceIdOrCode désigne un BFF, sinon "backend".',
+          },
           'repository': <String, Object?>{
             'type': 'string',
             'description': 'Nom ou chemin du dépôt cible (optionnel).',
@@ -235,7 +241,7 @@ abstract final class ReverseAutomationToolExecutor {
           },
           'outputDirectory': <String, Object?>{
             'type': 'string',
-            'description': 'Dossier relatif de sortie (défaut "reverse-design-backend").',
+            'description': 'Dossier relatif de sortie (défaut "reverse-design-backend", ou "reverse-design-bff" pour un BFF).',
           },
           'includedPaths': <String, Object?>{
             'type': 'string',
@@ -928,6 +934,29 @@ abstract final class ReverseAutomationToolExecutor {
           message: 'Service backend introuvable : "$serviceRef".',
         );
       }
+      final profile = _str(call.arguments['auditProfile']).toLowerCase();
+      if (!const {'', 'backend', 'bff'}.contains(profile)) {
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message:
+              'auditProfile inconnu : "$profile". Valeurs possibles : backend, bff.',
+        );
+      }
+      if (profile == 'bff' &&
+          service != null &&
+          service.kind != DomainSystemKind.bff) {
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message:
+              '« ${service.name} » est déclaré « ${service.kind.label} », pas BFF. '
+              'Désignez le BFF, ou retirez serviceIdOrCode s’il n’existe pas encore.',
+        );
+      }
+      final isBff = profile.isEmpty
+          ? service?.kind == DomainSystemKind.bff
+          : profile == 'bff';
 
       final includeSpec = call.arguments['includeSpecContext'] != false;
       final project = includeSpec ? readProject() : null;
@@ -937,10 +966,14 @@ abstract final class ReverseAutomationToolExecutor {
         contextService: service,
         specProject: project,
       );
+      final requestedOutDir = _str(call.arguments['outputDirectory']);
       final outDir = normalizeReverseDesignBackendOutputDirectory(
-        _str(call.arguments['outputDirectory']),
+        requestedOutDir.isEmpty && isBff
+            ? defaultReverseDesignBffOutputDirectory
+            : requestedOutDir,
       );
       final prompt = buildReverseDesignBackendPrompt(
+        isBff: isBff,
         repository: _str(call.arguments['repository']),
         revision: _str(call.arguments['revision']),
         outputDirectory: outDir,
@@ -970,6 +1003,7 @@ abstract final class ReverseAutomationToolExecutor {
           prompt: prompt,
           metadata: <String, Object?>{
             'outputDirectory': outDir,
+            'auditProfile': isBff ? 'bff' : 'backend',
             if (domain != null)
               'targetDomain': <String, Object?>{
                 'id': domain.id,

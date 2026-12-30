@@ -646,9 +646,11 @@ void main() {
           glossaryStore: _MemGlossaryStore(),
           modelDictionaryStore: _MemDictStore(),
           domainCatalogStore: _MemDomainStore(),
+          enterpriseRateCardStore: _MemRateCardStore(),
           aiService: fakeAi,
           initialQuestioningLevel: VibeQuestioningLevel.none,
         );
+        addTearDown(controller.dispose);
         await controller.initialize();
 
         await tester.pumpWidget(

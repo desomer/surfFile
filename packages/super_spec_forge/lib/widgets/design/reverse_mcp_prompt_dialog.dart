@@ -7,6 +7,8 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/reverse_bff_audit_guide.dart';
+import '../../ai/reverse_design_backend_prompt.dart';
 import '../../services/reverse_import_history_store.dart';
 import 'reverse_mcp_workspace_panel.dart';
 
@@ -75,6 +77,20 @@ class ReverseMcpPromptTemplate {
   final IconData icon;
 }
 
+/// Identifiant du scénario d'audit BFF.
+const String reverseBffAuditTemplateId = 'bff_audit';
+
+/// Dossier de sortie d'un audit BFF : [backendDirectory] s'il est personnalisé,
+/// sinon un dossier distinct de celui des microservices.
+String reverseBffOutputDirectory(String backendDirectory) {
+  final normalized = normalizeReverseDesignBackendOutputDirectory(
+    backendDirectory,
+  );
+  return normalized == defaultReverseDesignBackendOutputDirectory
+      ? defaultReverseDesignBffOutputDirectory
+      : normalized;
+}
+
 String _normalizeMultilinePaths(
   String raw, {
   List<String> extraLines = const <String>[],
@@ -113,6 +129,7 @@ List<ReverseMcpPromptTemplate> buildReverseMcpPromptTemplates({
   String? lastSavedDirectoryPath,
   bool pauseAfterPreviews = true,
   String frontFramework = '',
+  bool serviceIsBff = false,
 }) {
   if (mode == ReverseMcpPromptMode.reverseDesignFront) {
     return _buildReverseFrontTemplates(
@@ -445,6 +462,51 @@ Utilise le serveur MCP `specforge` pour assister la modération Reverse Spec :
       ? 'Utilise `targetDomainIdOrCode: ${jsonEncode(domainCode.trim())}`.'
       : 'Appelle `list_domain_systems_and_capabilities` (ou `get_context_map_overview`) pour réutiliser un domaine existant (`targetDomainIdOrCode`), ou renseigne `newDomainName` et `newDomainCode` si c’est un nouveau domaine.';
 
+  final bffDir = reverseBffOutputDirectory(cleanOutDir);
+  final bffScope = <String>[
+    '- `auditProfile`: "bff"',
+    '- `outputDirectory`: ${jsonEncode(bffDir)}',
+    if (normalizedIncluded.isNotEmpty)
+      '- `includedPaths`: ${jsonEncode(normalizedIncluded)} (chemins séparés par `\\n`)',
+    '- `excludedPaths`: ${jsonEncode(normalizedExcluded)} (chemins séparés par `\\n`)',
+    if (domainCode.trim().isNotEmpty)
+      '- `domainIdOrCode`: ${jsonEncode(domainCode.trim())} (${domainName.trim()})'
+    else
+      '- `domainIdOrCode` : le domaine choisi à l’étape 1',
+    // Le service choisi dans la page peut être un microservice : il ne
+    // désignerait alors pas le BFF.
+    if (serviceIsBff && serviceCode.trim().isNotEmpty)
+      '- `serviceIdOrCode`: ${jsonEncode(serviceCode.trim())} (${serviceName.trim()})'
+    else
+      '- `serviceIdOrCode` : le BFF, seulement s’il existe déjà dans le catalogue',
+    if (reverseSpecDirectory.trim().isNotEmpty)
+      '- `reverseSpecDirectory`: ${jsonEncode(reverseSpecDirectory.trim())}',
+    if (instructions.trim().isNotEmpty)
+      '- `instructions`: ${jsonEncode(instructions.trim())}',
+  ].join('\n');
+  final bffTemplate = ReverseMcpPromptTemplate(
+    id: reverseBffAuditTemplateId,
+    title: 'Audit BFF (agrégation pour les écrans)',
+    badge: 'BFF',
+    subtitle:
+        'Relève les ViewModels, l’agrégation et les appels aux microservices, sans recopier leurs modèles, puis importe dans $bffDir/.',
+    icon: Icons.call_merge_rounded,
+    promptText: '''
+Utilise le serveur MCP `specforge` pour importer le **BFF** (Backend For Frontend) de ce dépôt dans le Design :
+1. Appelle `list_domain_systems_and_capabilities`. $domainTargetInstruction
+   Vérifie que les microservices appelés par le BFF y figurent. S'il en manque, donne-moi la liste et propose de les importer d'abord : leurs appels ne pourront pas être reliés avant.
+2. Appelle `prepare_reverse_design_backend_audit` avec :
+$bffScope
+3. $readAllParts
+   Exécute-les ensuite en lecture seule sur le code du BFF et écris les 6 fichiers JSON uniquement dans `$bffDir/`.
+$_bffKeyRules
+4. Appelle `validate_and_preview_reverse_design_backend_bundle` sur le chemin absolu de `$bffDir` (`strictReferences: true`, même domaine, 3 cycles de correction maximum), puis $evidenceRule.
+$_bffConflictRule$phase2PauseLine
+5. Appelle `import_reverse_design_backend_bundle` avec le même domaine, `targetServiceIdOrCode` = le BFF s'il existe déjà et `conflictStrategy: "smartMerge"`.
+6. Appelle `list_moderation_queue` (`target: "design"`, `status: "pendingReview"`, `summaryOnly: true`) et rends un compte-rendu : endpoints, microservices reliés ou absents, appels sans délai ni réponse de secours, règles métier trouvées dans le BFF.
+'''.trim(),
+  );
+
   return <ReverseMcpPromptTemplate>[
     ReverseMcpPromptTemplate(
       id: 'full_e2e',
@@ -467,6 +529,7 @@ $backendKeyRules
 5. Appelle `list_moderation_queue` (`target: "design"`, `status: "pendingReview"`, `summaryOnly: true`) et rends un compte-rendu synthétique.
 '''.trim(),
     ),
+    bffTemplate,
     chainedSpecAndBackendTemplate,
     ReverseMcpPromptTemplate(
       id: 'dry_run',
@@ -534,6 +597,20 @@ Utilise le serveur MCP `specforge` pour modérer les artefacts Reverse Design Ba
   ];
 }
 
+/// Règles BFF dont l'oubli coûte le plus cher, rappelées par les lanceurs.
+const String _bffKeyRules =
+    '   Points de contrôle (détail dans les consignes) :\n'
+    '   - **Service** : `services[]` ne contient que le BFF, avec `kind: "bff"`.\n'
+    '   - **ViewModels** : DTO de réponse, jamais des objets métier ; ne recopie pas les modèles des microservices.\n'
+    '   - **Appels sortants** : `targetService` = `serviceCode` exact du microservice ; un service absent du catalogue va dans `openQuestions`.\n'
+    '   - **Agrégation** : un cas d’usage par endpoint, avec les appels en parallèle ou en séquence et ce qui se passe si l’un échoue.\n'
+    '   - **Session** : protection réelle de chaque route et transmission du jeton, sans aucune valeur secrète.';
+
+/// Une route ou un contrat homonyme d'un microservice du même domaine serait
+/// fusionné avec lui par l'import.
+const String _bffConflictRule =
+    '   Examine ensuite les `conflicts` : si une route ou un contrat du BFF porte le même nom qu’un élément d’un microservice, l’import les fusionnerait. Signale-le-moi et attends ma décision avant d’importer.';
+
 List<ReverseMcpPromptTemplate> _buildReverseFrontTemplates({
   required String outputDirectory,
   required String backendOutputDirectory,
@@ -548,6 +625,7 @@ List<ReverseMcpPromptTemplate> _buildReverseFrontTemplates({
   required String lastSavedDirectoryPath,
   required bool pauseAfterPreviews,
 }) {
+  final bffDirectory = reverseBffOutputDirectory(backendOutputDirectory);
   final scope = <String>[
     framework.isEmpty
         ? '- `framework` : à lire dans `package.json` ou `pubspec.yaml`'
@@ -614,12 +692,15 @@ $keyRules
       promptText: '''
 Importe via le serveur MCP `specforge` un BFF puis le front qui l’appelle, **dans le même domaine**, pour relier les écrans aux points d’entrée.
 
-### Phase 1 — BFF (`$backendOutputDirectory/`)
+### Phase 1 — BFF (`$bffDirectory/`)
 1. Repère le code du BFF : dépôt voisin, dossier du monorepo, ou routes serveur du projet front (`server/api/`, `route.ts`, `+server.ts`). S’il est introuvable, demande-moi son emplacement.
 2. $target
    Vérifie que le BFF y existe comme applicatif de type `bff` (`list_domain_systems_and_capabilities`) ; sinon, déclare-le dans `services[]` avec `kind: "bff"`.
-3. Appelle `prepare_reverse_design_backend_audit` (`outputDirectory: ${jsonEncode(backendOutputDirectory)}`), lis toutes les parties, puis écris les JSON.
-4. Appelle `validate_and_preview_reverse_design_backend_bundle`, corrige les erreurs (3 cycles maximum), puis `import_reverse_design_backend_bundle` avec ce domaine, `targetServiceIdOrCode` = le BFF s’il existe déjà et `conflictStrategy: "smartMerge"`.$pause
+3. Appelle `prepare_reverse_design_backend_audit` (`auditProfile: "bff"`, `outputDirectory: ${jsonEncode(bffDirectory)}`, même domaine), lis toutes les parties, puis écris les JSON.
+$_bffKeyRules
+4. Appelle `validate_and_preview_reverse_design_backend_bundle`, corrige les erreurs (3 cycles maximum).
+$_bffConflictRule$pause
+   Appelle ensuite `import_reverse_design_backend_bundle` avec ce domaine, `targetServiceIdOrCode` = le BFF s’il existe déjà et `conflictStrategy: "smartMerge"`.
 
 ### Phase 2 — Front (`$outputDirectory/`)
 5. Appelle `prepare_reverse_design_front_audit` avec :
@@ -726,6 +807,8 @@ Future<void> showReverseMcpPromptsDialog(
   String reverseSpecDirectory = '',
   ReverseImportHistory? reverseImportHistory,
   String frontFramework = '',
+  String bffAuditPrompt = '',
+  bool serviceIsBff = false,
 }) {
   final lastSaved = reverseImportHistory
       ?.entriesForKind(mode.importKind)
@@ -748,6 +831,8 @@ Future<void> showReverseMcpPromptsDialog(
       reverseSpecDirectory: reverseSpecDirectory,
       lastSavedDirectoryPath: lastSaved,
       frontFramework: frontFramework,
+      bffAuditPrompt: bffAuditPrompt,
+      serviceIsBff: serviceIsBff,
     ),
   );
 }
@@ -767,6 +852,8 @@ class _ReverseMcpPromptDialog extends StatelessWidget {
     required this.reverseSpecDirectory,
     required this.lastSavedDirectoryPath,
     required this.frontFramework,
+    required this.bffAuditPrompt,
+    required this.serviceIsBff,
   });
 
   final String fullAuditPrompt;
@@ -782,6 +869,8 @@ class _ReverseMcpPromptDialog extends StatelessWidget {
   final String reverseSpecDirectory;
   final String? lastSavedDirectoryPath;
   final String frontFramework;
+  final String bffAuditPrompt;
+  final bool serviceIsBff;
 
   @override
   Widget build(BuildContext context) {
@@ -856,6 +945,8 @@ class _ReverseMcpPromptDialog extends StatelessWidget {
                 reverseSpecDirectory: reverseSpecDirectory,
                 lastSavedDirectoryPath: lastSavedDirectoryPath,
                 frontFramework: frontFramework,
+                bffAuditPrompt: bffAuditPrompt,
+                serviceIsBff: serviceIsBff,
                 embedded: false,
               ),
             ),

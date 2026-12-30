@@ -39,6 +39,7 @@ export 'ai/project_search_tools.dart';
 export 'ai/qa_patch_applier.dart';
 export 'ai/qa_prompt_builder.dart';
 export 'ai/qa_stage_agent.dart';
+export 'ai/reverse_bff_audit_guide.dart';
 export 'ai/reverse_design_backend_prompt.dart';
 export 'ai/reverse_design_front_prompt.dart';
 export 'ai/reverse_design_front_tools.dart';

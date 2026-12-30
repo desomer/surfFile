@@ -253,7 +253,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Bascule sur l'onglet Capacités fonctionnelles
-      await tester.tap(find.text('Capacités fonctionnelles (2)'));
+        await tester.tap(find.text('Capacités fonctionnelles (2)'));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('spec-use-cases-tab')), findsOneWidget);
@@ -498,7 +498,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Capacités fonctionnelles (2)'));
+    final useCasesTab = find.byKey(const ValueKey('spec-cdc-uc-tab'));
+    await tester.ensureVisible(useCasesTab);
+    await tester.pumpAndSettle();
+    await tester.tap(useCasesTab);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('spec-uc-master-pane')), findsOneWidget);
     expect(find.text('Préconditions'), findsOneWidget);
