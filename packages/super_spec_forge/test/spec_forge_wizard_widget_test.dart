@@ -807,6 +807,7 @@ Facture:
     );
     await tester.tap(find.byKey(const ValueKey('spec-forge-appbar-back-btn')));
     await tester.pumpAndSettle();
+    expect(find.byType(ModelsContractsView), findsOneWidget);
 
     await controller.updateDomainCatalog(
       DomainCatalog(
@@ -816,7 +817,6 @@ Facture:
         ],
       ),
     );
-    await tester.tap(find.text('Modèles & Contrats'));
     await tester.pumpAndSettle();
     expect(find.text('OMS'), findsOneWidget);
     await tester.tap(find.byTooltip('Choisir un domaine applicatif'));
@@ -1352,7 +1352,13 @@ Facture:
       expect(find.text('Wizard de spécification'), findsOneWidget);
       expect(find.text('Glossaire d’entreprise'), findsOneWidget);
       expect(find.text('Dictionnaire technique & Modèle'), findsNothing);
-      expect(find.text('Aucun projet / évolution actif'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('spec-link-wizard')),
+          matching: find.text('Aucun projet / évolution actif'),
+        ),
+        findsOneWidget,
+      );
       expect(
         tester
             .getTopLeft(
@@ -1695,7 +1701,7 @@ Facture:
       expect(find.text('Points d’entrée entrants'), findsOneWidget);
       expect(find.text('Adaptateurs d’infrastructure'), findsOneWidget);
       expect(find.text('Applicatifs'), findsOneWidget);
-      expect(find.text('Cartes des flux système'), findsOneWidget);
+      expect(find.text('Plan interactif du SI'), findsOneWidget);
 
       // Cartes BFF et Frontend présentes dans l'arbre défilable.
       expect(find.text('Contrats d’écran & ViewModels'), findsOneWidget);
@@ -3712,7 +3718,7 @@ Facture:
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      await tester.tap(find.text('Spec'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('spec-stage-start-ai')));
       await tester.pumpAndSettle();
@@ -4083,7 +4089,7 @@ Facture:
       expect(ideaField.controller!.text, contains('CAPEX/OPEX'));
 
       final startWizardButton = find.text(
-        'Démarrer le wizard (Étape 1 : Lexique métier)',
+        'Démarrer le wizard (Étape 1 : Cadrage & Acteurs)',
       );
       await tester.ensureVisible(startWizardButton);
       await tester.pumpAndSettle();
@@ -7261,9 +7267,9 @@ class _ScriptedRecoveryAiService implements SpecAiService {
         });
       }
     } else {
-      // Échoue 3 fois sur JSON invalide, puis réussit à la relance manuelle (4e appel de cette phase).
+      // Un échec moteur n'est pas récupérable par la réparation du JSON.
       if (_callCount <= 5) {
-        raw = '{"message": "tronqué"';
+        throw const FormatException('Réponse moteur illisible');
       } else {
         raw = jsonEncode({
           'message': 'Adhérent ajouté après relance manuelle.',

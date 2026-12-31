@@ -456,6 +456,7 @@ void main() {
           wsInitial = Directory('${tempDir.path}${sep}ws-initial');
           wsNew = Directory('${tempDir.path}${sep}ws-nouveau');
           controller = SpecForgeController(
+            enableAutoSearchIndex: false,
             workspaceStore: SpecWorkspaceStore(
               fallbackRootDirectory: wsInitial,
               usePreferences: false,

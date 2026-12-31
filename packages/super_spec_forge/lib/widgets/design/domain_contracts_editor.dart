@@ -473,7 +473,12 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                     ),
                             ),
                             if (node.parent != null)
-                              _typeBadge(node, canEdit: rowCanEdit),
+                              Flexible(
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: _typeBadge(node, canEdit: rowCanEdit),
+                                ),
+                              ),
                           ],
                         ),
                       );
@@ -897,9 +902,13 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                node.type,
-                style: const TextStyle(color: Colors.white, fontSize: 12),
+              Flexible(
+                child: Text(
+                  node.type,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
               ),
               const Icon(Icons.arrow_drop_down, color: Colors.white, size: 14),
             ],

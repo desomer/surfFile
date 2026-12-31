@@ -477,6 +477,10 @@ flutter test
 flutter run -d windows
 ```
 
+Les tests Reverse Design Backend utilisent des données de test autonomes. Pour
+inclure aussi le test d'intégration historique, définir `SPECFORGE_OMS_BUNDLE`
+avec le chemin du dossier `reverse-design-backend` du bundle OMS de référence.
+
 ## Installateur Windows (Inno Setup)
 
 Prérequis : Visual Studio avec les outils C++ de bureau et Inno Setup 6 (`winget install --id JRSoftware.InnoSetup --exact`).

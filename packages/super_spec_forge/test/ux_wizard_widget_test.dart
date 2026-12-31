@@ -1454,7 +1454,7 @@ void main() {
       );
       expect(find.text('employee.employees'), findsOneWidget);
       expect(
-        find.text('brute_force_policy.brute_force_policys'),
+        find.text('brute_force_policy.brute_force_policies'),
         findsOneWidget,
       );
       expect(

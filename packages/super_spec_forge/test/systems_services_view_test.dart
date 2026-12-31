@@ -423,7 +423,10 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.textContaining('Catalogue ('));
+      final catalogTab = find.textContaining('Catalogue (');
+      await tester.ensureVisible(catalogTab);
+      await tester.pumpAndSettle();
+      await tester.tap(catalogTab);
       await tester.pumpAndSettle();
 
       final importBtn = find.byKey(
@@ -628,8 +631,8 @@ void main() {
       );
       expect(find.text('3 applicatif(s) · 1 ext./OSS'), findsOneWidget);
       expect(find.text('1 ADR · 1 accepté(s)'), findsOneWidget);
-      expect(find.text('Modèles métier, DTO, messages & DSL'), findsOneWidget);
-      expect(find.text('Shared Kernel & Value Objects métier'), findsOneWidget);
+      expect(find.text('0 modèle(s) & contrat(s)'), findsOneWidget);
+      expect(find.text('0 Value Object(s)'), findsOneWidget);
 
       await tester.tap(
         find.byKey(const ValueKey('design-link-domain_management')),

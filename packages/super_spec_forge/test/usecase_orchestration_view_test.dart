@@ -304,6 +304,11 @@ void main() {
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
       await tester.pumpAndSettle();
+      expect(find.byType(UseCaseOrchestrationView), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('spec-forge-design-view')),
         findsOneWidget,
@@ -377,6 +382,7 @@ void main() {
         domainCatalogStore: _MemoryDomainCatalogStore(catalog),
         glossaryStore: _MemoryCompanyGlossaryStore(),
         modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
         aiService: fakeAi,
       );
       addTearDown(controller.dispose);

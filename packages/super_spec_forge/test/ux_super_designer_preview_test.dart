@@ -208,20 +208,37 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      Future<void> pumpReal(Future<void> Function() action) async {
+      Future<void> pumpReal(
+        Future<void> Function() action, {
+        bool Function()? until,
+      }) async {
         await tester.runAsync(() async {
           await action();
-          for (var i = 0; i < 20; i++) {
-            await tester.pump();
-            await Future<void>.delayed(const Duration(milliseconds: 40));
+          final elapsed = Stopwatch()..start();
+          const step = Duration(milliseconds: 40);
+          await tester.pump(step);
+          while (until != null &&
+              !until() &&
+              elapsed.elapsed < const Duration(seconds: 15)) {
+            await Future<void>.delayed(step);
+            await tester.pump(step);
           }
         });
-        await tester.pumpAndSettle();
+        if (until != null) {
+          expect(
+            until(),
+            isTrue,
+            reason: 'La transition de maquette attendue n’est pas terminée.',
+          );
+        }
       }
 
       final wsDir = Directory('${tempDir.path}${Platform.pathSeparator}ws');
       final store = SpecProjectStore(wsDir);
-      final controller = SpecForgeController(store: store);
+      final controller = SpecForgeController(
+        store: store,
+        enableAutoSearchIndex: false,
+      );
       addTearDown(controller.dispose);
 
       final project = _buildSampleUxProject();
@@ -245,9 +262,24 @@ void main() {
       expect(find.text('Maquette'), findsOneWidget);
 
       // Open modal preview
-      await pumpReal(() async {
-        await tester.tap(previewBtn);
-      });
+      final annotationSurface = find.byType(EditorPageAnnotationSurface);
+      final pageLoading = find.descendant(
+        of: annotationSurface,
+        matching: find.byType(CircularProgressIndicator),
+      );
+      await pumpReal(
+        () => tester.tap(previewBtn),
+        until: () =>
+            annotationSurface.evaluate().isNotEmpty &&
+            pageLoading.evaluate().isEmpty,
+      );
+      expect(
+        find.descendant(
+          of: annotationSurface,
+          matching: find.text('Réinitialiser les paramètres'),
+        ),
+        findsNothing,
+      );
 
       expect(
         find.byKey(const ValueKey('ux-super-designer-preview-dialog')),
@@ -291,13 +323,14 @@ void main() {
       );
 
       // Close modal cleanly (flushes session)
-      await pumpReal(() async {
-        await tester.tap(find.byKey(const ValueKey('ux-preview-close-btn')));
-      });
-      expect(
-        find.byKey(const ValueKey('ux-super-designer-preview-dialog')),
-        findsNothing,
+      final previewDialog = find.byKey(
+        const ValueKey('ux-super-designer-preview-dialog'),
       );
+      await pumpReal(
+        () => tester.tap(find.byKey(const ValueKey('ux-preview-close-btn'))),
+        until: () => previewDialog.evaluate().isEmpty,
+      );
+      expect(previewDialog, findsNothing);
     },
   );
 

@@ -844,77 +844,86 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
           Container(
             color: colors.surfaceContainerLow,
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            doc.meta.boundedContext,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          doc.meta.boundedContext,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(doc.fileName),
-                            labelStyle: theme.textTheme.labelSmall?.copyWith(
-                              fontFamily: 'monospace',
-                            ),
-                          ),
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(doc.meta.format.yamlValue),
-                            labelStyle: theme.textTheme.labelSmall,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Domaine : ${doc.meta.domain} · Date : ${doc.meta.date}'
-                        '${doc.meta.facilitator.isEmpty ? '' : ' · Facilitateur : ${doc.meta.facilitator}'}'
-                        ' · DSL v${doc.dslVersion}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
                         ),
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(doc.fileName),
+                          labelStyle: theme.textTheme.labelSmall?.copyWith(
+                            fontFamily: 'monospace',
+                          ),
+                        ),
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(doc.meta.format.yamlValue),
+                          labelStyle: theme.textTheme.labelSmall,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Domaine : ${doc.meta.domain} · Date : ${doc.meta.date}'
+                      '${doc.meta.facilitator.isEmpty ? '' : ' · Facilitateur : ${doc.meta.facilitator}'}'
+                      ' · DSL v${doc.dslVersion}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  tooltip: 'Modifier les métadonnées (meta)',
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  onPressed: () =>
-                      _createOrEditDocument(context, project, document: doc),
-                ),
-                IconButton(
-                  tooltip: 'Supprimer ce Bounded Context',
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  onPressed: () => _deleteDocument(project, doc),
-                ),
-                const SizedBox(width: 4),
-                Tooltip(
-                  message: 'Ouvrir en grand la frise des étapes',
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('spec-es-maximize-timeline-btn'),
-                    onPressed: () => _openMaximizedTimeline(context, doc.id),
-                    icon: const Icon(Icons.open_in_full_rounded, size: 16),
-                    label: const Text('Maximiser'),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                FilledButton.icon(
-                  key: const ValueKey('spec-es-add-step-btn'),
-                  onPressed: () => _addOrEditStep(context, project, doc),
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('Nouvelle étape'),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.end,
+                  children: [
+                    IconButton(
+                      tooltip: 'Modifier les métadonnées (meta)',
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      onPressed: () => _createOrEditDocument(
+                        context,
+                        project,
+                        document: doc,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Supprimer ce Bounded Context',
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      onPressed: () => _deleteDocument(project, doc),
+                    ),
+                    Tooltip(
+                      message: 'Ouvrir en grand la frise des étapes',
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('spec-es-maximize-timeline-btn'),
+                        onPressed: () =>
+                            _openMaximizedTimeline(context, doc.id),
+                        icon: const Icon(Icons.open_in_full_rounded, size: 16),
+                        label: const Text('Maximiser'),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      key: const ValueKey('spec-es-add-step-btn'),
+                      onPressed: () => _addOrEditStep(context, project, doc),
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Nouvelle étape'),
+                    ),
+                  ],
                 ),
               ],
             ),

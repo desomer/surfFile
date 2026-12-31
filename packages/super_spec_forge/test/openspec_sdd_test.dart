@@ -850,7 +850,7 @@ void main() {
       expect((metadataProps['ownerEmail'] as YamlMap)['format'], 'email');
       final directionSchema = yamlProps['direction'] as YamlMap;
       expect(directionSchema['type'], 'string');
-      expect(directionSchema['x-reference'], 'Direction');
+      expect(directionSchema['x-ref-technical-name'], 'Direction');
 
       final dossier = TechnicalDossierExporter.buildDossier(
         domain: domain,
