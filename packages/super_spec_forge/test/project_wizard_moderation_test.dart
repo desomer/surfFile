@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
+import 'package:super_spec_forge/widgets/project_wizard_moderation_widgets.dart';
 
 class _MemProjectStore extends SpecProjectStore {
   _MemProjectStore() : super(Directory('memory_mod_store'));
@@ -676,5 +677,203 @@ void main() {
         );
       },
     );
+  });
+
+  group('Suppressions IA — instantané, ligne rouge & restauration', () {
+    SpecForgeProject withMappings(SpecForgeProject p) => p.copyWith(
+      exampleMappings: [
+        ExampleMapStory(
+          id: 'em_1',
+          code: 'EM-001',
+          title: 'Story supprimée',
+          rules: [ExampleMapRule(id: 'emr_child', title: 'Règle enfant')],
+        ),
+        ExampleMapStory(
+          id: 'em_2',
+          code: 'EM-002',
+          title: 'Story conservée',
+          rules: [
+            ExampleMapRule(id: 'emr_a', title: 'Règle A'),
+            ExampleMapRule(id: 'emr_b', title: 'Règle B'),
+          ],
+        ),
+      ],
+    );
+
+    SpecForgeProject aiDeletes(SpecForgeProject before) {
+      final after = before.copyWith(
+        lexicon: before.lexicon.copyWith(terms: const []),
+        exampleMappings: [
+          before.exampleMappings[1].copyWith(
+            rules: [before.exampleMappings[1].rules[1]],
+          ),
+        ],
+      );
+      return ProjectWizardModerationTracker.recordSpecChanges(
+        before: before,
+        after: after,
+        origin: ReverseSpecModerationOrigin.ai,
+      );
+    }
+
+    test('enregistre les suppressions avec instantané, ignore les enfants '
+        'd’un parent supprimé et les restaure à leur position', () {
+      final before = withMappings(_baseProject());
+      final tracked = aiDeletes(before);
+
+      final term = tracked.reverseSpecModeration.entryFor(
+        ReverseSpecArtifactKind.lexiconTerm,
+        'term_exist',
+      )!;
+      expect(term.changeKind, ReverseSpecChangeKind.deleted);
+      expect(term.isDeletion, isTrue);
+      expect(term.deletedSnapshot?['term'], 'Commande');
+      expect(term.deletedLabel, contains('Commande'));
+
+      final featureReg = tracked.activeFeature.reverseSpecModeration;
+      expect(
+        featureReg
+            .entryFor(ReverseSpecArtifactKind.exampleMapping, 'em_1')
+            ?.isDeletion,
+        isTrue,
+      );
+      expect(
+        featureReg.entryFor(
+          ReverseSpecArtifactKind.exampleMapRule,
+          'emr_child',
+        ),
+        isNull,
+      );
+      final rule = featureReg.entryFor(
+        ReverseSpecArtifactKind.exampleMapRule,
+        'emr_a',
+      )!;
+      expect(rule.isDeletion, isTrue);
+      expect(rule.deletedParentId, 'em_2');
+      expect(rule.deletedIndex, 0);
+
+      // Les suppressions survivent à la purge et au round-trip JSON.
+      final combined = ProjectWizardModerationTracker.prunedCombined(tracked);
+      expect(
+        combined.pendingDeletionsForKinds(const {
+          ReverseSpecArtifactKind.lexiconTerm,
+          ReverseSpecArtifactKind.exampleMapping,
+          ReverseSpecArtifactKind.exampleMapRule,
+        }).length,
+        3,
+      );
+      expect(ReverseSpecModerationEntry.fromJson(rule.toJson()), rule);
+
+      // Restauration de la règle imbriquée à son index d'origine.
+      final restored = ProjectWizardModerationTracker.restoreDeleted(
+        tracked,
+        rule,
+      );
+      expect(
+        restored.exampleMappings
+            .firstWhere((s) => s.id == 'em_2')
+            .rules
+            .map((r) => r.id),
+        ['emr_a', 'emr_b'],
+      );
+      // L'élément réapparu n'est plus une suppression en attente.
+      expect(
+        ProjectWizardModerationTracker.prunedCombined(restored)
+            .entryFor(ReverseSpecArtifactKind.exampleMapRule, 'emr_a'),
+        isNull,
+      );
+    });
+
+    testWidgets('la bannière affiche la suppression en rouge barré, '
+        'Restaurer la réinsère et Confirmer la retire', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final tracked = aiDeletes(withMappings(_baseProject()));
+      final store = _MemProjectStore()..seed(tracked);
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemGlossaryStore(),
+        modelDictionaryStore: _MemDictStore(),
+        domainCatalogStore: _MemDomainStore(),
+        enterpriseRateCardStore: _MemRateCardStore(),
+        workspaceStore: SpecWorkspaceStore(),
+        aiService: _NoopSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+
+      const kinds = {
+        ReverseSpecArtifactKind.exampleMapping,
+        ReverseSpecArtifactKind.exampleMapRule,
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) =>
+                  ProjectModerationBanner(controller: controller, kinds: kinds),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      String key(String id) => ReverseSpecModerationRegistry.keyFor(
+        ReverseSpecArtifactKind.exampleMapRule,
+        id,
+      );
+      final storyKey = ReverseSpecModerationRegistry.keyFor(
+        ReverseSpecArtifactKind.exampleMapping,
+        'em_1',
+      );
+      expect(
+        find.byKey(ValueKey('reverse-mod-deleted-${key('emr_a')}')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey('reverse-mod-deleted-$storyKey')),
+        findsOneWidget,
+      );
+      final label = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(ValueKey('reverse-mod-deleted-${key('emr_a')}')),
+          matching: find.textContaining('Règle A'),
+        ),
+      );
+      expect(label.style?.decoration, TextDecoration.lineThrough);
+
+      await tester.tap(
+        find.byKey(ValueKey('reverse-mod-restore-${key('emr_a')}')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.project!.exampleMappings
+            .firstWhere((s) => s.id == 'em_2')
+            .rules
+            .first
+            .id,
+        'emr_a',
+      );
+      expect(
+        find.byKey(ValueKey('reverse-mod-deleted-${key('emr_a')}')),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.byKey(ValueKey('reverse-mod-confirm-delete-$storyKey')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('reverse-mod-deleted-$storyKey')),
+        findsNothing,
+      );
+      expect(
+        controller.project!.exampleMappings.any((s) => s.id == 'em_1'),
+        isFalse,
+      );
+    });
   });
 }

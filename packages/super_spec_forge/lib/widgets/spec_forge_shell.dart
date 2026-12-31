@@ -1,7 +1,7 @@
 /// Shell Desktop principal de `super_spec_forge` ([SpecForgeShell]).
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
@@ -55,6 +55,7 @@ import 'build/build_tech_stacks_dialog.dart';
 import 'cost_stage_ai_chat_pane.dart';
 import 'cost_wizard_stepper.dart';
 import 'design/adr_management_view.dart';
+import 'design/bff/bff_aggregation_view.dart';
 import 'design/capability_links_dialog.dart';
 import 'design/company_glossary_view.dart';
 import 'design/context_map/architecture_context_map_view.dart';
@@ -192,7 +193,7 @@ class SpecForgeShell extends StatefulWidget {
   /// Contrôleur principal.
   final SpecForgeController controller;
 
-  /// Service Git injectable pour l'onglet Git du rail (par défaut [SpecGitService]).
+  /// Service Git injectable pour le badge et la page Versions.
   final SpecGitService? gitService;
 
   /// Contrôleur injectable du serveur MCP local pour l'onglet MCP du rail.
@@ -419,6 +420,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       ModelsContractsNavigationController();
   final InboundEntryPointsNavigationController _inboundNavController =
       InboundEntryPointsNavigationController();
+  final BffAggregationNavigationController _bffNavController =
+      BffAggregationNavigationController();
   final OutboundMappingNavigationController _outboundNavController =
       OutboundMappingNavigationController();
   final SystemsServicesNavigationController _systemsServicesNavController =
@@ -448,7 +451,21 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
 
   /// Panneau Assistant ouvert sur les pages sans chat propre.
   bool _isAssistantOpen = false;
+
+  static const _gitPollInterval = Duration(seconds: 10);
+  static const _gitSaveDebounce = Duration(milliseconds: 500);
+  late final _defaultGitService = SpecGitService();
+  SpecGitService get _gitService => widget.gitService ?? _defaultGitService;
+  late final AppLifecycleListener _gitLifecycleListener;
+  AppLifecycleState? _gitLifecycleState;
+  late String _gitWorkspacePath;
+  Timer? _gitCheckTimer;
+  bool _gitCheckInProgress = false;
+  bool _gitCheckQueued = false;
+  int _gitCheckGeneration = 0;
   int _gitChangesCount = 0;
+  String? _gitStatusError;
+
   String? _activeSpecLinkId;
   int _pendingBusinessObjectPromotions = 0;
   String? _unpromotedObjectsProjectId;
@@ -471,6 +488,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   String? _initialAdrId;
   String? _initialPlanBoundedContextId;
   String? _initialServiceId;
+  String? _initialFrontScreenId;
   String? _initialReverseDesignIncludedPaths;
   String? _initialReverseDesignReverseSpecDir;
   String? _initialDesignSearchQuery;
@@ -629,11 +647,34 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
+    _gitWorkspacePath = widget.controller.workspaceDirectory.path;
+    _listenForGitChanges(widget.controller);
+    _gitLifecycleState = WidgetsBinding.instance.lifecycleState;
+    _gitLifecycleListener = AppLifecycleListener(
+      onStateChange: _onGitLifecycleChanged,
+    );
+    _scheduleGitCheck(Duration.zero);
+  }
+
+  @override
+  void didUpdateWidget(covariant SpecForgeShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final controllerChanged = oldWidget.controller != widget.controller;
+    if (controllerChanged) {
+      _unlistenForGitChanges(oldWidget.controller);
+      _listenForGitChanges(widget.controller);
+    }
+    if (controllerChanged || oldWidget.gitService != widget.gitService) {
+      _resetGitCheck();
+    }
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
+    _gitLifecycleListener.dispose();
+    _gitCheckTimer?.cancel();
+    _unlistenForGitChanges(widget.controller);
     _ownedGeminiApiKeyController?.dispose();
     _ownedAiProviderController?.dispose();
     _ownedClaudeApiKeyController?.dispose();
@@ -646,11 +687,125 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _modelsNavController.dispose();
     _inboundNavController.dispose();
     _outboundNavController.dispose();
+    _bffNavController.dispose();
     _systemsServicesNavController.dispose();
     _planHistoryController.dispose();
     _buildNavController.dispose();
     _requestsNavController.dispose();
     super.dispose();
+  }
+
+  bool get _gitWindowVisible =>
+      _gitLifecycleState == AppLifecycleState.resumed ||
+      _gitLifecycleState == AppLifecycleState.inactive;
+
+  void _onGitLifecycleChanged(AppLifecycleState state) {
+    final wasVisible = _gitWindowVisible;
+    _gitLifecycleState = state;
+    if (!_gitWindowVisible) {
+      _gitCheckGeneration++;
+      _gitCheckQueued = false;
+      _gitCheckTimer?.cancel();
+      _gitCheckTimer = null;
+    } else if (!wasVisible ||
+        (state == AppLifecycleState.resumed && !_gitCheckInProgress)) {
+      _scheduleGitCheck(Duration.zero);
+    }
+  }
+
+  void _listenForGitChanges(SpecForgeController controller) {
+    controller.addListener(_onGitWorkspaceChanged);
+    controller.isSavingListenable.addListener(_onGitSavingChanged);
+  }
+
+  void _unlistenForGitChanges(SpecForgeController controller) {
+    controller.removeListener(_onGitWorkspaceChanged);
+    controller.isSavingListenable.removeListener(_onGitSavingChanged);
+  }
+
+  void _onGitWorkspaceChanged() {
+    if (_gitWorkspacePath != widget.controller.workspaceDirectory.path) {
+      setState(_resetGitCheck);
+    }
+  }
+
+  void _resetGitCheck() {
+    _gitWorkspacePath = widget.controller.workspaceDirectory.path;
+    _gitCheckGeneration++;
+    _gitChangesCount = 0;
+    _gitStatusError = null;
+    _scheduleGitCheck(Duration.zero);
+  }
+
+  void _onGitSavingChanged() => _scheduleGitCheck(_gitSaveDebounce);
+
+  void _scheduleGitCheck(Duration delay) {
+    _gitCheckTimer?.cancel();
+    _gitCheckTimer = null;
+    if (!_gitWindowVisible || widget.controller.isSaving) return;
+    if (delay == Duration.zero) {
+      _startGitCheck();
+    } else {
+      _gitCheckTimer = Timer(delay, _startGitCheck);
+    }
+  }
+
+  void _startGitCheck() {
+    _gitCheckTimer = null;
+    if (_gitCheckInProgress) {
+      _gitCheckQueued = true;
+      return;
+    }
+    unawaited(_refreshGitCount());
+  }
+
+  Future<void> _refreshGitCount() async {
+    _gitCheckInProgress = true;
+    _gitCheckQueued = false;
+    final workspace = widget.controller.workspaceDirectory;
+    final generation = _gitCheckGeneration;
+    bool isCurrent() =>
+        mounted &&
+        generation == _gitCheckGeneration &&
+        workspace.path == widget.controller.workspaceDirectory.path;
+
+    try {
+      final count = await _gitService.countWorkspaceChanges(workspace);
+      if (isCurrent()) _setGitBadge(count: count ?? 0);
+    } on SpecGitException catch (error) {
+      if (isCurrent()) _setGitBadge(error: error.message);
+    } finally {
+      _gitCheckInProgress = false;
+      if (mounted && _gitCheckTimer == null) {
+        _scheduleGitCheck(_gitCheckQueued ? Duration.zero : _gitPollInterval);
+      }
+    }
+  }
+
+  void _onGitStatusChanged(GitWorkspaceStatus? status) {
+    if (_gitWorkspacePath != widget.controller.workspaceDirectory.path) return;
+    // L'inspection de Versions remplace un éventuel résultat encore en vol.
+    _gitCheckGeneration++;
+    _gitCheckQueued = false;
+    _scheduleGitCheck(_gitPollInterval);
+    switch (status) {
+      case GitWorkspaceStatus(stateKind: GitRepoStateKind.ready, :final changes):
+        _setGitBadge(count: changes.length);
+      case GitWorkspaceStatus(stateKind: GitRepoStateKind.gitNotInstalled):
+        _setGitBadge(error: 'Git est indisponible.');
+      case null:
+        _setGitBadge(error: 'Impossible de vérifier l’état Git.');
+      case GitWorkspaceStatus():
+        _setGitBadge();
+    }
+  }
+
+  void _setGitBadge({int count = 0, String? error}) {
+    if (count == _gitChangesCount && error == _gitStatusError) return;
+    setState(() {
+      _gitChangesCount = count;
+      _gitStatusError = error;
+    });
   }
 
   void _selectRail(int index) {
@@ -701,6 +856,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         _modelsNavController.reset();
         _inboundNavController.reset();
         _outboundNavController.reset();
+        _bffNavController.reset();
         _systemsServicesNavController.reset();
       }
       if (index != _railBuild) {
@@ -783,6 +939,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _initialAdrId = entry.adrId;
       _initialPlanBoundedContextId = null;
       _initialServiceId = entry.serviceId;
+      _initialFrontScreenId = null;
       _initialDesignSearchQuery = null;
       _initialDesignProtocolFilter = null;
       _initialContextMapStage = entry.contextMapStage;
@@ -809,6 +966,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     String? initialDomainId,
     String? initialAdrId,
     String? initialServiceId,
+    String? initialFrontScreenId,
     String? initialBoundedContextId,
     String? initialSearchQuery,
     String? initialProtocolFilter,
@@ -821,6 +979,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _pushCurrentDesignBackTarget(showEntryUsages: returnToEntryUsages);
     } else {
       _designBackStack.clear();
+      _bffNavController.reset();
     }
     _activeDesignLinkId = id;
     _initialModelsDomainId = initialDomainId;
@@ -830,6 +989,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _initialAdrId = initialAdrId;
     _initialPlanBoundedContextId = initialBoundedContextId;
     _initialServiceId = initialServiceId;
+    _initialFrontScreenId = initialFrontScreenId;
     _initialDesignSearchQuery = initialSearchQuery;
     _initialDesignProtocolFilter = initialProtocolFilter;
     _initialContextMapStage = initialContextMapStage;
@@ -1046,6 +1206,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _modelsNavController.reset();
     _inboundNavController.reset();
     _outboundNavController.reset();
+    _bffNavController.reset();
     _systemsServicesNavController.reset();
     _buildNavController.reset();
     _requestsNavController.reset();
@@ -1779,6 +1940,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     onOpenPage: _openLifecyclePage,
     project: project,
     gitChangesCount: _gitChangesCount,
+    gitStatusError: _gitStatusError,
     pendingDecisionsCount: project == null
         ? 0
         : _pendingDecisionsOf(project).all.length,
@@ -2015,6 +2177,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _modelsNavController.reset();
       _inboundNavController.reset();
       _outboundNavController.reset();
+      _bffNavController.reset();
       _systemsServicesNavController.reset();
       _buildNavController.reset();
       _requestsNavController.reset();
@@ -2286,6 +2449,15 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             onMainMenu: goToDesignMenu,
           );
         }
+        if (_activeDesignLinkId == 'bff_screens' &&
+            _bffNavController.level > 0) {
+          return (
+            tooltip: 'Retour à la matrice des écrans',
+            onBack: _bffNavController.closeScreen,
+            menuTooltip: 'Menu Design',
+            onMainMenu: goToDesignMenu,
+          );
+        }
         if (_activeDesignLinkId == 'systems_services') {
           if (_systemsServicesNavController.level == 0 ||
               (_systemsServicesNavController.enteredDirectlyAtCapabilities &&
@@ -2445,7 +2617,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   id == 'openspec' ||
                   id == 'front_design_system' ||
                   id == 'front_presentation' ||
-                  id == 'front_navigation')
+                  id == 'front_navigation' ||
+                  id == 'bff_screens')
               ? domain?.name
               : (id == 'inbound_entry_points'
                     ? domain?.inboundEndpoints
@@ -2518,7 +2691,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   void _handleWorkspaceChanged() {
     if (!mounted) return;
     setState(() {
-      _gitChangesCount = 0;
       _unpromotedObjectsProjectId = null;
       _promotionObjectFocus = null;
       _designBackStack.clear();
@@ -2562,6 +2734,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         _modelsNavController,
         _inboundNavController,
         _outboundNavController,
+        _bffNavController,
         _systemsServicesNavController,
         _buildNavController,
         _requestsNavController,
@@ -2975,6 +3148,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                                       selectedIcon: Icons.commit_rounded,
                                       label: 'Git',
                                       badgeCount: _gitChangesCount,
+                                      tooltip: _gitStatusError,
+                                      statusDotColor: _gitStatusError == null
+                                          ? null
+                                          : colors.error,
                                       onTap: () => _selectRail(_railGit),
                                     ),
                                     const SizedBox(height: 2),
@@ -3055,17 +3232,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                                 _railGit => GitWorkspaceView(
                                   key: ObjectKey(widget.controller.store),
                                   controller: widget.controller,
-                                  gitService: widget.gitService,
-                                  onStatusChanged: (status) {
-                                    final nextCount =
-                                        status?.changes.length ?? 0;
-                                    if (mounted &&
-                                        nextCount != _gitChangesCount) {
-                                      setState(
-                                        () => _gitChangesCount = nextCount,
-                                      );
-                                    }
-                                  },
+                                  gitService: _gitService,
+                                  onStatusChanged: _onGitStatusChanged,
                                 ),
                                 _ => _buildGlobalQuestionPane(),
                               },
@@ -3352,6 +3520,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _modelsNavController.reset();
       _inboundNavController.reset();
       _outboundNavController.reset();
+      _bffNavController.reset();
       _systemsServicesNavController.reset();
       _buildNavController.reset();
       _requestsNavController.reset();
@@ -3388,6 +3557,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _modelsNavController.reset();
       _inboundNavController.reset();
       _outboundNavController.reset();
+      _bffNavController.reset();
       _systemsServicesNavController.reset();
       _buildNavController.reset();
       _requestsNavController.reset();
@@ -4023,11 +4193,82 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         pasteClipboardMedia: widget.pasteClipboardMedia,
       );
     }
+    if (_activeDesignLinkId == 'bff_screens') {
+      void openWorkshop(
+        String pageId,
+        String domainId, {
+        String? serviceId,
+        String? searchQuery,
+      }) {
+        widget.controller.setActiveDesignDomainId(domainId);
+        widget.controller.setActiveDesignBackendServiceId(domainId, serviceId);
+        _selectDesignPage(
+          pageId,
+          initialDomainId: domainId,
+          initialSearchQuery: searchQuery,
+          pushCurrentToBackStack: true,
+        );
+      }
+
+      return BffAggregationView(
+        key: ObjectKey(widget.controller.store),
+        controller: widget.controller,
+        initialDomainId: _initialModelsDomainId,
+        navigationController: _bffNavController,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
+        onDomainChanged: (id) => _selectDesignDetail(id, null),
+        onOpenScreen: (domainId, screenId) => _selectDesignPage(
+          'front_presentation',
+          initialDomainId: domainId,
+          initialFrontScreenId: screenId,
+          pushCurrentToBackStack: true,
+        ),
+        onOpenInbound: (domainId, {serviceId, searchQuery}) => openWorkshop(
+          'inbound_entry_points',
+          domainId,
+          serviceId: serviceId,
+          searchQuery: searchQuery,
+        ),
+        onOpenOutbound: (domainId, {serviceId, searchQuery}) => openWorkshop(
+          'outbound_mapping',
+          domainId,
+          serviceId: serviceId,
+          searchQuery: searchQuery,
+        ),
+        onOpenUseCase: (domainId, useCaseId) {
+          widget.controller.setUseCaseOrchestrationActiveTab(
+            domainId,
+            UseCaseOrchestrationTab.useCases,
+          );
+          if (useCaseId != null) {
+            widget.controller.triggerFocusHighlight('usecase:$useCaseId');
+          }
+          _selectDesignPage(
+            'usecase_orchestration',
+            initialDomainId: domainId,
+            pushCurrentToBackStack: true,
+          );
+        },
+        onOpenContracts: (domainId) => _selectDesignPage(
+          'models_contracts',
+          initialDomainId: domainId,
+          pushCurrentToBackStack: true,
+        ),
+        onOpenReverseFront: () => _selectDesignPage(
+          'reverse_design_front',
+          pushCurrentToBackStack: true,
+        ),
+      );
+    }
     if (_activeDesignLinkId == 'front_presentation') {
       return FrontendScreensViewsView(
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
+        initialScreenId: _initialFrontScreenId,
         onBack: _popDesignBackTarget,
         onManageDomains: () => _selectDesignPage(
           'domain_management',
@@ -4191,6 +4432,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             item.id == 'front_design_system' ||
             item.id == 'front_presentation' ||
             item.id == 'front_navigation' ||
+            item.id == 'bff_screens' ||
             item.id == 'reverse_design_backend_api' ||
             item.id == 'reverse_design_front') {
           _selectDesignPage(item.id);
@@ -5472,25 +5714,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       UxForgeStage.uxReviewExport => UxReviewExportView(
         key: ValueKey('ux-ws-review-$activeFeatKey'),
         controller: widget.controller,
-        onContinueToQaWizard: widget.controller.isSending
-            ? null
-            : () {
-                final current = widget.controller.project;
-                if (current != null) {
-                  final state = current.uxSpec.stageStateFor(
-                    UxForgeStage.uxReviewExport,
-                  );
-                  if (state.status != SpecStageStatus.validated) {
-                    widget.controller.updateUxSpec(
-                      current.uxSpec.withStageState(
-                        state.copyWith(status: SpecStageStatus.validated),
-                      ),
-                      recordUndo: false,
-                    );
-                  }
-                }
-                setState(() => _activeSpecLinkId = 'qa_wizard');
-              },
       ),
     };
   }
@@ -6123,6 +6346,7 @@ class _RailDestinationButton extends StatelessWidget {
     this.buttonKey,
     this.badgeCount = 0,
     this.statusDotColor,
+    this.tooltip,
   });
 
   final bool selected;
@@ -6133,6 +6357,7 @@ class _RailDestinationButton extends StatelessWidget {
   final Key? buttonKey;
   final int badgeCount;
   final Color? statusDotColor;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -6144,7 +6369,7 @@ class _RailDestinationButton extends StatelessWidget {
       color: selected ? colors.onSecondaryContainer : colors.onSurfaceVariant,
     );
     return Tooltip(
-      message: label,
+      message: tooltip ?? label,
       child: InkWell(
         key: buttonKey,
         onTap: onTap,

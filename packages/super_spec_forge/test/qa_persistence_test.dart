@@ -301,7 +301,7 @@ void main() {
       await store.saveProject(saved);
 
       final projDir =
-          '${tempDir.path}${sep}projects${sep}proj_qa_b2b';
+          '${tempDir.path}${sep}projects$sep${(await store.listProjects()).single.folderName}';
 
       // Vérification de l'arborescence QA et chats sur disque
       final metaFile = File('$projDir${sep}qa${sep}meta.json');
@@ -429,7 +429,7 @@ void main() {
       expect(summaries.single.currentQaStage, QaForgeStage.tddSuites);
     });
 
-    test('renommage et suppression de fixtures, features et suites TDD élaguent proprement les anciens fichiers <slug>.json', () async {
+    test('les chemins QA survivent aux renommages et les suppressions sont élaguées', () async {
       final tempDir = await Directory.systemTemp.createTemp('ssf_qa_prune_');
       addTearDown(() async {
         if (await tempDir.exists()) {
@@ -493,7 +493,8 @@ void main() {
 
       await store.saveProject(initial);
 
-      final projDir = '${tempDir.path}${sep}projects${sep}proj_qualiops';
+      final projDir =
+          '${tempDir.path}${sep}projects$sep${(await store.listProjects()).single.folderName}';
       final fix1OldFile = File(
         '$projDir${sep}qa${sep}fixtures${sep}fix-001-fixture-initiale.json',
       );
@@ -558,15 +559,15 @@ void main() {
         '$projDir${sep}qa${sep}tdd_suites${sep}tdd-010-suite-controle-quai.json',
       );
 
-      expect(await fix1OldFile.exists(), isFalse);
+      expect(await fix1OldFile.exists(), isTrue);
       expect(await fix2OldFile.exists(), isFalse);
-      expect(await feat1OldFile.exists(), isFalse);
+      expect(await feat1OldFile.exists(), isTrue);
       expect(await feat2OldFile.exists(), isFalse);
-      expect(await suite1OldFile.exists(), isFalse);
+      expect(await suite1OldFile.exists(), isTrue);
       expect(await suite2OldFile.exists(), isFalse);
-      expect(await fix1NewFile.exists(), isTrue);
-      expect(await feat1NewFile.exists(), isTrue);
-      expect(await suite1NewFile.exists(), isTrue);
+      expect(await fix1NewFile.exists(), isFalse);
+      expect(await feat1NewFile.exists(), isFalse);
+      expect(await suite1NewFile.exists(), isFalse);
 
       final summaries = await store.listProjects();
       expect(summaries.single.featureCount, 1);
@@ -791,7 +792,7 @@ void main() {
       await store.saveProject(saved);
 
       final catalogFile = File(
-        '${tempDir.path}${sep}projects${sep}proj_qa_step_catalog${sep}qa${sep}step_catalog.json',
+        '${tempDir.path}${sep}projects$sep${(await store.listProjects()).single.folderName}${sep}qa${sep}step_catalog.json',
       );
       expect(await catalogFile.exists(), isTrue);
 

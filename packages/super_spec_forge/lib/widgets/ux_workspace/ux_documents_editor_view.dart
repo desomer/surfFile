@@ -1,4 +1,4 @@
-/// Atelier structuré de l'étape UX 4 : modèles de documents éditables A4 / PDF,
+/// Atelier structuré de l'étape UX 5 : modèles de documents éditables A4 / PDF,
 /// découpage en régions (`header`, `body`, `footer`), liaisons aux objets métiers,
 /// traçabilité RG et lien d'aperçu/édition dans `SuperDesigner` ([UxDocumentsEditorView]).
 library;
@@ -13,6 +13,7 @@ import '../../models/business_object_spec.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/ux/ux_document_spec.dart';
+import '../../models/ux/ux_forge_stage.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
@@ -23,6 +24,7 @@ import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
+import 'ux_stage_close_button.dart';
 import 'ux_super_designer_preview_dialog.dart';
 
 /// Atelier interactif de conception des documents A4 / PDF (`DOC-xxx`) avec
@@ -563,6 +565,11 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  UxStageCloseButton(
+                    key: const ValueKey('ux-documents-close-stage-btn'),
+                    controller: widget.controller,
+                    stage: UxForgeStage.documentBlueprints,
+                  ),
                   if (a4RoutesCount > 0)
                     OutlinedButton.icon(
                       key: const ValueKey('ux-seed-docs-from-routes-btn'),

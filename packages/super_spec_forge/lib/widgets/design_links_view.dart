@@ -499,40 +499,12 @@ class DesignLinksView extends StatefulWidget {
       roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
       items: <DesignLinkItem>[
         DesignLinkItem(
-          id: 'bff_contracts',
-          label: 'Contrats d’écran & ViewModels',
-          icon: Icons.api_rounded,
-          subtitle: 'Endpoints UI, ViewModels & RFC 7807',
-          tooltip:
-              'Concevoir les endpoints BFF par écran, la validation d’entrée, les ViewModels façonnés et les erreurs RFC 7807',
-          isComingSoon: true,
-        ),
-        DesignLinkItem(
-          id: 'bff_orchestration',
-          label: 'Agrégation & Orchestration BFF',
+          id: 'bff_screens',
+          label: 'Écrans & agrégation BFF',
           icon: Icons.call_split_rounded,
-          subtitle: 'Fan-out/fan-in, fallbacks & assemblage',
+          subtitle: 'Écrans, endpoints & microservices',
           tooltip:
-              'Orchestrer les appels parallèles multi-services, les fallbacks partiels et l’assemblage des ViewModels',
-          isComingSoon: true,
-        ),
-        DesignLinkItem(
-          id: 'bff_downstream',
-          label: 'Clients Downstream & ACL',
-          icon: Icons.swap_horiz_rounded,
-          subtitle: 'Ports downstream, ACL & résilience',
-          tooltip:
-              'Définir les ports et clients downstream, l’Anti-Corruption Layer et les politiques timeout/retry/circuit-breaker',
-          isComingSoon: true,
-        ),
-        DesignLinkItem(
-          id: 'bff_auth_session',
-          label: 'Sécurité, Sessions & Cache BFF',
-          icon: Icons.shield_outlined,
-          subtitle: 'Sessions, CSRF, RBAC, Redis & quotas',
-          tooltip:
-              'Configurer les sessions/cookies sécurisés, le CSRF, les guards RBAC, le cache-aside Redis et le rate-limiting',
-          isComingSoon: true,
+              'Voir de quels microservices dépend chaque écran à travers le BFF, et les liens à compléter',
         ),
       ],
     ),
@@ -721,17 +693,6 @@ class DesignLinksView extends StatefulWidget {
     final bffCount = scopedMicroservices
         .where((s) => s.kind == DomainSystemKind.bff)
         .length;
-    final downstreamCount = scopedMicroservices
-        .where(
-          (s) =>
-              s.kind == DomainSystemKind.microservice ||
-              s.kind == DomainSystemKind.monolith ||
-              s.kind == DomainSystemKind.worker ||
-              s.kind.isExternal,
-        )
-        .length;
-    final bffStacksCount =
-        catalog?.techStacks.where((s) => s.stackType.isBff).length ?? 0;
     final webFrontCount = scopedMicroservices
         .where((s) => s.kind == DomainSystemKind.webFront)
         .length;
@@ -1008,33 +969,9 @@ class DesignLinksView extends StatefulWidget {
               ? '0 artefact(s) · Dossier & specs/'
               : 'Dossier Design complet, specs/ & Codebase');
 
-    final bffContractsSubtitle = bffCount > 0
-        ? (uxScreensCount > 0
-              ? '$bffCount BFF · $uxScreensCount écran(s) cibles'
-              : '$bffCount BFF · ViewModels & RFC 7807')
-        : (hasActiveScope
-              ? '0 BFF · $uxScreensCount écran(s) cibles'
-              : 'Endpoints UI, ViewModels & RFC 7807');
-
-    final bffOrchestrationSubtitle = bffCount > 0
-        ? '$bffCount BFF · Fan-out/fan-in & fallbacks'
-        : (hasActiveScope
-              ? '0 BFF · Fan-out/fan-in & fallbacks'
-              : 'Fan-out/fan-in, fallbacks & assemblage');
-
-    final bffDownstreamSubtitle = (bffCount > 0 && downstreamCount > 0)
-        ? '$downstreamCount cible(s) · ACL & résilience'
-        : (hasActiveScope
-              ? '$downstreamCount cible(s) · ACL & résilience'
-              : 'Ports downstream, ACL & résilience');
-
-    final bffAuthSessionSubtitle = bffCount > 0
-        ? (bffStacksCount > 0
-              ? '$bffCount BFF · Sessions, Redis & quotas'
-              : '$bffCount BFF · CSRF, RBAC & Redis')
-        : (hasActiveScope
-              ? '0 BFF · Sessions, CSRF & Redis'
-              : 'Sessions, CSRF, RBAC, Redis & quotas');
+    final bffScreensSubtitle = bffCount > 0 || hasActiveScope
+        ? '$bffCount BFF · $designedScreensCount écran(s)'
+        : 'Écrans, endpoints & microservices';
 
     final frontDesignSystemSubtitle = designedComponentsCount > 0
         ? '$designedComponentsCount composant(s) UI · Tokens'
@@ -1341,40 +1278,12 @@ class DesignLinksView extends StatefulWidget {
         },
         items: <DesignLinkItem>[
           DesignLinkItem(
-            id: 'bff_contracts',
-            label: 'Contrats d’écran & ViewModels',
-            icon: Icons.api_rounded,
-            subtitle: bffContractsSubtitle,
-            tooltip:
-                'Concevoir les endpoints BFF par écran, la validation d’entrée, les ViewModels façonnés et les erreurs RFC 7807',
-            isComingSoon: true,
-          ),
-          DesignLinkItem(
-            id: 'bff_orchestration',
-            label: 'Agrégation & Orchestration BFF',
+            id: 'bff_screens',
+            label: 'Écrans & agrégation BFF',
             icon: Icons.call_split_rounded,
-            subtitle: bffOrchestrationSubtitle,
+            subtitle: bffScreensSubtitle,
             tooltip:
-                'Orchestrer les appels parallèles multi-services, les fallbacks partiels et l’assemblage des ViewModels',
-            isComingSoon: true,
-          ),
-          DesignLinkItem(
-            id: 'bff_downstream',
-            label: 'Clients Downstream & ACL',
-            icon: Icons.swap_horiz_rounded,
-            subtitle: bffDownstreamSubtitle,
-            tooltip:
-                'Définir les ports et clients downstream, l’Anti-Corruption Layer et les politiques timeout/retry/circuit-breaker',
-            isComingSoon: true,
-          ),
-          DesignLinkItem(
-            id: 'bff_auth_session',
-            label: 'Sécurité, Sessions & Cache BFF',
-            icon: Icons.shield_outlined,
-            subtitle: bffAuthSessionSubtitle,
-            tooltip:
-                'Configurer les sessions/cookies sécurisés, le CSRF, les guards RBAC, le cache-aside Redis et le rate-limiting',
-            isComingSoon: true,
+                'Voir de quels microservices dépend chaque écran à travers le BFF, et les liens à compléter',
           ),
         ],
       ),

@@ -21,6 +21,65 @@ void main() {
       expect(reloaded.costSpec, equals(CostForgeSpec.empty));
     });
 
+    test('Un gain IA de 90 % est accepté, conservé et appliqué', () async {
+      const settings = AiProductivitySettings(
+        backendGainPct: 90,
+        frontendUxGainPct: 90,
+        dataIntegrationGainPct: 90,
+        qaTestingGainPct: 90,
+        devSecOpsGainPct: 90,
+        pmSpecsGainPct: 90,
+      );
+      final project = SpecForgeProject.fromIdea(
+        idea: 'Tester le chiffrage assisté',
+        name: 'Projet test',
+        id: 'proj_gain_ia',
+      ).copyWith(
+        costSpec: CostForgeSpec(
+          wbsItems: [
+            CostWbsItemSpec(
+              id: 'wbs_backend',
+              title: 'Lot Backend',
+            ).withDirectDays(10),
+          ],
+        ),
+      );
+      final patched = CostPatchApplier.apply(
+        project,
+        costPatch: {'aiProductivity': settings.toJson()},
+      ).project;
+      final reloaded = SpecForgeProject.fromJson(patched.toJson());
+      expect(reloaded.costSpec.aiProductivity, settings);
+      expect(
+        CostCalculator.compute(reloaded.costSpec).fullLot.aiWbsExpectedDays,
+        closeTo(1, 1e-6),
+      );
+      expect(
+        () => CostPatchApplier.apply(
+          project,
+          costPatch: const {
+            'aiProductivity': {'backendGainPct': 91},
+          },
+        ),
+        throwsFormatException,
+      );
+
+      final registry = SpecForgeToolRegistry.build(
+        readProject: () => reloaded,
+        toolNames: SpecForgeToolRegistry.costStageToolNames,
+      );
+      final simulation = await registry.execute(
+        VibeToolCall(
+          id: 'gain-ia',
+          name: 'simulate_cost_scenario',
+          arguments: const {'aiGainMultiplier': 2},
+        ),
+      );
+      expect(simulation.isError, isFalse);
+      final fullLot = (simulation.data['simulated'] as Map)['fullLot'] as Map;
+      expect(fullLot['aiWbsExpectedDays'], 1);
+    });
+
     test('CostWbsItemSpec supporte T-shirt PERT 3 points et charge fixe directe en jours/homme', () {
       final pertItem = CostWbsItemSpec(
         id: 'wbs_1',

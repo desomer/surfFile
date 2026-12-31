@@ -262,7 +262,8 @@ void main() {
 
         await store.saveProject(project);
 
-        final projPath = '${tempDir.path}${sep}projects$sep${project.id}';
+        final folderName = (await store.listProjects()).single.folderName;
+        final projPath = '${tempDir.path}${sep}projects$sep$folderName';
         expect(await File('$projPath${sep}project.json').exists(), isTrue);
         expect(await File('$projPath${sep}manifest.json').exists(), isFalse);
         expect(
@@ -339,7 +340,7 @@ void main() {
         final list = await store.listProjects();
         expect(list.length, 1);
         expect(list.single.name, 'B2B Orders');
-        expect(list.single.folderName, project.id);
+        expect(list.single.folderName, folderName);
         expect(list.single.objectCount, 1);
         expect(list.single.ruleCount, 1);
 
@@ -1049,6 +1050,39 @@ erDiagram
         }
       },
     );
+
+    for (final annotation in ['default', 'examples']) {
+      test(
+        'JsonSchemaSeedFixer remplace une annotation $annotation incompatible',
+        () {
+          final schema = <String, Object?>{
+            r'$defs': {
+              'Record': {
+                'type': 'object',
+                'required': ['quantity'],
+                'properties': {
+                  'quantity': {'type': 'integer', 'default': '7'},
+                },
+                annotation: annotation == 'default' ? 'invalid' : ['invalid'],
+              },
+            },
+            'type': 'array',
+            'items': {r'$ref': r'#/$defs/Record'},
+          };
+
+          final result = JsonSchemaSeedFixer.fix('["invalid"]', schema);
+
+          expect(
+            result.isValid,
+            isTrue,
+            reason: result.validation?.formatSummary(),
+          );
+          expect(jsonDecode(result.fixedJson), [
+            {'quantity': 7},
+          ]);
+        },
+      );
+    }
 
     test(
       'JsonSchemaSeedFixer et BusinessObjectExamplesBuilder réparent automatiquement les motifs regex complexes (alternances, hex64, quantificateurs, anyOf/\$ref)',

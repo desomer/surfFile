@@ -796,6 +796,7 @@ mixin _SpecForgeAiInspectionMixin
     required String domainId,
     required FrontendDesignWorkspaceMode mode,
     String? targetApplicationId,
+    String? focusedScreenId,
   }) {
     final domain = _domainCatalog.domains
         .where((d) => d.id == domainId)
@@ -806,6 +807,7 @@ mixin _SpecForgeAiInspectionMixin
       domain: domain,
       mode: mode,
       targetApplicationId: targetApplicationId,
+      focusedScreenId: focusedScreenId,
       history: frontendDesignChat(domainId: domainId, mode: mode),
       userInput: _previewPlaceholderUserInput,
       modelPreferences: _modelPreferences,

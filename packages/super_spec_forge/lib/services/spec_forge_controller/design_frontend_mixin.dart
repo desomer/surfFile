@@ -494,6 +494,7 @@ mixin _SpecForgeDesignFrontendMixin
     required String domainId,
     required FrontendDesignWorkspaceMode mode,
     String? targetApplicationId,
+    String? focusedScreenId,
     required String text,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     List<FrontendMockupSnapshot> referencedMockups =
@@ -543,6 +544,7 @@ mixin _SpecForgeDesignFrontendMixin
       domainId: domainId,
       mode: mode,
       targetApplicationId: targetApplicationId,
+      focusedScreenId: focusedScreenId,
       userDisplayText: effectiveText,
       promptInput: promptInput,
       attachments: mergedAttachments,
@@ -556,6 +558,7 @@ mixin _SpecForgeDesignFrontendMixin
     required String domainId,
     required FrontendDesignWorkspaceMode mode,
     String? targetApplicationId,
+    String? focusedScreenId,
     required String messageId,
     required Map<String, Object?> answers,
     bool usedDefaults = false,
@@ -574,6 +577,7 @@ mixin _SpecForgeDesignFrontendMixin
       domainId: domainId,
       mode: mode,
       targetApplicationId: targetApplicationId,
+      focusedScreenId: focusedScreenId,
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
@@ -593,6 +597,7 @@ mixin _SpecForgeDesignFrontendMixin
     required String domainId,
     required FrontendDesignWorkspaceMode mode,
     String? targetApplicationId,
+    String? focusedScreenId,
     required String messageId,
   }) async {
     if (_isSending) return;
@@ -607,6 +612,7 @@ mixin _SpecForgeDesignFrontendMixin
       domainId: domainId,
       mode: mode,
       targetApplicationId: targetApplicationId,
+      focusedScreenId: focusedScreenId,
       userDisplayText: 'Valeurs par défaut appliquées.',
       promptInput:
           'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
@@ -624,6 +630,7 @@ mixin _SpecForgeDesignFrontendMixin
     required String domainId,
     required FrontendDesignWorkspaceMode mode,
     String? targetApplicationId,
+    String? focusedScreenId,
   }) async {
     if (_isSending) return;
     final lastUser = frontendDesignChat(domainId: domainId, mode: mode)
@@ -639,6 +646,7 @@ mixin _SpecForgeDesignFrontendMixin
       domainId: domainId,
       mode: mode,
       targetApplicationId: targetApplicationId,
+      focusedScreenId: focusedScreenId,
       userDisplayText: 'Reprise de la génération suite à erreur…',
       promptInput:
           '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
@@ -661,6 +669,7 @@ mixin _SpecForgeDesignFrontendMixin
     required String domainId,
     required FrontendDesignWorkspaceMode mode,
     String? targetApplicationId,
+    String? focusedScreenId,
     required String userDisplayText,
     required String promptInput,
     required bool afterAskUserReply,
@@ -683,6 +692,7 @@ mixin _SpecForgeDesignFrontendMixin
         domain: currentDomain,
         mode: mode,
         targetApplicationId: targetApplicationId,
+        focusedScreenId: focusedScreenId,
         history: frontendDesignChat(domainId: domainId, mode: mode),
         userInput: promptInput,
         modelPreferences: _modelPreferences,

@@ -1704,10 +1704,7 @@ Facture:
       expect(find.text('Plan interactif du SI'), findsOneWidget);
 
       // Cartes BFF et Frontend présentes dans l'arbre défilable.
-      expect(find.text('Contrats d’écran & ViewModels'), findsOneWidget);
-      expect(find.text('Agrégation & Orchestration BFF'), findsOneWidget);
-      expect(find.text('Clients Downstream & ACL'), findsOneWidget);
-      expect(find.text('Sécurité, Sessions & Cache BFF'), findsOneWidget);
+      expect(find.text('Écrans & agrégation BFF'), findsOneWidget);
       expect(find.text('Design System & Composants UI'), findsOneWidget);
       expect(find.text('Écrans, Vues & Formulaires'), findsOneWidget);
       expect(find.text('Navigation, Shell & Guards'), findsOneWidget);

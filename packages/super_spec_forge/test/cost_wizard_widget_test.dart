@@ -299,6 +299,12 @@ void main() {
           find.byKey(const ValueKey('enterprise-rate-card-view')),
           findsOneWidget,
         );
+        await tester.tap(find.byKey(const ValueKey('enterprise-tab-ratios-ai')));
+        await tester.pumpAndSettle();
+        final enterpriseSlider = find.byKey(
+          const ValueKey('enterprise-ai-backend-slider'),
+        );
+        expect(tester.widget<Slider>(enterpriseSlider).max, 90);
         await tester.tap(
           find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         );
@@ -383,6 +389,20 @@ void main() {
           find.byKey(const ValueKey('cost-calculation-help-dialog')),
           findsNothing,
         );
+
+        final backendGainSlider = find
+            .descendant(
+              of: find.byKey(const ValueKey('cost-assumptions-editor-view')),
+              matching: find.byType(Slider),
+            )
+            .first;
+        await tester.ensureVisible(backendGainSlider);
+        await tester.pumpAndSettle();
+        await tester.tapAt(
+          tester.getRect(backendGainSlider).centerRight - const Offset(2, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.project!.costSpec.aiProductivity.backendGainPct, 90);
 
         // Modifie l'abaque T-shirt M directement depuis l'étape 1
         final tshirtMChip = find.byKey(
@@ -497,7 +517,7 @@ void main() {
           CostTShirtSize.xxxl,
         );
         // Remonte en haut de la vue pour les vérifications suivantes de la barre de filtres
-        await tester.drag(wbsScrollable.first, const Offset(0, 600));
+        tester.state<ScrollableState>(wbsScrollable.first).position.jumpTo(0);
         await tester.pumpAndSettle();
 
         // Vérifie que le filtre de discipline recalcule les métriques KPI Build
@@ -522,7 +542,9 @@ void main() {
 
         await tester.tap(find.byKey(const ValueKey('cost-discipline-dropdown')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(CostDiscipline.backend.shortLabel).last);
+        await tester.tap(find.widgetWithText(CheckboxMenuButton, 'Backend'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('cost-discipline-dropdown')));
         await tester.pumpAndSettle();
 
         expect(
@@ -1605,6 +1627,177 @@ void main() {
         expect(md, isNot(contains('EXF-003')));
       },
     );
+
+    testWidgets('Les filtres WBS pilotent les camemberts et la charge totale', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(600, 1240);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final base = buildRichMultiFeatureProject();
+      final cost = base.projectCostSpec;
+      final project = base.copyWith(
+        projectCostSpec: cost.copyWith(
+          aiProductivity: cost.aiProductivity.copyWith(enabled: false),
+          transverseRatios: const TransverseRatioSettings(
+            projectManagementPct: 25,
+            architectureDevOpsPct: 0,
+            transverseQaPct: 0,
+            contingencyPct: 20,
+          ),
+          wbsItems: [
+            CostWbsItemSpec(
+              id: 'wbs_backend',
+              code: 'WBS-001',
+              title: 'Lot métier',
+              optimisticDays: 2,
+              mostLikelyDays: 2,
+              pessimisticDays: 2,
+            ),
+            CostWbsItemSpec(
+              id: 'wbs_front',
+              code: 'WBS-002',
+              title: 'Lot interface',
+              discipline: CostDiscipline.frontendUx,
+              priority: RequirementPriority.should,
+              optimisticDays: 6,
+              mostLikelyDays: 6,
+              pessimisticDays: 6,
+            ),
+            CostWbsItemSpec(
+              id: 'wbs_qa',
+              code: 'WBS-003',
+              title: 'Lot de recette',
+              discipline: CostDiscipline.qaTesting,
+              priority: RequirementPriority.could,
+              optimisticDays: 8,
+              mostLikelyDays: 8,
+              pessimisticDays: 8,
+            ),
+          ],
+        ),
+      );
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore()..seedProject(project),
+        aiService: _FakeCostAiService(),
+        domainCatalogStore: _MemoryDomainCatalogStore(),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+      );
+      addTearDown(controller.dispose);
+      await controller.openProject(project.id);
+      controller.setCostScopeMode(CostWorkspaceScopeMode.wholeProject);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => CostWbsEditorView(controller: controller),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final spec = controller.effectiveCostProject!.costSpec;
+      final backendCost = CostCalculator.formatAmount(
+        CostCalculator.itemClassicCost(spec.wbsItems.first, spec),
+        spec.currency,
+      );
+      expect(find.text('QA/BDD · 8 j/h (50,0 %)'), findsOneWidget);
+
+      final menu = find.byKey(const ValueKey('cost-discipline-dropdown'));
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckboxMenuButton, 'Backend'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckboxMenuButton, 'Frontend/UX'));
+      await tester.pumpAndSettle();
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 disciplines'), findsOneWidget);
+      expect(find.text('Backend · 2 j/h (25,0 %)'), findsOneWidget);
+      expect(find.text('Frontend/UX · 6 j/h (75,0 %)'), findsOneWidget);
+      expect(find.text('Backend · $backendCost (25,0 %)'), findsOneWidget);
+      expect(find.textContaining('QA/BDD ·'), findsNothing);
+
+      expect(
+        find.text('Composition de la charge totale · 12 j/h'),
+        findsOneWidget,
+      );
+      expect(find.text('WBS direct · 8 j/h (66,7 %)'), findsOneWidget);
+      expect(find.text('Charges transverses · 2 j/h (16,7 %)'), findsOneWidget);
+      expect(find.text('Provision pour aléas · 2 j/h (16,7 %)'), findsOneWidget);
+      final bar = find.byKey(const ValueKey('cost-wbs-total-days-bar'));
+      final segments = find.descendant(
+        of: bar,
+        matching: find.byType(ColoredBox),
+      );
+      expect(segments, findsNWidgets(3));
+      expect(
+        tester.getSize(segments.first).width / tester.getSize(bar).width,
+        closeTo(8 / 12, 0.001),
+      );
+
+      final wbsScrollable = find.descendant(
+        of: find.byKey(const ValueKey('cost-wbs-editor-view')),
+        matching: find.byType(Scrollable),
+      ).first;
+      await tester.scrollUntilVisible(
+        find.text('Lot interface'),
+        200,
+        scrollable: wbsScrollable,
+      );
+      expect(find.text('Lot métier'), findsOneWidget);
+      expect(find.text('Lot de recette'), findsNothing);
+      tester.state<ScrollableState>(wbsScrollable).position.jumpTo(0);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('cost-scope-chip-mvpMust')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Backend · 2 j/h (100,0 %)'), findsOneWidget);
+      expect(find.text('Backend · $backendCost (100,0 %)'), findsOneWidget);
+      expect(find.textContaining('Frontend/UX ·'), findsNothing);
+      expect(
+        find.text('Composition de la charge totale · 3 j/h'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('cost-scope-chip-fullTarget')));
+      await tester.pumpAndSettle();
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cost-disciplines-all')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Toutes disciplines'), findsOneWidget);
+      expect(find.text('QA/BDD · 8 j/h (50,0 %)'), findsOneWidget);
+
+      await controller.updateCostSpec(
+        project.projectCostSpec.copyWith(
+          aiProductivity: const AiProductivitySettings(
+            backendGainPct: 50,
+            frontendUxGainPct: 50,
+            qaTestingGainPct: 50,
+            pmSpecsGainPct: 0,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Composition de la charge totale · 14,4 j/h'),
+        findsOneWidget,
+      );
+      expect(find.text('WBS direct · 8 j/h (55,6 %)'), findsOneWidget);
+      expect(find.text('Charges transverses · 4 j/h (27,8 %)'), findsOneWidget);
+      expect(find.text('Provision pour aléas · 2,4 j/h (16,7 %)'), findsOneWidget);
+    });
 
     testWidgets(
       'CostWbsEditorView affiche le bouton Travail à accomplir (IA) à côté de Détails et lance la réflexion IA sur le WBS',

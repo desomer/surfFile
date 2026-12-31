@@ -26,6 +26,7 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
     required this.onOpenPage,
     this.project,
     this.gitChangesCount = 0,
+    this.gitStatusError,
     this.pendingDecisionsCount = 0,
     this.journey,
     this.progressMap,
@@ -54,6 +55,9 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
 
   /// Nombre de changements Git en attente.
   final int gitChangesCount;
+
+  /// Motif affiché à la place du nombre si Git n'a pas pu être vérifié.
+  final String? gitStatusError;
 
   /// Nombre de décisions en attente sur les spécifications.
   final int pendingDecisionsCount;
@@ -152,6 +156,7 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
     final active = section == widget.activeSection;
     final isTools = section == SpecForgeNavSection.tools;
     final gitCount = isTools ? widget.gitChangesCount : 0;
+    final gitError = isTools ? widget.gitStatusError : null;
     final mcpRunning = isTools && widget.isMcpRunning;
     final decisions = section == SpecForgeNavSection.specify
         ? widget.pendingDecisionsCount
@@ -162,16 +167,22 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
     final decisionsLabel =
         '${_plural(decisions, 'décision', 'décisions')} à prendre '
         'sur le projet';
-    final gitLabel = _plural(gitCount, 'changement Git', 'changements Git');
+    final gitLabel =
+        gitError ??
+        '${_plural(gitCount, 'fichier', 'fichiers')} avec des changements Git';
+    final showGitBadge = gitCount > 0 || gitError != null;
 
     Widget icon = Icon(section.icon, size: 20);
-    if (collapsed && (decisions > 0 || gitCount > 0)) {
+    if (collapsed && (decisions > 0 || showGitBadge)) {
       // Menu réduit : un point suffit, le nombre est dans l'infobulle.
+      final colors = Theme.of(context).colorScheme;
       icon = Badge(
         smallSize: 8,
         backgroundColor: decisions > 0
             ? specForgeDecisionFill
-            : Theme.of(context).colorScheme.outline,
+            : gitError != null
+            ? colors.error
+            : colors.outline,
         child: icon,
       );
     }
@@ -193,11 +204,32 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
               tooltip: decisionsLabel,
               isDecision: true,
             ),
-          if (gitCount > 0)
-            _CountBadge(
-              key: const ValueKey('nav-git-count'),
-              count: gitCount,
-              tooltip: gitLabel,
+          if (!collapsed && showGitBadge)
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => widget.onOpenPage(
+                section.pages.firstWhere(
+                  (page) => page.area == SpecForgeNavArea.git,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: gitError == null
+                    ? _CountBadge(
+                        key: const ValueKey('nav-git-count'),
+                        count: gitCount,
+                        tooltip: '$gitLabel · Ouvrir Versions',
+                      )
+                    : Tooltip(
+                        message: '$gitLabel · Ouvrir Versions',
+                        child: Icon(
+                          Icons.error_outline,
+                          key: const ValueKey('nav-git-status-error'),
+                          size: 16,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+              ),
             ),
           if (progress != null)
             Tooltip(
@@ -213,7 +245,7 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
           section.label,
           if (progress != null) progress.label,
           if (decisions > 0) decisionsLabel,
-          if (gitCount > 0) gitLabel,
+          if (showGitBadge) gitLabel,
           if (mcpRunning) 'MCP actif',
         ].join(' · '),
         collapsed: collapsed,

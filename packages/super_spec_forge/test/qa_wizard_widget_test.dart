@@ -409,7 +409,7 @@ SpecForgeProject _buildSampleProject({
 
 void main() {
   testWidgets(
-    '1. Navigation & Handoffs inter-wizards : SpecLinksView (sans/avec projet), UxReviewExportView, ReviewExportView et bascules steppers 3 wizards',
+    '1. Navigation inter-wizards : SpecLinksView, steppers et passerelle du Wizard Métier',
     (WidgetTester tester) async {
       _configureDesktopViewport(tester);
 
@@ -445,7 +445,7 @@ void main() {
         findsNothing,
       );
 
-      // 1b. Activation d'un projet positionné sur ReviewExportView (W1) et UxReviewExportView (W2) non validées.
+      // 1b. Activation d'un projet positionné sur les revues Métier et UX.
       final seeded = _buildSampleProject(
         currentSpecStage: SpecForgeStage.reviewExport,
       );
@@ -471,7 +471,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('qa-wizard-stepper')), findsOneWidget);
 
-      // Retour au menu Spec via l'AppBar puis ouverture de l'étape 4 du Wizard UX.
+      // Retour au menu Spec via l'AppBar puis ouverture de la revue UX.
       expect(
         find.byKey(const ValueKey('qa-subview-back-btn')),
         findsNothing,
@@ -483,7 +483,7 @@ void main() {
         findsOneWidget,
       );
 
-      // 1c. Handoff depuis Wizard 2 Étape 4 (UxReviewExportView -> ux-review-continue-to-qa-btn).
+      // 1c. Le bandeau UX permet toujours d'ouvrir BDD/TDD sans clôturer la revue.
       await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
       await tester.pumpAndSettle();
       expect(
@@ -491,18 +491,16 @@ void main() {
         findsOneWidget,
       );
 
-      final uxContinueToQaBtn = find.byKey(
-        const ValueKey('ux-review-continue-to-qa-btn'),
+      await tester.tap(
+        find.byKey(const ValueKey('ux-switch-to-qa-wizard-btn')),
       );
-      expect(uxContinueToQaBtn, findsOneWidget);
-      await tester.tap(uxContinueToQaBtn);
       await tester.pumpAndSettle();
 
       expect(
         controller.project!.uxSpec
             .stageStateFor(UxForgeStage.uxReviewExport)
             .status,
-        SpecStageStatus.validated,
+        isNot(SpecStageStatus.validated),
       );
       expect(
         find.byKey(const ValueKey('spec-forge-qa-wizard-view')),

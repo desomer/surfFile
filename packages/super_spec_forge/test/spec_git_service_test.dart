@@ -183,6 +183,7 @@ UU conflict.json
       final status = await service.inspect(tempDir);
       expect(status.stateKind, GitRepoStateKind.nestedInParentRepo);
       expect(status.repoTopLevelPath, isNotNull);
+      expect(await service.countWorkspaceChanges(tempDir), isNull);
     });
   });
 
@@ -291,6 +292,7 @@ UU conflict.json
       final beforeInit = await gitService.inspect(workspaceDir);
       expect(beforeInit.stateKind, GitRepoStateKind.notInitialized);
       expect(beforeInit.hasGitignore, isTrue);
+      expect(await gitService.countWorkspaceChanges(workspaceDir), isNull);
 
       // 2. Init avec branche main, identité, remote bare et commit initial
       await gitService.initRepository(
@@ -333,6 +335,10 @@ UU conflict.json
       );
 
       final dirtyStatus = await gitService.inspect(workspaceDir);
+      expect(
+        await gitService.countWorkspaceChanges(workspaceDir),
+        dirtyStatus.changes.length,
+      );
       expect(dirtyStatus.hasChanges, isTrue);
       final changedFile = dirtyStatus.changes.firstWhere(
         (c) => c.path.contains('terms/') && !c.path.endsWith('_order.json'),

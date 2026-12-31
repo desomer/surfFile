@@ -8,6 +8,31 @@ import 'package:super_spec_forge/super_spec_forge.dart';
 
 void main() {
   group('SpecProjectStore — Persistance modulaire v3 du volet UX', () {
+    test('recharge une étape Documents clôturée sans modèle de document', () async {
+      final tempDir = await Directory.systemTemp.createTemp('ssf_ux_close_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final store = SpecProjectStore(tempDir);
+      const stage = UxForgeStage.documentBlueprints;
+      final project = SpecForgeProject.fromIdea(
+        idea: 'Portail sans document à imprimer',
+        name: 'Portail',
+      ).copyWith(uxSpec: UxForgeSpec.empty.moveToStage(stage));
+      await store.saveProject(project);
+
+      final state = project.uxSpec.stageStateFor(stage);
+      await store.saveProject(
+        project.copyWith(
+          uxSpec: project.uxSpec.withStageState(
+            state.copyWith(status: SpecStageStatus.validated),
+          ),
+        ),
+      );
+
+      final loaded = (await SpecProjectStore(tempDir).loadProject(project.id))!;
+      expect(loaded.uxSpec.isStageValidated(stage), isTrue);
+      expect(loaded.uxSpec.documents, isEmpty);
+    });
+
     test('persiste ux/navigation.json, ux/coherence_issues.json, ux/journeys/, ux/screens/, chats/ux_<stage>.json et attachments/, puis recharge à l’identique', () async {
       final tempDir = await Directory.systemTemp.createTemp('ssf_ux_pers_');
       addTearDown(() async {
@@ -229,7 +254,7 @@ void main() {
       await store.saveProject(saved);
 
       final projDir =
-          '${tempDir.path}${sep}projects${sep}proj_b2b';
+          '${tempDir.path}${sep}projects$sep${(await store.listProjects()).single.folderName}';
 
       // Vérification de l'arborescence UX et chats sur disque
       final navFile = File('$projDir${sep}ux${sep}navigation.json');
@@ -332,7 +357,7 @@ void main() {
       expect(summaries.single.currentUxStage, UxForgeStage.screenBlueprints);
     });
 
-    test('renommage et suppression d’un parcours ou d’un écran élaguent proprement les anciens fichiers <slug>.json', () async {
+    test('les chemins UX survivent aux renommages et les suppressions sont élaguées', () async {
       final tempDir = await Directory.systemTemp.createTemp('ssf_ux_prune_');
       addTearDown(() async {
         if (await tempDir.exists()) {
@@ -379,7 +404,8 @@ void main() {
 
       await store.saveProject(initial);
 
-      final projDir = '${tempDir.path}${sep}projects${sep}proj_fieldops';
+      final projDir =
+          '${tempDir.path}${sep}projects$sep${(await store.listProjects()).single.folderName}';
       final j1OldFile = File(
         '$projDir${sep}ux${sep}journeys${sep}jrn-001-parcours-initial.json',
       );
@@ -418,12 +444,12 @@ void main() {
         '$projDir${sep}ux${sep}screens${sep}scr-010-console-terrain-unifiee.json',
       );
 
-      expect(await j1OldFile.exists(), isFalse);
+      expect(await j1OldFile.exists(), isTrue);
       expect(await j2OldFile.exists(), isFalse);
-      expect(await s1OldFile.exists(), isFalse);
+      expect(await s1OldFile.exists(), isTrue);
       expect(await s2OldFile.exists(), isFalse);
-      expect(await j1NewFile.exists(), isTrue);
-      expect(await s1NewFile.exists(), isTrue);
+      expect(await j1NewFile.exists(), isFalse);
+      expect(await s1NewFile.exists(), isFalse);
 
       final summaries = await store.listProjects();
       expect(summaries.single.journeyCount, 1);

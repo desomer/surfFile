@@ -966,7 +966,7 @@ abstract final class CostPatchApplier {
             ? _parseBoundedDouble(
                 rawAi['backendGainPct'],
                 0.0,
-                80.0,
+                AiProductivitySettings.maxGainPct,
                 'aiProductivity.backendGainPct',
               )
             : prev.backendGainPct,
@@ -974,7 +974,7 @@ abstract final class CostPatchApplier {
             ? _parseBoundedDouble(
                 rawAi['frontendUxGainPct'],
                 0.0,
-                80.0,
+                AiProductivitySettings.maxGainPct,
                 'aiProductivity.frontendUxGainPct',
               )
             : prev.frontendUxGainPct,
@@ -982,7 +982,7 @@ abstract final class CostPatchApplier {
             ? _parseBoundedDouble(
                 rawAi['dataIntegrationGainPct'],
                 0.0,
-                80.0,
+                AiProductivitySettings.maxGainPct,
                 'aiProductivity.dataIntegrationGainPct',
               )
             : prev.dataIntegrationGainPct,
@@ -990,7 +990,7 @@ abstract final class CostPatchApplier {
             ? _parseBoundedDouble(
                 rawAi['qaTestingGainPct'],
                 0.0,
-                80.0,
+                AiProductivitySettings.maxGainPct,
                 'aiProductivity.qaTestingGainPct',
               )
             : prev.qaTestingGainPct,
@@ -998,7 +998,7 @@ abstract final class CostPatchApplier {
             ? _parseBoundedDouble(
                 rawAi['devSecOpsGainPct'],
                 0.0,
-                80.0,
+                AiProductivitySettings.maxGainPct,
                 'aiProductivity.devSecOpsGainPct',
               )
             : prev.devSecOpsGainPct,
@@ -1006,7 +1006,7 @@ abstract final class CostPatchApplier {
             ? _parseBoundedDouble(
                 rawAi['pmSpecsGainPct'],
                 0.0,
-                80.0,
+                AiProductivitySettings.maxGainPct,
                 'aiProductivity.pmSpecsGainPct',
               )
             : prev.pmSpecsGainPct,

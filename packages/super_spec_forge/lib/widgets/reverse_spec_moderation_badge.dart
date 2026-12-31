@@ -1,7 +1,7 @@
 /// Composants UI réutilisables d'indication et de modération des éléments
-/// générés ou modifiés par l'IA, un import Reverse Spec ou un import Reverse
-/// Design ([ReverseSpecModerationBadge], [ReverseSpecModerationBanner],
-/// [moderationCardDecoration]).
+/// générés, modifiés ou supprimés par l'IA, un import Reverse Spec ou un import
+/// Reverse Design ([ReverseSpecModerationBadge], [ReverseSpecModerationBanner],
+/// [ReverseSpecDeletedArtifactRow], [moderationCardDecoration]).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -33,7 +33,8 @@ ModerationCardStyle moderationCardDecoration(
     return (cardBg: null, cardBorder: null, borderWidth: 1.0);
   }
   final isDark = colors.brightness == Brightness.dark;
-  if (entry.status == ReverseSpecModerationStatus.rejected) {
+  if (entry.status == ReverseSpecModerationStatus.rejected ||
+      entry.changeKind == ReverseSpecChangeKind.deleted) {
     return (
       cardBg: Colors.red.withValues(alpha: isDark ? 0.14 : 0.06),
       cardBorder: Colors.red.withValues(alpha: isDark ? 0.65 : 0.52),
@@ -107,6 +108,13 @@ class ReverseSpecModerationBadge extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final (Color bg, Color fg, IconData icon) = switch (item.status) {
+      ReverseSpecModerationStatus.pendingReview
+          when item.changeKind == ReverseSpecChangeKind.deleted =>
+        (
+          isDark ? const Color(0xFF4A1B1B) : const Color(0xFFFCE8E6),
+          isDark ? const Color(0xFFEF9A9A) : const Color(0xFFC5221F),
+          Icons.delete_outline_rounded,
+        ),
       ReverseSpecModerationStatus.pendingReview =>
         item.origin == ReverseSpecModerationOrigin.ai &&
                 item.changeKind == ReverseSpecChangeKind.added
@@ -158,7 +166,7 @@ class ReverseSpecModerationBadge extends StatelessWidget {
         : ' · ${item.assessment.label}';
     final changeTag =
         item.origin == ReverseSpecModerationOrigin.ai ||
-            item.changeKind == ReverseSpecChangeKind.modified
+            item.changeKind != ReverseSpecChangeKind.added
         ? ' · ${item.changeKind.shortLabel}'
         : '';
     final label = showOrigin
@@ -511,6 +519,9 @@ class ReverseSpecModerationBanner extends StatelessWidget {
     this.approveAllLabel = 'Tout valider',
     this.clearApprovedLabel = 'Retirer les validés',
     this.extraAction,
+    this.onRestoreDeleted,
+    this.onConfirmDeleted,
+    this.showDeletedRows = true,
     super.key,
   });
 
@@ -544,6 +555,16 @@ class ReverseSpecModerationBanner extends StatelessWidget {
   /// Widget d'action secondaire optionnel (ex. validation globale multi-étapes).
   final Widget? extraAction;
 
+  /// Callback restaurant un élément supprimé en attente de modération.
+  final ValueChanged<ReverseSpecModerationEntry>? onRestoreDeleted;
+
+  /// Callback confirmant définitivement une suppression en attente.
+  final ValueChanged<ReverseSpecModerationEntry>? onConfirmDeleted;
+
+  /// Affiche sous le bandeau les lignes rouges barrées des suppressions en
+  /// attente (désactiver lorsqu'un panneau dédié les affiche déjà).
+  final bool showDeletedRows;
+
   static String _originTitleFor(List<ReverseSpecModerationEntry> entries) {
     final origins = {for (final e in entries) e.origin};
     if (origins.length == 1) {
@@ -574,6 +595,8 @@ class ReverseSpecModerationBanner extends StatelessWidget {
     final pendingModified = pendingEntries
         .where((e) => e.changeKind == ReverseSpecChangeKind.modified)
         .length;
+    final pendingDeletions = registry.pendingDeletionsForKinds(kinds)
+      ..sort((a, b) => a.deletedLabel.compareTo(b.deletedLabel));
     final approved = entries
         .where((e) => e.status == ReverseSpecModerationStatus.approved)
         .length;
@@ -581,8 +604,13 @@ class ReverseSpecModerationBanner extends StatelessWidget {
         .where((e) => e.status == ReverseSpecModerationStatus.rejected)
         .length;
     final originTitle = _originTitleFor(entries);
-    final pendingBreakdown = pending > 0 && pendingModified > 0
-        ? ' (${pendingAdded > 0 ? '$pendingAdded ajout(s), ' : ''}$pendingModified modif.)'
+    final pendingBreakdown =
+        pending > 0 && (pendingModified > 0 || pendingDeletions.isNotEmpty)
+        ? ' (${[
+            if (pendingAdded > 0) '$pendingAdded ajout(s)',
+            if (pendingModified > 0) '$pendingModified modif.',
+            if (pendingDeletions.isNotEmpty) '${pendingDeletions.length} suppr.',
+          ].join(', ')})'
         : '';
 
     final theme = Theme.of(context);
@@ -594,7 +622,7 @@ class ReverseSpecModerationBanner extends StatelessWidget {
         ? (isDark ? const Color(0xFFFFD54F) : const Color(0xFF8A5300))
         : (isDark ? const Color(0xFF81C784) : const Color(0xFF137333));
 
-    return Container(
+    final banner = Container(
       key: ValueKey('reverse-mod-banner-${kinds.map((k) => k.name).join('_')}'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -677,6 +705,115 @@ class ReverseSpecModerationBanner extends StatelessWidget {
               ?extraAction,
             ],
           ),
+        ],
+      ),
+    );
+    if (pendingDeletions.isEmpty || !showDeletedRows) return banner;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        banner,
+        for (final entry in pendingDeletions)
+          ReverseSpecDeletedArtifactRow(
+            entry: entry,
+            onRestore: onRestoreDeleted == null
+                ? null
+                : () => onRestoreDeleted!(entry),
+            onConfirm: onConfirmDeleted == null
+                ? null
+                : () => onConfirmDeleted!(entry),
+          ),
+      ],
+    );
+  }
+}
+
+/// Ligne « fantôme » d'un artefact supprimé en attente de modération, affichée
+/// en rouge barré avec les actions « Restaurer » et « Confirmer ».
+class ReverseSpecDeletedArtifactRow extends StatelessWidget {
+  /// Crée la ligne pour la suppression [entry].
+  const ReverseSpecDeletedArtifactRow({
+    required this.entry,
+    this.onRestore,
+    this.onConfirm,
+    super.key,
+  });
+
+  /// Entrée de modération décrivant la suppression.
+  final ReverseSpecModerationEntry entry;
+
+  /// Callback de restauration de l'élément supprimé.
+  final VoidCallback? onRestore;
+
+  /// Callback de confirmation définitive de la suppression.
+  final VoidCallback? onConfirm;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final fg = isDark ? const Color(0xFFEF9A9A) : const Color(0xFFC5221F);
+    final bg = Colors.red.withValues(alpha: isDark ? 0.14 : 0.06);
+    final label = entry.deletedLabel.isNotEmpty
+        ? entry.deletedLabel
+        : entry.artifactId;
+    return Container(
+      key: ValueKey('reverse-mod-deleted-${entry.compositeKey}'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: fg.withValues(alpha: 0.55), width: 1.5),
+      ),
+      child: Row(
+        spacing: 8,
+        children: [
+          Icon(Icons.delete_outline_rounded, size: 18, color: fg),
+          Text(
+            '${entry.origin.shortLabel} · ${entry.artifactKind.label}',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: fg,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          Expanded(
+            child: Tooltip(
+              message:
+                  'Supprimé par ${entry.origin.label}'
+                  '${entry.sourceContext.isNotEmpty ? ' (${entry.sourceContext})' : ''}'
+                  ' — en attente de confirmation',
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: fg,
+                  decoration: TextDecoration.lineThrough,
+                  decorationColor: fg,
+                ),
+              ),
+            ),
+          ),
+          if (onRestore != null)
+            TextButton.icon(
+              key: ValueKey('reverse-mod-restore-${entry.compositeKey}'),
+              onPressed: onRestore,
+              icon: const Icon(Icons.restore_rounded, size: 16),
+              label: const Text('Restaurer'),
+            ),
+          if (onConfirm != null)
+            OutlinedButton.icon(
+              key: ValueKey('reverse-mod-confirm-delete-${entry.compositeKey}'),
+              onPressed: onConfirm,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: fg,
+                side: BorderSide(color: fg.withValues(alpha: 0.6)),
+              ),
+              icon: const Icon(Icons.delete_forever_outlined, size: 16),
+              label: const Text('Confirmer'),
+            ),
         ],
       ),
     );

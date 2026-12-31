@@ -1,4 +1,4 @@
-/// Atelier de l'étape UX 4 : Audit de cohérence Métier↔UX, traçabilité et export vers SuperDesigner ([UxReviewExportView]).
+/// Atelier de l'étape UX 6 : Audit de cohérence Métier↔UX, traçabilité et export vers SuperDesigner ([UxReviewExportView]).
 library;
 
 import 'dart:convert';
@@ -19,13 +19,13 @@ import '../../services/spec_forge_controller.dart';
 import '../../services/ux_coherence_analyzer.dart';
 import '../workspace/json_schema_viewer_dialog.dart';
 import '../workspace/markdown_viewer_dialog.dart';
+import 'ux_stage_close_button.dart';
 
 /// Vue d'audit de cohérence Métier↔UX, de prévisualisation des livrables UX et d'export SuperDesigner.
 class UxReviewExportView extends StatelessWidget {
   /// Crée la vue connectée au [controller].
   const UxReviewExportView({
     required this.controller,
-    this.onContinueToQaWizard,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
     super.key,
@@ -33,9 +33,6 @@ class UxReviewExportView extends StatelessWidget {
 
   /// Contrôleur principal.
   final SpecForgeController controller;
-
-  /// Callback optionnel permettant d'enchaîner directement vers le Wizard BDD / Gherkin & TDD.
-  final VoidCallback? onContinueToQaWizard;
 
   /// Constructeur optionnel pour remplacer la WebView dans le visualisateur Markdown (tests).
   final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
@@ -143,13 +140,11 @@ class UxReviewExportView extends StatelessWidget {
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (onContinueToQaWizard != null)
-                      FilledButton.tonalIcon(
-                        key: const ValueKey('ux-review-continue-to-qa-btn'),
-                        onPressed: onContinueToQaWizard,
-                        icon: const Icon(Icons.science_rounded, size: 16),
-                        label: const Text('Poursuivre vers BDD / TDD'),
-                      ),
+                    UxStageCloseButton(
+                      key: const ValueKey('ux-review-close-stage-btn'),
+                      controller: controller,
+                      stage: UxForgeStage.uxReviewExport,
+                    ),
                     FilledButton.icon(
                       key: const ValueKey('ux-export-all-btn'),
                       onPressed: () => _exportAllDialog(

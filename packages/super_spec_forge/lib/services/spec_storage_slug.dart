@@ -174,6 +174,169 @@ abstract final class SpecStorageSlug {
   }
 }
 
+/// Résout les chemins d'une collection à partir de ses identifiants persistés.
+final class SpecStoragePaths {
+  SpecStoragePaths._(this.directory);
+
+  /// Dossier qui contient les entrées résolues.
+  final Directory directory;
+  final Map<String, FileSystemEntity> _byId = {};
+  final Set<String> _occupied = {};
+
+  /// Lit les identités des fichiers gérés et réserve les noms déjà occupés.
+  static Future<SpecStoragePaths> files(
+    Directory directory, {
+    String extension = '.json',
+    Set<String> reserved = const {'_order.json'},
+    Set<String> formats = const {},
+    String Function(String text, String fileName)? readId,
+    bool assumeNew = false,
+  }) async {
+    final paths = SpecStoragePaths._(directory);
+    paths._occupied.addAll(reserved.map((name) => name.toLowerCase()));
+    if (assumeNew || !await directory.exists()) return paths;
+    await for (final entity in directory.list(followLinks: false)) {
+      final name = SpecStorageIo.fileNameOf(entity.path);
+      final lower = name.toLowerCase();
+      if (reserved.contains(lower)) continue;
+      paths._reserveExisting(entity);
+      if (entity is! File ||
+          lower.contains('.tmp.') ||
+          !lower.endsWith(extension)) {
+        continue;
+      }
+      final text = await entity.readAsString();
+      try {
+        final id = readId == null ? _jsonId(text, formats) : readId(text, name);
+        paths._recordId(entity, id);
+      } on FormatException catch (error) {
+        throw FormatException('${entity.path} : ${error.message}');
+      }
+    }
+    return paths;
+  }
+
+  /// Lit l'identité dans le manifeste de chaque sous-dossier géré.
+  static Future<SpecStoragePaths> folders(
+    Directory directory,
+    String manifestName, {
+    Set<String> formats = const {},
+  }) async {
+    final paths = SpecStoragePaths._(directory);
+    if (!await directory.exists()) return paths;
+    await for (final entity in directory.list(followLinks: false)) {
+      paths._reserveExisting(entity);
+      if (entity is! Directory) continue;
+      final manifest = File(
+        '${entity.path}${Platform.pathSeparator}$manifestName',
+      );
+      if (!await manifest.exists()) continue;
+      final text = await manifest.readAsString();
+      try {
+        final id = _jsonId(text, formats);
+        paths._recordId(entity, id);
+      } on FormatException catch (error) {
+        throw FormatException('${manifest.path} : ${error.message}');
+      }
+    }
+    return paths;
+  }
+
+  static String _jsonId(String text, Set<String> formats) {
+    final wrapper = jsonDecode(text);
+    if (wrapper is Map &&
+        wrapper.containsKey('format') &&
+        formats.isNotEmpty &&
+        !formats.contains(wrapper['format'])) {
+      throw FormatException(
+        'Format de stockage inattendu : ${wrapper['format']}.',
+      );
+    }
+    final data = wrapper is Map && wrapper['data'] is Map
+        ? wrapper['data']
+        : wrapper;
+    final id = data is Map ? data['id'] : null;
+    if (id is! String || id.trim().isEmpty) {
+      throw const FormatException('Identifiant de stockage manquant.');
+    }
+    return id.trim();
+  }
+
+  void _reserveExisting(FileSystemEntity entity) {
+    final name = SpecStorageIo.fileNameOf(entity.path);
+    if (!_occupied.add(name.toLowerCase())) {
+      throw FormatException(
+        'Chemins ambigus (casse) dans ${directory.path} : $name',
+      );
+    }
+  }
+
+  void _recordId(FileSystemEntity entity, String id) {
+    final previous = _byId[id];
+    if (previous != null) {
+      throw FormatException(
+        'Identifiant $id présent dans ${previous.path} et ${entity.path}.',
+      );
+    }
+    _byId[id] = entity;
+  }
+
+  /// Entrées gérées présentes sur disque avant écriture.
+  Iterable<MapEntry<String, FileSystemEntity>> get entries => _byId.entries;
+
+  /// Nom déjà attribué à [id] dans cette collection.
+  String? existingName(String id) {
+    final entity = _byId[id];
+    return entity == null ? null : SpecStorageIo.fileNameOf(entity.path);
+  }
+
+  /// Alloue dans l'ordre fourni, sans réutiliser un nom occupé par un autre ID.
+  Map<String, T> assign<T>(
+    Iterable<T> items, {
+    required String Function(T) idFor,
+    required String Function(T) baseFor,
+    String extension = '',
+    Iterable<String> reserved = const [],
+  }) {
+    _occupied.addAll(reserved.map((name) => name.toLowerCase()));
+    final seen = <String>{};
+    final result = <String, T>{};
+    for (final item in items) {
+      final id = idFor(item);
+      if (!seen.add(id)) {
+        throw FormatException(
+          'Identifiant $id dupliqué dans ${directory.path}.',
+        );
+      }
+      result[existingName(id) ?? _allocate(baseFor(item), id, extension)] =
+          item;
+    }
+    return result;
+  }
+
+  String _allocate(String base, String id, String extension) {
+    var candidate = '$base$extension';
+    if (!_occupied.add(candidate.toLowerCase())) {
+      final stem = '${base}__${SpecStorageSlug.shortSuffixFromId(id)}';
+      candidate = '$stem$extension';
+      var index = 2;
+      while (!_occupied.add(candidate.toLowerCase())) {
+        candidate = '${stem}_${index++}$extension';
+      }
+    }
+    return candidate;
+  }
+
+  /// Supprime uniquement les entrées déjà identifiées et réellement retirées.
+  Future<void> prune(Set<String> keepNames) async {
+    for (final entity in _byId.values) {
+      if (!keepNames.contains(SpecStorageIo.fileNameOf(entity.path))) {
+        await entity.delete(recursive: entity is Directory);
+      }
+    }
+  }
+}
+
 /// Utilitaires d'E/S atomiques et déterministes (LF + saut de ligne final).
 abstract final class SpecStorageIo {
   static const JsonEncoder _prettyEncoder = JsonEncoder.withIndent('  ');

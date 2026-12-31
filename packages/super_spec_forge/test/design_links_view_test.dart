@@ -105,10 +105,7 @@ void main() {
       expect(sections[4].title, 'Pour le concepteur BFF');
       expect(sections[4].showSeparatorAfter, isTrue);
       expect(sections[4].items.map((i) => i.id).toList(), <String>[
-        'bff_contracts',
-        'bff_orchestration',
-        'bff_downstream',
-        'bff_auth_session',
+        'bff_screens',
       ]);
       expect(sections[5].title, 'Reverse Design');
       expect(sections[5].items.map((i) => i.id).toList(), <String>[
@@ -235,16 +232,7 @@ void main() {
         byId['context_map']!.label,
         'Urbanisation & Context Map',
       );
-      expect(byId['bff_contracts']!.subtitle, '1 BFF · 3 écran(s) cibles');
-      expect(
-        byId['bff_orchestration']!.subtitle,
-        '1 BFF · Fan-out/fan-in & fallbacks',
-      );
-      expect(byId['bff_downstream']!.subtitle, '2 cible(s) · ACL & résilience');
-      expect(
-        byId['bff_auth_session']!.subtitle,
-        '1 BFF · Sessions, Redis & quotas',
-      );
+      expect(byId['bff_screens']!.subtitle, startsWith('1 BFF · '));
 
       expect(
         byId['front_design_system']!.subtitle,
@@ -452,11 +440,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(bffHeader);
         await tester.pumpAndSettle();
-        expect(find.text('Contrats d’écran & ViewModels'), findsNothing);
+        expect(find.text('Écrans & agrégation BFF'), findsNothing);
 
         await tester.tap(bffHeader);
         await tester.pumpAndSettle();
-        expect(find.text('Contrats d’écran & ViewModels'), findsOneWidget);
+        expect(find.text('Écrans & agrégation BFF'), findsOneWidget);
 
         // Clic sur front_presentation -> ouvre FrontendScreensViewsView puis retour vers DesignLinksView.
         final frontPresentationCard = find.byKey(
@@ -561,10 +549,6 @@ void main() {
           'front_state',
           'front_data',
           'front_platform',
-          'bff_contracts',
-          'bff_orchestration',
-          'bff_downstream',
-          'bff_auth_session',
         };
 
         for (final sections in <List<DesignLinkSection>>[
@@ -786,8 +770,8 @@ void main() {
         '1 écran(s) conçu(s) · 4 états',
       );
       expect(
-        salesItems['bff_contracts']!.subtitle,
-        '1 BFF · ViewModels & RFC 7807',
+        salesItems['bff_screens']!.subtitle,
+        '1 BFF · 1 écran(s)',
       );
 
       // 2. Sans activeDesignDomainId explicite : repli sur le premier domaine
@@ -838,8 +822,8 @@ void main() {
         '1 route(s) · Barre supérieure',
       );
       expect(
-        emptyCatalogItems['bff_contracts']!.subtitle,
-        '0 BFF · 1 écran(s) cibles',
+        emptyCatalogItems['bff_screens']!.subtitle,
+        '0 BFF · 0 écran(s)',
       );
 
       // 4. activeDesignDomainId='dom_shipping' : filtre sur dom_shipping,
@@ -863,8 +847,8 @@ void main() {
         '2 domaine applicatif · 1 partagé(s)',
       );
       expect(
-        shippingItems['bff_downstream']!.subtitle,
-        '1 cible(s) · ACL & résilience',
+        shippingItems['bff_screens']!.subtitle,
+        endsWith(' écran(s)'),
       );
     });
 

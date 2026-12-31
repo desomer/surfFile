@@ -5463,17 +5463,15 @@ abstract final class SpecForgeToolRegistry {
         final rawAiMult = call.arguments['aiGainMultiplier'];
         if (rawAiMult is num && rawAiMult.isFinite) {
           final mult = rawAiMult.toDouble().clamp(0.0, 2.0);
+          double scaledGain(double gain) =>
+              (gain * mult).clamp(0.0, AiProductivitySettings.maxGainPct);
           nextAi = nextAi.copyWith(
-            backendGainPct: (nextAi.backendGainPct * mult).clamp(0.0, 80.0),
-            frontendUxGainPct: (nextAi.frontendUxGainPct * mult).clamp(
-              0.0,
-              80.0,
-            ),
-            dataIntegrationGainPct: (nextAi.dataIntegrationGainPct * mult)
-                .clamp(0.0, 80.0),
-            qaTestingGainPct: (nextAi.qaTestingGainPct * mult).clamp(0.0, 80.0),
-            devSecOpsGainPct: (nextAi.devSecOpsGainPct * mult).clamp(0.0, 80.0),
-            pmSpecsGainPct: (nextAi.pmSpecsGainPct * mult).clamp(0.0, 80.0),
+            backendGainPct: scaledGain(nextAi.backendGainPct),
+            frontendUxGainPct: scaledGain(nextAi.frontendUxGainPct),
+            dataIntegrationGainPct: scaledGain(nextAi.dataIntegrationGainPct),
+            qaTestingGainPct: scaledGain(nextAi.qaTestingGainPct),
+            devSecOpsGainPct: scaledGain(nextAi.devSecOpsGainPct),
+            pmSpecsGainPct: scaledGain(nextAi.pmSpecsGainPct),
           );
           appliedOverrides['aiGainMultiplier'] = _round2(mult);
           aiModified = true;

@@ -938,7 +938,7 @@ const Map<CostForgeStage, _CostStageGuideData> _stageGuides =
           _CostHelpTopic(
             title: 'Simulateur d’accélération IA',
             icon: Icons.bolt_rounded,
-            badge: 'Gains 0..80 %',
+            badge: 'Gains 0 à 90 %',
             summary:
                 'Permet de comparer en temps réel un chiffrage classique et un chiffrage assisté par IA selon des pourcentages de gain réglables par discipline.',
             formula: 'Charge_IA = Charge_PERT × (1 - Gain_discipline% / 100)',
@@ -1008,6 +1008,8 @@ const Map<CostForgeStage, _CostStageGuideData> _stageGuides =
             details: <String>[
               'Plus un projet comporte de lots indépendants, plus les aléas positifs et négatifs se compensent partiellement.',
               'Le KPI « WBS Direct » affiche la charge PERT classique (Σ E) et son P80, tandis que « Charge Totale » et « Budget Build » intègrent les ratios transverses, les aléas et l’accélération IA active.',
+              'Les camemberts « Répartition par métier » ventilent la charge et le coût des lots WBS directs. La barre de charge totale montre la part du WBS direct, des charges transverses et de la provision pour aléas, avec les gains IA s’ils sont activés.',
+              'Le filtre de discipline permet de cocher plusieurs métiers et de revenir à « Toutes disciplines ». Comme le périmètre, il met à jour les KPI, les graphiques et la liste des lots ; la recherche et le filtre de modération ne modifient que la liste.',
             ],
             tip:
                 'Utilisez le Budget Build pour le pilotage opérationnel et l’enveloppe P80 pour sécuriser une demande budgétaire auprès d’un sponsor.',

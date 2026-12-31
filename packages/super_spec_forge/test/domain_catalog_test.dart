@@ -1668,6 +1668,32 @@ void main() {
       );
       expect(orderEntryFile.lastModifiedSync(), equals(past));
 
+      final renamed = catalog.copyWith(
+        domains: [
+          domainOrders.copyWith(
+            domainCode: 'orders-renamed',
+            contracts: restoredOrderDomain.contracts!.patch(
+              'models:\n  PurchaseOrder: model\n',
+            ),
+          ),
+          domainBilling,
+        ],
+        microservices: [
+          catalog.microservices.single.copyWith(serviceCode: 'orders-renamed-api'),
+        ],
+      );
+      await DomainCatalogStore(tempDir).save(renamed);
+      expect(await File('$ordersDir${sep}domain.json').exists(), isTrue);
+      expect(await File('$ordersDir${sep}microservices${sep}orders-api.json').exists(), isTrue);
+      expect(await orderEntryFile.exists(), isTrue);
+      final renamedOnDisk = await DomainCatalogStore(tempDir).load();
+      expect(renamedOnDisk.domains.first.domainCode, 'orders-renamed');
+      expect(renamedOnDisk.microservices.single.serviceCode, 'orders-renamed-api');
+      expect(
+        renamedOnDisk.domains.first.contracts!.entryById(orderNode.id)?.name,
+        'PurchaseOrder',
+      );
+
       // Suppression de billing-core : son sous-dossier est élagué, mockups/ intact.
       await store.save(catalog.copyWith(domains: [domainOrders]));
       expect(

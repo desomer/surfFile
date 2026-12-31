@@ -13,6 +13,7 @@ import '../../../models/domain_contracts.dart';
 import '../../../models/domain_inbound_endpoints.dart';
 import '../../../models/domain_outbound_mappings.dart';
 import '../../../models/usecase_orchestration_spec.dart';
+import '../../bff_screen_chain_resolver.dart';
 import '../../frontend_api_call_resolver.dart';
 import 'domain_outbound_prompt_builders.dart';
 import 'model_prompt_context.dart';
@@ -216,7 +217,8 @@ class _BffDesignWriter {
       }
       final linkedCalls = <String>[
         for (final (node, detail) in calls)
-          if (_callServes(detail, useCase)) _callLabel(node, detail),
+          if (BffScreenChainResolver.servesUseCase(detail, useCase))
+            _callLabel(node, detail),
       ];
       if (linkedCalls.isNotEmpty) {
         buf.writeln('- **Appels downstream à composer** :');
@@ -254,7 +256,9 @@ class _BffDesignWriter {
 
     final orphans = <String>[
       for (final (node, detail) in calls)
-        if (!useCases.any((useCase) => _callServes(detail, useCase)))
+        if (!useCases.any(
+          (useCase) => BffScreenChainResolver.servesUseCase(detail, useCase),
+        ))
           _callLabel(node, detail),
     ];
     if (orphans.isEmpty) return;
@@ -366,17 +370,6 @@ class _BffDesignWriter {
         for (final useCase in useCases)
           if (detail.linkedUseCaseIds.contains(useCase.id)) useCase,
       ];
-
-  /// Lien explicite, ou port sortant déclaré par le cas d'usage.
-  static bool _callServes(
-    OutboundCallDetails detail,
-    ApplicationUseCaseSpec useCase,
-  ) {
-    if (detail.linkedUseCaseIds.contains(useCase.id)) return true;
-    final port = detail.outboundPortName.trim();
-    return port.isNotEmpty &&
-        useCase.outboundPorts.any((p) => p.trim().split('.').first == port);
-  }
 
   static String _endpointSignature(JsonNode node) =>
       '${DomainInboundEndpoints.methodOf(node)} ${DomainInboundEndpoints.openApiPathOf(node)}';

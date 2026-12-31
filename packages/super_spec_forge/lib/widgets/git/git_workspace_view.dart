@@ -36,7 +36,7 @@ class GitWorkspaceView extends StatefulWidget {
   /// Service Git injectable (par défaut [SpecGitService]).
   final SpecGitService? gitService;
 
-  /// Notifie le shell parent à chaque actualisation de l'état Git.
+  /// Notifie le shell parent après une actualisation ; `null` en cas d'échec.
   final ValueChanged<GitWorkspaceStatus?>? onStatusChanged;
 
   @override
@@ -44,7 +44,8 @@ class GitWorkspaceView extends StatefulWidget {
 }
 
 class _GitWorkspaceViewState extends State<GitWorkspaceView> {
-  late final SpecGitService _gitService;
+  late final _defaultGitService = SpecGitService();
+  SpecGitService get _gitService => widget.gitService ?? _defaultGitService;
   final TextEditingController _initBranchController = TextEditingController(
     text: 'main',
   );
@@ -83,7 +84,6 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
   @override
   void initState() {
     super.initState();
-    _gitService = widget.gitService ?? SpecGitService();
     _trackedWorkspacePath = widget.controller.workspaceDirectory.path;
     widget.controller.addListener(_onControllerChanged);
     widget.controller.isSavingListenable.addListener(_onSavingChanged);
@@ -99,6 +99,9 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
       widget.controller.addListener(_onControllerChanged);
       widget.controller.isSavingListenable.addListener(_onSavingChanged);
       _trackedWorkspacePath = widget.controller.workspaceDirectory.path;
+    }
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.gitService != widget.gitService) {
       unawaited(_refreshStatus());
     }
   }
@@ -142,6 +145,11 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
 
   Future<void> _refreshStatus({bool keepFeedback = false}) async {
     final token = ++_refreshToken;
+    final workspace = _workspaceDir;
+    bool isCurrent() =>
+        mounted &&
+        token == _refreshToken &&
+        workspace.path == _workspaceDir.path;
     if (mounted) {
       setState(() {
         _loading = _status == null;
@@ -153,8 +161,8 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
       });
     }
     try {
-      final status = await _gitService.inspect(_workspaceDir);
-      if (!mounted || token != _refreshToken) return;
+      final status = await _gitService.inspect(workspace);
+      if (!isCurrent()) return;
       GitFileStatus? selectedFile;
       if (status.changes.isNotEmpty) {
         if (_selectedFilePath != null) {
@@ -182,13 +190,14 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
         unawaited(_loadDiffFor(selectedFile));
       }
     } catch (e) {
-      if (!mounted || token != _refreshToken) return;
+      if (!isCurrent()) return;
       setState(() {
         _loading = false;
         _refreshing = false;
         _errorTitle = 'Impossible d’inspecter le dépôt Git.';
         _errorDetails = e.toString();
       });
+      widget.onStatusChanged?.call(null);
     }
   }
 

@@ -550,6 +550,7 @@ class SpecGitService {
 
   /// Seuil de sortie (en caractères) au-delà duquel le parsing porcelain est déporté sur un isolate.
   static const int _isolateParseThresholdChars = 64 * 1024;
+  static const _topLevelArgs = <String>['rev-parse', '--show-toplevel'];
 
   /// Délai maximal d'une commande `git` avant interruption forcée.
   static const Duration defaultCommandTimeout = Duration(minutes: 3);
@@ -673,6 +674,62 @@ class SpecGitService {
     return res;
   }
 
+  /// Compte les changements locaux sans inspecter l'historique ni les remotes.
+  ///
+  /// Renvoie `null` si le workspace n'est pas la racine d'un dépôt Git.
+  /// Lève [SpecGitException] si le statut ne peut pas être vérifié.
+  Future<int?> countWorkspaceChanges(Directory workspaceDir) async {
+    final topRes = await _run(workspaceDir, _topLevelArgs);
+    final topLevelPath = _readTopLevel(topRes);
+    if (topLevelPath == null ||
+        !_sameDirectoryPath(workspaceDir.path, topLevelPath)) {
+      return null;
+    }
+
+    final stdout = _readPorcelainStatus(await _runPorcelainStatus(workspaceDir));
+    return stdout.length >= _isolateParseThresholdChars
+        ? compute(_countPorcelainChanges, stdout)
+        : _countPorcelainChanges(stdout);
+  }
+
+  static int _countPorcelainChanges(String stdout) =>
+      parsePorcelainStatus(stdout).changes.length;
+
+  static String? _readTopLevel(GitCommandResult result) {
+    if (result.isSuccess && result.stdout.trim().isNotEmpty) {
+      return _normalizePath(result.stdout);
+    }
+    if (result.exitCode == 128 &&
+        result.stderr.startsWith('fatal: not a git repository')) {
+      return null;
+    }
+    throw SpecGitException(
+      'Impossible de détecter le dépôt Git du workspace.',
+      details: result.combinedOutput,
+      exitCode: result.exitCode,
+    );
+  }
+
+  Future<GitCommandResult> _runPorcelainStatus(
+    Directory workspaceDir, {
+    bool includeBranch = false,
+  }) => _run(
+    workspaceDir,
+    ['status', '--porcelain=v1', if (includeBranch) '-b', '-uall'],
+    environment: const {'GIT_OPTIONAL_LOCKS': '0'},
+  );
+
+  static String _readPorcelainStatus(GitCommandResult result) {
+    if (!result.isSuccess) {
+      throw SpecGitException(
+        'Impossible de lire les changements Git du workspace.',
+        details: result.combinedOutput,
+        exitCode: result.exitCode,
+      );
+    }
+    return result.stdout;
+  }
+
   /// Inspecte complètement l'état Git du dossier [workspaceDir].
   Future<GitWorkspaceStatus> inspect(
     Directory workspaceDir, {
@@ -684,7 +741,7 @@ class SpecGitService {
     ).existsSync();
     final (versionRes, topRes) = await (
       _run(workspaceDir, const <String>['--version']),
-      _run(workspaceDir, const <String>['rev-parse', '--show-toplevel']),
+      _run(workspaceDir, _topLevelArgs),
     ).wait;
 
     if (!versionRes.isSuccess) {
@@ -699,7 +756,8 @@ class SpecGitService {
     }
     final gitVersion = versionRes.stdout.trim();
 
-    if (!topRes.isSuccess || topRes.stdout.trim().isEmpty) {
+    final topLevelPath = _readTopLevel(topRes);
+    if (topLevelPath == null) {
       return GitWorkspaceStatus(
         workspacePath: wsPath,
         stateKind: GitRepoStateKind.notInitialized,
@@ -708,7 +766,6 @@ class SpecGitService {
       );
     }
 
-    final topLevelPath = _normalizePath(topRes.stdout.trim());
     if (!_sameDirectoryPath(wsPath, topLevelPath)) {
       return GitWorkspaceStatus(
         workspacePath: wsPath,
@@ -727,7 +784,7 @@ class SpecGitService {
       nameRes,
       emailRes,
     ) = await (
-      _run(workspaceDir, const <String>['status', '--porcelain=v1', '-b', '-uall']),
+      _runPorcelainStatus(workspaceDir, includeBranch: true),
       _run(workspaceDir, const <String>['remote', '-v']),
       _run(
         workspaceDir,
@@ -750,9 +807,10 @@ class SpecGitService {
       _run(workspaceDir, const <String>['config', '--get', 'user.email']),
     ).wait;
 
-    final parsedStatus = statusRes.stdout.length >= _isolateParseThresholdChars
-        ? await compute(parsePorcelainStatus, statusRes.stdout)
-        : parsePorcelainStatus(statusRes.stdout);
+    final porcelainStatus = _readPorcelainStatus(statusRes);
+    final parsedStatus = porcelainStatus.length >= _isolateParseThresholdChars
+        ? await compute(parsePorcelainStatus, porcelainStatus)
+        : parsePorcelainStatus(porcelainStatus);
 
     final remotes = remotesRes.isSuccess
         ? parseRemotes(remotesRes.stdout)

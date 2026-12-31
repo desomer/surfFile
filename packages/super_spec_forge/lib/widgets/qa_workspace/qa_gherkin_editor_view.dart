@@ -19,6 +19,7 @@ import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/exporters/gherkin_feature_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_prism_scope.dart';
@@ -585,10 +586,45 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
           focusedScenarioId,
         );
 
+        final gherkinDeletions = project.activeFeature.reverseSpecModeration
+            .pendingDeletionsForKinds(const {
+              ReverseSpecArtifactKind.gherkinFeature,
+              ReverseSpecArtifactKind.gherkinScenario,
+            });
+        final canEditDeletions = SpecForgePrismScope.of(context).canEdit;
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _buildTopHeader(context, project: project),
+            if (gherkinDeletions.isNotEmpty)
+              Padding(
+                key: const ValueKey('qa-gherkin-pending-deletions'),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 6,
+                  children: [
+                    for (final entry in gherkinDeletions)
+                      ReverseSpecDeletedArtifactRow(
+                        entry: entry,
+                        onRestore: canEditDeletions
+                            ? () => restoreDeletedArtifact(
+                                context,
+                                widget.controller,
+                                entry,
+                              )
+                            : null,
+                        onConfirm: canEditDeletions
+                            ? () => confirmDeletedArtifact(
+                                widget.controller,
+                                entry,
+                              )
+                            : null,
+                      ),
+                  ],
+                ),
+              ),
             const Divider(height: 1),
             Expanded(
               child: features.isEmpty
@@ -1211,6 +1247,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                     context,
                     project.reverseSpecAuditReport!,
                   ),
+            showDeletedRows: false,
           ),
         ],
         const SizedBox(height: 12),

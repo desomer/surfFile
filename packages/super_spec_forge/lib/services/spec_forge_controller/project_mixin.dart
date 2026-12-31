@@ -99,6 +99,22 @@ mixin _SpecForgeProjectMixin
       );
       return;
     }
+    if (status == ReverseSpecModerationStatus.rejected) {
+      final entry =
+          current.reverseSpecModeration.entryFor(kind, artifactId) ??
+          current.activeFeature.reverseSpecModeration.entryFor(
+            kind,
+            artifactId,
+          );
+      // Rejeter une suppression revient à restaurer l'élément.
+      if (entry != null && entry.isDeletion) {
+        await restoreDeletedReverseSpecArtifact(
+          kind: kind,
+          artifactId: artifactId,
+        );
+        return;
+      }
+    }
     final inProjectReg =
         kind == ReverseSpecArtifactKind.lexiconTerm ||
         current.reverseSpecModeration.entryFor(kind, artifactId) != null;
@@ -233,8 +249,57 @@ mixin _SpecForgeProjectMixin
     );
   }
 
+  /// Restaure dans le projet/feature actif l'artefact supprimé (par l'IA ou un
+  /// import) décrit par l'entrée de modération ([kind], [artifactId]), puis
+  /// retire cette entrée du registre. Retourne `false` si aucune suppression
+  /// restaurable n'est suivie ou si la restauration échoue (voir [lastError]).
+  Future<bool> restoreDeletedReverseSpecArtifact({
+    required ReverseSpecArtifactKind kind,
+    required String artifactId,
+  }) async {
+    final current = _project;
+    if (current == null) return false;
+    final projectEntry = current.reverseSpecModeration.entryFor(
+      kind,
+      artifactId,
+    );
+    final featureEntry = current.activeFeature.reverseSpecModeration.entryFor(
+      kind,
+      artifactId,
+    );
+    final projectLevel = projectEntry?.isDeletion ?? false;
+    final entry = projectLevel ? projectEntry : featureEntry;
+    if (entry == null || !entry.isDeletion) return false;
+    final SpecForgeProject restored;
+    try {
+      restored = ProjectWizardModerationTracker.restoreDeleted(
+        current,
+        entry,
+        projectLevel: projectLevel,
+      );
+    } on Object catch (error) {
+      _lastError = 'Restauration impossible : $error';
+      notifyListeners();
+      return false;
+    }
+    await updateProject(
+      restored.copyWith(
+        reverseSpecModeration: restored.reverseSpecModeration.withoutEntry(
+          kind,
+          artifactId,
+        ),
+        activeFeatureReverseSpecModeration: restored
+            .activeFeature
+            .reverseSpecModeration
+            .withoutEntry(kind, artifactId),
+      ),
+    );
+    return true;
+  }
+
   /// Retire une entrée individuelle du registre de modération du projet/feature
-  /// actif (ou de la feature [featureId] si renseignée).
+  /// actif (ou de la feature [featureId] si renseignée). Pour une suppression,
+  /// cela confirme définitivement la suppression.
   Future<void> dismissReverseSpecArtifact({
     required ReverseSpecArtifactKind kind,
     required String artifactId,

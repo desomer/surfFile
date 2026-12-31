@@ -1,6 +1,8 @@
 /// Atelier de l'étape Coûts 2 : Chiffrage Build (CAPEX / WBS) par T-shirt, PERT 3 points et jours/homme ([CostWbsEditorView]).
 library;
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
@@ -28,6 +30,287 @@ import 'markdown_viewer_dialog.dart';
 
 enum _WbsEffortInputMode { tshirt, directDays, pert3Points }
 
+typedef _WbsChartSlice = ({String label, Color color, double value});
+
+class _WbsBuildCharts extends StatelessWidget {
+  const _WbsBuildCharts({required this.lot, required this.spec});
+
+  final CostLotSummary lot;
+  final CostForgeSpec spec;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final palette = [
+      colors.primary,
+      const Color(0xFF31A7CC),
+      const Color(0xFF36A875),
+      const Color(0xFFE28D31),
+      const Color(0xFFDF6599),
+      const Color(0xFFDA6259),
+      const Color(0xFFADB94A),
+    ];
+    final useAi = spec.aiProductivity.enabled;
+
+    List<_WbsChartSlice> slicesFor(
+      double Function(CostDisciplineBreakdown) valueFor,
+    ) => [
+      for (final breakdown in lot.byDiscipline.values)
+        if (valueFor(breakdown) case final value when value > 0)
+          (
+            label: breakdown.discipline.shortLabel,
+            color: palette[breakdown.discipline.index],
+            value: value,
+          ),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Répartition par métier', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 2),
+          Text(
+            useAi
+                ? 'WBS direct avec gains IA · Hors charges transverses et aléas'
+                : 'WBS direct · Hors charges transverses et aléas',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final chartWidth = width >= 620 ? (width - 16) / 2 : width;
+              return Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                children: [
+                  SizedBox(
+                    width: chartWidth,
+                    child: _WbsDisciplinePie(
+                      title: 'Charge directe (j/h)',
+                      slices: slicesFor(
+                        (b) => useAi ? b.aiExpectedDays : b.classicExpectedDays,
+                      ),
+                      formatValue: CostCalculator.formatDays,
+                    ),
+                  ),
+                  SizedBox(
+                    width: chartWidth,
+                    child: _WbsDisciplinePie(
+                      title: 'Coût direct (${spec.currency.symbol})',
+                      slices: slicesFor(
+                        (b) => useAi ? b.aiCost : b.classicCost,
+                      ),
+                      formatValue: (value) =>
+                          CostCalculator.formatAmount(value, spec.currency),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          if (lot.effectiveTotalDays > 0) ...[
+            const Divider(height: 24),
+            _WbsTotalDaysBar(lot: lot, useAi: useAi),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _WbsDisciplinePie extends StatelessWidget {
+  const _WbsDisciplinePie({
+    required this.title,
+    required this.slices,
+    required this.formatValue,
+  });
+
+  final String title;
+  final List<_WbsChartSlice> slices;
+  final String Function(double) formatValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final total = slices.fold(0.0, (sum, slice) => sum + slice.value);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: textTheme.labelLarge),
+        const SizedBox(height: 6),
+        if (slices.isEmpty)
+          Text('Aucune valeur à répartir.', style: textTheme.bodySmall)
+        else
+          Row(
+            children: [
+              CustomPaint(
+                size: const Size.square(76),
+                painter: _WbsPiePainter(slices, total),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final slice in slices)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 1),
+                        child: _WbsChartLegendItem(
+                          slice: slice,
+                          total: total,
+                          formattedValue: formatValue(slice.value),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _WbsTotalDaysBar extends StatelessWidget {
+  const _WbsTotalDaysBar({required this.lot, required this.useAi});
+
+  final CostLotSummary lot;
+  final bool useAi;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final total = lot.effectiveTotalDays;
+    final parts = <_WbsChartSlice>[
+      (
+        label: 'WBS direct',
+        color: colors.primary,
+        value: useAi ? lot.aiWbsExpectedDays : lot.wbsExpectedDays,
+      ),
+      (
+        label: 'Charges transverses',
+        color: colors.tertiary,
+        value: useAi ? lot.aiTransverseDays : lot.transverseDays,
+      ),
+      (
+        label: 'Provision pour aléas',
+        color: const Color(0xFFE28D31),
+        value: useAi ? lot.aiContingencyDays : lot.contingencyDays,
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Composition de la charge totale · ${CostCalculator.formatDays(total)}',
+          style: theme.textTheme.labelLarge,
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 10,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                key: const ValueKey('cost-wbs-total-days-bar'),
+                children: [
+                  for (final part in parts)
+                    if (part.value > 0)
+                      SizedBox(
+                        width: constraints.maxWidth * (part.value / total),
+                        height: double.infinity,
+                        child: ColoredBox(color: part.color),
+                      ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 16,
+          runSpacing: 4,
+          children: [
+            for (final part in parts)
+              _WbsChartLegendItem(
+                slice: part,
+                total: total,
+                formattedValue: CostCalculator.formatDays(part.value),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _WbsChartLegendItem extends StatelessWidget {
+  const _WbsChartLegendItem({
+    required this.slice,
+    required this.total,
+    required this.formattedValue,
+  });
+
+  final _WbsChartSlice slice;
+  final double total;
+  final String formattedValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final percent = (slice.value / total * 100)
+        .toStringAsFixed(1)
+        .replaceFirst('.', ',');
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.circle, size: 9, color: slice.color),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            '${slice.label} · $formattedValue ($percent %)',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WbsPiePainter extends CustomPainter {
+  const _WbsPiePainter(this.slices, this.total);
+
+  final List<_WbsChartSlice> slices;
+  final double total;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = Offset.zero & size;
+    final paint = Paint();
+    var start = -math.pi / 2;
+    for (final slice in slices) {
+      final sweep = 2 * math.pi * (slice.value / total);
+      canvas.drawArc(bounds, start, sweep, true, paint..color = slice.color);
+      start += sweep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WbsPiePainter oldDelegate) => oldDelegate.slices != slices;
+}
+
 /// Éditeur de l'étape 2 du wizard d'estimation de coût IT : découpage WBS traçable,
 /// pré-chiffrage automatique depuis la spec, lotissement MoSCoW et saisie en T-shirt / jours/homme / PERT.
 class CostWbsEditorView extends StatefulWidget {
@@ -50,7 +333,7 @@ class CostWbsEditorView extends StatefulWidget {
 
 class _CostWbsEditorViewState extends State<CostWbsEditorView> {
   CostScopeFilter _scopeFilter = CostScopeFilter.fullTarget;
-  CostDiscipline? _disciplineFilter;
+  final Set<CostDiscipline> _selectedDisciplines = {};
   String? _featureFilterId;
   bool _onlyPendingModeration = false;
   String _search = '';
@@ -84,13 +367,18 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
     final lot = CostCalculator.computeLot(
       spec,
       scope: _scopeFilter,
-      discipline: _disciplineFilter,
+      disciplines: _selectedDisciplines,
       featureFilterId: activeFeatureFilter,
       project: rawProject,
     );
-    final lotLabel = _disciplineFilter == null
+    final disciplineLabel = switch (_selectedDisciplines.length) {
+      0 => null,
+      1 => _selectedDisciplines.single.shortLabel,
+      final count => '$count disciplines',
+    };
+    final lotLabel = disciplineLabel == null
         ? _scopeFilter.label
-        : '${_scopeFilter.label} · ${_disciplineFilter!.shortLabel}';
+        : '${_scopeFilter.label} · $disciplineLabel';
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
@@ -111,7 +399,8 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
         return false;
       }
       if (!_scopeFilter.includes(item.priority)) return false;
-      if (_disciplineFilter != null && item.discipline != _disciplineFilter) {
+      if (_selectedDisciplines.isNotEmpty &&
+          !_selectedDisciplines.contains(item.discipline)) {
         return false;
       }
       if (!CostCalculator.matchesFeatureFilter(
@@ -291,19 +580,46 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                   onSelected: (_) => setState(() => _scopeFilter = f),
                 ),
               const SizedBox(width: 8),
-              DropdownButton<CostDiscipline?>(
-                key: const ValueKey('cost-discipline-dropdown'),
-                value: _disciplineFilter,
-                hint: const Text('Toutes disciplines'),
-                items: [
-                  const DropdownMenuItem<CostDiscipline?>(
-                    value: null,
-                    child: Text('Toutes disciplines'),
+              MenuAnchor(
+                menuChildren: [
+                  MenuItemButton(
+                    key: const ValueKey('cost-disciplines-all'),
+                    leadingIcon: const Icon(Icons.filter_alt_off_outlined),
+                    onPressed: _selectedDisciplines.isEmpty
+                        ? null
+                        : () => setState(_selectedDisciplines.clear),
+                    child: const Text('Toutes disciplines'),
                   ),
                   for (final d in CostDiscipline.values)
-                    DropdownMenuItem(value: d, child: Text(d.shortLabel)),
+                    CheckboxMenuButton(
+                      value: _selectedDisciplines.contains(d),
+                      closeOnActivate: false,
+                      onChanged: (checked) => setState(() {
+                        if (checked == true) {
+                          _selectedDisciplines.add(d);
+                        } else {
+                          _selectedDisciplines.remove(d);
+                        }
+                      }),
+                      child: Text(d.shortLabel),
+                    ),
                 ],
-                onChanged: (v) => setState(() => _disciplineFilter = v),
+                builder: (context, menu, _) => OutlinedButton.icon(
+                  key: const ValueKey('cost-discipline-dropdown'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: disciplineLabel == null
+                        ? null
+                        : colors.secondaryContainer,
+                    foregroundColor: disciplineLabel == null
+                        ? null
+                        : colors.onSecondaryContainer,
+                  ),
+                  onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+                  iconAlignment: IconAlignment.end,
+                  icon: const Icon(Icons.arrow_drop_down_rounded, size: 18),
+                  label: Text(disciplineLabel ?? 'Toutes disciplines'),
+                ),
               ),
               if (isWholeProject)
                 DropdownButton<String?>(
@@ -359,6 +675,13 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
             ],
           ),
         ),
+        if (lot.itemCount > 0)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: _WbsBuildCharts(lot: lot, spec: spec),
+            ),
+          ),
         if (filtered.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,

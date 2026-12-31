@@ -905,7 +905,7 @@ class TransverseRatioSettings {
   );
 }
 
-/// Hypothèses de gains de productivité apportés par l'ingénierie assistée par IA (`0..80` %).
+/// Hypothèses de gains de productivité apportés par l'ingénierie assistée par IA.
 @immutable
 class AiProductivitySettings {
   /// Construit les paramètres d'accélération IA immuables.
@@ -921,6 +921,9 @@ class AiProductivitySettings {
 
   /// Paramètres d'accélération IA standards par défaut.
   static const AiProductivitySettings defaults = AiProductivitySettings();
+
+  /// Pourcentage maximal de gain de productivité par discipline.
+  static const double maxGainPct = 90.0;
 
   /// Active ou désactive l'application des gains IA sur les lots éligibles.
   final bool enabled;
@@ -943,7 +946,7 @@ class AiProductivitySettings {
   /// Gain de productivité IA sur le cadrage produit et la rédaction de specs (`%`, défaut `20.0`).
   final double pmSpecsGainPct;
 
-  /// Retourne le gain IA (`0..80` %) applicable à [discipline], ou `0.0` si [enabled] vaut `false`.
+  /// Retourne le gain IA applicable à [discipline], ou `0.0` si [enabled] vaut `false`.
   double gainPctFor(CostDiscipline discipline) {
     if (!enabled) return 0.0;
     return switch (discipline) {
@@ -957,42 +960,42 @@ class AiProductivitySettings {
     };
   }
 
-  /// Vérifie que chaque gain de productivité est compris dans `[0, 80]`.
+  /// Vérifie que chaque gain de productivité est compris entre zéro et [maxGainPct].
   void validate() {
     _validateRange(
       backendGainPct,
       0.0,
-      80.0,
+      maxGainPct,
       'AiProductivitySettings.backendGainPct',
     );
     _validateRange(
       frontendUxGainPct,
       0.0,
-      80.0,
+      maxGainPct,
       'AiProductivitySettings.frontendUxGainPct',
     );
     _validateRange(
       dataIntegrationGainPct,
       0.0,
-      80.0,
+      maxGainPct,
       'AiProductivitySettings.dataIntegrationGainPct',
     );
     _validateRange(
       qaTestingGainPct,
       0.0,
-      80.0,
+      maxGainPct,
       'AiProductivitySettings.qaTestingGainPct',
     );
     _validateRange(
       devSecOpsGainPct,
       0.0,
-      80.0,
+      maxGainPct,
       'AiProductivitySettings.devSecOpsGainPct',
     );
     _validateRange(
       pmSpecsGainPct,
       0.0,
-      80.0,
+      maxGainPct,
       'AiProductivitySettings.pmSpecsGainPct',
     );
   }
@@ -1028,7 +1031,7 @@ class AiProductivitySettings {
     'pmSpecsGainPct': pmSpecsGainPct,
   };
 
-  /// Désérialise les paramètres d'accélération IA depuis JSON en bornant chaque gain dans `[0, 80]`.
+  /// Désérialise les paramètres d'accélération IA en bornant chaque gain entre zéro et [maxGainPct].
   factory AiProductivitySettings.fromJson(Object? raw) {
     if (raw == null) return defaults;
     if (raw is! Map) {
@@ -1042,37 +1045,37 @@ class AiProductivitySettings {
         raw['backendGainPct'],
         defaults.backendGainPct,
         0.0,
-        80.0,
+        maxGainPct,
       ),
       frontendUxGainPct: _clampedDouble(
         raw['frontendUxGainPct'],
         defaults.frontendUxGainPct,
         0.0,
-        80.0,
+        maxGainPct,
       ),
       dataIntegrationGainPct: _clampedDouble(
         raw['dataIntegrationGainPct'],
         defaults.dataIntegrationGainPct,
         0.0,
-        80.0,
+        maxGainPct,
       ),
       qaTestingGainPct: _clampedDouble(
         raw['qaTestingGainPct'],
         defaults.qaTestingGainPct,
         0.0,
-        80.0,
+        maxGainPct,
       ),
       devSecOpsGainPct: _clampedDouble(
         raw['devSecOpsGainPct'],
         defaults.devSecOpsGainPct,
         0.0,
-        80.0,
+        maxGainPct,
       ),
       pmSpecsGainPct: _clampedDouble(
         raw['pmSpecsGainPct'],
         defaults.pmSpecsGainPct,
         0.0,
-        80.0,
+        maxGainPct,
       ),
     );
     settings.validate();

@@ -1147,7 +1147,7 @@ class _GainSliderTile extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onChanged,
-    this.max = 60.0,
+    this.max = AiProductivitySettings.maxGainPct,
   });
 
   final String label;

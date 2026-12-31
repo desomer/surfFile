@@ -193,6 +193,7 @@ abstract final class JsonSchemaSeedFixer {
     required String fieldName,
     required int index,
     required Set<String> activeRefs,
+    bool useSeedAnnotations = true,
   }) {
     if (schemaNode is! Map) {
       return value;
@@ -282,6 +283,7 @@ abstract final class JsonSchemaSeedFixer {
         fieldName: fieldName,
         index: index,
         activeRefs: activeRefs,
+        useSeedAnnotations: useSeedAnnotations,
       );
     }
 
@@ -940,6 +942,7 @@ abstract final class JsonSchemaSeedFixer {
     required String fieldName,
     required int index,
     required Set<String> activeRefs,
+    required bool useSeedAnnotations,
   }) {
     for (final t in allowedTypes) {
       switch (t) {
@@ -998,6 +1001,7 @@ abstract final class JsonSchemaSeedFixer {
       fieldName: fieldName,
       index: index,
       activeRefs: activeRefs,
+      useSeedAnnotations: useSeedAnnotations,
     );
   }
 
@@ -1007,6 +1011,7 @@ abstract final class JsonSchemaSeedFixer {
     required String fieldName,
     required int index,
     required Set<String> activeRefs,
+    bool useSeedAnnotations = true,
   }) {
     if (schemaNode is! Map) {
       return 'exemple_${fieldName}_${index + 1}';
@@ -1021,28 +1026,25 @@ abstract final class JsonSchemaSeedFixer {
       final allowed = resolved['enum'] as List;
       return _deepClone(allowed[index % allowed.length]);
     }
-    if (resolved.containsKey('default')) {
-      return _fixValue(
-        value: _deepClone(resolved['default']),
-        schemaNode: resolved,
-        rootSchema: rootSchema,
-        fieldName: fieldName,
-        index: index,
-        activeRefs: activeRefs,
-      );
-    }
-    if (resolved['examples'] is List &&
-        (resolved['examples'] as List).isNotEmpty) {
-      final examples = resolved['examples'] as List;
-      final candidate = _deepClone(examples[index % examples.length]);
-      return _fixValue(
-        value: candidate,
-        schemaNode: resolved,
-        rootSchema: rootSchema,
-        fieldName: fieldName,
-        index: index,
-        activeRefs: activeRefs,
-      );
+    if (useSeedAnnotations) {
+      final rawExamples = resolved['examples'];
+      final examples = rawExamples is List ? rawExamples : const [];
+      final hasDefault = resolved.containsKey('default');
+      if (hasDefault || examples.isNotEmpty) {
+        final candidate = hasDefault
+            ? resolved['default']
+            : examples[index % examples.length];
+        return _fixValue(
+          value: _deepClone(candidate),
+          schemaNode: resolved,
+          rootSchema: rootSchema,
+          fieldName: fieldName,
+          index: index,
+          activeRefs: activeRefs,
+          // Un type incompatible doit déclencher la génération, pas le même essai.
+          useSeedAnnotations: false,
+        );
+      }
     }
 
     if (resolved['allOf'] is List && (resolved['allOf'] as List).isNotEmpty) {

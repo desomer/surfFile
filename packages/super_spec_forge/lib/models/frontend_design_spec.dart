@@ -2622,6 +2622,13 @@ class FrontendScreenDesignSpec {
   /// Captures de maquettes illustrant l'écran.
   final List<FrontendMockupSnapshot> mockups;
 
+  /// Indique si l'écran est prêt pour le développement : étapes de conception
+  /// ([ContractStage.design]) et de validation ([ContractStage.validation])
+  /// toutes deux terminées.
+  bool get isReadyForDev =>
+      states[ContractStage.design] == ContractStatus.done &&
+      states[ContractStage.validation] == ContractStatus.done;
+
   /// Normalise un chemin de route non vide pour débuter par `'/'`.
   static String normalizeRoutePath(String raw) {
     final trimmed = raw.trim();

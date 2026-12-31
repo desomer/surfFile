@@ -9,7 +9,7 @@
 /// - `domains/tech_stacks/<slug>.json` (+ `_order.json`) : profils de stacks ;
 /// - `domains/shared_value_objects/<slug>.json` (+ `_order.json`, `chat.json`) : Shared Kernel ;
 /// - `domains/architecture/` : `bounded_contexts/`, `enterprise_capabilities/`, relations, C4, flux, chat ;
-/// - `domains/items/<domainCode>/` (+ `_order.json`) :
+/// - `domains/items/<dossier-stable>/` (+ `_order.json`) :
 ///   - `domain.json` (métadonnées du domaine) ;
 ///   - `contracts/contracts.json` + `contracts/entries/<slug>.json` ;
 ///   - `inbound_endpoints.json`, `outbound_mappings.json`, `front_nocode_bridge.json`, `systems_services_chat.json` ;
@@ -377,11 +377,6 @@ class DomainCatalogStore {
     final chatFile = File(
       '${sharedValueObjectsDirectory.path}${Platform.pathSeparator}chat.json',
     );
-    if (vos.isEmpty && chat.isEmpty) {
-      await _deleteDirIfExists(sharedValueObjectsDirectory);
-      return;
-    }
-    await sharedValueObjectsDirectory.create(recursive: true);
     await Future.wait<void>([
       _syncSplitEntities<ValueObjectSpec>(
         sharedValueObjectsDirectory,
@@ -391,7 +386,6 @@ class DomainCatalogStore {
         toJson: (v) => v.toJson(),
         fallback: 'vo',
         separator: '_',
-        extraKeepFiles: {if (chat.isNotEmpty) 'chat.json'},
       ),
       if (chat.isNotEmpty)
         _writeChatFile(chatFile, chat)
@@ -537,13 +531,11 @@ class DomainCatalogStore {
         catalog.contextMapViewProfiles.isNotEmpty ||
         catalog.architectureChat.isNotEmpty;
 
-    if (!hasAny) {
-      await _deleteDirIfExists(architectureDirectory);
+    if (!hasAny && !await architectureDirectory.exists()) {
       return;
     }
 
     final sep = Platform.pathSeparator;
-    await architectureDirectory.create(recursive: true);
 
     final bcDir = Directory('${architectureDirectory.path}${sep}bounded_contexts');
     final capDir = Directory(
@@ -587,7 +579,7 @@ class DomainCatalogStore {
           fallback: 'bc',
         )
       else
-        _deleteDirIfExists(bcDir),
+        _clearSplitSection(bcDir),
       if (catalog.enterpriseCapabilities.isNotEmpty)
         _syncSplitEntities<EnterpriseCapability>(
           capDir,
@@ -598,7 +590,7 @@ class DomainCatalogStore {
           fallback: 'capability',
         )
       else
-        _deleteDirIfExists(capDir),
+        _clearSplitSection(capDir),
       _syncListSection(
         relFile,
         catalog.contextMapRelations,
@@ -640,10 +632,11 @@ class DomainCatalogStore {
       else
         _deleteFileIfExists(chatFile),
     ]);
+    if (!hasAny) await _removeEmptySection(architectureDirectory);
   }
 
   // ---------------------------------------------------------------------------
-  // Lecture / écriture par domaine sous domains/items/<domainCode>/
+  // Lecture / écriture par domaine sous domains/items/<dossier-stable>/
   // ---------------------------------------------------------------------------
 
   Future<
@@ -858,26 +851,28 @@ class DomainCatalogStore {
   }
 
   Future<void> _syncDomains(DomainCatalog catalog) async {
+    final paths = await SpecStoragePaths.folders(
+      itemsDirectory,
+      'domain.json',
+      formats: const {domainFormat},
+    );
     if (catalog.domains.isEmpty) {
-      await _deleteDirIfExists(itemsDirectory);
+      await paths.prune({});
+      await _deleteFileIfExists(
+        File('${itemsDirectory.path}${Platform.pathSeparator}_order.json'),
+      );
       return;
     }
 
-    await itemsDirectory.create(recursive: true);
-    final dirMap = _assignUniqueSubdirs<FunctionalDomain>(
+    final dirMap = paths.assign(
       catalog.domains,
-      labelFor: (d) => d.domainCode,
       idFor: (d) => d.id,
-      fallback: 'domain',
+      baseFor: (d) => SpecStorageSlug.slugify(d.domainCode, fallback: 'domain'),
     );
 
     final orderFile = File(
       '${itemsDirectory.path}${Platform.pathSeparator}_order.json',
     );
-    final keepDirsLower = <String>{
-      for (final name in dirMap.keys) name.toLowerCase(),
-    };
-
     final tasks = <Future<void>>[
       SpecStorageIo.writeJsonAtomicallyIfChanged(
         orderFile,
@@ -904,10 +899,10 @@ class DomainCatalogStore {
               .where((c) => c.domainId == entry.value.id)
               .toList(),
         ),
-      _pruneUnexpectedSubdirs(itemsDirectory, keepDirsLower),
     ];
 
     await Future.wait(tasks);
+    await paths.prune(dirMap.keys.toSet());
   }
 
   Future<void> _syncSingleDomain(
@@ -965,7 +960,7 @@ class DomainCatalogStore {
       if (domain.contracts != null)
         _syncDomainContracts(contractsDir, domain.contracts!)
       else
-        _deleteDirIfExists(contractsDir),
+        _clearContracts(contractsDir),
       if (domain.inboundEndpoints != null)
         SpecStorageIo.writeJsonAtomicallyIfChanged(
           inboundFile,
@@ -994,11 +989,11 @@ class DomainCatalogStore {
           !domain.useCaseOrchestration!.isEmpty)
         _syncUseCaseOrchestration(useCasesDir, domain.useCaseOrchestration!)
       else
-        _deleteDirIfExists(useCasesDir),
+        _clearUseCases(useCasesDir),
       if (domain.frontendDesign != null && domain.frontendDesign!.hasContent)
         _syncFrontendDesign(frontendDir, domain.frontendDesign!)
       else
-        _deleteDirIfExists(frontendDir),
+        _clearFrontend(frontendDir),
       if (domain.frontNoCodeBridge != null &&
           domain.frontNoCodeBridge!.hasContent)
         SpecStorageIo.writeJsonAtomicallyIfChanged(
@@ -1031,7 +1026,7 @@ class DomainCatalogStore {
           fallback: 'snapshot',
         )
       else
-        _deleteDirIfExists(snapshotsDir),
+        _clearSplitSection(snapshotsDir),
       if (environments.isNotEmpty)
         _syncSplitEntities<LogicalEnvironment>(
           envsDir,
@@ -1042,7 +1037,7 @@ class DomainCatalogStore {
           fallback: 'env',
         )
       else
-        _deleteDirIfExists(envsDir),
+        _clearSplitSection(envsDir),
       if (microservices.isNotEmpty)
         _syncSplitEntities<Microservice>(
           servicesDir,
@@ -1053,7 +1048,7 @@ class DomainCatalogStore {
           fallback: 'service',
         )
       else
-        _deleteDirIfExists(servicesDir),
+        _clearSplitSection(servicesDir),
       if (configurations.isNotEmpty)
         _syncSplitEntities<ConfigurationEntry>(
           configsDir,
@@ -1065,7 +1060,7 @@ class DomainCatalogStore {
           separator: '_',
         )
       else
-        _deleteDirIfExists(configsDir),
+        _clearSplitSection(configsDir),
     ]);
   }
 
@@ -1179,6 +1174,21 @@ class DomainCatalogStore {
       for (final k in businessRules.keys) '$k',
     }.toList()..sort();
 
+    final paths = await SpecStoragePaths.files(
+      entriesDir,
+      reserved: const {'_order.json', 'chat.json'},
+      formats: const {contractEntryFormat},
+    );
+    final fileMap = paths.assign(
+      allEntryIds,
+      idFor: (id) => id,
+      baseFor: (id) => SpecStorageSlug.slugify(
+        nameById[id] ?? id,
+        fallback: 'entry',
+        separator: '_',
+      ),
+      extension: '.json',
+    );
     await SpecStorageIo.writeJsonAtomicallyIfChanged(
       File('${dir.path}${sep}contracts.json'),
       <String, Object?>{
@@ -1191,20 +1201,6 @@ class DomainCatalogStore {
         },
       },
       nextTmpId: () => _tmpCounter++,
-    );
-
-    if (allEntryIds.isEmpty) {
-      await _deleteDirIfExists(entriesDir);
-      return;
-    }
-
-    await entriesDir.create(recursive: true);
-    final fileMap = SpecStorageSlug.assignUniqueJsonFiles<String>(
-      allEntryIds,
-      labelFor: (id) => nameById[id] ?? id,
-      idFor: (id) => id,
-      fallback: 'entry',
-      separator: '_',
     );
 
     final writes = <Future<bool>>[
@@ -1234,10 +1230,7 @@ class DomainCatalogStore {
     ];
 
     await Future.wait(writes);
-    await SpecStorageIo.pruneUnexpectedFiles(
-      entriesDir,
-      fileMap.keys.toSet(),
-    );
+    await paths.prune(fileMap.keys.toSet());
   }
 
   Future<UseCaseOrchestrationSpec?> _loadUseCaseOrchestration(
@@ -1338,7 +1331,7 @@ class DomainCatalogStore {
           fallback: 'usecase',
         )
       else
-        _deleteDirIfExists(itemsDir),
+        _clearSplitSection(itemsDir),
       if (spec.sagas.isNotEmpty)
         _syncSplitEntities<OrchestrationSagaSpec>(
           sagasDir,
@@ -1349,7 +1342,7 @@ class DomainCatalogStore {
           fallback: 'saga',
         )
       else
-        _deleteDirIfExists(sagasDir),
+        _clearSplitSection(sagasDir),
     ]);
   }
 
@@ -1460,7 +1453,7 @@ class DomainCatalogStore {
           separator: '_',
         )
       else
-        _deleteDirIfExists(componentsDir),
+        _clearSplitSection(componentsDir),
       if (spec.screens.isNotEmpty)
         _syncSplitEntities<FrontendScreenDesignSpec>(
           screensDir,
@@ -1472,7 +1465,7 @@ class DomainCatalogStore {
           separator: '_',
         )
       else
-        _deleteDirIfExists(screensDir),
+        _clearSplitSection(screensDir),
     ]);
   }
 
@@ -1482,11 +1475,6 @@ class DomainCatalogStore {
     List<SpecChatMessage> chat,
   ) async {
     final chatFile = File('${dir.path}${Platform.pathSeparator}chat.json');
-    if (vos.isEmpty && chat.isEmpty) {
-      await _deleteDirIfExists(dir);
-      return;
-    }
-    await dir.create(recursive: true);
     await Future.wait<void>([
       _syncSplitEntities<ValueObjectSpec>(
         dir,
@@ -1496,7 +1484,6 @@ class DomainCatalogStore {
         toJson: (v) => v.toJson(),
         fallback: 'vo',
         separator: '_',
-        extraKeepFiles: {if (chat.isNotEmpty) 'chat.json'},
       ),
       if (chat.isNotEmpty)
         _writeChatFile(chatFile, chat)
@@ -1592,21 +1579,26 @@ class DomainCatalogStore {
     required String fallback,
     String separator = '-',
     bool alwaysWriteOrder = false,
-    Set<String> extraKeepFiles = const <String>{},
   }) async {
-    final fileMap = SpecStorageSlug.assignUniqueJsonFiles<T>(
+    final paths = await SpecStoragePaths.files(
+      dir,
+      reserved: const {'_order.json', 'chat.json'},
+      formats: const {sectionFormat},
+    );
+    final fileMap = paths.assign(
       items,
-      labelFor: labelFor,
       idFor: idFor,
-      fallback: fallback,
-      separator: separator,
+      baseFor: (item) => SpecStorageSlug.slugify(
+        labelFor(item),
+        fallback: fallback,
+        separator: separator,
+      ),
+      extension: '.json',
     );
 
-    final keepFiles = <String>{...fileMap.keys, ...extraKeepFiles};
     final writes = <Future<bool>>[];
     final orderFile = File('${dir.path}${Platform.pathSeparator}_order.json');
     if (items.isNotEmpty || alwaysWriteOrder) {
-      keepFiles.add('_order.json');
       writes.add(
         SpecStorageIo.writeJsonAtomicallyIfChanged(
           orderFile,
@@ -1637,7 +1629,10 @@ class DomainCatalogStore {
     if (writes.isNotEmpty) {
       await Future.wait(writes);
     }
-    await SpecStorageIo.pruneUnexpectedFiles(dir, keepFiles);
+    await paths.prune(fileMap.keys.toSet());
+    if (items.isEmpty && !alwaysWriteOrder) {
+      await _deleteFileIfExists(orderFile);
+    }
   }
 
   Future<List<T>> _loadListSection<T>(
@@ -1698,51 +1693,6 @@ class DomainCatalogStore {
     return raw is Map ? raw : null;
   }
 
-  static Map<String, T> _assignUniqueSubdirs<T>(
-    List<T> items, {
-    required String Function(T item) labelFor,
-    required String Function(T item) idFor,
-    required String fallback,
-  }) {
-    final result = <String, T>{};
-    final usedLower = <String>{};
-    for (final item in items) {
-      final base = SpecStorageSlug.slugify(
-        labelFor(item),
-        fallback: fallback,
-        separator: '-',
-      );
-      var candidate = base;
-      if (!usedLower.add(candidate.toLowerCase())) {
-        final idSuffix = SpecStorageSlug.shortSuffixFromId(idFor(item));
-        candidate = '${base}__$idSuffix';
-        var idx = 2;
-        while (!usedLower.add(candidate.toLowerCase())) {
-          candidate = '${base}__${idSuffix}_$idx';
-          idx++;
-        }
-      }
-      result[candidate] = item;
-    }
-    return result;
-  }
-
-  Future<void> _pruneUnexpectedSubdirs(
-    Directory parentDir,
-    Set<String> keepLowerDirNames,
-  ) async {
-    if (!await parentDir.exists()) return;
-    await for (final entity in parentDir.list(followLinks: false)) {
-      if (entity is! Directory) continue;
-      final dirName = SpecStorageIo.fileNameOf(entity.path);
-      if (!keepLowerDirNames.contains(dirName.toLowerCase())) {
-        try {
-          await entity.delete(recursive: true);
-        } catch (_) {}
-      }
-    }
-  }
-
   Future<void> _deleteFileIfExists(File file) async {
     if (await file.exists()) {
       try {
@@ -1751,11 +1701,54 @@ class DomainCatalogStore {
     }
   }
 
-  Future<void> _deleteDirIfExists(Directory dir) async {
-    if (await dir.exists()) {
-      try {
-        await dir.delete(recursive: true);
-      } catch (_) {}
+  Future<void> _clearSplitSection(
+    Directory dir, {
+    String format = sectionFormat,
+  }) async {
+    final paths = await SpecStoragePaths.files(
+      dir,
+      reserved: const {'_order.json', 'chat.json'},
+      formats: {format},
+    );
+    await paths.prune({});
+    final order = File('${dir.path}${Platform.pathSeparator}_order.json');
+    if (await order.exists()) await order.delete();
+    await _removeEmptySection(dir);
+  }
+
+  Future<void> _clearContracts(Directory dir) => _clearCompositeSection(
+    dir,
+    ['entries'],
+    ['contracts.json'],
+    format: contractEntryFormat,
+  );
+
+  Future<void> _clearUseCases(Directory dir) =>
+      _clearCompositeSection(dir, ['items', 'sagas'], ['meta.json']);
+
+  Future<void> _clearFrontend(Directory dir) =>
+      _clearCompositeSection(dir, ['components', 'screens'], ['design.json']);
+
+  Future<void> _clearCompositeSection(
+    Directory dir,
+    List<String> sections,
+    List<String> files, {
+    String format = sectionFormat,
+  }) async {
+    final sep = Platform.pathSeparator;
+    await Future.wait([
+      for (final section in sections)
+        _clearSplitSection(Directory('${dir.path}$sep$section'), format: format),
+    ]);
+    await Future.wait([
+      for (final name in files) _deleteFileIfExists(File('${dir.path}$sep$name')),
+    ]);
+    await _removeEmptySection(dir);
+  }
+
+  Future<void> _removeEmptySection(Directory dir) async {
+    if (await dir.exists() && await dir.list(followLinks: false).isEmpty) {
+      await dir.delete();
     }
   }
 }

@@ -16,6 +16,7 @@ import '../../models/spec_initiative.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_anomaly_dialog.dart';
@@ -426,6 +427,10 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                     context,
                     project.reverseSpecAuditReport!,
                   ),
+            onRestoreDeleted: (entry) =>
+                restoreDeletedArtifact(context, widget.controller, entry),
+            onConfirmDeleted: (entry) =>
+                confirmDeletedArtifact(widget.controller, entry),
           ),
           const SizedBox(height: 12),
         ],

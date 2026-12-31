@@ -197,7 +197,7 @@ void main() {
 
         await store.saveProject(project);
 
-        final projPath = '${tempDir.path}${sep}projects${sep}proj_shop';
+        final projPath = '${tempDir.path}${sep}projects${sep}omni-shop--projshop';
         expect(
           await File('$projPath${sep}initiatives${sep}_order.json').exists(),
           isTrue,
@@ -241,6 +241,99 @@ void main() {
           ).exists(),
           isFalse,
         );
+      },
+    );
+
+    test(
+      'conserve les chemins du portefeuille et les artefacts des features transférées',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('ssf_stable_move_');
+        addTearDown(() => tempDir.delete(recursive: true));
+        final sep = Platform.pathSeparator;
+        final store = SpecProjectStore(tempDir);
+        final moved = SpecFeatureSpec.create(
+          id: 'feat_payment',
+          code: 'FEAT-01',
+          name: 'Paiement',
+        ).copyWith(
+          businessObjects: [
+            BusinessObjectSpec(id: 'obj_payment', name: 'Paiement', technicalName: 'Payment'),
+          ],
+        );
+        final movedWithCollision = SpecFeatureSpec.create(
+          id: 'feat_billing',
+          code: 'FEAT-02',
+          name: 'Facturation',
+        );
+        final source = SpecInitiative.create(
+          id: 'init_source',
+          code: 'INIT-01',
+          name: 'Source',
+          features: [moved, movedWithCollision],
+        );
+        final resident = SpecFeatureSpec.create(
+          id: 'feat_resident',
+          code: 'FEAT-03',
+          name: 'Clients',
+        );
+        final target = SpecInitiative.create(
+          id: 'init_target',
+          code: 'INIT-02',
+          name: 'Destination',
+          features: [resident],
+        );
+        final project = SpecForgeProject.fromIdea(idea: 'Portefeuille').copyWith(
+          initiatives: [source, target],
+          activeFeatureId: moved.id,
+        );
+        await store.saveProject(project);
+
+        final root = '${tempDir.path}${sep}projects$sep'
+            '${(await store.listProjects()).single.folderName}${sep}initiatives';
+        final from = '$root${sep}init-01-source';
+        final to = '$root${sep}init-02-destination${sep}features';
+        final artifact = File(
+          '$from${sep}features${sep}feat-01-paiement${sep}spec'
+          '${sep}business_objects${sep}payment.json',
+        );
+        await artifact.rename('${artifact.parent.path}${sep}mon-paiement.json');
+        await Directory('$to${sep}feat-03-clients').rename(
+          '$to${sep}FEAT-02-FACTURATION',
+        );
+
+        final reopened = SpecProjectStore(tempDir);
+        final before = (await reopened.loadProject(project.id))!;
+        final previous = before.featureById(moved.id)!;
+        final updated = before.copyWith(
+          initiatives: [
+            before.initiatives.last.copyWith(
+              code: 'INIT-05',
+              name: 'Nouveau libellé',
+              features: [
+                before.featureById(resident.id)!.copyWith(name: 'Clients renommés'),
+                before.featureById(movedWithCollision.id)!.copyWith(name: 'Factures'),
+                previous.copyWith(
+                  code: 'FEAT-10',
+                  name: 'Règlement',
+                  businessObjects: [
+                    previous.businessObjects.single.copyWith(technicalName: 'Settlement'),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+        await reopened.saveProject(updated);
+        expect(await Directory(from).exists(), isFalse);
+        expect(await Directory('$to${sep}FEAT-02-FACTURATION').exists(), isTrue);
+        expect(await Directory('$to${sep}feat-02-facturation__tbilling').exists(), isTrue);
+        final movedFile = File(
+          '$to${sep}feat-01-paiement${sep}spec'
+          '${sep}business_objects${sep}mon-paiement.json',
+        );
+        expect(await movedFile.exists(), isTrue);
+        expect(await movedFile.readAsString(), contains('Settlement'));
+        expect(await SpecProjectStore(tempDir).loadProject(project.id), updated);
       },
     );
 
@@ -366,7 +459,7 @@ void main() {
         // Vérifie la préservation d'identité des initiatives sur selectFeature.
         final beforeSwitch = controller.project!;
         final orderFile = File(
-          '${tempDir.path}${Platform.pathSeparator}projects${Platform.pathSeparator}proj_fastpath${Platform.pathSeparator}initiatives${Platform.pathSeparator}_order.json',
+          '${tempDir.path}${Platform.pathSeparator}projects${Platform.pathSeparator}${(await store.listProjects()).single.folderName}${Platform.pathSeparator}initiatives${Platform.pathSeparator}_order.json',
         );
         expect(await orderFile.exists(), isTrue);
         final orderMtimeBefore = (await orderFile.stat()).modified;

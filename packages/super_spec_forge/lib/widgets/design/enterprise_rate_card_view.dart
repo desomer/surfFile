@@ -517,6 +517,7 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
   ) {
     final ratios = card.transverseRatios;
     final ai = card.aiProductivity;
+    const maxAiGainPct = AiProductivitySettings.maxGainPct;
     final totalTransversePct =
         ratios.projectManagementPct +
         ratios.architectureDevOpsPct +
@@ -613,7 +614,7 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
         _EnterpriseSectionCard(
           title: 'Gains de productivité par ingénierie assistée par IA',
           subtitle:
-              'Décote d’effort appliquée par discipline sur les lots WBS éligibles à l’accélération IA (0 à 80 %).',
+              'Décote d’effort appliquée par discipline sur les lots WBS éligibles à l’accélération IA (0 à ${maxAiGainPct.toStringAsFixed(0)} %).',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -646,8 +647,8 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 subtitle: 'Services domaine, règles de gestion et APIs métier',
                 icon: Icons.dns_outlined,
                 value: ai.backendGainPct,
-                maxAllowed: 80.0,
-                defaultSliderMax: 80.0,
+                maxAllowed: maxAiGainPct,
+                defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
                 onChanged: (val, {required recordUndo}) => _updateCard(
                   card.copyWith(
@@ -664,8 +665,8 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 subtitle: 'Écrans, parcours, formulaires et composants visuels',
                 icon: Icons.web_outlined,
                 value: ai.frontendUxGainPct,
-                maxAllowed: 80.0,
-                defaultSliderMax: 80.0,
+                maxAllowed: maxAiGainPct,
+                defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
                 onChanged: (val, {required recordUndo}) => _updateCard(
                   card.copyWith(
@@ -683,8 +684,8 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                     'Modèles relationnels/JSON, migrations et connecteurs',
                 icon: Icons.storage_outlined,
                 value: ai.dataIntegrationGainPct,
-                maxAllowed: 80.0,
-                defaultSliderMax: 80.0,
+                maxAllowed: maxAiGainPct,
+                defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
                 onChanged: (val, {required recordUndo}) => _updateCard(
                   card.copyWith(
@@ -702,8 +703,8 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                     'Scénarios Gherkin, suites TDD, fixtures et harnais E2E',
                 icon: Icons.science_outlined,
                 value: ai.qaTestingGainPct,
-                maxAllowed: 80.0,
-                defaultSliderMax: 80.0,
+                maxAllowed: maxAiGainPct,
+                defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
                 onChanged: (val, {required recordUndo}) => _updateCard(
                   card.copyWith(
@@ -720,8 +721,8 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 subtitle: 'IaC Terraform/Docker, pipelines CI/CD et durcissement',
                 icon: Icons.cloud_sync_outlined,
                 value: ai.devSecOpsGainPct,
-                maxAllowed: 80.0,
-                defaultSliderMax: 80.0,
+                maxAllowed: maxAiGainPct,
+                defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
                 onChanged: (val, {required recordUndo}) => _updateCard(
                   card.copyWith(
@@ -739,8 +740,8 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                     'Rédaction documentaire, synthèse métier et suivi produit',
                 icon: Icons.description_outlined,
                 value: ai.pmSpecsGainPct,
-                maxAllowed: 80.0,
-                defaultSliderMax: 80.0,
+                maxAllowed: maxAiGainPct,
+                defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
                 onChanged: (val, {required recordUndo}) => _updateCard(
                   card.copyWith(

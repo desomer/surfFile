@@ -34,6 +34,20 @@ mixin _SpecForgeUxChatMixin
     }
   }
 
+  /// Clôture ou rouvre l'étape UX [stage] de la feature active, sans navigation.
+  Future<void> setUxStageStatus(UxForgeStage stage, SpecStageStatus status) async {
+    final current = _project;
+    if (current == null) return;
+    final state = current.uxSpec.stageStateFor(stage);
+    if (state.status == status) return;
+    await updateProject(
+      current.copyWith(
+        uxSpec: current.uxSpec.withStageState(state.copyWith(status: status)),
+      ),
+      recordUndo: false,
+    );
+  }
+
   /// Déclenche le message initial de l'agent UX spécialisé si l'étape [stage] n'a aucun échange.
   Future<void> kickoffUxStageIfEmpty(UxForgeStage stage) async {
     final current = _project;

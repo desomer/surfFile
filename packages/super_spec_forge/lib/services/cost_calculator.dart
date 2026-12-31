@@ -645,17 +645,20 @@ abstract final class CostCalculator {
   }
 
   /// Calcule la synthèse Build ([CostLotSummary]) pour le périmètre MoSCoW [scope],
-  /// optionnellement restreint à une [discipline] et/ou un filtre [featureFilterId].
+  /// avec les filtres facultatifs [discipline], [disciplines] et [featureFilterId].
+  /// Les filtres se cumulent ; un ensemble [disciplines] vide ne restreint pas le périmètre.
   static CostLotSummary computeLot(
     CostForgeSpec spec, {
     CostScopeFilter scope = CostScopeFilter.fullTarget,
     CostDiscipline? discipline,
+    Set<CostDiscipline> disciplines = const {},
     String? featureFilterId,
     SpecForgeProject? project,
   }) => _computeLot(
     spec,
     scope,
     discipline: discipline,
+    disciplines: disciplines,
     featureFilterId: featureFilterId,
     project: project,
   );
@@ -790,6 +793,7 @@ abstract final class CostCalculator {
     CostForgeSpec spec,
     CostScopeFilter scope, {
     CostDiscipline? discipline,
+    Set<CostDiscipline> disciplines = const {},
     String? featureFilterId,
     SpecForgeProject? project,
   }) {
@@ -797,6 +801,7 @@ abstract final class CostCalculator {
       for (final item in spec.wbsItems)
         if (scope.includes(item.priority) &&
             (discipline == null || item.discipline == discipline) &&
+            (disciplines.isEmpty || disciplines.contains(item.discipline)) &&
             matchesFeatureFilter(item, featureFilterId, project: project))
           item,
     ];

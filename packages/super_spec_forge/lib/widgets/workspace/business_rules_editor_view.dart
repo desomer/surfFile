@@ -10,6 +10,7 @@ import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/spec_forge_controller.dart';
+import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_focus_highlight.dart';
 import '../spec_forge_prism_scope.dart';
@@ -219,6 +220,10 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                       context,
                       project.reverseSpecAuditReport!,
                     ),
+              onRestoreDeleted: (entry) =>
+                  restoreDeletedArtifact(context, widget.controller, entry),
+              onConfirmDeleted: (entry) =>
+                  confirmDeletedArtifact(widget.controller, entry),
             ),
           ),
         const Divider(height: 1),

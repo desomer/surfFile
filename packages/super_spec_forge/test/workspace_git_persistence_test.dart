@@ -5,6 +5,38 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+class _WorkspaceCreationController extends SpecForgeController {
+  _WorkspaceCreationController(Directory initial)
+    : super(
+        enableAutoSearchIndex: false,
+        workspaceStore: SpecWorkspaceStore(
+          fallbackRootDirectory: initial,
+          usePreferences: false,
+        ),
+      );
+
+  bool creationFinished = false;
+
+  @override
+  Future<void> createWorkspace(
+    Directory directory, {
+    required String name,
+    bool allowNonEmpty = true,
+    bool restoreLastProject = true,
+  }) async {
+    try {
+      await super.createWorkspace(
+        directory,
+        name: name,
+        allowNonEmpty: allowNonEmpty,
+        restoreLastProject: restoreLastProject,
+      );
+    } finally {
+      creationFinished = true;
+    }
+  }
+}
+
 void main() {
   group('SpecStorageSlug & SpecStorageIo', () {
     test('génère des slugs lisibles sans accents et protégés Windows', () {
@@ -66,7 +98,7 @@ void main() {
   });
 
   group('Persistance v3 découpée par dossier (Git-friendly)', () {
-    test('SpecProjectStore découpe objets/règles, met à jour incrémentalement et élague les renommages', () async {
+    test('SpecProjectStore conserve les chemins et élague les suppressions', () async {
       final tempDir = await Directory.systemTemp.createTemp('ssf_split_v3_');
       addTearDown(() async {
         if (await tempDir.exists()) {
@@ -105,7 +137,7 @@ void main() {
 
       await store.saveProject(project);
 
-      final projDir = '${tempDir.path}${sep}projects${sep}proj_flotte';
+      final projDir = '${tempDir.path}${sep}projects${sep}flotte-auto--ojflotte';
       final obj1File = File(
         '$projDir${sep}spec${sep}business_objects${sep}vehicle.json',
       );
@@ -151,32 +183,35 @@ void main() {
       expect(obj2File.lastModifiedSync(), equals(past));
       expect(rule1File.lastModifiedSync(), equals(past));
 
-      // Renommage de obj1 et suppression de rule2 : anciens fichiers supprimés proprement.
+      // Un changement de nom ne déplace pas le fichier, même après réouverture.
       final renamed = updatedObj1.copyWith(
         businessObjects: [
-          obj2,
           obj1.copyWith(technicalName: 'FleetVehicle'),
+          obj2,
         ],
-        businessRules: [rule1],
+        businessRules: [rule1.copyWith(code: 'RG-099', title: 'Disponibilité')],
       );
-      await store.saveProject(renamed);
+      final reopenedStore = SpecProjectStore(tempDir);
+      await reopenedStore.saveProject(renamed);
 
-      expect(await obj1File.exists(), isFalse);
+      expect(await obj1File.exists(), isTrue);
       expect(
         await File(
           '$projDir${sep}spec${sep}business_objects${sep}fleet_vehicle.json',
         ).exists(),
-        isTrue,
+        isFalse,
       );
+      expect(await rule1File.exists(), isTrue);
       expect(await rule2File.exists(), isFalse);
+      expect(await reopenedStore.loadProject(project.id), renamed);
 
       final summaries = await store.listProjects();
       expect(summaries.single.objectCount, 2);
       expect(summaries.single.ruleCount, 1);
-      expect(summaries.single.folderName, 'proj_flotte');
+      expect(summaries.single.folderName, 'flotte-auto--ojflotte');
     });
 
-    test('SpecProjectStore nomme toujours le dossier projet par son code technique (project.id)', () async {
+    test('SpecProjectStore alloue un nom lisible et conserve les dossiers historiques', () async {
       final tempDir = await Directory.systemTemp.createTemp('ssf_proj_id_dir_');
       addTearDown(() async {
         if (await tempDir.exists()) {
@@ -194,20 +229,74 @@ void main() {
       await store.saveProject(project);
 
       final expectedDir = Directory(
-        '${tempDir.path}${sep}projects${sep}proj_QES4tyB6fB',
+        '${tempDir.path}${sep}projects${sep}gestion-de-budget-it-direction-capex--s4tyb6fb',
       );
       expect(await expectedDir.exists(), isTrue);
-      expect(
-        await Directory(
-          '${tempDir.path}${sep}projects${sep}gestion-de-budget-it-direction-capex',
-        ).exists(),
-        isFalse,
+      final renamed = project.copyWith(name: 'Nouveau libellé');
+      await SpecProjectStore(tempDir).saveProject(renamed);
+      expect(await expectedDir.exists(), isTrue);
+      final legacyDir = await expectedDir.rename(
+        '${tempDir.path}${sep}projects${sep}proj_QES4tyB6fB',
       );
+      final reopened = SpecProjectStore(tempDir);
+      await reopened.saveProject(project);
       expect(
-        (await store.listProjects()).single.folderName,
+        (await reopened.listProjects()).single.folderName,
         'proj_QES4tyB6fB',
       );
-      expect(await store.loadProject('proj_QES4tyB6fB'), equals(project));
+      expect(await legacyDir.exists(), isTrue);
+      expect(await expectedDir.exists(), isFalse);
+      expect(await reopened.loadProject(project.id), project);
+    });
+
+    test('les projets aux suffixes identiques ne se remplacent pas', () async {
+      final tempDir = await Directory.systemTemp.createTemp('ssf_proj_collision_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final store = SpecProjectStore(tempDir);
+      final first = SpecForgeProject.fromIdea(
+        idea: 'Premier projet',
+        name: 'Flotte',
+        id: 'proj_one_same0123',
+      );
+      final second = SpecForgeProject.fromIdea(
+        idea: 'Second projet',
+        name: 'FLOTTE',
+        id: 'proj_two_same0123',
+      );
+      await Future.wait([store.saveProject(first), store.saveProject(second)]);
+      final reopened = SpecProjectStore(tempDir);
+      expect(
+        (await reopened.listProjects()).map((p) => p.folderName),
+        unorderedEquals(['flotte--same0123', 'flotte--same0123__same0123']),
+      );
+      expect(await reopened.loadProject(first.id), first);
+      expect(await reopened.loadProject(second.id), second);
+    });
+
+    test('un ID de projet ambigu empêche la sauvegarde sans écraser les manifestes', () async {
+      final tempDir = await Directory.systemTemp.createTemp('ssf_proj_ambiguous_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final store = SpecProjectStore(tempDir);
+      final project = SpecForgeProject.fromIdea(idea: 'Flotte');
+      await store.saveProject(project);
+      final sep = Platform.pathSeparator;
+      final projectRoot = '${tempDir.path}${sep}projects';
+      final original = File(
+        '$projectRoot$sep${(await store.listProjects()).single.folderName}'
+        '${sep}project.json',
+      );
+      final duplicate = File('$projectRoot${sep}copie${sep}project.json');
+      await duplicate.parent.create();
+      await original.copy(duplicate.path);
+      final before = await original.readAsString();
+
+      final reopened = SpecProjectStore(tempDir);
+      await expectLater(
+        reopened.saveProject(project.copyWith(name: 'Nouveau libellé')),
+        throwsFormatException,
+      );
+      expect(await original.readAsString(), before);
+      expect(await duplicate.readAsString(), before);
     });
 
     test('CompanyGlossaryStore et ModelDictionaryStore découpent termes et règles', () async {
@@ -449,22 +538,17 @@ void main() {
         late Directory tempDir;
         late Directory wsInitial;
         late Directory wsNew;
-        late SpecForgeController controller;
+        late _WorkspaceCreationController controller;
 
         await tester.runAsync(() async {
           tempDir = await Directory.systemTemp.createTemp('ssf_ui_ws_');
           wsInitial = Directory('${tempDir.path}${sep}ws-initial');
           wsNew = Directory('${tempDir.path}${sep}ws-nouveau');
-          controller = SpecForgeController(
-            enableAutoSearchIndex: false,
-            workspaceStore: SpecWorkspaceStore(
-              fallbackRootDirectory: wsInitial,
-              usePreferences: false,
-            ),
-          );
+          controller = _WorkspaceCreationController(wsInitial);
           await controller.initialize(restoreLastProject: false);
         });
         addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
           controller.dispose();
           await tester.runAsync(() async {
             if (await tempDir.exists()) {
@@ -536,12 +620,14 @@ void main() {
           await tester.tap(
             find.byKey(const ValueKey('workspace-create-submit-btn')),
           );
-          final deadline = DateTime.now().add(const Duration(seconds: 5));
-          while (controller.workspaceDirectory.path != wsNew.path &&
-              DateTime.now().isBefore(deadline)) {
-            await Future<void>.delayed(const Duration(milliseconds: 20));
-          }
         });
+        for (var i = 0; i < 250 && !controller.creationFinished; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+        }
+        expect(controller.creationFinished, isTrue);
         await tester.pumpAndSettle();
 
         expect(controller.workspaceDirectory.path, wsNew.path);

@@ -24,7 +24,8 @@ import '../../../services/spec_forge_controller.dart';
 import '../../build/build_application_selector.dart'
     show iconForDomainSystemKind;
 import '../../spec_split_handle.dart';
-import '../contract_entry_view.dart' show ContractPhaseStatusStrip;
+import '../contract_entry_view.dart'
+    show ContractPhaseStatusStrip, contractStatusColor;
 import '../design_domain_breadcrumb.dart';
 import '../iteration_snapshot_dialogs.dart';
 import 'figma_and_mockups_section.dart';
@@ -89,6 +90,7 @@ class FrontendScreensViewsView extends StatefulWidget {
     this.onBack,
     this.onManageDomains,
     this.initialDomainId,
+    this.initialScreenId,
     this.onDomainChanged,
     this.pickAttachments,
     this.pasteAttachments,
@@ -109,6 +111,9 @@ class FrontendScreensViewsView extends StatefulWidget {
 
   /// Identifiant optionnel du domaine présélectionné à l'ouverture.
   final String? initialDomainId;
+
+  /// Écran optionnel sélectionné à l'ouverture.
+  final String? initialScreenId;
 
   /// Callback notifiant le parent d'un changement de domaine actif.
   final ValueChanged<String?>? onDomainChanged;
@@ -163,6 +168,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
         widget.initialDomainId ??
         widget.controller.activeDesignDomainId ??
         widget.controller.domainCatalog.domains.firstOrNull?.id;
+    _selectedScreenId = widget.initialScreenId;
     _subTabController = TabController(length: 4, vsync: this);
   }
 
@@ -1205,6 +1211,32 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
     );
   }
 
+  List<FrontendScreenDesignSpec> _filteredScreens(
+    FrontendDesignSpec spec,
+    String? effectiveAppId,
+  ) {
+    final normalizedQuery = _searchQuery.trim().toLowerCase();
+    return spec.screens
+        .where((screen) {
+          if (!screen.matchesApplication(effectiveAppId)) return false;
+          if (normalizedQuery.isEmpty) return true;
+          return screen.code.toLowerCase().contains(normalizedQuery) ||
+              screen.technicalName.toLowerCase().contains(normalizedQuery) ||
+              screen.name.toLowerCase().contains(normalizedQuery) ||
+              screen.routePath.toLowerCase().contains(normalizedQuery);
+        })
+        .toList(growable: false);
+  }
+
+  FrontendScreenDesignSpec? _resolveSelectedScreen(
+    FrontendDesignSpec spec,
+    String? effectiveAppId,
+  ) {
+    final filtered = _filteredScreens(spec, effectiveAppId);
+    return filtered.where((s) => s.id == _selectedScreenId).firstOrNull ??
+        filtered.firstOrNull;
+  }
+
   Widget _buildSplitWorkspace(
     BuildContext context, {
     required DomainCatalog catalog,
@@ -1220,6 +1252,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
       domain: domain,
       mode: FrontendDesignWorkspaceMode.screensAndForms,
       targetApplicationId: effectiveAppId,
+      focusedScreenId: _resolveSelectedScreen(spec, effectiveAppId)?.id,
       onCollapse: () => setState(() => _chatFraction = 0),
       pickAttachments: widget.pickAttachments,
       pasteAttachments: widget.pasteAttachments,
@@ -1323,18 +1356,8 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final normalizedQuery = _searchQuery.trim().toLowerCase();
 
-    final filtered = spec.screens
-        .where((screen) {
-          if (!screen.matchesApplication(effectiveAppId)) return false;
-          if (normalizedQuery.isEmpty) return true;
-          return screen.code.toLowerCase().contains(normalizedQuery) ||
-              screen.technicalName.toLowerCase().contains(normalizedQuery) ||
-              screen.name.toLowerCase().contains(normalizedQuery) ||
-              screen.routePath.toLowerCase().contains(normalizedQuery);
-        })
-        .toList(growable: false);
+    final filtered = _filteredScreens(spec, effectiveAppId);
 
     final selectedScreen =
         filtered.where((s) => s.id == _selectedScreenId).firstOrNull ??
@@ -1474,12 +1497,19 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final figmaRef = screen.figmaRef;
+    final readyForDev = screen.isReadyForDev;
+    final readyColor = contractStatusColor(ContractStatus.done, colors);
 
     return Material(
       color: selected
           ? colors.primaryContainer.withValues(alpha: 0.55)
           : colors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: readyForDev
+            ? BorderSide(color: readyColor, width: 1.5)
+            : BorderSide.none,
+      ),
       child: InkWell(
         key: ValueKey('front-screen-item-${screen.id}'),
         borderRadius: BorderRadius.circular(10),
@@ -1538,6 +1568,41 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (readyForDev)
+                    Tooltip(
+                      message:
+                          'Prêt pour le développement (conception et validation terminées)',
+                      child: Container(
+                        key: ValueKey('front-screen-ready-badge-${screen.id}'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: readyColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 3,
+                          children: [
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 11,
+                              color: readyColor,
+                            ),
+                            Text(
+                              'Prêt dev',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: readyColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   if (figmaRef != null && figmaRef.isNotEmpty)
                     Container(
                       key: ValueKey(
@@ -2400,6 +2465,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
                   domainId: domain.id,
                   mode: FrontendDesignWorkspaceMode.screensAndForms,
                   targetApplicationId: effectiveAppId,
+                  focusedScreenId: screen.id,
                   text:
                       'Analyse visuellement les maquettes de l’écran « ${screen.name} » (${screen.technicalName}) et complète sa composition par zones, ses champs de formulaire et validations, ses 4 états UI et ses notes responsive.',
                   referencedMockups: mockups,

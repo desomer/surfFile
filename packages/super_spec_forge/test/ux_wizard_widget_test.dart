@@ -336,6 +336,120 @@ SpecForgeProject _buildSampleProject({
 
 void main() {
   testWidgets(
+    'Clôture des Documents vides et de la revue UX : coche dans le menu sans changer de wizard',
+    (tester) async {
+      _configureDesktopViewport(tester);
+      final store = _MemorySpecProjectStore();
+      final controller = _createController(store: store);
+      addTearDown(controller.dispose);
+      final menu = SpecForgeMenuModeController(
+        initialMode: SpecForgeMenuMode.lifecycle,
+        persist: false,
+      );
+      addTearDown(menu.dispose);
+
+      const documents = UxForgeStage.documentBlueprints;
+      const review = UxForgeStage.uxReviewExport;
+      final seed = _buildSampleProject(
+        uxSpec: UxForgeSpec(
+          currentStage: documents,
+          journeys: [
+            UxJourneySpec(id: 'jrn_accueil', code: 'JRN-001', name: 'Accueil'),
+          ],
+          navigation: UxNavigationSpec(
+            routes: [UxRouteNode(id: 'home', path: '/', title: 'Accueil')],
+            shells: const [UxShellSpec(id: 'main_shell', name: 'Cadre')],
+          ),
+          screens: [
+            UxScreenSpec(id: 'scr_accueil', code: 'SCR-001', name: 'Accueil'),
+          ],
+          stageStates: {
+            for (final stage in UxForgeStage.values.take(documents.index))
+              stage: UxStageState(
+                stage: stage,
+                status: SpecStageStatus.validated,
+              ),
+          },
+        ),
+      );
+      final otherFeature = SpecFeatureSpec(
+        id: 'feat_report',
+        code: 'FEAT-02',
+        name: 'Rapports',
+        uxSpec: UxForgeSpec(
+          documents: [
+            UxDocumentSpec(id: 'doc_report', code: 'DOC-001', name: 'Rapport'),
+          ],
+        ),
+      );
+      final project = seed.copyWith(
+        initiatives: [
+          seed.activeInitiative.copyWith(
+            features: [seed.activeFeature, otherFeature],
+          ),
+        ],
+      );
+      store.seedProject(project);
+      await controller.openProject(project.id);
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          controller: controller,
+          menuModeController: menu,
+          restoreLastProject: false,
+          persistPrism: false,
+          persistPageVisibility: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Finder key(String value) => find.byKey(ValueKey(value));
+      Future<void> tap(String value) async {
+        await tester.tap(key(value));
+        await tester.pumpAndSettle();
+      }
+
+      Finder checkFor(UxForgeStage stage) => find.descendant(
+        of: key('ux-step-tile-${stage.name}'),
+        matching: find.byIcon(Icons.check_rounded),
+      );
+      SpecForgeSectionProgress menuProgress() => tester
+          .widget<SpecForgeProgressMark>(key('nav-page-progress-ux_wizard'))
+          .progress;
+
+      await tap('nav-section-specify');
+      await tap('nav-page-ux_wizard');
+      await tap('ux-step-tile-uxReviewExport');
+      expect(checkFor(documents), findsNothing);
+
+      await tap('ux-step-tile-documentBlueprints');
+      expect(find.text('Aucun modèle de document A4 / PDF'), findsOneWidget);
+      await tap('ux-documents-close-stage-btn');
+      expect(controller.project!.uxSpec.currentStage, documents);
+      expect(controller.project!.uxSpec.documents, isEmpty);
+      expect(checkFor(documents), findsOneWidget);
+      expect(menuProgress(), SpecForgeSectionProgress.inProgress);
+
+      await tap('ux-step-tile-uxReviewExport');
+      expect(checkFor(documents), findsOneWidget);
+      await tap('ux-scope-mode-whole-project-btn');
+      await tap('ux-review-close-stage-btn');
+      expect(key('ux-review-export-view'), findsOneWidget);
+      expect(key('spec-forge-qa-wizard-view'), findsNothing);
+      expect(checkFor(review), findsOneWidget);
+      expect(menuProgress(), SpecForgeSectionProgress.done);
+
+      final saved = (await store.loadProject(project.id))!;
+      expect(saved.uxSpec.isStageValidated(documents), isTrue);
+      expect(saved.uxSpec.isStageValidated(review), isTrue);
+      expect(saved.featureById(otherFeature.id)?.uxSpec, otherFeature.uxSpec);
+
+      await tap('ux-review-close-stage-btn');
+      expect(checkFor(review), findsNothing);
+      expect(menuProgress(), SpecForgeSectionProgress.inProgress);
+    },
+  );
+
+  testWidgets(
     '1. Navigation & Handoff : SpecLinksView (sans/avec projet) <-> ReviewExportView <-> UxWizardStepper',
     (WidgetTester tester) async {
       _configureDesktopViewport(tester);

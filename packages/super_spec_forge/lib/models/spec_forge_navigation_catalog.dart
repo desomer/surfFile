@@ -261,6 +261,13 @@ enum SpecForgeNavSection {
       ),
       SpecForgeNavPage(
         SpecForgeNavArea.design,
+        'bff_screens',
+        'Écrans et services',
+        expertTerm: 'Agrégation BFF',
+        group: 'Front',
+      ),
+      SpecForgeNavPage(
+        SpecForgeNavArea.design,
         'front_design_system',
         'Design system',
         expertTerm: 'Tokens & composants',

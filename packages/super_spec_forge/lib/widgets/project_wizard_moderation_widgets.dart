@@ -81,10 +81,49 @@ class ProjectModerationBanner extends StatelessWidget {
                 context,
                 project.reverseSpecAuditReport!,
               ),
+        onRestoreDeleted: canEdit
+            ? (entry) => restoreDeletedArtifact(context, controller, entry)
+            : null,
+        onConfirmDeleted: canEdit
+            ? (entry) => confirmDeletedArtifact(controller, entry)
+            : null,
       ),
     );
   }
 }
+
+/// Restaure l'artefact supprimé décrit par [entry] via [controller] et
+/// signale un éventuel échec (parent introuvable, instantané invalide).
+Future<void> restoreDeletedArtifact(
+  BuildContext context,
+  SpecForgeController controller,
+  ReverseSpecModerationEntry entry,
+) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final ok = await controller.restoreDeletedReverseSpecArtifact(
+    kind: entry.artifactKind,
+    artifactId: entry.artifactId,
+  );
+  if (!ok) {
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          controller.lastError ?? 'Restauration impossible.',
+        ),
+      ),
+    );
+  }
+}
+
+/// Confirme définitivement la suppression décrite par [entry] (retrait de
+/// l'instantané du registre de modération).
+Future<void> confirmDeletedArtifact(
+  SpecForgeController controller,
+  ReverseSpecModerationEntry entry,
+) => controller.dismissReverseSpecArtifact(
+  kind: entry.artifactKind,
+  artifactId: entry.artifactId,
+);
 
 /// Badge compact de modération prêt à l'emploi (validation rapide 1 clic `✓`,
 /// dialogue de modération et retrait une fois validé) connecté à [controller].

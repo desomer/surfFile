@@ -597,6 +597,7 @@ RÈGLES DE FUSION DÉTERMINISTES :
     required FunctionalDomain domain,
     required FrontendDesignWorkspaceMode mode,
     String? targetApplicationId,
+    String? focusedScreenId,
     required List<SpecChatMessage> history,
     required String userInput,
     required BusinessObjectModelPreferences modelPreferences,
@@ -736,6 +737,37 @@ RÈGLES DE FUSION DÉTERMINISTES :
         'SPÉCIFICATION FRONTEND ACTUELLE DU DOMAINE APPLICATIF (JSON) :',
       )
       ..writeln(frontendSnapshotJson);
+
+    final trimmedFocusId = focusedScreenId?.trim();
+    final focusedScreen = (trimmedFocusId == null || trimmedFocusId.isEmpty)
+        ? null
+        : currentFrontend.screens
+              .where((s) => s.id == trimmedFocusId)
+              .firstOrNull;
+    if (focusedScreen != null) {
+      final stageStates = [
+        for (final stage in ContractStage.values)
+          '${stage.name}=${(focusedScreen.states[stage] ?? ContractStatus.pending).name}',
+      ].join(', ');
+      buf
+        ..writeln()
+        ..writeln(
+          '=== FOCUS ACTUEL (ÉCRAN SÉLECTIONNÉ PAR L’UTILISATEUR) : '
+          '${focusedScreen.code.isEmpty ? '' : '${focusedScreen.code} '}'
+          '${focusedScreen.technicalName} — « ${focusedScreen.name} » ===',
+        )
+        ..writeln(
+          '- id: ${focusedScreen.id} · route: '
+          '${focusedScreen.routePath.isEmpty ? '(sans route)' : focusedScreen.routePath}'
+          ' · avancement: $stageStates'
+          '${focusedScreen.isReadyForDev ? ' · PRÊT POUR LE DÉVELOPPEMENT' : ''}',
+        )
+        ..writeln(
+          '- Sauf demande explicite portant sur d’autres écrans, les questions '
+          'et modifications (« cet écran », « l’écran sélectionné »…) '
+          'concernent cet écran : cible-le via son `id` dans `upsertScreens`.',
+        );
+    }
 
     const maxHistoryEntries = 10;
     final recentHistory = history.length <= maxHistoryEntries

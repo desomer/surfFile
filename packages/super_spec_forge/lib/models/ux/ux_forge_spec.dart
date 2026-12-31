@@ -99,15 +99,15 @@ class UxForgeSpec {
           documents.isNotEmpty,
   };
 
-  /// Vrai si l'étape UX [stage] est effectivement validée : statut
-  /// [SpecStageStatus.validated] et contenu réel (sauf clôture explicite de
-  /// l'étape finale [UxForgeStage.uxReviewExport]).
+  /// Vrai si [stage] est validée et dispose d'un contenu réel, sauf pour
+  /// Documents et Revue & Export qui peuvent être clôturées sans livrable.
   bool isStageValidated(UxForgeStage stage) {
     if (stageStateFor(stage).status != SpecStageStatus.validated) {
       return false;
     }
-    if (stage == UxForgeStage.uxReviewExport) return true;
-    return hasStageContent(stage);
+    return stage == UxForgeStage.documentBlueprints ||
+        stage == UxForgeStage.uxReviewExport ||
+        hasStageContent(stage);
   }
 
   /// Retourne une copie positionnée sur [targetStage] en validant optionnellement
@@ -124,7 +124,7 @@ class UxForgeSpec {
           status: SpecStageStatus.validated,
         );
       } else if (current.status == SpecStageStatus.validated &&
-          currentStage != UxForgeStage.uxReviewExport) {
+          !isStageValidated(currentStage)) {
         nextMap[currentStage] = current.copyWith(
           status: SpecStageStatus.inProgress,
         );

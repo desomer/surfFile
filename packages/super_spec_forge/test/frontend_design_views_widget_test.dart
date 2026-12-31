@@ -909,6 +909,16 @@ Pas de mode sombre V1.
           find.byKey(ValueKey('front-screen-item-${promotedScreen.id}')),
         );
         await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(
+                  const ValueKey('frontend-chat-screensAndForms-scope-subtitle'),
+                ),
+              )
+              .data,
+          startsWith('Focus : SCR-010 · Saisie nouvelle commande'),
+        );
 
         // 3. Inspecte les 4 sous-onglets de l'écran.
         // Sous-onglet 1 : Composition & Zones (actif par défaut)
@@ -985,6 +995,11 @@ Pas de mode sombre V1.
         expect(turn.attachments.single.mimeType, 'image/png');
         expect(turn.attachments.single.bytes, equals(_validOnePixelPng));
         expect(turn.prompt, contains(savedSnapshot.id));
+        expect(
+          turn.prompt,
+          contains('FOCUS ACTUEL (ÉCRAN SÉLECTIONNÉ PAR L’UTILISATEUR) : SCR-010'),
+        );
+        expect(turn.prompt, contains('- id: ${promotedScreen.id}'));
 
         final patchedScreen = controller
             .frontendDesignForDomain(domain.id)
@@ -998,6 +1013,23 @@ Pas de mode sombre V1.
           patchedScreen.responsiveNotes,
           '2 colonnes Desktop >= 1200px, 1 colonne empilée Mobile.',
         );
+
+        // 5. Conception + validation terminées : l'écran est signalé « Prêt dev ».
+        final readyBadge = find.byKey(
+          ValueKey('front-screen-ready-badge-${promotedScreen.id}'),
+        );
+        expect(readyBadge, findsNothing);
+        await controller.upsertFrontendScreen(
+          domain.id,
+          patchedScreen.copyWith(
+            states: const <ContractStage, ContractStatus>{
+              ContractStage.design: ContractStatus.done,
+              ContractStage.validation: ContractStatus.done,
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(readyBadge, findsOneWidget);
       },
     );
   });

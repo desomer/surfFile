@@ -26,6 +26,7 @@ class FrontendDesignChatPane extends StatefulWidget {
     required this.domain,
     required this.mode,
     this.targetApplicationId,
+    this.focusedScreenId,
     required this.onCollapse,
     this.pickAttachments,
     this.pasteAttachments,
@@ -45,6 +46,9 @@ class FrontendDesignChatPane extends StatefulWidget {
 
   /// Identifiant optionnel de l'applicatif Front ciblé (`null` = partagé / tous les fronts).
   final String? targetApplicationId;
+
+  /// Identifiant optionnel de l'écran Frontend sélectionné, transmis à l'IA comme focus.
+  final String? focusedScreenId;
 
   /// Callback repliant le volet de chat sur son rail latéral.
   final VoidCallback onCollapse;
@@ -121,6 +125,7 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
         domainId: widget.domain.id,
         mode: widget.mode,
         targetApplicationId: widget.targetApplicationId,
+        focusedScreenId: widget.focusedScreenId,
         text: text,
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
@@ -165,6 +170,14 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
     final scopeSubtitle = targetApp == null
         ? 'Domaine applicatif ${widget.domain.domainCode} · Tous les fronts (Partagé)'
         : 'Domaine applicatif ${widget.domain.domainCode} · ${targetApp.name} (${targetApp.kind.shortLabel})';
+    final focusedScreen = widget.focusedScreenId == null
+        ? null
+        : (widget.domain.frontendDesign?.screens ?? const [])
+              .where((s) => s.id == widget.focusedScreenId)
+              .firstOrNull;
+    final subtitle = focusedScreen == null
+        ? scopeSubtitle
+        : 'Focus : ${focusedScreen.code.isEmpty ? '' : '${focusedScreen.code} · '}${focusedScreen.name} · $scopeSubtitle';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -193,7 +206,8 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                           ),
                         ),
                         Text(
-                          scopeSubtitle,
+                          subtitle,
+                          key: ValueKey('$prefix-scope-subtitle'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
@@ -238,6 +252,7 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                             domainId: widget.domain.id,
                             mode: widget.mode,
                             targetApplicationId: widget.targetApplicationId,
+                            focusedScreenId: widget.focusedScreenId,
                           );
                       if (inspection != null) {
                         showSpecAiContextDialog(
@@ -325,6 +340,7 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                             domainId: widget.domain.id,
                             mode: widget.mode,
                             targetApplicationId: widget.targetApplicationId,
+                            focusedScreenId: widget.focusedScreenId,
                             messageId: message.id,
                             answers: answers,
                           ),
@@ -333,6 +349,7 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                             domainId: widget.domain.id,
                             mode: widget.mode,
                             targetApplicationId: widget.targetApplicationId,
+                            focusedScreenId: widget.focusedScreenId,
                             messageId: message.id,
                             answers: answers,
                             askMore: true,
@@ -342,12 +359,14 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                             domainId: widget.domain.id,
                             mode: widget.mode,
                             targetApplicationId: widget.targetApplicationId,
+                            focusedScreenId: widget.focusedScreenId,
                             messageId: message.id,
                           ),
                       onRetry: () => _controller.retryLastFrontendDesignTurn(
                         domainId: widget.domain.id,
                         mode: widget.mode,
                         targetApplicationId: widget.targetApplicationId,
+                        focusedScreenId: widget.focusedScreenId,
                       ),
                     );
                   },
@@ -367,6 +386,7 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                   domainId: widget.domain.id,
                   mode: widget.mode,
                   targetApplicationId: widget.targetApplicationId,
+                  focusedScreenId: widget.focusedScreenId,
                 ),
             onApplyToNativeAgent: (prompt) async => _send(prompt),
           ),

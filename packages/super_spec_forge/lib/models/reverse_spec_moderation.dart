@@ -5,6 +5,8 @@
 /// [ReverseSpecChangeKind], [ReverseSpecAssessment], [ReverseSpecArtifactKind]).
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 /// Origine d'un ajout ou d'une modification suivi en modération.
@@ -51,7 +53,11 @@ enum ReverseSpecChangeKind {
   added('Ajouté', 'Ajouté'),
 
   /// Artefact existant modifié / enrichi.
-  modified('Modifié', 'Modifié');
+  modified('Modifié', 'Modifié'),
+
+  /// Artefact supprimé, conservé en instantané jusqu'à confirmation ou
+  /// restauration par le modérateur.
+  deleted('Supprimé', 'Supprimé');
 
   /// Construit une nature de changement.
   const ReverseSpecChangeKind(this.label, this.shortLabel);
@@ -68,6 +74,9 @@ enum ReverseSpecChangeKind {
       final norm = raw.trim().toLowerCase();
       if (norm == 'modified' || norm == 'modifie' || norm == 'updated') {
         return ReverseSpecChangeKind.modified;
+      }
+      if (norm == 'deleted' || norm == 'supprime' || norm == 'removed') {
+        return ReverseSpecChangeKind.deleted;
       }
     }
     return ReverseSpecChangeKind.added;
@@ -327,7 +336,14 @@ class ReverseSpecModerationEntry {
     List<String> evidenceRefs = const <String>[],
     this.reviewerNote = '',
     this.moderatedAt,
-  }) : evidenceRefs = List<String>.unmodifiable(evidenceRefs);
+    Map<String, Object?>? deletedSnapshot,
+    this.deletedLabel = '',
+    this.deletedParentId = '',
+    this.deletedIndex,
+  }) : evidenceRefs = List<String>.unmodifiable(evidenceRefs),
+       deletedSnapshot = deletedSnapshot == null
+           ? null
+           : _freezeJson(deletedSnapshot) as Map<String, Object?>;
 
   /// Catégorie d'artefact suivi.
   final ReverseSpecArtifactKind artifactKind;
@@ -341,7 +357,7 @@ class ReverseSpecModerationEntry {
   /// Origine de l'ajout ou de la modification (`reverseSpec`, `reverseDesign`, `ai`).
   final ReverseSpecModerationOrigin origin;
 
-  /// Nature du changement (`added` ou `modified`).
+  /// Nature du changement (`added`, `modified` ou `deleted`).
   final ReverseSpecChangeKind changeKind;
 
   /// Niveau de certitude de l'audit source.
@@ -359,9 +375,35 @@ class ReverseSpecModerationEntry {
   /// Horodatage UTC de la dernière décision de modération.
   final DateTime? moderatedAt;
 
+  /// Instantané JSON (`toJson()`) de l'artefact supprimé, permettant sa
+  /// restauration tant que la suppression n'est pas confirmée.
+  final Map<String, Object?>? deletedSnapshot;
+
+  /// Libellé lisible de l'artefact supprimé (code · titre/nom).
+  final String deletedLabel;
+
+  /// Identifiant du parent pour un artefact imbriqué supprimé (story Example
+  /// Mapping d'une règle/question, feature Gherkin d'un scénario).
+  final String deletedParentId;
+
+  /// Position d'origine de l'artefact supprimé dans sa liste.
+  final int? deletedIndex;
+
+  /// Vrai si l'entrée décrit une suppression restaurable.
+  bool get isDeletion =>
+      changeKind == ReverseSpecChangeKind.deleted && deletedSnapshot != null;
+
   /// Clé composite unique dans [ReverseSpecModerationRegistry].
   String get compositeKey =>
       ReverseSpecModerationRegistry.keyFor(artifactKind, artifactId);
+
+  static Object? _freezeJson(Object? value) => switch (value) {
+    Map() => Map<String, Object?>.unmodifiable(<String, Object?>{
+      for (final e in value.entries) '${e.key}': _freezeJson(e.value),
+    }),
+    List() => List<Object?>.unmodifiable(value.map(_freezeJson)),
+    _ => value,
+  };
 
   /// Retourne une copie modifiée.
   ReverseSpecModerationEntry copyWith({
@@ -385,6 +427,10 @@ class ReverseSpecModerationEntry {
     evidenceRefs: evidenceRefs ?? this.evidenceRefs,
     reviewerNote: reviewerNote ?? this.reviewerNote,
     moderatedAt: clearModeratedAt ? null : (moderatedAt ?? this.moderatedAt),
+    deletedSnapshot: deletedSnapshot,
+    deletedLabel: deletedLabel,
+    deletedParentId: deletedParentId,
+    deletedIndex: deletedIndex,
   );
 
   /// Sérialise en JSON.
@@ -402,6 +448,10 @@ class ReverseSpecModerationEntry {
     if (reviewerNote.isNotEmpty) 'reviewerNote': reviewerNote,
     if (moderatedAt != null)
       'moderatedAt': moderatedAt!.toUtc().toIso8601String(),
+    if (deletedSnapshot != null) 'deletedSnapshot': deletedSnapshot,
+    if (deletedLabel.isNotEmpty) 'deletedLabel': deletedLabel,
+    if (deletedParentId.isNotEmpty) 'deletedParentId': deletedParentId,
+    if (deletedIndex != null) 'deletedIndex': deletedIndex,
   };
 
   /// Désérialise depuis JSON.
@@ -427,6 +477,17 @@ class ReverseSpecModerationEntry {
       ],
       reviewerNote: (raw['reviewerNote'] as String?)?.trim() ?? '',
       moderatedAt: rawDate is String ? DateTime.tryParse(rawDate) : null,
+      deletedSnapshot: raw['deletedSnapshot'] is Map
+          ? <String, Object?>{
+              for (final e in (raw['deletedSnapshot'] as Map).entries)
+                '${e.key}': e.value,
+            }
+          : null,
+      deletedLabel: (raw['deletedLabel'] as String?)?.trim() ?? '',
+      deletedParentId: (raw['deletedParentId'] as String?)?.trim() ?? '',
+      deletedIndex: raw['deletedIndex'] is num
+          ? (raw['deletedIndex'] as num).toInt()
+          : null,
     );
   }
 
@@ -443,7 +504,11 @@ class ReverseSpecModerationEntry {
           other.sourceContext == sourceContext &&
           listEquals(other.evidenceRefs, evidenceRefs) &&
           other.reviewerNote == reviewerNote &&
-          other.moderatedAt == moderatedAt;
+          other.moderatedAt == moderatedAt &&
+          other.deletedLabel == deletedLabel &&
+          other.deletedParentId == deletedParentId &&
+          other.deletedIndex == deletedIndex &&
+          _snapshotKey(other.deletedSnapshot) == _snapshotKey(deletedSnapshot);
 
   @override
   int get hashCode => Object.hash(
@@ -457,7 +522,14 @@ class ReverseSpecModerationEntry {
     Object.hashAll(evidenceRefs),
     reviewerNote,
     moderatedAt,
+    deletedLabel,
+    deletedParentId,
+    deletedIndex,
+    _snapshotKey(deletedSnapshot),
   );
+
+  static String? _snapshotKey(Map<String, Object?>? snapshot) =>
+      snapshot == null ? null : jsonEncode(snapshot);
 }
 
 /// Registre immuable des artefacts générés par un Reverse Spec et de leur état
@@ -533,6 +605,18 @@ class ReverseSpecModerationRegistry {
   bool hasPendingFor(ReverseSpecArtifactKind kind, String artifactId) =>
       entryFor(kind, artifactId)?.status ==
       ReverseSpecModerationStatus.pendingReview;
+
+  /// Retourne les suppressions restaurables encore en attente de modération
+  /// pour [kinds].
+  List<ReverseSpecModerationEntry> pendingDeletionsForKinds(
+    Set<ReverseSpecArtifactKind> kinds,
+  ) => [
+    for (final e in entries.values)
+      if (kinds.contains(e.artifactKind) &&
+          e.isDeletion &&
+          e.status == ReverseSpecModerationStatus.pendingReview)
+        e,
+  ];
 
   /// Compte les entrées en attente de modération pour [kinds].
   int pendingCountForKinds(Set<ReverseSpecArtifactKind> kinds) => entries.values

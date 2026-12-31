@@ -1,6 +1,6 @@
 /// Persistance locale multi-projets adaptée à Git pour `super_spec_forge` ([SpecProjectStore]).
 ///
-/// Chaque projet est persisté sous `<rootDirectory>/projects/<project-id>/` :
+/// Chaque projet est persisté sous `<rootDirectory>/projects/<dossier-stable>/` :
 /// - `project.json` : métadonnées légères du projet ;
 /// - `spec/*.json` : domaines (lexique, cadrage, cahier des charges, préférences, cohérence) ;
 /// - `spec/event_storming/<slug>.es.yaml` : 1 fichier Event Storming DSL v1.0 par Bounded Context (+ `es-dsl.schema.json` et `_order.json`) ;
@@ -181,7 +181,7 @@ class SpecProjectSummary {
   /// Identifiants des domaines fonctionnels impactés ou synchronisés par ce projet.
   final List<String> impactedDomainIds;
 
-  /// Nom du dossier slug sous `projects/`, si disponible sur disque.
+  /// Nom du dossier stable sous `projects/`, si disponible sur disque.
   final String? folderName;
 }
 
@@ -301,6 +301,8 @@ class SpecProjectStore {
   final Map<String, SpecForgeProject> _persistedSnapshots =
       <String, SpecForgeProject>{};
   final Map<String, Directory> _projectDirsById = <String, Directory>{};
+  final Map<String, Directory> _pendingProjectDirs = <String, Directory>{};
+  Future<void> _projectAllocationQueue = Future<void>.value();
   final Map<String, Future<void>> _writeQueues = <String, Future<void>>{};
   String? _cachedLastActiveProjectId;
   int _tmpCounter = 0;
@@ -642,39 +644,37 @@ class SpecProjectStore {
   Future<Directory> _resolveOrAllocateProjectDir(
     SpecForgeProject project,
   ) async {
-    final existing = await _findExistingProjectDir(project.id);
-    if (existing != null) return existing;
-
-    final baseName = SpecStorageSlug.safeTechnicalFolderName(
-      project.id,
-      fallback: 'project',
-    );
-    var candidateName = baseName;
-    var candidateDir = Directory(
-      '${_projectsDir.path}${Platform.pathSeparator}$candidateName',
-    );
-    var counter = 2;
-    while (await candidateDir.exists()) {
-      final manifest = _projectManifestFile(candidateDir);
-      if (!await manifest.exists()) {
-        final isEmpty = await candidateDir.list(followLinks: false).isEmpty;
-        if (isEmpty) break;
-      } else {
-        try {
-          final raw = jsonDecode(await manifest.readAsString());
-          if (raw is Map && (raw['id'] as String?)?.trim() == project.id) {
-            break;
-          }
-        } catch (_) {}
-      }
-      candidateName = '$baseName-$counter';
-      candidateDir = Directory(
-        '${_projectsDir.path}${Platform.pathSeparator}$candidateName',
+    final previous = _projectAllocationQueue;
+    final done = Completer<void>();
+    _projectAllocationQueue = done.future;
+    await previous;
+    try {
+      final paths = await SpecStoragePaths.folders(
+        _projectsDir,
+        'project.json',
+        formats: const {manifestFormat, legacyProjectFormat},
       );
-      counter++;
+      final names = paths.assign(
+        [project],
+        idFor: (p) => p.id,
+        baseFor: (p) =>
+            '${SpecStorageSlug.slugify(p.name, fallback: 'project')}'
+            '--${SpecStorageSlug.shortSuffixFromId(p.id)}',
+        reserved: _pendingProjectDirs.values.map(
+          (dir) => SpecStorageIo.fileNameOf(dir.path),
+        ),
+      );
+      final dir = Directory(
+        '${_projectsDir.path}${Platform.pathSeparator}${names.keys.single}',
+      );
+      _projectDirsById[project.id] = dir;
+      if (paths.existingName(project.id) == null) {
+        _pendingProjectDirs[project.id] = dir;
+      }
+      return dir;
+    } finally {
+      done.complete();
     }
-    _projectDirsById[project.id] = candidateDir;
-    return candidateDir;
   }
 
   static bool _sameInitiativeRefs(
@@ -715,41 +715,50 @@ class SpecProjectStore {
     }
     return _enqueueProjectOp(project.id, () async {
       final projectDir = await _resolveOrAllocateProjectDir(project);
-      final prev = _persistedSnapshots[project.id];
-
-      final changedFeatures = _countChangedFeatures(prev, project);
-      final useIsolate =
-          project.totalFeatureCount >= _isolateSaveFeatureThreshold &&
-          changedFeatures >= _isolateSaveFeatureThreshold;
-
-      if (useIsolate) {
-        await _saveProjectInIsolate(
-          rootPath: rootDirectory.path,
-          projectDirPath: projectDir.path,
-          project: project,
-          prev: prev,
-          bulkMode: true,
-        );
-      } else {
-        await _saveProjectToDir(
-          projectDir: projectDir,
-          project: project,
-          prev: prev,
-          bulkMode: changedFeatures >= _isolateSaveFeatureThreshold,
-        );
+      try {
+        await _saveResolvedProject(project, projectDir);
+      } finally {
+        _pendingProjectDirs.remove(project.id);
       }
-
-      if (prev == null) {
-        final legacyFile = await _findLegacyProjectFile(project.id);
-        if (legacyFile != null && await legacyFile.exists()) {
-          try {
-            await legacyFile.delete();
-          } catch (_) {}
-        }
-      }
-      _persistedSnapshots[project.id] = project;
-      await setLastActiveProjectId(project.id);
     });
+  }
+
+  Future<void> _saveResolvedProject(
+    SpecForgeProject project,
+    Directory projectDir,
+  ) async {
+    final prev = _persistedSnapshots[project.id];
+
+    final changedFeatures = _countChangedFeatures(prev, project);
+    final useIsolate =
+        project.totalFeatureCount >= _isolateSaveFeatureThreshold &&
+        changedFeatures >= _isolateSaveFeatureThreshold;
+
+    if (useIsolate) {
+      await _saveProjectInIsolate(
+        rootPath: rootDirectory.path,
+        projectDirPath: projectDir.path,
+        project: project,
+        prev: prev,
+        bulkMode: true,
+      );
+    } else {
+      await _saveProjectToDir(
+        projectDir: projectDir,
+        project: project,
+        prev: prev,
+        bulkMode: changedFeatures >= _isolateSaveFeatureThreshold,
+      );
+    }
+
+    if (prev == null) {
+      final legacyFile = await _findLegacyProjectFile(project.id);
+      if (legacyFile != null && await legacyFile.exists()) {
+        await legacyFile.delete();
+      }
+    }
+    _persistedSnapshots[project.id] = project;
+    await setLastActiveProjectId(project.id);
   }
 
   static int _countChangedFeatures(
@@ -1010,16 +1019,27 @@ class SpecProjectStore {
           final initDir = _initiativesDir(projectDir);
           if (await initDir.exists()) {
             anyChatOrAttachmentDirty = true;
+            final paths = await SpecStoragePaths.folders(
+              initDir,
+              'initiative.json',
+              formats: const {initiativeFormat},
+            );
+            final orderFile = File(
+              '${initDir.path}${Platform.pathSeparator}_order.json',
+            );
             writes.add(() async {
-              try {
-                await initDir.delete(recursive: true);
-              } catch (_) {}
+              await paths.prune({});
+              if (await orderFile.exists()) await orderFile.delete();
+              if (await initDir.list(followLinks: false).isEmpty) {
+                await initDir.delete();
+              }
             }());
           }
         } else {
           final rootFeature = project.featureById(
             SpecFeatureSpec.defaultFeatureId,
           );
+          var pruneRootFeature = false;
           if (rootFeature != null) {
             final prevRoot = prev?.featureById(
               SpecFeatureSpec.defaultFeatureId,
@@ -1038,7 +1058,7 @@ class SpecProjectStore {
               (prev == null ||
                   prev.featureById(SpecFeatureSpec.defaultFeatureId) != null)) {
             anyChatOrAttachmentDirty = true;
-            writes.add(_pruneRootFeatureOnlyArtifacts(projectDir));
+            pruneRootFeature = true;
           }
 
           final portfolioTouchedChats = await _syncInitiativesPortfolio(
@@ -1047,6 +1067,7 @@ class SpecProjectStore {
             prev: prev,
             attachmentsToWrite: attachmentsToWrite,
             writes: writes,
+            pruneRootFeature: pruneRootFeature,
           );
           if (portfolioTouchedChats) anyChatOrAttachmentDirty = true;
         }
@@ -1087,51 +1108,6 @@ class SpecProjectStore {
       }
     } finally {
       _activeSaveOptions = null;
-    }
-  }
-
-  static Map<String, T> _assignUniqueSubdirs<T>(
-    List<T> items, {
-    required String Function(T item) labelFor,
-    required String Function(T item) idFor,
-    required String fallback,
-  }) {
-    final result = <String, T>{};
-    final usedLower = <String>{};
-    for (final item in items) {
-      final base = SpecStorageSlug.slugify(
-        labelFor(item),
-        fallback: fallback,
-        separator: '-',
-      );
-      var candidate = base;
-      if (!usedLower.add(candidate.toLowerCase())) {
-        final idSuffix = SpecStorageSlug.shortSuffixFromId(idFor(item));
-        candidate = '${base}__$idSuffix';
-        var idx = 2;
-        while (!usedLower.add(candidate.toLowerCase())) {
-          candidate = '${base}__${idSuffix}_$idx';
-          idx++;
-        }
-      }
-      result[candidate] = item;
-    }
-    return result;
-  }
-
-  Future<void> _pruneUnexpectedSubdirs(
-    Directory parentDir,
-    Set<String> keepLowerDirNames,
-  ) async {
-    if (!await parentDir.exists()) return;
-    await for (final entity in parentDir.list(followLinks: false)) {
-      if (entity is! Directory) continue;
-      final dirName = SpecStorageIo.fileNameOf(entity.path);
-      if (!keepLowerDirNames.contains(dirName.toLowerCase())) {
-        try {
-          await entity.delete(recursive: true);
-        } catch (_) {}
-      }
     }
   }
 
@@ -1185,55 +1161,92 @@ class SpecProjectStore {
     required SpecForgeProject? prev,
     required Map<String, _PendingAttachmentWrite> attachmentsToWrite,
     required List<Future<void>> writes,
+    required bool pruneRootFeature,
   }) async {
     var touchedChats = false;
-    final assumeNew = _activeSaveOptions?.assumeNewProjectDir ?? false;
     final sep = Platform.pathSeparator;
     final initiativesDir = _initiativesDir(projectDir);
-    if (prev == null || prev.hasSingleDefaultFeature) {
-      if (_activeSaveOptions != null) {
-        await _activeSaveOptions!.ensureDir(initiativesDir);
-      } else {
-        await initiativesDir.create(recursive: true);
+    final initiativePaths = await SpecStoragePaths.folders(
+      initiativesDir,
+      'initiative.json',
+      formats: const {initiativeFormat},
+    );
+    final initDirMap = initiativePaths.assign(
+      project.initiatives,
+      idFor: (i) => i.id,
+      baseFor: (i) => SpecStorageSlug.slugify(
+        i.code.trim().isNotEmpty ? '${i.code} ${i.name}' : i.name,
+        fallback: 'initiative',
+      ),
+    );
+    final featurePaths = <String, SpecStoragePaths>{};
+    final featureSources = <String, ({String path, Directory parent})>{};
+    for (final name in {
+      ...initDirMap.keys,
+      for (final entry in initiativePaths.entries)
+        SpecStorageIo.fileNameOf(entry.value.path),
+    }) {
+      final paths = await SpecStoragePaths.folders(
+        _initiativeFeaturesDir(Directory('${initiativesDir.path}$sep$name')),
+        'feature.json',
+        formats: const {specFeatureFormat},
+      );
+      featurePaths[name] = paths;
+      for (final entry in paths.entries) {
+        final previous = featureSources[entry.key];
+        if (previous != null) {
+          throw FormatException(
+            'Feature ${entry.key} présente dans ${previous.path} et ${entry.value.path}.',
+          );
+        }
+        featureSources[entry.key] = (path: entry.value.path, parent: paths.directory);
+      }
+    }
+    final featureNames = {
+      for (final entry in initDirMap.entries)
+        entry.key: featurePaths[entry.key]!.assign(
+          entry.value.features,
+          idFor: (f) => f.id,
+          baseFor: (f) {
+            final source = featureSources[f.id];
+            return source != null
+                ? SpecStorageIo.fileNameOf(source.path)
+                : SpecStorageSlug.slugify(
+                    f.code.trim().isNotEmpty ? '${f.code} ${f.name}' : f.name,
+                    fallback: 'feature',
+                  );
+          },
+        ),
+    };
+    final movedSources = <String, Set<String>>{};
+    for (final entry in featureNames.entries) {
+      final destination = featurePaths[entry.key]!.directory;
+      final initiative = initDirMap[entry.key]!;
+      var hasManifest = initiativePaths.existingName(initiative.id) != null;
+      for (final feature in entry.value.entries) {
+        final source = featureSources[feature.value.id];
+        if (source == null || source.parent.path == destination.path) continue;
+        if (!hasManifest) {
+          await _writeInitiativeMetadata(destination.parent, initiative);
+          hasManifest = true;
+        }
+        await destination.create(recursive: true);
+          // Renommage sur le même volume : la source reste intacte en cas d'échec.
+        await Directory(source.path).rename('${destination.path}$sep${feature.key}');
+        (movedSources[source.parent.path] ??= {}).add(
+          SpecStorageIo.fileNameOf(source.path),
+        );
       }
     }
 
-    final initDirMap = _assignUniqueSubdirs<SpecInitiative>(
-      project.initiatives,
-      labelFor: (i) => i.code.trim().isNotEmpty ? '${i.code} ${i.name}' : i.name,
-      idFor: (i) => i.id,
-      fallback: 'initiative',
-    );
-    final prevInitDirMap = (prev == null || prev.hasSingleDefaultFeature)
-        ? null
-        : _assignUniqueSubdirs<SpecInitiative>(
-            prev.initiatives,
-            labelFor: (i) =>
-                i.code.trim().isNotEmpty ? '${i.code} ${i.name}' : i.name,
-            idFor: (i) => i.id,
-            fallback: 'initiative',
-          );
-    final prevInitDirById = prevInitDirMap == null
-        ? const <String, String>{}
-        : <String, String>{
-            for (final e in prevInitDirMap.entries) e.value.id: e.key,
-          };
-
-    final initOrderOrDirsChanged =
-        prevInitDirMap == null ||
-        prevInitDirMap.length != initDirMap.length ||
+    final portfolioWrites = <Future<void>>[];
+    if (prev == null ||
+        prev.hasSingleDefaultFeature ||
         !listEquals(
-          [for (final i in prev!.initiatives) i.id],
+          [for (final i in prev.initiatives) i.id],
           [for (final i in project.initiatives) i.id],
-        ) ||
-        !listEquals(
-          prevInitDirMap.keys.toList(growable: false),
-          initDirMap.keys.toList(growable: false),
-        );
-
-    if (initOrderOrDirsChanged) {
-      await initiativesDir.create(recursive: true);
-      writes.add(
+        )) {
+      portfolioWrites.add(
         _writeJson(
           File('${initiativesDir.path}${sep}_order.json'),
           <String, Object?>{
@@ -1245,74 +1258,33 @@ class SpecProjectStore {
       );
     }
 
-    final keepInitDirsLower = <String>{
-      for (final dirName in initDirMap.keys) dirName.toLowerCase(),
-    };
-
     for (final initEntry in initDirMap.entries) {
       final init = initEntry.value;
       final prevInit = prev?.initiativeById(init.id);
+      final initExisted = initiativePaths.existingName(init.id) != null;
       if (prevInit != null &&
           identical(prevInit, init) &&
-          prevInitDirById[init.id] == initEntry.key) {
+          initExisted) {
         // Initiative strictement identique en mémoire et au même chemin disque.
         continue;
       }
 
       final initDir = Directory('${initiativesDir.path}$sep${initEntry.key}');
-      final initDirSameAsPrev = prevInitDirById[init.id] == initEntry.key;
-      final initExisted =
-          initDirSameAsPrev ||
-          (!assumeNew && await _initiativeMetaFile(initDir).exists());
 
       if (!initExisted || prevInit == null || !prevInit.hasSameMetadata(init)) {
-        writes.add(
-          _writeJson(_initiativeMetaFile(initDir), <String, Object?>{
-            'format': initiativeFormat,
-            'version': storageVersion,
-            'data': init.toMetadataJson(),
-          }),
-        );
+        portfolioWrites.add(_writeInitiativeMetadata(initDir, init));
       }
 
-      final featuresDir = _initiativeFeaturesDir(initDir);
-      final featDirMap = _assignUniqueSubdirs<SpecFeatureSpec>(
-        init.features,
-        labelFor: (f) =>
-            f.code.trim().isNotEmpty ? '${f.code} ${f.name}' : f.name,
-        idFor: (f) => f.id,
-        fallback: 'feature',
-      );
-      final prevFeatDirMap = (!initDirSameAsPrev || prevInit == null)
-          ? null
-          : _assignUniqueSubdirs<SpecFeatureSpec>(
-              prevInit.features,
-              labelFor: (f) =>
-                  f.code.trim().isNotEmpty ? '${f.code} ${f.name}' : f.name,
-              idFor: (f) => f.id,
-              fallback: 'feature',
-            );
-      final prevFeatDirById = prevFeatDirMap == null
-          ? const <String, String>{}
-          : <String, String>{
-              for (final e in prevFeatDirMap.entries) e.value.id: e.key,
-            };
-
-      final featOrderOrDirsChanged =
-          prevFeatDirMap == null ||
-          prevFeatDirMap.length != featDirMap.length ||
+      final paths = featurePaths[initEntry.key]!;
+      final featuresDir = paths.directory;
+      final featDirMap = featureNames[initEntry.key]!;
+      if (!initExisted ||
+          prevInit == null ||
           !listEquals(
-            [for (final f in prevInit!.features) f.id],
+            [for (final f in prevInit.features) f.id],
             [for (final f in init.features) f.id],
-          ) ||
-          !listEquals(
-            prevFeatDirMap.keys.toList(growable: false),
-            featDirMap.keys.toList(growable: false),
-          );
-
-      if (featOrderOrDirsChanged) {
-        await featuresDir.create(recursive: true);
-        writes.add(
+          )) {
+        portfolioWrites.add(
           _writeJson(
             File('${featuresDir.path}${sep}_order.json'),
             <String, Object?>{
@@ -1324,31 +1296,22 @@ class SpecProjectStore {
         );
       }
 
-      final keepFeatDirsLower = <String>{
-        for (final dirName in featDirMap.keys) dirName.toLowerCase(),
-      };
-
       for (final featEntry in featDirMap.entries) {
         final feat = featEntry.value;
         final prevFeat = prev?.featureById(feat.id);
-        final featDirSameAsPrev =
-            initDirSameAsPrev && prevFeatDirById[feat.id] == featEntry.key;
+        final featMetaExisted = featureSources.containsKey(feat.id);
         if (prevFeat != null &&
             identical(prevFeat, feat) &&
-            featDirSameAsPrev) {
-          // Feature strictement identique en mémoire et au même chemin disque.
+            featMetaExisted) {
           continue;
         }
 
         final featDir = Directory('${featuresDir.path}$sep${featEntry.key}');
-        final featMetaExisted =
-            featDirSameAsPrev ||
-            (!assumeNew && await _featureMetaFile(featDir).exists());
 
         if (!featMetaExisted ||
             prevFeat == null ||
             !prevFeat.hasSameMetadata(feat)) {
-          writes.add(
+          portfolioWrites.add(
             _writeJson(_featureMetaFile(featDir), <String, Object?>{
               'format': specFeatureFormat,
               'version': storageVersion,
@@ -1358,32 +1321,44 @@ class SpecProjectStore {
         }
 
         if (!feat.usesProjectRootStorage) {
-          final specAlreadyInDir =
-              featDirSameAsPrev ||
-              (!assumeNew && await _specDir(featDir).exists());
           final featTouched = await _planFeatureArtifactWrites(
             baseDir: featDir,
             feature: feat,
-            prev: specAlreadyInDir ? prevFeat : null,
+            prev: featMetaExisted ? prevFeat : null,
             attachmentsToWrite: attachmentsToWrite,
-            writes: writes,
+            writes: portfolioWrites,
           );
           if (featTouched) touchedChats = true;
         }
       }
-
-      if (featOrderOrDirsChanged && !assumeNew) {
-        writes.add(_pruneUnexpectedSubdirs(featuresDir, keepFeatDirsLower));
+    }
+    writes.add(() async {
+      await Future.wait(portfolioWrites);
+      for (final entry in featureNames.entries) {
+        final paths = featurePaths[entry.key]!;
+        await paths.prune({
+          ...entry.value.keys,
+          ...?movedSources[paths.directory.path],
+        });
       }
-    }
-
-    if (initOrderOrDirsChanged && !assumeNew) {
-      writes.add(_pruneUnexpectedSubdirs(initiativesDir, keepInitDirsLower));
-    }
+      await initiativePaths.prune(initDirMap.keys.toSet());
+      if (pruneRootFeature) await _pruneRootFeatureOnlyArtifacts(projectDir);
+    }());
     if (prev != null && prev.totalFeatureCount != project.totalFeatureCount) {
       touchedChats = true;
     }
     return touchedChats;
+  }
+
+  Future<void> _writeInitiativeMetadata(
+    Directory directory,
+    SpecInitiative initiative,
+  ) async {
+    await _writeJson(_initiativeMetaFile(directory), <String, Object?>{
+      'format': initiativeFormat,
+      'version': storageVersion,
+      'data': initiative.toMetadataJson(),
+    });
   }
 
   Future<bool> _planFeatureArtifactWrites({
@@ -1882,55 +1857,29 @@ class SpecProjectStore {
     final schemaFile = File(
       '${dir.path}$sep${EventStormingDslCodec.schemaFileName}',
     );
-    final assumeNew = _activeSaveOptions?.assumeNewProjectDir ?? false;
+    final paths = await SpecStoragePaths.files(
+      dir,
+      extension: '.es.yaml',
+      readId: (text, name) => _readStoredEventStormDocument(text, name).id,
+      assumeNew: _activeSaveOptions?.assumeNewProjectDir ?? false,
+    );
 
     if (spec.documents.isEmpty) {
-      if (!assumeNew && await dir.exists()) {
-        await SpecStorageIo.pruneUnexpectedFiles(
-          dir,
-          const <String>{},
-          extension: '.es.yaml',
-        );
-        if (await orderFile.exists()) {
-          try {
-            await orderFile.delete();
-          } catch (_) {}
-        }
-        if (await schemaFile.exists()) {
-          try {
-            await schemaFile.delete();
-          } catch (_) {}
-        }
-      }
+      await paths.prune({});
+      if (await orderFile.exists()) await orderFile.delete();
+      if (await schemaFile.exists()) await schemaFile.delete();
       return;
     }
 
-    final fileMap = <String, EventStormDocument>{};
-    final usedLower = <String>{};
-    for (final doc in spec.documents) {
-      final base = SpecStorageSlug.slugify(
-        doc.id.trim().isNotEmpty ? doc.id : doc.meta.boundedContext,
+    final fileMap = paths.assign(
+      spec.documents,
+      idFor: (doc) => doc.id,
+      baseFor: (doc) => SpecStorageSlug.slugify(
+        doc.id,
         fallback: 'bounded-context',
-        separator: '-',
-      );
-      var candidate = '$base.es.yaml';
-      if (!usedLower.add(candidate.toLowerCase())) {
-        var idx = 2;
-        while (!usedLower.add('$base-$idx.es.yaml'.toLowerCase())) {
-          idx++;
-        }
-        candidate = '$base-$idx.es.yaml';
-      }
-      fileMap[candidate] = doc;
-    }
-
-    if (!assumeNew) {
-      await SpecStorageIo.pruneUnexpectedFiles(
-        dir,
-        fileMap.keys.toSet(),
-        extension: '.es.yaml',
-      );
-    }
+      ),
+      extension: '.es.yaml',
+    );
 
     final writes = <Future<bool>>[
       _writeText(
@@ -1945,10 +1894,39 @@ class SpecProjectStore {
       for (final entry in fileMap.entries)
         _writeText(
           File('${dir.path}$sep${entry.key}'),
-          SpecStorageIo.normalizeLf(EventStormingDslCodec.toYaml(entry.value)),
+          SpecStorageIo.normalizeLf(
+            _storedEventStormYaml(entry.value, entry.key),
+          ),
         ),
     ];
     await Future.wait(writes);
+    await paths.prune(fileMap.keys.toSet());
+  }
+
+  static EventStormDocument _readStoredEventStormDocument(
+    String text,
+    String name,
+  ) {
+    // Un commentaire préserve l'ID sans ajouter de clé au schéma YAML public.
+    final idMatch = RegExp(r'^# specforge-id: (.+)$', multiLine: true)
+        .firstMatch(text);
+    final id = idMatch == null
+        ? _eventStormIdFromName(name)
+        : jsonDecode(idMatch.group(1)!);
+    if (id is! String || id.trim().isEmpty) {
+      throw const FormatException('Identifiant Event Storming invalide.');
+    }
+    return EventStormingDslCodec.fromYaml(text, idHint: id);
+  }
+
+  static String _eventStormIdFromName(String name) =>
+      name.substring(0, name.length - '.es.yaml'.length);
+
+  static String _storedEventStormYaml(EventStormDocument doc, String name) {
+    final yaml = EventStormingDslCodec.toYaml(doc);
+    return doc.id == _eventStormIdFromName(name)
+        ? yaml
+        : yaml.replaceFirst('\n', '\n# specforge-id: ${jsonEncode(doc.id)}\n');
   }
 
   Future<EventStormingSpec> _loadEventStorming(Directory projectDir) async {
@@ -1976,15 +1954,10 @@ class SpecProjectStore {
     final usedIds = <String>{};
     for (final file in yamlFiles) {
       final name = SpecStorageIo.fileNameOf(file.path);
-      final idHint = name.substring(0, name.length - '.es.yaml'.length);
       final rawText = await file.readAsString();
-      var doc = EventStormingDslCodec.fromYaml(rawText, idHint: idHint);
+      final doc = _readStoredEventStormDocument(rawText, name);
       if (!usedIds.add(doc.id)) {
-        var suffix = 2;
-        while (!usedIds.add('${doc.id}-$suffix')) {
-          suffix++;
-        }
-        doc = doc.copyWith(id: '${doc.id}-$suffix');
+        throw FormatException('Document Event Storming ${doc.id} dupliqué : ${file.path}');
       }
       docs.add(doc);
     }
@@ -2485,24 +2458,30 @@ class SpecProjectStore {
     required String fallback,
     String separator = '-',
   }) async {
-    final assumeNew = _activeSaveOptions?.assumeNewProjectDir ?? false;
+    final paths = await SpecStoragePaths.files(
+      dir,
+      formats: {format},
+      assumeNew: _activeSaveOptions?.assumeNewProjectDir ?? false,
+    );
     if (items.isEmpty) {
-      if (!assumeNew) {
-        await SpecStorageIo.pruneUnexpectedFiles(dir, const <String>{});
-      }
+      await paths.prune({});
+      final orderFile = File('${dir.path}${Platform.pathSeparator}_order.json');
+      if (await orderFile.exists()) await orderFile.delete();
       return;
     }
 
-    final fileMap = SpecStorageSlug.assignUniqueJsonFiles<T>(
+    final fileMap = paths.assign(
       items,
-      labelFor: labelFor,
       idFor: idFor,
-      fallback: fallback,
-      separator: separator,
+      baseFor: (item) => SpecStorageSlug.slugify(
+        labelFor(item),
+        fallback: fallback,
+        separator: separator,
+      ),
+      extension: '.json',
     );
 
     final writes = <Future<void>>[];
-    final keepFiles = <String>{...fileMap.keys, '_order.json'};
     final orderFile = File('${dir.path}${Platform.pathSeparator}_order.json');
     writes.add(
       _writeJson(orderFile, <String, Object?>{
@@ -2526,9 +2505,7 @@ class SpecProjectStore {
     }
 
     await Future.wait(writes);
-    if (!assumeNew) {
-      await SpecStorageIo.pruneUnexpectedFiles(dir, keepFiles);
-    }
+    await paths.prune(fileMap.keys.toSet());
   }
 
   /// Seuil minimal de features au-delà duquel [loadProject] déporte les lectures

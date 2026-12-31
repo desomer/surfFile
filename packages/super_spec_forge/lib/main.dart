@@ -147,7 +147,7 @@ class SuperSpecForgeApp extends StatefulWidget {
   /// Contrôleur injectable pour les tests ou l'intégration hôte.
   final SpecForgeController? controller;
 
-  /// Service Git injectable pour l'onglet Git du rail.
+  /// Service Git injectable pour le badge et la page Versions.
   final SpecGitService? gitService;
 
   /// Contrôleur injectable du serveur MCP local pour l'onglet MCP du rail.

@@ -920,7 +920,7 @@ void main() {
         final store = SpecProjectStore(tempDir);
         final cmdDoc = EventStormingDslCodec.fromYaml(
           _referenceGestionCommandesYaml,
-          idHint: 'gestion-commandes',
+          idHint: 'GestionCommandes',
         );
         final project = _buildSampleProject(
           eventStorming: EventStormingSpec(documents: [cmdDoc]),
@@ -929,7 +929,7 @@ void main() {
         await store.saveProject(project);
 
         final esDir = Directory(
-          '${tempDir.path}${sep}projects${sep}proj_es_test${sep}spec${sep}event_storming',
+          '${tempDir.path}${sep}projects$sep${(await store.listProjects()).single.folderName}${sep}spec${sep}event_storming',
         );
         final yamlFile = File(
           '${esDir.path}${sep}gestion-commandes.es.yaml',
@@ -938,10 +938,28 @@ void main() {
         expect(await yamlFile.exists(), isTrue);
         expect(await schemaFile.exists(), isTrue);
 
-        final reloaded = await store.loadProject(project.id);
+        final renamedFile = await yamlFile.rename(
+          '${esDir.path}${sep}chemin-existant.es.yaml',
+        );
+        final reopened = SpecProjectStore(tempDir);
+        final reloaded = await reopened.loadProject(project.id);
         expect(reloaded, isNotNull);
         expect(reloaded!.eventStorming.documents, hasLength(1));
         expect(reloaded.eventStorming.documents.single, equals(cmdDoc));
+
+        final edited = cmdDoc.copyWith(
+          meta: cmdDoc.meta.copyWith(boundedContext: 'Traitement des commandes'),
+        );
+        await reopened.saveProject(
+          reloaded.copyWith(eventStorming: EventStormingSpec(documents: [edited])),
+        );
+        expect(await renamedFile.exists(), isTrue);
+        expect(await yamlFile.exists(), isFalse);
+        expect(
+          (await SpecProjectStore(tempDir).loadProject(project.id))!
+              .eventStorming.documents.single,
+          edited,
+        );
       },
     );
   });

@@ -40,7 +40,7 @@ modifications restent synchronisées avec le projet.
 6. **Règles de gestion** (`Rule Architect`) : règles `RG-xxx` de validation, calcul, transition d'état, permission et déclencheur (`Quand / Si / Alors`). Le bouton **Règle détaillée** de chaque carte ouvre un dialogue avec un chat IA dédié (Analyste règles de gestion) à gauche, un éditeur Markdown (barre d'outils, aperçu en direct, tableaux, Mermaid, images jointes via `attachment:nom`, collage d'images par Ctrl+V) et une zone de pièces jointes (Excel `.xlsx`, Word `.docx` convertis en Markdown pour l'IA, PDF, images, CSV…) à droite ; le tout est persisté dans `BusinessRuleSpec.detailedSpec` / `detailAttachments` / `detailChatMessages`.
 7. **Revue & Export** (`Consistency Auditor`) : analyse de cohérence inter-étapes, export des livrables, **promotion sélective des objets métiers vers l'espace Design** (choix du domaine cible, du type DSL et de la résolution de conflit par objet) et passerelle directe vers le **Wizard UX & Parcours** ou **BDD / TDD**.
 
-## Wizard UX & Parcours (4 étapes en aval)
+## Wizard UX & Parcours (6 étapes en aval)
 
 Dans la **preview UX SuperDesigner** (« Maquette »), **Alt + glisser gauche**
 dessine sur la page visible. Le chat **F1** propose **Joindre la page annotée**
@@ -53,13 +53,17 @@ spécifications ni les fichiers de l'application.
 Accessible dans l'onglet **Spec** via la carte **Wizard UX & Parcours** ou le bouton **Poursuivre vers le Wizard UX** à l'étape 6, ce second wizard exploite directement le `SpecForgeProject` actif (personas, capacités fonctionnelles, exigences, objets métiers et règles `RG-xxx`) et permet un enrichissement additif non destructif (`additive_safe`) des objets/attributs métiers et des règles `RG-xxx` :
 
 1. **Parcours utilisateurs & Flows** (`User Journey Architect`) : parcours bout-en-bout (`JRN-xxx`), étapes séquentielles, embranchements et critères de succès par persona et canal cible.
-2. **Architecture & Navigation** (`Information Architect`) : configuration du shell applicatif, identité visuelle avec aperçu live Material 3 (clair/sombre) & typographie, arborescence des routes typées (`EditorPageType`) et matrice d'accès par rôle.
-3. **Écrans, Zones & Interactions** (`Interaction & Screen Designer`) : fiches d'écrans (`SCR-xxx`), schéma visuel interactif des 5 zones (`north`, `west`, `center`, `east`, `south`), blocs composants liés aux objets/attributs métiers, actions `RG-xxx` et états UX (vide, chargement, erreur, lecture seule).
-4. **Audit UX & Export SuperDesigner** (`UX Auditor & Handoff Lead`) : audit croisé Métier↔UX (`UxCoherenceAnalyzer`), prompt clé-en-main pour le Vibe Chat (`prompt_super_designer.md`), schémas et repositories JSON (`json_schemas/*.schema.json`, `repositories/*.json`, `repositories_bundle.json`, `schema_light.yaml`), spécification UX Markdown (`specification_ux.md`), charte `DESIGN.md` et génération complète dans le dossier d'application sandboxée (`EditorPageCatalog`, thème `appearance.json` et squelettes d'écrans `SuperLayout` dans `pages/*.json` pré-liés aux `repositories/`).
+2. **Architecture & Navigation** (`Information Architect`) : arborescence des routes typées (`EditorPageType`) et matrice d'accès par rôle.
+3. **Cadre applicatif** (`Architecte Cadre applicatif`) : cadres partagés et régions de navigation.
+4. **Écrans, Zones & Interactions** (`Interaction & Screen Designer`) : fiches d'écrans (`SCR-xxx`), schéma visuel interactif des 5 zones (`north`, `west`, `center`, `east`, `south`), blocs composants liés aux objets/attributs métiers, actions `RG-xxx` et états UX (vide, chargement, erreur, lecture seule).
+5. **Documents & Éditions A4** (`Document & Print Designer`) : modèles de documents A4/PDF (`DOC-xxx`). Si aucun document n'est nécessaire, utilisez **Clôturer l’étape** sans en créer.
+6. **Audit UX & Export SuperDesigner** (`UX Auditor & Handoff Lead`) : audit croisé Métier↔UX (`UxCoherenceAnalyzer`), prompt clé-en-main pour le Vibe Chat (`prompt_super_designer.md`), schémas et repositories JSON (`json_schemas/*.schema.json`, `repositories/*.json`, `repositories_bundle.json`, `schema_light.yaml`), spécification UX Markdown (`specification_ux.md`), charte `DESIGN.md` et génération complète dans le dossier d'application sandboxée (`EditorPageCatalog`, thème `appearance.json` et squelettes d'écrans `SuperLayout` dans `pages/*.json` pré-liés aux `repositories/`).
+
+Dans la revue UX, **Clôturer l’étape** enregistre la validation pour la feature active sans ouvrir le wizard de test. Le menu **Spécifier › Parcours et écrans** affiche une coche quand les six étapes UX de cette feature sont validées. Cliquez sur **Étape clôturée** pour rouvrir l'étape.
 
 ## Wizard BDD / Gherkin & TDD (4 étapes en aval)
 
-Accessible dans l'onglet **Spec** via la carte **Wizard BDD / Gherkin & TDD** ou les boutons passerelles en fin des Wizards 1 et 2, ce troisième wizard couvre aussi bien les projets Backend/API sans UI que les projets Full-Stack avec écrans UX :
+Accessible depuis **Scénarios de test**, le bouton passerelle du Wizard Métier ou le bouton **BDD / TDD** du bandeau UX, ce troisième wizard couvre aussi bien les projets Backend/API sans UI que les projets Full-Stack avec écrans UX :
 
 1. **Jeux de données & Cas aux limites** (`Test Strategist & Fixture Designer`) : fixtures déterministes (`FIX-xxx`) nominales, valeurs aux bornes JSON Schema, cas d'erreur et habilitations, avec génération 1-clic depuis les schémas.
 2. **Features Gherkin BDD (`.feature`)** (`BDD & Gherkin Architect`) : fonctionnalités (`BDD-xxx`), `Contexte`, `Scénario` et `Plan du Scénario` + table `Exemples` en français par défaut (`# language: fr` + sélecteur `FR / EN`), tags normalisés (`@exf`, `@rg`, `@jrn`, `@scr`) et génération 1-clic depuis les capacités fonctionnelles et parcours UX.
@@ -80,6 +84,14 @@ pas des erreurs de commit.
 systèmes, sauf les scripts `.bat` et `.cmd` qui utilisent CRLF. Les fichiers
 binaires restent inchangés et un fichier `.gitattributes` existant est conservé.
 Les fichiers déjà enregistrés dans Git ne sont pas renormalisés automatiquement.
+
+Le badge **Outils** (ou **Git** dans le rail classique) compte les fichiers
+avec des changements Git locaux, y compris les fichiers non suivis. Il se
+rafraîchit à l'ouverture du workspace, après une sauvegarde et toutes les
+10 secondes tant que la fenêtre est visible, même sans le focus. Le suivi
+s'arrête quand la fenêtre est masquée ou minimisée et reprend dès son retour.
+Dans le menu déplié, cliquez sur le nombre pour ouvrir **Versions**. Un
+avertissement remplace le nombre si l'état Git n'a pas pu être vérifié.
 
 ### Recherche hybride embarquée (SQLite FTS5 + Vecteurs RRF)
 
@@ -114,7 +126,7 @@ Cette couche alimente directement :
 │   ├── catalog.json                    # Métadonnées du registre ADR
 │   ├── chat.json                       # Historique du chat IA Architecte ADR
 │   └── records/<slug>.json             # 1 fichier par ADR (MADR) + _order.json
-└── projects/<project-slug>/
+└── projects/<nom-stable>/
     ├── project.json                    # Métadonnées du projet
     ├── spec/
     │   ├── lexicon.json
@@ -140,13 +152,24 @@ Cette couche alimente directement :
     └── attachments/                    # Pièces jointes dédupliquées
 ```
 
+Les nouveaux dossiers de projet combinent un nom lisible et un suffixe dérivé
+de l’ID (par exemple `gestion-de-budget-it--qes4tyb6`). Les dossiers existants,
+y compris ceux nommés `proj_…`, ne sont pas renommés. Le manifeste `project.json`
+reste la source de l’ID complet.
+
+Les dossiers d’initiatives, de features et de domaines ainsi que les fichiers
+découpés de Spec, UX, QA, Coûts et Design conservent le chemin qui leur a été
+attribué. Modifier un titre, un code ou un nom technique ne déplace pas les
+fichiers. Lorsqu’une feature change d’initiative, seul son parent change :
+son nom est conservé sauf collision, et ses chemins internes restent inchangés.
+
 ## Espace Design (4 volets par rôle)
 
 L'onglet **Design** organise ses entrées sous quatre en-têtes repliables alignés sur les profils Build (`BuildTechStackProfile`) :
 1. **Pour l’urbaniste & architecte** : *Gestion des domaines applicatifs*, *Applicatifs*, *Décisions d’architecture (ADR)* et *Cartes des flux système*.
 2. **Pour le concepteur backend** : *Modèles & Contrats*, *Catalogue des Value Objects*, *Mapping sortant*, *Cas d’usage & orchestration*, *Points d’entrée entrants* et *Adaptateurs d’infrastructure*.
 3. **Pour le concepteur frontend** : *Écrans, Vues & Formulaires* (`frontPresentation`), *Navigation, Shell & Guards* (`frontNavigation`), *Design System & Composants UI*, *Gestion d’état & Flux UI* (`frontState`), *Contrats API, DTOs & Cache client* (`frontData`) et *Capacités natives, Sécurité & Offline* (`frontPlatform`).
-4. **Pour le concepteur BFF** : *Contrats d’écran & ViewModels* (`bffContracts`), *Agrégation & Orchestration BFF* (`bffOrchestration`), *Clients Downstream & ACL* (`bffDownstream`) et *Sécurité, Sessions & Cache BFF* (`bffAuthSession`).
+4. **Pour le concepteur BFF** : *Écrans & agrégation BFF* (`BffAggregationView`), voir « Atelier BFF ».
 
 Les trois en-têtes concepteurs (Backend, Frontend, BFF) — séparés visuellement de la catégorie globale **Pour l’urbaniste & architecte** — affichent automatiquement le nom du projet en cours lorsqu'un projet est ouvert (`— <Nom du projet>`, à l'image de `Spécifications — <Nom du projet> › <Feature active>` dans **Spec**). Les sous-titres des cartes de la section globale agrègent l'ensemble du workspace (`DomainCatalog` et `AdrCatalog`), tandis que ceux des trois sections concepteurs filtrent les compteurs du `DomainCatalog` sur les domaines impactés par le projet actif (promotions `specOrigin`, synchronisations `objectSyncBaselines`, Event Storming, promotions UX Frontend — avec repli sur le domaine Design actif sélectionné dans le fil d'Ariane), combinent les livrables UX du projet actif (`UxForgeSpec` : thème visuel, routes et écrans) et affichent explicitement les métriques à `0` lorsqu'un projet est sélectionné.
 
@@ -206,7 +229,9 @@ filtrage, création/édition/activation, règle détaillée Markdown, import/syn
 depuis la Spec et synchronisation vers les invariants de la Couche Domain),
 **Repository** (`SpecJsonSchemaViewerView` : inspecteur
 JSON Schema Draft 2020-12, bac à sable Seed validé en direct et documentation
-HTML5) et **DSL** (éditeur `CodeEditor` YAML « JSON Schemas Light » avec
+HTML5 ; la réparation du Seed génère une valeur selon le schéma si le `default`
+ou l'exemple sélectionné ne peut pas être converti au type attendu) et **DSL**
+(éditeur `CodeEditor` YAML « JSON Schemas Light » avec
 validation en direct, boutons « Réinitialiser » et « Appliquer le YAML »). Un attribut
 `reference` cible une autre entrée du domaine, désignée par son nom technique.
 L’assistant applique les mêmes consignes que l’étape Objets métier
@@ -357,6 +382,15 @@ Sous **Design → Pour le concepteur frontend**, trois ateliers interactifs stru
 - **Navigation, Shell & Guards** (`FrontendNavigationGuardsView`, `FrontendNavigationSpec`) : atelier agnostique Web/Mobile en 4 onglets (**Shells & Layouts** responsives Desktop/Tablette/Mobile, **Routes & Paramètres** hiérarchiques `path`/`query` reliés aux `ValueObjectSpec` et écrans, **Guards & Matrice d’accès** interactive Routes × Guards avec protection anti-open-redirect, et **Deep Links & Erreurs** 404/403/401/500), accompagné d’un bandeau temps réel de diagnostics de cohérence (`FrontendNavigationDiagnostics`) et d’un mode IA dédié (`FrontendDesignWorkspaceMode.navigationAndGuards`).
 - **Maquettes locales & Liens Figma structurés** (`FigmaNodeReference`, `FrontendMockupStore`) : extraction automatique de `fileKey` et `nodeId` depuis les URLs Figma (`?node-id=12-34` → `12:34`), statut de synchronisation (*Brouillon*, *Prêt pour dev*, *À mettre à jour*), captures externalisées sous `<workspace>/domains/mockups/` et analyse visuelle en 1 clic par l’agent IA (`FrontendDesignAiAgent`, nourri des ADR Acceptés).
 - **Pont direct vers Build & Figma MCP** : suivi des 4 jalons sur les **Composants UI**, **Écrans & Vues**, **Routes Front** et **Guards Navigation** dans **Build → Prompts agentiques**, génération de prompts unitaires par composant/écran/route/guard et injection automatique dans les prompts `frontPresentation`, `frontNavigation` et `boilerplate`.
+
+## Atelier BFF
+
+*Concevoir › Écrans et services* (ou *Design › Écrans & agrégation BFF*) montre, en lecture seule, de quels microservices dépend chaque écran :
+
+- **Matrice** : une ligne par écran, dépliable par endpoint ; une colonne par système appelé. Une case indique les appels, un appel direct sans BFF, ou un lien inconnu.
+- **Fiche d'un écran** : endpoints groupés par moment (chargement, envoi, action), chaîne de l'endpoint choisi, autres écrans qui l'utilisent, délai et repli de chaque appel sortant, points à compléter. Un clic ouvre l'atelier concerné.
+- **Calcul** (`BffScreenChainResolver`) : `FrontendScreenDesignSpec.apiCalls` → point d'entrée → cas d'usage liés → appels sortants (lien explicite ou port) → système cible. Rien n'est enregistré.
+- **Limites** : pas de distinction obligatoire / facultatif ni de simulation de panne ; l'origine de chaque champ renvoyé n'est pas affichée.
 
 ## Reverse Design d'un BFF
 

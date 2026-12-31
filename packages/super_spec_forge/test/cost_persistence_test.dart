@@ -302,6 +302,29 @@ void main() {
           equals(unitCostFeat1),
         );
         expect(reloaded.featureById('feat_02')!.costSpec.hasContent, isFalse);
+
+        final wbsDir = Directory('${projDir.path}${sep}project_cost${sep}wbs');
+        final originalPath = wbsDir.listSync().whereType<File>()
+            .singleWhere((file) => !file.path.endsWith('${sep}_order.json'))
+            .path;
+        final updatedCost = projectCost.copyWith(
+          wbsItems: [
+            projectCost.wbsItems.single.copyWith(code: 'WBS-090', title: 'Socle renommé'),
+          ],
+        );
+        await SpecProjectStore(tempDir).saveProject(
+          reloaded.copyWith(projectCostSpec: updatedCost),
+        );
+        expect(
+          wbsDir.listSync().whereType<File>()
+              .where((file) => !file.path.endsWith('${sep}_order.json'))
+              .map((file) => file.path),
+          [originalPath],
+        );
+        expect(
+          (await SpecProjectStore(tempDir).loadProject(multiProject.id))!.projectCostSpec,
+          updatedCost,
+        );
       },
     );
   });

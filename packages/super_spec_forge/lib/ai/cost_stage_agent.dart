@@ -4,6 +4,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../models/cost/cost_forge_stage.dart';
+import '../models/enterprise_rate_card.dart';
 import 'ux_stage_agent.dart';
 
 /// Contrat et instructions système d'un agent IA spécialisé pour une [CostForgeStage].
@@ -86,7 +87,7 @@ Ta mission pour l'étape Coûts 1 (Équipe, TJM & Hypothèses) :
    - `profiles` : grille des profils intervenants (`PRF-ARCH`, `PRF-BACK`, `PRF-FRONT`, `PRF-DATA`, `PRF-QA`, `PRF-OPS`, `PRF-PM` ou profils spécialisés additionnels comme IA/ML, Sécurité, Mobile) avec `seniority`, `discipline` (`backend`, `frontendUx`, `dataModel`, `integration`, `qaTesting`, `devSecOps`, `projectManagement`), `internalDailyRate` et `externalDailyRate` réalistes ;
    - `tshirtPresets` : barème PERT 3 points en jours/homme (`optimisticDays <= mostLikelyDays <= pessimisticDays`) pour les tailles `xs`, `s`, `m`, `l`, `xl`, `xxl` (`2XL`), `xxxl` (`3XL`) ;
    - `transverseRatios` : pourcentages d'activités transverses Build (`projectManagementPct`, `architectureDevOpsPct`, `transverseQaPct`, `contingencyPct` dans `0..200` %) adaptés à la maturité et à la criticité (`ENF-xxx`) du projet ;
-   - `aiProductivity` : activation (`enabled`) et gains réalistes d'ingénierie assistée par IA par discipline (`backendGainPct`, `frontendUxGainPct`, `dataIntegrationGainPct`, `qaTestingGainPct`, `devSecOpsGainPct`, `pmSpecsGainPct` dans `0..80` %) ;
+   - `aiProductivity` : activation (`enabled`) et gains réalistes d'ingénierie assistée par IA par discipline (`backendGainPct`, `frontendUxGainPct`, `dataIntegrationGainPct`, `qaTestingGainPct`, `devSecOpsGainPct`, `pmSpecsGainPct` dans `0..${AiProductivitySettings.maxGainPct.toStringAsFixed(0)}` %) ;
    - `assumptionsNotes` : synthèse claire des hypothèses contractuelles, périmètre inclus, gouvernance et exclusions budgétaires (TVA, conduite du changement hors périmètre, reprises de données complexes, etc.).
 3. Si une grille `EnterpriseRateCard` d'entreprise est présente dans le contexte (ou via `get_enterprise_rate_card`), conserve ses TJM et standards sauf demande explicite de dérogation projet, et concentre tes ajustements sur `deliveryMode`, `targetUsersCount`, `transverseRatios`, `aiProductivity`, les profils spécifiques éventuels et `assumptionsNotes`. Utilise `simulate_cost_scenario` si l'utilisateur demande de comparer plusieurs modes de delivery, ratios transverses ou hypothèses IA avant arbitrage.
 4. Pose des questions ciblées via "askUser" sur le mode de sourcing (interne, ESN, forfait, hybride), la cible d'utilisateurs actifs, le niveau d'aléas souhaité ou l'usage d'assistants IA de développement.

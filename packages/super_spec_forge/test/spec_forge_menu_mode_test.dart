@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -76,6 +77,7 @@ void main() {
     SpecForgeProject? project,
     SpecForgeMenuMode mode = SpecForgeMenuMode.lifecycle,
     Size size = const Size(1600, 1000),
+    SpecGitService? gitService,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -104,6 +106,7 @@ void main() {
     await tester.pumpWidget(
       SuperSpecForgeApp(
         controller: controller,
+        gitService: gitService,
         menuModeController: menu,
         restoreLastProject: false,
         persistPrism: false,
@@ -210,6 +213,7 @@ void main() {
       heading('Front'),
       key('nav-page-front_presentation'),
       key('nav-page-front_navigation'),
+      key('nav-page-bff_screens'),
       key('nav-page-front_design_system'),
     ];
     for (final row in rows) {
@@ -961,10 +965,152 @@ void main() {
     await pumpMenu(900);
     expect(key('nav-git-count'), findsNothing);
     expect(
-      find.byTooltip('Outils · 1500 changements Git · MCP actif'),
+      find.byTooltip(
+        'Outils · 1500 fichiers avec des changements Git · MCP actif',
+      ),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('le badge Git ne se rafraîchit que fenêtre visible', (tester) async {
+    final commands = <List<String>>[];
+    var status = const GitCommandResult(
+      exitCode: 0,
+      stdout: ' M project.json\n',
+      stderr: '',
+    );
+    final service = SpecGitService(
+      runner: (args, {required workingDirectory, environment}) async {
+        commands.add(args);
+        return switch (args.first) {
+          'rev-parse' => GitCommandResult(
+            exitCode: 0,
+            stdout: '$workingDirectory\n',
+            stderr: '',
+          ),
+          'status' => status,
+          _ => const GitCommandResult(exitCode: 0, stdout: '', stderr: ''),
+        };
+      },
+    );
+    final binding = tester.binding;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpApp(tester, withProject: false, gitService: service);
+
+    final badge = key('nav-git-count');
+    final error = key('nav-git-status-error');
+    Finder badgeText(String text) =>
+        find.descendant(of: badge, matching: find.text(text));
+    const poll = Duration(seconds: 10);
+    expect(badgeText('1'), findsOneWidget);
+    expect(commands, [
+      ['rev-parse', '--show-toplevel'],
+      ['status', '--porcelain=v1', '-uall'],
+    ]);
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    status = const GitCommandResult(
+      exitCode: 0,
+      stdout: 'MM project.json\n?? new.json\n',
+      stderr: '',
+    );
+    await tester.pump(const Duration(seconds: 9));
+    expect(badgeText('1'), findsOneWidget);
+    expect(commands, hasLength(2));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(badgeText('2'), findsOneWidget);
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    final commandsBeforeHide = commands.length;
+    status = const GitCommandResult(
+      exitCode: 128,
+      stdout: '',
+      stderr: 'fatal: status unavailable',
+    );
+    await tester.pump(poll * 3);
+    expect(commands, hasLength(commandsBeforeHide));
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pumpAndSettle();
+    expect(commands, hasLength(commandsBeforeHide + 2));
+    expect(badge, findsNothing);
+    expect(error, findsOneWidget);
+
+    status = const GitCommandResult(exitCode: 0, stdout: '', stderr: '');
+    await tester.pump(poll);
+    await tester.pump();
+    expect(badge, findsNothing);
+    expect(error, findsNothing);
+
+    status = const GitCommandResult(
+      exitCode: 0,
+      stdout: ' M project.json\n',
+      stderr: '',
+    );
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(badgeText('1'), findsOneWidget);
+    await tester.tap(badge);
+    await tester.pumpAndSettle();
+    expect(key('git-workspace-view'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    final commandsBeforeDispose = commands.length;
+    await tester.pump(poll * 3);
+    expect(commands, hasLength(commandsBeforeDispose));
+  });
+
+  testWidgets('le badge ignore le statut Git de l’ancien workspace', (
+    tester,
+  ) async {
+    final firstStatus = Completer<GitCommandResult>();
+    final secondStatus = Completer<GitCommandResult>();
+    final inspectedWorkspaces = <String>[];
+    final service = SpecGitService(
+      runner: (args, {required workingDirectory, environment}) async {
+        if (args.first == 'rev-parse') {
+          return GitCommandResult(
+            exitCode: 0,
+            stdout: '$workingDirectory\n',
+            stderr: '',
+          );
+        }
+        inspectedWorkspaces.add(workingDirectory);
+        return workingDirectory == tempDir.path
+            ? firstStatus.future
+            : secondStatus.future;
+      },
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final app = await pumpApp(tester, withProject: false, gitService: service);
+    final secondWorkspace = Directory(
+      '${tempDir.path}${Platform.pathSeparator}b',
+    );
+    await tester.runAsync(() async {
+      await app.controller.createWorkspace(secondWorkspace, name: 'Repo B');
+    });
+    await tester.pumpAndSettle();
+    expect(app.controller.workspaceDirectory.path, secondWorkspace.path);
+    expect(inspectedWorkspaces, [tempDir.path]);
+
+    firstStatus.complete(
+      const GitCommandResult(
+        exitCode: 0,
+        stdout: ' M old.json\n?? old2.json\n',
+        stderr: '',
+      ),
+    );
+    await tester.pumpAndSettle();
+    final badge = key('nav-git-count');
+    expect(badge, findsNothing);
+    expect(inspectedWorkspaces, [tempDir.path, secondWorkspace.path]);
+    secondStatus.complete(
+      const GitCommandResult(exitCode: 0, stdout: '?? new.json\n', stderr: ''),
+    );
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: badge, matching: find.text('1')), findsOneWidget);
   });
 
   group('Sélecteur de feature', () {
