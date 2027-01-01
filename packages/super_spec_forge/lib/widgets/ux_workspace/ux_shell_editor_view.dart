@@ -12,6 +12,7 @@ import '../../models/reverse_spec_moderation.dart';
 import '../../models/ux/ux_shell_spec.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../commit_on_release_slider.dart';
 import '../spec_forge_prism_scope.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -970,7 +971,7 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                 max: 420,
                 onChanged: (v) => _replaceShell(
                   project,
-                  shell.copyWith(sidebarStartWidth: v.roundToDouble()),
+                  shell.copyWith(sidebarStartWidth: v),
                 ),
               ),
             ],
@@ -983,7 +984,7 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                 max: 480,
                 onChanged: (v) => _replaceShell(
                   project,
-                  shell.copyWith(sidebarEndWidth: v.roundToDouble()),
+                  shell.copyWith(sidebarEndWidth: v),
                 ),
               ),
             ],
@@ -1368,29 +1369,27 @@ class _WidthSliderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      children: [
-        Expanded(
-          flex: 2,
-          child: Text(
-            '$label : ${value.round()} px',
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w600,
+    return CommitOnReleaseSlider(
+      value: value,
+      min: min,
+      max: max,
+      divisions: ((max - min) / 4).round().clamp(1, 200),
+      labelOf: (value) => '${value.round()} px',
+      onCommitted: onChanged,
+      builder: (context, value, slider) => Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              '$label : ${value.round()} px',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
-        ),
-        Expanded(
-          flex: 3,
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            divisions: ((max - min) / 4).round().clamp(1, 200),
-            label: '${value.round()} px',
-            onChanged: onChanged,
-          ),
-        ),
-      ],
+          Expanded(flex: 3, child: slider),
+        ],
+      ),
     );
   }
 }

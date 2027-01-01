@@ -30,21 +30,40 @@ abstract final class CostImplementationScope {
     return states.isEmpty ? null : ImplementationState.combine(states);
   }
 
-  /// État d'un écran, déduit des exigences qu'il réalise.
+  /// État d'un écran, déduit des exigences qu'il réalise, sinon le sien.
   static ImplementationState stateOfScreen(
     SpecForgeProject project,
     UxScreenSpec screen,
   ) =>
       stateOfRequirements(project, screen.requirementIds) ??
-      ImplementationState.toCreate;
+      project.implementationStateOf(screen.id);
 
-  /// État d'une feature Gherkin, déduit des exigences de ses scénarios.
+  /// État commun des règles de gestion désignées par [refs], ou `null`.
+  static ImplementationState? stateOfRules(
+    SpecForgeProject project,
+    Iterable<String> refs,
+  ) {
+    final needles = {for (final ref in refs) _norm(ref)}..remove('');
+    final states = [
+      for (final rule in project.businessRules)
+        if (needles.contains(_norm(rule.id)) ||
+            needles.contains(_norm(rule.code)))
+          project.implementationStateOf(rule.id),
+    ];
+    return states.isEmpty ? null : ImplementationState.combine(states);
+  }
+
+  /// État d'une feature Gherkin, déduit des exigences de ses scénarios, sinon de
+  /// leurs règles de gestion.
   static ImplementationState stateOfQaFeature(
     SpecForgeProject project,
     GherkinFeatureSpec feature,
   ) =>
       stateOfRequirements(project, [
         for (final scenario in feature.scenarios) ...scenario.requirementIds,
+      ]) ??
+      stateOfRules(project, [
+        for (final scenario in feature.scenarios) ...scenario.businessRuleIds,
       ]) ??
       ImplementationState.toCreate;
 
@@ -57,7 +76,8 @@ abstract final class CostImplementationScope {
     for (final testCase in suite.cases)
       if (testCase.presence == TddTestPresence.missing ||
           (testCase.presence == null &&
-              stateOfRequirements(project, testCase.requirementIds) !=
+              (stateOfRequirements(project, testCase.requirementIds) ??
+                      stateOfRules(project, testCase.businessRuleIds)) !=
                   ImplementationState.existing))
         testCase,
   ];

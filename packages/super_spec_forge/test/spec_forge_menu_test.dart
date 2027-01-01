@@ -1182,26 +1182,35 @@ void main() {
     await mouse.addPointer(location: const Offset(900, 500));
     addTearDown(mouse.removePointer);
 
-    // Simple traversée : rien ne s'ouvre.
-    await mouse.moveTo(rail.center);
-    await tester.pump(const Duration(milliseconds: 100));
-    await mouse.moveTo(const Offset(900, 500));
-    await tester.pump(const Duration(seconds: 1));
-    expect(panel, findsNothing);
+    // L'ouverture commence aussitôt et s'anime, sans déplacer la page.
+    final specify = tester.getCenter(key('nav-section-specify'));
+    await mouse.moveTo(specify);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(tester.getSize(panel).width, allOf(greaterThan(64), lessThan(256)));
+    expect(tester.getRect(key('spec-forge-home-view')), home);
 
-    await mouse.moveTo(rail.center);
-    await tester.pump(SpecForgeLifecycleMenu.hoverOpenDelay);
+    // Un clic pendant l'animation va à l'icône visée.
+    await mouse.down(specify);
+    await mouse.up();
     await tester.pumpAndSettle();
     expect(tester.getRect(panel).topLeft, rail.topLeft);
     expect(tester.getSize(panel), Size(256, rail.height));
-    expect(tester.getRect(key('spec-forge-home-view')), home);
+    expect(inPanel('nav-page-wizard'), findsOneWidget);
+
+    // Il reste ouvert sous une souris immobile.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(panel, findsOneWidget);
 
     // Il reste ouvert dans sa partie débordante et ses entrées agissent.
-    await mouse.moveTo(tester.getCenter(inPanel('nav-section-specify')));
+    await mouse.moveTo(tester.getCenter(inPanel('nav-section-home')));
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(inPanel('nav-section-specify'));
+    await tester.tap(inPanel('nav-section-home'));
     await tester.pumpAndSettle();
-    expect(inPanel('nav-page-wizard'), findsOneWidget);
+    expect(inPanel('nav-page-wizard'), findsNothing);
+    expect(key('spec-forge-home-view'), findsOneWidget);
 
     await mouse.moveTo(const Offset(900, 500));
     await tester.pump(SpecForgeLifecycleMenu.hoverCloseDelay);
@@ -1211,7 +1220,6 @@ void main() {
 
     // Le bouton du menu survolé le déplie pour de bon.
     await mouse.moveTo(rail.center);
-    await tester.pump(SpecForgeLifecycleMenu.hoverOpenDelay);
     await tester.pumpAndSettle();
     await tester.tap(inPanel('nav-collapse-btn'));
     await tester.pumpAndSettle();

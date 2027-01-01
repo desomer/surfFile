@@ -15,6 +15,7 @@ import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../commit_on_release_slider.dart';
 import '../spec_forge_prism_scope.dart';
 import 'cost_calculation_help_dialog.dart';
 
@@ -1171,38 +1172,38 @@ class _GainSliderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final change = onChanged;
     return SizedBox(
       width: 250,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
+      child: CommitOnReleaseSlider(
+        value: value,
+        min: 0.0,
+        max: max,
+        divisions: max.round(),
+        onCommitted: onChanged,
+        builder: (context, value, slider) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
-              ),
-              Text(
-                '${value.round()} %',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+                Text(
+                  '${value.round()} %',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          Slider(
-            value: value.clamp(0.0, max),
-            min: 0.0,
-            max: max,
-            divisions: max.round(),
-            onChanged: change == null ? null : (v) => change(v.roundToDouble()),
-          ),
-        ],
+              ],
+            ),
+            slider,
+          ],
+        ),
       ),
     );
   }

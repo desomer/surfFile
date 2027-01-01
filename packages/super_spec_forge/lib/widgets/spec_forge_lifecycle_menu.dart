@@ -47,9 +47,8 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
   /// d'eux-mêmes, pour laisser aux ateliers leur largeur habituelle.
   static const double compactWidth = 1280;
 
-  /// Temps de survol du menu réduit avant son ouverture : assez long pour
-  /// cliquer une icône ou traverser le menu sans l'ouvrir.
-  static const Duration hoverOpenDelay = Duration(milliseconds: 300);
+  /// Durée de l'animation d'ouverture du menu réduit, dès son survol.
+  static const Duration hoverAnimationDuration = Duration(milliseconds: 180);
 
   /// Délai avant de refermer le menu quitté par la souris.
   static const Duration hoverCloseDelay = Duration(milliseconds: 200);
@@ -100,7 +99,8 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
   State<SpecForgeLifecycleMenu> createState() => _SpecForgeLifecycleMenuState();
 }
 
-class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
+class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu>
+    with SingleTickerProviderStateMixin {
   static const double _collapsedWidth = 64;
   static const double _expandedWidth = 256;
 
@@ -108,35 +108,58 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
 
   /// Affiche le menu complet par-dessus la page pendant le survol.
   final OverlayPortalController _hoverPanel = OverlayPortalController();
-  Timer? _hoverTimer;
+  Timer? _closeTimer;
+
+  /// Zones survolées. Le menu complet recouvre le réduit, qui signale alors une
+  /// sortie : on ne referme que si la souris a quitté les deux.
+  bool _isOverMenu = false;
+  bool _isOverPanel = false;
+
+  /// Ouverture du menu survolé : 0 réduit, 1 complet.
+  late final AnimationController _hoverAnimation = AnimationController(
+    vsync: this,
+    duration: SpecForgeLifecycleMenu.hoverAnimationDuration,
+  )..addStatusListener((status) {
+    if (status.isDismissed) _hidePanel();
+  });
+  late final CurvedAnimation _hoverWidth = CurvedAnimation(
+    parent: _hoverAnimation,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
 
   @override
   void dispose() {
-    _hoverTimer?.cancel();
+    _closeTimer?.cancel();
+    _hoverWidth.dispose();
+    _hoverAnimation.dispose();
     super.dispose();
   }
 
-  void _handleEnter(bool collapsed) {
-    _hoverTimer?.cancel();
-    if (!collapsed || _hoverPanel.isShowing) return;
-    _hoverTimer = Timer(
-      SpecForgeLifecycleMenu.hoverOpenDelay,
-      _hoverPanel.show,
-    );
+  /// Retire le menu complet, qui ne signalera plus la sortie de la souris.
+  void _hidePanel() {
+    _isOverPanel = false;
+    if (_hoverPanel.isShowing) _hoverPanel.hide();
   }
 
-  void _handleExit() {
-    _hoverTimer?.cancel();
-    if (!_hoverPanel.isShowing) return;
-    _hoverTimer = Timer(
-      SpecForgeLifecycleMenu.hoverCloseDelay,
-      _hoverPanel.hide,
-    );
+  void _handleHover(bool collapsed) {
+    _closeTimer?.cancel();
+    if (_isOverMenu || _isOverPanel) {
+      if (!collapsed) return;
+      _hoverPanel.show();
+      _hoverAnimation.forward();
+    } else if (_hoverPanel.isShowing) {
+      _closeTimer = Timer(
+        SpecForgeLifecycleMenu.hoverCloseDelay,
+        _hoverAnimation.reverse,
+      );
+    }
   }
 
   void _setCollapsed(bool collapsed) {
-    _hoverTimer?.cancel();
-    if (_hoverPanel.isShowing) _hoverPanel.hide();
+    _closeTimer?.cancel();
+    _hidePanel();
+    _hoverAnimation.value = 0;
     setState(() => _userCollapsed = collapsed);
   }
 
@@ -152,23 +175,24 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
           ? _buildHoverPanel(context, info)
           : const SizedBox.shrink(),
       child: MouseRegion(
-        onEnter: (_) => _handleEnter(collapsed),
-        onExit: (_) => _handleExit(),
-        child: Listener(
-          // Un clic sur une icône agit directement : ne pas ouvrir le menu
-          // sous le pointeur juste après.
-          onPointerDown: (_) => _hoverTimer?.cancel(),
-          child: SizedBox(
-            key: const ValueKey('spec-forge-lifecycle-menu'),
-            width: collapsed ? _collapsedWidth : _expandedWidth,
-            child: _buildMenu(context, collapsed: collapsed),
-          ),
+        onEnter: (_) {
+          _isOverMenu = true;
+          _handleHover(collapsed);
+        },
+        onExit: (_) {
+          _isOverMenu = false;
+          _handleHover(collapsed);
+        },
+        child: SizedBox(
+          key: const ValueKey('spec-forge-lifecycle-menu'),
+          width: collapsed ? _collapsedWidth : _expandedWidth,
+          child: _buildMenu(context, collapsed: collapsed),
         ),
       ),
     );
   }
 
-  /// Menu complet, posé exactement sur le menu réduit.
+  /// Menu complet, posé exactement sur le menu réduit, dont il s'élargit.
   Widget _buildHoverPanel(
     BuildContext context,
     OverlayChildLayoutInfo info,
@@ -176,13 +200,44 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
     transform: info.childPaintTransform,
     child: Align(
       alignment: Alignment.topLeft,
-      child: MouseRegion(
-        onEnter: (_) => _handleEnter(true),
-        onExit: (_) => _handleExit(),
-        child: SizedBox(
-          key: const ValueKey('spec-forge-lifecycle-menu-hover'),
-          width: _expandedWidth,
-          height: info.childSize.height,
+      child: AnimatedBuilder(
+        animation: _hoverAnimation,
+        builder: (context, menu) => MouseRegion(
+          onEnter: (_) {
+            _isOverPanel = true;
+            _handleHover(true);
+          },
+          onExit: (_) {
+            _isOverPanel = false;
+            _handleHover(true);
+          },
+          // Pendant l'animation, un clic va à l'icône visée du menu réduit :
+          // les entrées du menu complet ne sont pas à la même hauteur.
+          opaque: _hoverAnimation.isCompleted,
+          child: IgnorePointer(
+            ignoring: !_hoverAnimation.isCompleted,
+            child: Opacity(
+              opacity: (_hoverAnimation.value * 2).clamp(0.0, 1.0),
+              child: Material(
+                key: const ValueKey('spec-forge-lifecycle-menu-hover'),
+                elevation: 8,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox(
+                  width:
+                      _collapsedWidth +
+                      (_expandedWidth - _collapsedWidth) * _hoverWidth.value,
+                  height: info.childSize.height,
+                  child: menu,
+                ),
+              ),
+            ),
+          ),
+        ),
+        // Mis en page à sa largeur finale : les libellés ne bougent pas.
+        child: OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: _expandedWidth,
+          maxWidth: _expandedWidth,
           child: _buildMenu(context, collapsed: false, hovering: true),
         ),
       ),
@@ -196,7 +251,6 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
     bool hovering = false,
   }) => Material(
     color: Theme.of(context).colorScheme.surfaceContainerLow,
-    elevation: hovering ? 8 : 0,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

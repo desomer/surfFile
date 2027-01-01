@@ -130,6 +130,7 @@ import 'cost_coherence_analyzer.dart';
 import 'cost_project_aggregator.dart';
 import 'design_evolution_analyzer.dart';
 import 'domain_catalog_store.dart';
+import 'delivered_feature_importer.dart';
 import 'domain_project_builder.dart';
 import 'enterprise_rate_card_store.dart';
 import 'event_storming_operations.dart';

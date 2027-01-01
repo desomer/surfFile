@@ -16,6 +16,7 @@ import '../models/domain_contracts.dart';
 import '../models/feature_object_sync_baseline.dart';
 import '../models/implementation_state.dart';
 import '../models/spec_forge_project.dart';
+import 'delivered_feature_importer.dart';
 import 'event_storming_operations.dart';
 import 'feature_object_sync_engine.dart';
 import 'spec_design_promoter.dart';
@@ -133,13 +134,16 @@ abstract final class DomainProjectBuilder {
 
   /// Construit le projet qui reprend [selection] et les objets qu'elle
   /// référence. [idea] décrit l'évolution voulue ; vide, elle est déduite des
-  /// domaines.
+  /// domaines. [deliveredFeatures], de la plus récente à la plus ancienne,
+  /// apportent exigences, parcours, écrans et tests déjà livrés.
   static SpecForgeProject build({
     required DomainCatalog catalog,
     required Set<DomainEntryKey> selection,
     String idea = '',
     String? name,
     BusinessObjectModelPreferences? modelPreferences,
+    List<({SpecForgeProject project, String featureId})> deliveredFeatures =
+        const [],
     DateTime? now,
   }) {
     final selected = withReferences(catalog, selection);
@@ -201,7 +205,19 @@ abstract final class DomainProjectBuilder {
       },
     );
     project.validate();
-    return project;
+    if (deliveredFeatures.isEmpty) return project;
+    return DeliveredFeatureImporter.apply(
+      target: project,
+      sources: deliveredFeatures,
+      objectIdsByOrigin: {
+        for (final source in sources)
+          if (_contractsOf(catalog, source.key.domainId)
+                  ?.details[source.key.entryId]
+                  ?.specOrigin
+              case final origin?)
+            (origin.projectId, origin.specObjectId): objectIds[source.key]!,
+      },
+    );
   }
 
   /// Explique pourquoi les [homonyms] ne peuvent pas être repris ensemble.

@@ -9,8 +9,11 @@ import 'package:super_container_layout/super_container_layout.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_storage_slug.dart';
 import '../services/spec_workspace_store.dart';
+import 'feature_closure_view.dart' show formatClosureDate;
+import 'wizard_dialog_widgets.dart';
 
-enum _WorkspaceDialogMode { recent, openPath, create }
+/// Formulaire déplié sous les deux grandes cartes.
+enum _WorkspaceForm { openPath, create }
 
 /// Signature injectable permettant d'ouvrir un dossier dans l'explorateur de
 /// fichiers du système d'exploitation.
@@ -102,17 +105,17 @@ class _SpecWorkspaceSelectorDialogState
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return AlertDialog(
-      title: Row(
-        children: [
-          Icon(Icons.folder_copy_rounded, color: colors.primary),
-          const SizedBox(width: 10),
-          const Expanded(child: Text('Dossier Workspace (dépôt Git)')),
-        ],
-      ),
-      content: SizedBox(
-        width: double.maxFinite,
+    void close() => Navigator.of(context).pop(false);
+    return WizardDialog(
+      key: const ValueKey('workspace-selector-dialog'),
+      icon: Icons.folder_copy_rounded,
+      title: 'Où travaillez-vous ?',
+      subtitle: 'Un workspace réunit vos projets dans un dossier Git',
+      maxWidth: 920,
+      fillHeight: false,
+      onClose: _busy ? null : close,
+      bodyBuilder: (context, _) => SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
         child: SpecWorkspaceSelectorContent(
           controller: widget.controller,
           pickDirectory: widget.pickDirectory,
@@ -129,12 +132,17 @@ class _SpecWorkspaceSelectorDialogState
           },
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Fermer'),
-        ),
-      ],
+      footer: WizardFooter(
+        message: _busy
+            ? 'Ouverture du workspace…'
+            : 'Changer de workspace ne déplace ni ne supprime aucun fichier.',
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : close,
+            child: const Text('Fermer'),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -175,10 +183,12 @@ class SpecWorkspaceSelectorContent extends StatefulWidget {
 
 class _SpecWorkspaceSelectorContentState
     extends State<SpecWorkspaceSelectorContent> {
-  _WorkspaceDialogMode _mode = _WorkspaceDialogMode.recent;
+  _WorkspaceForm? _form;
   bool _busy = false;
   String? _error;
-  bool _pendingNonEmptyConfirm = false;
+
+  /// Dossier non vide que l'utilisateur peut transformer en workspace.
+  Directory? _pendingInitDirectory;
 
   late final TextEditingController _openPathController;
   late final TextEditingController _createNameController;
@@ -198,9 +208,6 @@ class _SpecWorkspaceSelectorContentState
     _createPathController = TextEditingController(
       text: '$parentPath${Platform.pathSeparator}mes-specifications',
     );
-    if (widget.controller.recentWorkspaces.isEmpty) {
-      _mode = _WorkspaceDialogMode.openPath;
-    }
     _refreshMissingRecents();
   }
 
@@ -303,7 +310,7 @@ class _SpecWorkspaceSelectorContentState
     setState(() {
       _setBusy(true);
       _error = null;
-      _pendingNonEmptyConfirm = false;
+      _pendingInitDirectory = null;
     });
     try {
       await widget.controller.removeRecentWorkspace(
@@ -346,7 +353,7 @@ class _SpecWorkspaceSelectorContentState
     setState(() {
       _setBusy(true);
       _error = null;
-      _pendingNonEmptyConfirm = false;
+      _pendingInitDirectory = null;
     });
     try {
       await widget.controller.removeMissingRecentWorkspaces();
@@ -380,7 +387,7 @@ class _SpecWorkspaceSelectorContentState
         _createPathManuallyEdited = true;
       }
       _error = null;
-      _pendingNonEmptyConfirm = false;
+      _pendingInitDirectory = null;
     });
   }
 
@@ -397,7 +404,7 @@ class _SpecWorkspaceSelectorContentState
     setState(() {
       _setBusy(true);
       _error = null;
-      _pendingNonEmptyConfirm = false;
+      _pendingInitDirectory = null;
     });
     try {
       await widget.controller.switchWorkspace(
@@ -411,7 +418,7 @@ class _SpecWorkspaceSelectorContentState
       if (mounted) {
         setState(() {
           _error = err.message;
-          _pendingNonEmptyConfirm = true;
+          _pendingInitDirectory = dir;
         });
       }
     } catch (err) {
@@ -474,7 +481,7 @@ class _SpecWorkspaceSelectorContentState
     }
     setState(() {
       _error = null;
-      _pendingNonEmptyConfirm = false;
+      _pendingInitDirectory = null;
     });
     final launcher = widget.openInFileExplorer ?? openDirectoryInOsFileExplorer;
     try {
@@ -492,344 +499,468 @@ class _SpecWorkspaceSelectorContentState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final currentDir = widget.controller.workspaceDirectory;
-    final currentName =
-        widget.controller.workspaceMetadata?.name ?? 'Workspace actif';
-    final recents = widget.controller.recentWorkspaces;
-
+    final currentPath = widget.controller.workspaceDirectory.path;
+    // L'index d'origine identifie chaque carte ; le dossier actif est au-dessus.
+    final others = [
+      for (final (index, entry) in widget.controller.recentWorkspaces.indexed)
+        if (entry.path.toLowerCase() != currentPath.toLowerCase())
+          (index, entry),
+    ];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: colors.outlineVariant),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Dossier actif : $currentName',
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Tooltip(
-                    message: 'Ouvrir ce dossier dans l’explorateur de fichiers',
-                    child: OutlinedButton.icon(
-                      key: const ValueKey('workspace-open-in-explorer-btn'),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: _busy
-                          ? null
-                          : () => _openInOsFileExplorer(currentDir.path),
-                      icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                      label: const Text('Ouvrir dans l’explorateur'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              SelectableText(
-                currentDir.path,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontFamily: 'monospace',
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Contient workspace.json, .gitignore, glossary/, dictionary/ et projects/<slug>/.',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
+        _buildCurrent(context, currentPath),
         const SizedBox(height: 14),
-        SegmentedButton<_WorkspaceDialogMode>(
-          segments: const [
-            ButtonSegment(
-              value: _WorkspaceDialogMode.recent,
-              icon: Icon(Icons.history_rounded, size: 16),
-              label: Text('Récents'),
+        WizardCardGrid(
+          minCardWidth: 260,
+          children: [
+            _ChoiceCard(
+              key: const ValueKey('workspace-choice-open'),
+              icon: Icons.folder_open_rounded,
+              title: 'Ouvrir un dossier',
+              message: 'Un workspace ou un dépôt Git déjà sur ce poste',
+              isSelected: _form == _WorkspaceForm.openPath,
+              onTap: _busy ? null : () => _toggleForm(_WorkspaceForm.openPath),
             ),
-            ButtonSegment(
-              value: _WorkspaceDialogMode.openPath,
-              icon: Icon(Icons.folder_open_rounded, size: 16),
-              label: Text('Ouvrir un dossier'),
-            ),
-            ButtonSegment(
-              value: _WorkspaceDialogMode.create,
-              icon: Icon(Icons.create_new_folder_outlined, size: 16),
-              label: Text('Nouveau'),
+            _ChoiceCard(
+              key: const ValueKey('workspace-choice-create'),
+              icon: Icons.create_new_folder_rounded,
+              title: 'Nouveau',
+              message: 'Un dossier vierge pour de nouveaux projets',
+              isSelected: _form == _WorkspaceForm.create,
+              onTap: _busy ? null : () => _toggleForm(_WorkspaceForm.create),
             ),
           ],
-          selected: {_mode},
-          onSelectionChanged: _busy
-              ? null
-              : (selection) => setState(() {
-                  _mode = selection.first;
-                  _error = null;
-                  _pendingNonEmptyConfirm = false;
-                }),
         ),
-        const SizedBox(height: 14),
-        if (_mode == _WorkspaceDialogMode.recent) ...[
-          if (recents.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Text(
-                'Aucun autre workspace récent mémorisé.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            )
-          else ...[
-            if (_missingRecentPaths.isNotEmpty)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  key: const ValueKey('workspace-remove-missing-btn'),
-                  onPressed: _busy ? null : _removeMissingRecents,
-                  icon: const Icon(Icons.cleaning_services_rounded, size: 16),
-                  label: Text(
-                    'Retirer les dossiers introuvables '
-                    '(${_missingRecentPaths.length})',
-                  ),
-                ),
-              ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 240),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: recents.length,
-                itemBuilder: (context, index) {
-                  final entry = recents[index];
-                  final isCurrent =
-                      entry.path.toLowerCase() == currentDir.path.toLowerCase();
-                  final isMissing =
-                      !isCurrent && _missingRecentPaths.contains(entry.path);
-                  return ListTile(
-                    key: ValueKey('workspace-recent-tile-$index'),
-                    dense: true,
-                    leading: Icon(
-                      isCurrent
-                          ? Icons.check_circle_rounded
-                          : isMissing
-                          ? Icons.folder_off_rounded
-                          : Icons.folder_rounded,
-                      color: isCurrent
-                          ? colors.primary
-                          : isMissing
-                          ? colors.error
-                          : null,
-                    ),
-                    title: Text(
-                      entry.name,
-                      style: isMissing
-                          ? TextStyle(color: colors.onSurfaceVariant)
-                          : null,
-                    ),
-                    subtitle: Text(
-                      isMissing
-                          ? 'Dossier introuvable · ${entry.path}'
-                          : entry.path,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: isMissing ? TextStyle(color: colors.error) : null,
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!isMissing)
-                          IconButton(
-                            key: ValueKey(
-                              'workspace-recent-explorer-btn-$index',
-                            ),
-                            tooltip: 'Ouvrir dans l’explorateur de fichiers',
-                            visualDensity: VisualDensity.compact,
-                            iconSize: 18,
-                            onPressed: _busy
-                                ? null
-                                : () => _openInOsFileExplorer(entry.path),
-                            icon: const Icon(Icons.open_in_new_rounded),
-                          ),
-                        if (!isCurrent)
-                          IconButton(
-                            key: ValueKey('workspace-recent-remove-btn-$index'),
-                            tooltip: 'Retirer de la liste…',
-                            visualDensity: VisualDensity.compact,
-                            iconSize: 18,
-                            onPressed: _busy
-                                ? null
-                                : () => _removeRecent(
-                                    entry,
-                                    isMissing: isMissing,
-                                  ),
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                        const SizedBox(width: 4),
-                        if (isCurrent)
-                          const Chip(label: Text('Actif'))
-                        else if (!isMissing)
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _openDirectory(Directory(entry.path)),
-                            child: const Text('Ouvrir'),
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          alignment: Alignment.topCenter,
+          child: switch (_form) {
+            null => const SizedBox(width: double.infinity),
+            final form => Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: form == _WorkspaceForm.openPath
+                  ? _buildOpenForm()
+                  : _buildCreateForm(),
             ),
-          ],
-        ] else if (_mode == _WorkspaceDialogMode.openPath) ...[
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const ValueKey('workspace-open-path-field'),
-                  controller: _openPathController,
-                  enabled: !_busy,
-                  decoration: const InputDecoration(
-                    labelText: 'Chemin du dossier workspace ou dépôt Git',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                key: const ValueKey('workspace-open-browse-btn'),
-                onPressed: _busy ? null : () => _browseFor(_openPathController),
-                icon: const Icon(Icons.folder_open_rounded, size: 16),
-                label: const Text('Parcourir…'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              key: const ValueKey('workspace-open-submit-btn'),
-              onPressed: _busy
-                  ? null
-                  : () {
-                      final raw = _openPathController.text.trim();
-                      if (raw.isEmpty) {
-                        setState(
-                          () => _error = 'Indiquez un chemin de dossier.',
-                        );
-                        return;
-                      }
-                      _openDirectory(Directory(raw));
-                    },
-              icon: const Icon(Icons.login_rounded, size: 16),
-              label: const Text('Ouvrir ce dossier'),
-            ),
-          ),
-        ] else ...[
-          TextField(
-            key: const ValueKey('workspace-create-name-field'),
-            controller: _createNameController,
-            enabled: !_busy,
-            onChanged: _onCreateNameChanged,
-            decoration: const InputDecoration(
-              labelText: 'Nom du workspace',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const ValueKey('workspace-create-path-field'),
-                  controller: _createPathController,
-                  enabled: !_busy,
-                  onChanged: (_) => _createPathManuallyEdited = true,
-                  decoration: const InputDecoration(
-                    labelText: 'Dossier cible (créé si inexistant)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                key: const ValueKey('workspace-create-browse-btn'),
-                onPressed: _busy
-                    ? null
-                    : () => _browseFor(_createPathController),
-                icon: const Icon(Icons.folder_open_rounded, size: 16),
-                label: const Text('Parcourir…'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              key: const ValueKey('workspace-create-submit-btn'),
-              onPressed: _busy ? null : _createWorkspace,
-              icon: const Icon(Icons.create_new_folder_rounded, size: 16),
-              label: const Text('Créer et ouvrir'),
-            ),
-          ),
-        ],
+          },
+        ),
         if (_error != null) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: colors.errorContainer,
-              borderRadius: BorderRadius.circular(8),
+          const SizedBox(height: 14),
+          _buildError(context, _error!),
+        ],
+        const SizedBox(height: 22),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          children: [
+            Text(
+              others.isEmpty
+                  ? 'Workspaces récents'
+                  : 'Workspaces récents (${others.length})',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
+            if (_missingRecentPaths.isNotEmpty)
+              TextButton.icon(
+                key: const ValueKey('workspace-remove-missing-btn'),
+                onPressed: _busy ? null : _removeMissingRecents,
+                icon: const Icon(Icons.cleaning_services_rounded, size: 16),
+                label: Text(
+                  'Retirer les introuvables (${_missingRecentPaths.length})',
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (others.isEmpty)
+          Text(
+            'Les autres workspaces que vous ouvrirez apparaîtront ici.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          )
+        else
+          WizardCardGrid(
+            minCardWidth: 380,
+            children: [
+              for (final (index, entry) in others)
+                _buildRecent(context, index, entry),
+            ],
+          ),
+      ],
+    );
+  }
+
+  void _toggleForm(_WorkspaceForm form) => setState(() {
+    _form = _form == form ? null : form;
+    _error = null;
+    _pendingInitDirectory = null;
+  });
+
+  Widget _buildCurrent(BuildContext context, String path) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colors.primary, width: 1.5),
+      ),
+      child: Row(
+        children: [
+          WizardIconBadge(
+            icon: Icons.folder_special_rounded,
+            background: colors.primary,
+            foreground: colors.onPrimary,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _error!,
+                  'Vous êtes ici',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  widget.controller.workspaceMetadata?.name ??
+                      'Workspace actif',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                SelectableText(
+                  path,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          IconButton(
+            key: const ValueKey('workspace-open-in-explorer-btn'),
+            tooltip: 'Afficher dans l’explorateur de fichiers',
+            onPressed: _busy ? null : () => _openInOsFileExplorer(path),
+            icon: const Icon(Icons.open_in_new_rounded, size: 20),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRecent(
+    BuildContext context,
+    int index,
+    SpecWorkspaceEntry entry,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isMissing = _missingRecentPaths.contains(entry.path);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    return WizardCard(
+      key: ValueKey('workspace-recent-tile-$index'),
+      onTap: _busy || isMissing
+          ? null
+          : () => _openDirectory(Directory(entry.path)),
+      child: Row(
+        children: [
+          WizardIconBadge(
+            icon: isMissing ? Icons.folder_off_rounded : Icons.folder_rounded,
+            background: isMissing
+                ? colors.errorContainer
+                : colors.secondaryContainer,
+            foreground: isMissing
+                ? colors.onErrorContainer
+                : colors.onSecondaryContainer,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: isMissing ? colors.onSurfaceVariant : null,
+                  ),
+                ),
+                Tooltip(
+                  message: entry.path,
+                  child: Text(
+                    entry.path,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                ),
+                Text(
+                  isMissing
+                      ? 'Dossier introuvable'
+                      : 'Ouvert le ${formatClosureDate(entry.lastOpenedAt)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: isMissing
+                      ? muted?.copyWith(color: colors.error)
+                      : muted,
+                ),
+              ],
+            ),
+          ),
+          if (!isMissing)
+            IconButton(
+              key: ValueKey('workspace-recent-explorer-btn-$index'),
+              tooltip: 'Afficher dans l’explorateur de fichiers',
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              onPressed: _busy ? null : () => _openInOsFileExplorer(entry.path),
+              icon: const Icon(Icons.open_in_new_rounded),
+            ),
+          IconButton(
+            key: ValueKey('workspace-recent-remove-btn-$index'),
+            tooltip: 'Retirer de la liste…',
+            visualDensity: VisualDensity.compact,
+            iconSize: 18,
+            onPressed: _busy
+                ? null
+                : () => _removeRecent(entry, isMissing: isMissing),
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPathField({
+    required Key fieldKey,
+    required Key browseKey,
+    required TextEditingController controller,
+    required String label,
+    ValueChanged<String>? onChanged,
+  }) => TextField(
+    key: fieldKey,
+    controller: controller,
+    enabled: !_busy,
+    onChanged: onChanged,
+    decoration: InputDecoration(
+      labelText: label,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+      suffixIcon: Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: TextButton.icon(
+          key: browseKey,
+          onPressed: _busy ? null : () => _browseFor(controller),
+          icon: const Icon(Icons.folder_open_rounded, size: 16),
+          label: const Text('Parcourir…'),
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildOpenForm() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 12,
+    children: [
+      _buildPathField(
+        fieldKey: const ValueKey('workspace-open-path-field'),
+        browseKey: const ValueKey('workspace-open-browse-btn'),
+        controller: _openPathController,
+        label: 'Dossier à ouvrir',
+      ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: FilledButton.icon(
+          key: const ValueKey('workspace-open-submit-btn'),
+          onPressed: _busy ? null : _openTypedPath,
+          iconAlignment: IconAlignment.end,
+          icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+          label: const Text('Ouvrir ce dossier'),
+        ),
+      ),
+    ],
+  );
+
+  void _openTypedPath() {
+    final raw = _openPathController.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _error = 'Indiquez un chemin de dossier.');
+      return;
+    }
+    _openDirectory(Directory(raw));
+  }
+
+  Widget _buildCreateForm() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 12,
+    children: [
+      TextField(
+        key: const ValueKey('workspace-create-name-field'),
+        controller: _createNameController,
+        enabled: !_busy,
+        onChanged: _onCreateNameChanged,
+        decoration: InputDecoration(
+          labelText: 'Nom du workspace',
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+      ),
+      _buildPathField(
+        fieldKey: const ValueKey('workspace-create-path-field'),
+        browseKey: const ValueKey('workspace-create-browse-btn'),
+        controller: _createPathController,
+        label: 'Dossier cible (créé si inexistant)',
+        onChanged: (_) => _createPathManuallyEdited = true,
+      ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: FilledButton.icon(
+          key: const ValueKey('workspace-create-submit-btn'),
+          onPressed: _busy ? null : _createWorkspace,
+          iconAlignment: IconAlignment.end,
+          icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+          label: const Text('Créer et ouvrir'),
+        ),
+      ),
+    ],
+  );
+
+  Widget _buildError(BuildContext context, String error) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final pending = _pendingInitDirectory;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.errorContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Row(
+            spacing: 10,
+            children: [
+              Icon(
+                Icons.error_outline_rounded,
+                size: 18,
+                color: colors.onErrorContainer,
+              ),
+              Expanded(
+                child: Text(
+                  error,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onErrorContainer,
                   ),
                 ),
-                if (_pendingNonEmptyConfirm) ...[
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton.tonal(
-                      key: const ValueKey('workspace-confirm-init-nonempty'),
-                      onPressed: _busy
-                          ? null
-                          : () => _openDirectory(
-                              Directory(_openPathController.text.trim()),
-                              initializeNonEmpty: true,
-                            ),
-                      child: const Text('Initialiser un workspace ici'),
+              ),
+            ],
+          ),
+          if (pending != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonal(
+                key: const ValueKey('workspace-confirm-init-nonempty'),
+                onPressed: _busy
+                    ? null
+                    : () => _openDirectory(pending, initializeNonEmpty: true),
+                child: const Text('Initialiser un workspace ici'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Grande carte qui déplie un formulaire.
+class _ChoiceCard extends StatelessWidget {
+  const _ChoiceCard({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.isSelected,
+    required this.onTap,
+    super.key,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final bool isSelected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      button: true,
+      expanded: isSelected,
+      child: WizardCard(
+        isSelected: isSelected,
+        onTap: onTap,
+        child: Row(
+          children: [
+            WizardIconBadge(
+              icon: icon,
+              background: isSelected
+                  ? colors.primary
+                  : colors.secondaryContainer,
+              foreground: isSelected
+                  ? colors.onPrimary
+                  : colors.onSecondaryContainer,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    message,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
-      ],
+            AnimatedRotation(
+              turns: isSelected ? 0.5 : 0,
+              duration: const Duration(milliseconds: 180),
+              child: Icon(
+                Icons.expand_more_rounded,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

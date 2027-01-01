@@ -1043,14 +1043,42 @@ class SpecAgentResponse {
 
 /// Analyseur incrémental tolérant pour extraire en streaming le champ `"message"`.
 class SpecStreamParser {
+  /// Clés suivies et début de leur valeur, qui reste à lire.
+  static final RegExp _keyPattern = RegExp(
+    r'"(?:(askUser)"\s*:\s*(?=[\{\[])'
+    r'|(specPatch|uxPatch|qaPatch|costPatch|markdownDocument)"\s*:\s*(?=\{)'
+    r'|(message)"\s*:\s*(?="))',
+  );
+
+  /// Fin de fragment qui peut être le début d'une clé suivie.
+  static final RegExp _partialKeyPattern = RegExp(
+    r'"(?:[A-Za-z]{0,16}|(?:askUser|specPatch|uxPatch|qaPatch|costPatch'
+    r'|markdownDocument|message)"\s*(?::\s*)?)$',
+  );
+
   final StringBuffer _buffer = StringBuffer();
-  String _cachedText = '';
+  String? _cachedText = '';
+
+  /// Fin du texte déjà lu, gardée pour reconnaître une clé coupée en deux.
+  String _keyTail = '';
+  final Set<String> _foundKeys = <String>{};
+
+  final StringBuffer _message = StringBuffer();
+  String? _cachedMessage;
+  bool _isMessageComplete = false;
+
+  /// Séquence d'échappement coupée par la fin du dernier fragment.
+  String _escapeTail = '';
 
   /// Ajoute un fragment de texte SSE et retourne l'[SpecStreamSnapshot] courant.
+  ///
+  /// Seul [delta] est lu : le coût ne dépend pas du texte déjà reçu.
   SpecStreamSnapshot addChunk(String delta) {
     if (delta.isNotEmpty) {
       _buffer.write(delta);
-      _cachedText = _buffer.toString();
+      _cachedText = null;
+      if (_foundKeys.contains('message')) _readMessage(delta);
+      _readKeys(delta);
     }
     return snapshot();
   }
@@ -1059,96 +1087,91 @@ class SpecStreamParser {
   void reset() {
     _buffer.clear();
     _cachedText = '';
+    _keyTail = '';
+    _foundKeys.clear();
+    _message.clear();
+    _cachedMessage = null;
+    _isMessageComplete = false;
+    _escapeTail = '';
   }
 
   /// Texte brut complet accumulé jusqu'ici.
-  String get rawText => _cachedText;
+  String get rawText => _cachedText ??= _buffer.toString();
 
-  /// Calcule l'instantané actuel sans lever d'exception sur un JSON incomplet.
+  /// Instantané actuel, sans exception sur un JSON incomplet.
   SpecStreamSnapshot snapshot() {
-    final text = _cachedText;
-    if (text.isEmpty) return SpecStreamSnapshot.empty;
-
-    final extracted = _extractTopLevelStringField(text, 'message');
-    final hasAskUser = RegExp(r'"askUser"\s*:\s*[\{\[]').hasMatch(text);
-    final hasSpecPatch = RegExp(r'"specPatch"\s*:\s*\{').hasMatch(text);
-    final hasUxPatch = RegExp(r'"uxPatch"\s*:\s*\{').hasMatch(text);
-    final hasQaPatch = RegExp(r'"qaPatch"\s*:\s*\{').hasMatch(text);
-    final hasCostPatch = RegExp(r'"costPatch"\s*:\s*\{').hasMatch(text);
-    final hasMarkdownDocument = RegExp(
-      r'"markdownDocument"\s*:\s*\{',
-    ).hasMatch(text);
-
+    if (_buffer.isEmpty) return SpecStreamSnapshot.empty;
     return SpecStreamSnapshot(
-      message: extracted?.value,
-      isMessageComplete: extracted?.complete ?? false,
-      hasAskUser: hasAskUser,
-      hasSpecPatch: hasSpecPatch,
-      hasUxPatch: hasUxPatch,
-      hasQaPatch: hasQaPatch,
-      hasCostPatch: hasCostPatch,
-      hasMarkdownDocument: hasMarkdownDocument,
-      receivedChars: text.length,
+      message: _foundKeys.contains('message')
+          ? _cachedMessage ??= _message.toString()
+          : null,
+      isMessageComplete: _isMessageComplete,
+      hasAskUser: _foundKeys.contains('askUser'),
+      hasSpecPatch: _foundKeys.contains('specPatch'),
+      hasUxPatch: _foundKeys.contains('uxPatch'),
+      hasQaPatch: _foundKeys.contains('qaPatch'),
+      hasCostPatch: _foundKeys.contains('costPatch'),
+      hasMarkdownDocument: _foundKeys.contains('markdownDocument'),
+      receivedChars: _buffer.length,
     );
   }
 
-  static ({String value, bool complete})? _extractTopLevelStringField(
-    String input,
-    String key,
-  ) {
-    final pattern = RegExp('"$key"\\s*:\\s*"');
-    final match = pattern.firstMatch(input);
-    if (match == null) return null;
-    final out = StringBuffer();
-    var i = match.end;
-    while (i < input.length) {
-      final ch = input[i];
-      if (ch == '\\') {
-        if (i + 1 >= input.length) {
-          break;
-        }
-        final next = input[i + 1];
-        switch (next) {
-          case '"':
-            out.write('"');
-            i += 2;
-          case '\\':
-            out.write('\\');
-            i += 2;
-          case '/':
-            out.write('/');
-            i += 2;
-          case 'n':
-            out.write('\n');
-            i += 2;
-          case 'r':
-            out.write('\r');
-            i += 2;
-          case 't':
-            out.write('\t');
-            i += 2;
-          case 'u':
-            if (i + 5 < input.length) {
-              final hex = input.substring(i + 2, i + 6);
-              final code = int.tryParse(hex, radix: 16);
-              if (code != null) {
-                out.writeCharCode(code);
-                i += 6;
-                continue;
-              }
-            }
-            i += 2;
-          default:
-            out.write(next);
-            i += 2;
-        }
-      } else if (ch == '"') {
-        return (value: out.toString(), complete: true);
-      } else {
-        out.write(ch);
-        i++;
+  void _readKeys(String delta) {
+    final window = '$_keyTail$delta';
+    for (final match in _keyPattern.allMatches(window)) {
+      final key = match[1] ?? match[2] ?? match[3]!;
+      if (_foundKeys.add(key) && key == 'message') {
+        // Le guillemet ouvrant suit la clé.
+        _readMessage(window.substring(match.end + 1));
       }
     }
-    return (value: out.toString(), complete: false);
+    final partial = _partialKeyPattern.firstMatch(window);
+    _keyTail = partial == null ? '' : window.substring(partial.start);
+  }
+
+  /// Décode la suite du champ `"message"` contenue dans [delta].
+  void _readMessage(String delta) {
+    if (_isMessageComplete) return;
+    final input = '$_escapeTail$delta';
+    _escapeTail = '';
+    _cachedMessage = null;
+    var i = 0;
+    while (i < input.length) {
+      final start = i;
+      while (i < input.length &&
+          input.codeUnitAt(i) != 0x22 &&
+          input.codeUnitAt(i) != 0x5C) {
+        i++;
+      }
+      if (i > start) _message.write(input.substring(start, i));
+      if (i == input.length) return;
+      if (input.codeUnitAt(i) == 0x22) {
+        _isMessageComplete = true;
+        return;
+      }
+      if (i + 1 >= input.length ||
+          (input[i + 1] == 'u' && i + 6 > input.length)) {
+        _escapeTail = input.substring(i);
+        return;
+      }
+      final next = input[i + 1];
+      i += 2;
+      switch (next) {
+        case 'n':
+          _message.write('\n');
+        case 'r':
+          _message.write('\r');
+        case 't':
+          _message.write('\t');
+        case 'u':
+          final code = int.tryParse(input.substring(i, i + 4), radix: 16);
+          if (code != null) {
+            _message.writeCharCode(code);
+            i += 4;
+          }
+        default:
+          _message.write(next);
+      }
+    }
   }
 }

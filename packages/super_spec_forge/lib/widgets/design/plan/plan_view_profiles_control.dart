@@ -1,12 +1,12 @@
-/// Contrôle de barre d'outils et panneau popover permettant d'enregistrer,
-/// charger, mettre à jour, renommer, définir par défaut et supprimer des
-/// profils de vue du visualiseur « Design > Plan ». Ce menu « Vues » réunit aussi
-/// les vues rapides et la Vue IA ([PlanViewProfilesControl]).
+/// Bouton « Vues » du visualiseur « Design > Plan » et sa fenêtre
+/// ([PlanViewProfilesControl]) : décrire une vue à l'IA, appliquer une vue prête à
+/// l'emploi, ou enregistrer, reprendre et gérer ses propres vues.
 library;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/architecture_plan_graph.dart';
+import '../../wizard_dialog_widgets.dart';
 import 'plan_lenses.dart';
 
 /// Données saisies dans le dialogue de création ou d'édition d'un profil de vue.
@@ -30,7 +30,7 @@ class PlanViewProfileFormResult {
 }
 
 /// Bouton compact intégré à la barre d'outils d'`ArchitecturePlanView` ouvrant
-/// un panneau de gestion des profils de vue sauvegardés.
+/// la fenêtre des vues.
 class PlanViewProfilesControl extends StatefulWidget {
   /// Crée le contrôle de gestion des profils de vue.
   const PlanViewProfilesControl({
@@ -111,13 +111,65 @@ class PlanViewProfilesControl extends StatefulWidget {
 }
 
 class _PlanViewProfilesControlState extends State<PlanViewProfilesControl> {
-  final MenuController _menuController = MenuController();
+  /// Redessine la fenêtre ouverte lorsque les profils changent sous elle.
+  final _changes = ValueNotifier<int>(0);
+  bool _isOpen = false;
+
+  @override
+  void didUpdateWidget(PlanViewProfilesControl oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isOpen) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _changes.value++;
+    });
+  }
+
+  @override
+  void dispose() {
+    _changes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openViews() async {
+    _isOpen = true;
+    // L'action choisie s'exécute une fois la fenêtre fermée.
+    final action = await showDialog<VoidCallback>(
+      context: context,
+      builder: (dialogContext) {
+        void closeWith(VoidCallback action) =>
+            Navigator.of(dialogContext).pop(action);
+        return ValueListenableBuilder<int>(
+          valueListenable: _changes,
+          builder: (_, _, _) => _PlanViewsDialog(
+            profiles: widget.profiles,
+            activeProfile: widget.activeProfile,
+            isDirty: widget.isDirty,
+            canResetView: widget.canResetView,
+            currentSummary: widget.currentSummary,
+            onApply: (profile) =>
+                closeWith(() => widget.onApplyProfile(profile)),
+            onSaveNew: () => closeWith(_openCreateDialog),
+            onOverwrite: (profile) =>
+                closeWith(() => widget.onOverwriteProfile(profile)),
+            onEdit: _openEditDialog,
+            onToggleDefault: widget.onToggleDefaultProfile,
+            onDelete: _confirmDelete,
+            onResetView: () => closeWith(widget.onResetView),
+            onApplyLens: (preset) =>
+                closeWith(() => widget.onApplyLens(preset)),
+            onComposeWithAi: () => closeWith(widget.onComposeWithAi),
+          ),
+        );
+      },
+    );
+    _isOpen = false;
+    if (mounted) action?.call();
+  }
 
   Future<void> _openCreateDialog() async {
-    _menuController.close();
     final result = await _showProfileFormDialog(
       context: context,
-      title: 'Enregistrer le profil de vue',
+      title: 'Enregistrer la vue',
       confirmLabel: 'Enregistrer',
       initialName: widget.suggestedProfileName,
       initialDescription: '',
@@ -132,10 +184,9 @@ class _PlanViewProfilesControlState extends State<PlanViewProfilesControl> {
   }
 
   Future<void> _openEditDialog(PlanViewProfile profile) async {
-    _menuController.close();
     final result = await _showProfileFormDialog(
       context: context,
-      title: 'Modifier le profil de vue',
+      title: 'Modifier la vue',
       confirmLabel: 'Enregistrer',
       initialName: profile.name,
       initialDescription: profile.description,
@@ -150,14 +201,11 @@ class _PlanViewProfilesControlState extends State<PlanViewProfilesControl> {
   }
 
   Future<void> _confirmDelete(PlanViewProfile profile) async {
-    _menuController.close();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Supprimer le profil de vue'),
-        content: Text(
-          'Voulez-vous supprimer le profil « ${profile.name} » du workspace ?',
-        ),
+        title: const Text('Supprimer la vue ?'),
+        content: Text('« ${profile.name} » sera retirée du workspace.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -196,162 +244,75 @@ class _PlanViewProfilesControlState extends State<PlanViewProfilesControl> {
     final borderColor = hasActive ? colors.secondary : colors.outlineVariant;
 
     final tooltipMessage = hasActive
-        ? 'Profil actif : ${active.name}${widget.isDirty ? ' (modifié)' : ''}\n${active.summaryLine}'
-        : 'Vues rapides, Vue IA et profils de vue enregistrés';
+        ? 'Vue active : ${active.name}${widget.isDirty ? ' (modifiée)' : ''}\n${active.summaryLine}'
+        : 'Choisir, décrire ou enregistrer une vue du plan';
 
-    return MenuAnchor(
-      controller: _menuController,
-      alignmentOffset: const Offset(0, 6),
-      style: MenuStyle(
-        padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
-          EdgeInsets.zero,
-        ),
-        shape: WidgetStatePropertyAll<OutlinedBorder>(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colors.outlineVariant),
+    return Tooltip(
+      message: tooltipMessage,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: const ValueKey('plan-view-profiles-btn'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: _openViews,
+          child: Container(
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: backgroundColor,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: borderColor),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  hasActive ? Icons.bookmark_rounded : Icons.bookmarks_outlined,
+                  size: 15,
+                  color: foregroundColor,
+                ),
+                if (hasActive || !widget.compact) ...[
+                  const SizedBox(width: 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 150),
+                    child: Text(
+                      buttonLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: hasActive
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: foregroundColor,
+                      ),
+                    ),
+                  ),
+                ],
+                if (hasActive && widget.isDirty) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    key: const ValueKey('plan-profile-dirty-dot'),
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: colors.primary,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
-      menuChildren: <Widget>[
-        Flex(
-          direction: MediaQuery.sizeOf(context).width >= 780
-              ? Axis.horizontal
-              : Axis.vertical,
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            PlanLensesList(
-              onApplyLens: (preset) {
-                _menuController.close();
-                widget.onApplyLens(preset);
-              },
-              onResetStandard: () {
-                _menuController.close();
-                widget.onResetView();
-              },
-              onComposeWithAi: () {
-                _menuController.close();
-                widget.onComposeWithAi();
-              },
-            ),
-            _PlanProfilesPopover(
-              profiles: widget.profiles,
-              activeProfile: active,
-              isDirty: widget.isDirty,
-              canResetView: widget.canResetView,
-              currentSummary: widget.currentSummary,
-              onApply: (profile) {
-                _menuController.close();
-                widget.onApplyProfile(profile);
-              },
-              onSaveNew: _openCreateDialog,
-              onUpdateActive: active == null
-                  ? null
-                  : () async {
-                      _menuController.close();
-                      await widget.onOverwriteProfile(active);
-                    },
-              onOverwrite: (profile) async {
-                _menuController.close();
-                await widget.onOverwriteProfile(profile);
-              },
-              onEdit: _openEditDialog,
-              onToggleDefault: (profile) async {
-                await widget.onToggleDefaultProfile(profile);
-              },
-              onDelete: _confirmDelete,
-              onResetView: () {
-                _menuController.close();
-                widget.onResetView();
-              },
-            ),
-          ],
-        ),
-      ],
-      builder: (context, menuController, _) {
-        return Tooltip(
-          message: tooltipMessage,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              key: const ValueKey('plan-view-profiles-btn'),
-              borderRadius: BorderRadius.circular(8),
-              onTap: () {
-                if (menuController.isOpen) {
-                  menuController.close();
-                } else {
-                  menuController.open();
-                }
-              },
-              child: Container(
-                height: 32,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: backgroundColor,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: borderColor),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      hasActive
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmarks_outlined,
-                      size: 15,
-                      color: foregroundColor,
-                    ),
-                    if (hasActive || !widget.compact) ...[
-                      const SizedBox(width: 6),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 150),
-                        child: Text(
-                          buttonLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: hasActive
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: foregroundColor,
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (hasActive && widget.isDirty) ...[
-                      const SizedBox(width: 5),
-                      Container(
-                        key: const ValueKey('plan-profile-dirty-dot'),
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: colors.primary,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(width: 2),
-                    Icon(
-                      menuController.isOpen
-                          ? Icons.arrow_drop_up_rounded
-                          : Icons.arrow_drop_down_rounded,
-                      size: 18,
-                      color: foregroundColor,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }
 
-class _PlanProfilesPopover extends StatelessWidget {
-  const _PlanProfilesPopover({
+/// Fenêtre de choix d'une vue : IA, vues enregistrées, vues prêtes à l'emploi et
+/// réglages de la vue actuelle.
+class _PlanViewsDialog extends StatelessWidget {
+  const _PlanViewsDialog({
     required this.profiles,
     required this.activeProfile,
     required this.isDirty,
@@ -359,12 +320,13 @@ class _PlanProfilesPopover extends StatelessWidget {
     required this.currentSummary,
     required this.onApply,
     required this.onSaveNew,
-    required this.onUpdateActive,
     required this.onOverwrite,
     required this.onEdit,
     required this.onToggleDefault,
     required this.onDelete,
     required this.onResetView,
+    required this.onApplyLens,
+    required this.onComposeWithAi,
   });
 
   final List<PlanViewProfile> profiles;
@@ -374,172 +336,261 @@ class _PlanProfilesPopover extends StatelessWidget {
   final String currentSummary;
   final ValueChanged<PlanViewProfile> onApply;
   final VoidCallback onSaveNew;
-  final VoidCallback? onUpdateActive;
   final ValueChanged<PlanViewProfile> onOverwrite;
   final ValueChanged<PlanViewProfile> onEdit;
   final ValueChanged<PlanViewProfile> onToggleDefault;
   final ValueChanged<PlanViewProfile> onDelete;
   final VoidCallback onResetView;
+  final ValueChanged<PlanLensPreset> onApplyLens;
+  final VoidCallback onComposeWithAi;
+
+  @override
+  Widget build(BuildContext context) {
+    void close() => Navigator.of(context).pop();
+    return WizardDialog(
+      key: const ValueKey('plan-view-profiles-popover'),
+      icon: Icons.auto_awesome_mosaic_rounded,
+      title: 'Que voulez-vous voir ?',
+      subtitle: 'Vues du plan interactif',
+      onClose: close,
+      bodyBuilder: (context, wide) {
+        final current = _CurrentViewPanel(
+          activeProfile: activeProfile,
+          isDirty: isDirty,
+          canResetView: canResetView,
+          summary: currentSummary,
+          hasProfiles: profiles.isNotEmpty,
+          onSaveNew: onSaveNew,
+          onOverwrite: onOverwrite,
+          onResetView: onResetView,
+        );
+        final views = _buildViews(context);
+        if (!wide) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [...views, const SizedBox(height: 22), current],
+            ),
+          );
+        }
+        final colors = Theme.of(context).colorScheme;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: views,
+                ),
+              ),
+            ),
+            Container(
+              width: 300,
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                border: Border(left: BorderSide(color: colors.outlineVariant)),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: current,
+              ),
+            ),
+          ],
+        );
+      },
+      footer: WizardFooter(
+        message: 'Un clic sur une vue l’applique aussitôt au plan.',
+        actions: [TextButton(onPressed: close, child: const Text('Fermer'))],
+      ),
+    );
+  }
+
+  List<Widget> _buildViews(BuildContext context) => [
+    _AiViewCard(onTap: onComposeWithAi),
+    if (profiles.isNotEmpty) ...[
+      const SizedBox(height: 22),
+      _SectionTitle('Vos vues (${profiles.length})'),
+      WizardCardGrid(
+        minCardWidth: 300,
+        children: [
+          for (final profile in profiles)
+            _PlanProfileCard(
+              profile: profile,
+              isActive: activeProfile?.id == profile.id,
+              isDirty: activeProfile?.id == profile.id && isDirty,
+              onApply: () => onApply(profile),
+              onOverwrite: () => onOverwrite(profile),
+              onEdit: () => onEdit(profile),
+              onToggleDefault: () => onToggleDefault(profile),
+              onDelete: () => onDelete(profile),
+            ),
+        ],
+      ),
+    ],
+    const SizedBox(height: 22),
+    const _SectionTitle('Vues prêtes à l’emploi'),
+    WizardCardGrid(
+      minCardWidth: 300,
+      children: [
+        for (final preset in PlanLensPreset.builtIn)
+          _ViewCard(
+            key: ValueKey('plan-lens-${preset.id}'),
+            icon: preset.icon,
+            title: preset.label,
+            description: preset.description,
+            onTap: () => onApplyLens(preset),
+          ),
+      ],
+    ),
+  ];
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.titleSmall
+          ?.copyWith(fontWeight: FontWeight.w700),
+    ),
+  );
+}
+
+/// Invite à décrire une vue avec ses mots.
+class _AiViewCard extends StatelessWidget {
+  const _AiViewCard({required this.onTap});
+
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-
-    return SizedBox(
-      key: const ValueKey('plan-view-profiles-popover'),
-      width: 392,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 500),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.bookmarks_outlined,
-                    size: 17,
-                    color: colors.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Profils de vue',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '${profiles.length}',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Vue actuelle : $currentSummary',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontSize: 11.5,
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (activeProfile != null && isDirty && onUpdateActive != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: FilledButton.tonalIcon(
-                    key: const ValueKey('plan-profile-update-active-btn'),
-                    onPressed: onUpdateActive,
-                    icon: const Icon(Icons.save_rounded, size: 16),
-                    label: Text(
-                      'Mettre à jour « ${activeProfile!.name} »',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  FilledButton.icon(
-                    key: const ValueKey('plan-profile-save-new-btn'),
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: onSaveNew,
-                    icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-                    label: Text(
-                      activeProfile != null
-                          ? 'Enregistrer sous…'
-                          : 'Enregistrer la vue…',
-                    ),
-                  ),
-                  if (activeProfile != null || canResetView)
-                    OutlinedButton.icon(
-                      key: const ValueKey('plan-profile-reset-view-btn'),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: onResetView,
-                      icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                      label: const Text('Réinitialiser'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Divider(height: 1, color: colors.outlineVariant),
-              const SizedBox(height: 8),
-              if (profiles.isEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: colors.outlineVariant.withValues(alpha: 0.6),
-                    ),
-                  ),
-                  child: Text(
-                    'Aucun profil enregistré.\nConfigurez le regroupement, le niveau L1–L6, les filtres et le zoom puis enregistrez cette vue pour la retrouver en un clic.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              else
-                Flexible(
-                  child: SingleChildScrollView(
-                    primary: false,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final profile in profiles)
-                          _PlanProfileTile(
-                            profile: profile,
-                            isActive: activeProfile?.id == profile.id,
-                            isDirty: activeProfile?.id == profile.id && isDirty,
-                            onApply: () => onApply(profile),
-                            onOverwrite: () => onOverwrite(profile),
-                            onEdit: () => onEdit(profile),
-                            onToggleDefault: () => onToggleDefault(profile),
-                            onDelete: () => onDelete(profile),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
+    return WizardCard(
+      key: const ValueKey('plan-nl-lens-btn'),
+      isSelected: true,
+      onTap: onTap,
+      child: Row(
+        children: [
+          WizardIconBadge(
+            icon: Icons.auto_awesome_rounded,
+            background: colors.primary,
+            foreground: colors.onPrimary,
           ),
-        ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Décrire la vue à l’IA',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  'Ex. « Quel est l’impact si Budget API tombe ? »',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Icon(Icons.arrow_forward_rounded, size: 20, color: colors.primary),
+        ],
       ),
     );
   }
 }
 
-class _PlanProfileTile extends StatelessWidget {
-  const _PlanProfileTile({
+/// Carte d'une vue, qui s'applique au clic.
+class _ViewCard extends StatelessWidget {
+  const _ViewCard({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.onTap,
+    this.badges = const [],
+    this.actions = const [],
+    this.isSelected = false,
+    super.key,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+  final List<Widget> badges;
+  final List<Widget> actions;
+  final bool isSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return WizardCard(
+      isSelected: isSelected,
+      onTap: onTap,
+      child: Row(
+        children: [
+          WizardIconBadge(
+            icon: icon,
+            background: isSelected ? colors.primary : colors.secondaryContainer,
+            foreground: isSelected
+                ? colors.onPrimary
+                : colors.onSecondaryContainer,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  description,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                if (badges.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Wrap(spacing: 6, runSpacing: 4, children: badges),
+                  ),
+              ],
+            ),
+          ),
+          ...actions,
+        ],
+      ),
+    );
+  }
+}
+
+enum _ProfileAction { overwrite, edit, delete }
+
+class _PlanProfileCard extends StatelessWidget {
+  const _PlanProfileCard({
     required this.profile,
     required this.isActive,
     required this.isDirty,
@@ -561,173 +612,177 @@ class _PlanProfileTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Material(
-        color: isActive
-            ? colors.primaryContainer.withValues(alpha: 0.32)
-            : colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          key: ValueKey('plan-profile-item-${profile.id}'),
-          borderRadius: BorderRadius.circular(8),
-          onTap: onApply,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: isActive
-                    ? colors.primary.withValues(alpha: 0.65)
-                    : colors.outlineVariant.withValues(alpha: 0.65),
-              ),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Icon(
-                  isActive
-                      ? Icons.check_circle_rounded
-                      : Icons.bookmark_outline_rounded,
-                  size: 16,
-                  color: isActive ? colors.primary : colors.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 2,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            profile.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: colors.onSurface,
-                            ),
-                          ),
-                          if (profile.isDefault)
-                            _SmallBadge(
-                              label: 'Par défaut',
-                              background: colors.tertiaryContainer,
-                              foreground: colors.onTertiaryContainer,
-                            ),
-                          if (isDirty)
-                            _SmallBadge(
-                              label: 'Modifié',
-                              background: colors.primaryContainer,
-                              foreground: colors.onPrimaryContainer,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        profile.summaryLine,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 11,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                      if (profile.description.trim().isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          profile.description.trim(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 11,
-                            fontStyle: FontStyle.italic,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 4),
-                IconButton(
-                  key: ValueKey('plan-profile-default-${profile.id}'),
-                  tooltip: profile.isDefault
-                      ? 'Retirer comme profil par défaut'
-                      : 'Définir comme profil par défaut',
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  padding: EdgeInsets.zero,
-                  iconSize: 16,
-                  onPressed: onToggleDefault,
-                  icon: Icon(
-                    profile.isDefault
-                        ? Icons.star_rounded
-                        : Icons.star_outline_rounded,
-                    color: profile.isDefault
-                        ? colors.tertiary
-                        : colors.onSurfaceVariant,
-                  ),
-                ),
-                IconButton(
-                  key: ValueKey('plan-profile-overwrite-${profile.id}'),
-                  tooltip: 'Enregistrer la vue actuelle dans ce profil',
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  padding: EdgeInsets.zero,
-                  iconSize: 16,
-                  onPressed: onOverwrite,
-                  icon: Icon(
-                    Icons.save_outlined,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                IconButton(
-                  key: ValueKey('plan-profile-edit-${profile.id}'),
-                  tooltip: 'Renommer / modifier le profil',
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  padding: EdgeInsets.zero,
-                  iconSize: 16,
-                  onPressed: onEdit,
-                  icon: Icon(
-                    Icons.edit_outlined,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                IconButton(
-                  key: ValueKey('plan-profile-delete-${profile.id}'),
-                  tooltip: 'Supprimer le profil',
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  padding: EdgeInsets.zero,
-                  iconSize: 16,
-                  onPressed: onDelete,
-                  icon: Icon(Icons.delete_outline_rounded, color: colors.error),
-                ),
-              ],
-            ),
+    final colors = Theme.of(context).colorScheme;
+    final description = profile.description.trim();
+    return _ViewCard(
+      key: ValueKey('plan-profile-item-${profile.id}'),
+      icon: isActive ? Icons.check_rounded : Icons.bookmark_rounded,
+      title: profile.name,
+      description: description.isEmpty
+          ? profile.summaryLine
+          : '$description\n${profile.summaryLine}',
+      isSelected: isActive,
+      onTap: onApply,
+      badges: [
+        if (profile.isDefault)
+          _SmallBadge(
+            label: 'À l’ouverture',
+            background: colors.tertiaryContainer,
+            foreground: colors.onTertiaryContainer,
+          ),
+        if (isDirty)
+          _SmallBadge(
+            label: 'Modifiée',
+            background: colors.primaryContainer,
+            foreground: colors.onPrimaryContainer,
+          ),
+      ],
+      actions: [
+        IconButton(
+          key: ValueKey('plan-profile-default-${profile.id}'),
+          tooltip: profile.isDefault
+              ? 'Ne plus afficher à l’ouverture du plan'
+              : 'Afficher à l’ouverture du plan',
+          visualDensity: VisualDensity.compact,
+          iconSize: 20,
+          onPressed: onToggleDefault,
+          icon: Icon(
+            profile.isDefault ? Icons.star_rounded : Icons.star_outline_rounded,
+            color: profile.isDefault
+                ? colors.tertiary
+                : colors.onSurfaceVariant,
           ),
         ),
-      ),
+        PopupMenuButton<_ProfileAction>(
+          key: ValueKey('plan-profile-menu-${profile.id}'),
+          tooltip: 'Autres actions',
+          iconSize: 20,
+          onSelected: (action) => switch (action) {
+            _ProfileAction.overwrite => onOverwrite(),
+            _ProfileAction.edit => onEdit(),
+            _ProfileAction.delete => onDelete(),
+          },
+          itemBuilder: (context) => [
+            PopupMenuItem(
+              key: ValueKey('plan-profile-overwrite-${profile.id}'),
+              value: _ProfileAction.overwrite,
+              child: const Text('Remplacer par la vue actuelle'),
+            ),
+            PopupMenuItem(
+              key: ValueKey('plan-profile-edit-${profile.id}'),
+              value: _ProfileAction.edit,
+              child: const Text('Renommer ou décrire…'),
+            ),
+            PopupMenuItem(
+              key: ValueKey('plan-profile-delete-${profile.id}'),
+              value: _ProfileAction.delete,
+              child: Text('Supprimer…', style: TextStyle(color: colors.error)),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Réglages affichés et ce qu'on peut en faire.
+class _CurrentViewPanel extends StatelessWidget {
+  const _CurrentViewPanel({
+    required this.activeProfile,
+    required this.isDirty,
+    required this.canResetView,
+    required this.summary,
+    required this.hasProfiles,
+    required this.onSaveNew,
+    required this.onOverwrite,
+    required this.onResetView,
+  });
+
+  final PlanViewProfile? activeProfile;
+  final bool isDirty;
+  final bool canResetView;
+  final String summary;
+  final bool hasProfiles;
+  final VoidCallback onSaveNew;
+  final ValueChanged<PlanViewProfile> onOverwrite;
+  final VoidCallback onResetView;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final active = activeProfile;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Vue actuelle',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              active == null
+                  ? 'Non enregistrée'
+                  : isDirty
+                  ? 'D’après « ${active.name} », modifiée'
+                  : active.name,
+              style: muted,
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final part in summary.split(' · '))
+              _SmallBadge(
+                label: part,
+                background: colors.surfaceContainerHighest,
+                foreground: colors.onSurface,
+              ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        if (active != null && isDirty)
+          FilledButton.icon(
+            key: const ValueKey('plan-profile-update-active-btn'),
+            onPressed: () => onOverwrite(active),
+            icon: const Icon(Icons.save_rounded, size: 18),
+            label: const Text('Enregistrer les changements'),
+          ),
+        FilledButton.tonalIcon(
+          key: const ValueKey('plan-profile-save-new-btn'),
+          onPressed: onSaveNew,
+          icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+          label: Text(
+            active == null
+                ? 'Enregistrer cette vue…'
+                : 'Enregistrer une copie…',
+          ),
+        ),
+        if (active != null || canResetView)
+          TextButton.icon(
+            key: const ValueKey('plan-profile-reset-view-btn'),
+            onPressed: onResetView,
+            icon: const Icon(Icons.restart_alt_rounded, size: 18),
+            label: const Text('Revenir à la vue standard'),
+          ),
+        if (!hasProfiles)
+          const WizardAssurance(
+            icon: Icons.lightbulb_outline_rounded,
+            text:
+                'Enregistrez vos réglages pour les retrouver en un clic, ou à '
+                'chaque ouverture du plan.',
+          ),
+      ],
     );
   }
 }
@@ -746,18 +801,15 @@ class _SmallBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: foreground,
-        ),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(fontWeight: FontWeight.w600, color: foreground),
       ),
     );
   }
@@ -834,11 +886,11 @@ class _PlanProfileFormDialogState extends State<_PlanProfileFormDialog> {
   void _submit() {
     final trimmedName = _nameCtrl.text.trim();
     if (trimmedName.isEmpty) {
-      setState(() => _errorText = 'Le nom du profil est requis.');
+      setState(() => _errorText = 'Donnez un nom à la vue.');
       return;
     }
     if (widget.existingNamesLower.contains(trimmedName.toLowerCase())) {
-      setState(() => _errorText = 'Un profil portant ce nom existe déjà.');
+      setState(() => _errorText = 'Une vue porte déjà ce nom.');
       return;
     }
     Navigator.of(context).pop(
@@ -868,7 +920,7 @@ class _PlanProfileFormDialogState extends State<_PlanProfileFormDialog> {
               controller: _nameCtrl,
               autofocus: true,
               decoration: InputDecoration(
-                labelText: 'Nom du profil',
+                labelText: 'Nom de la vue',
                 hintText: 'Ex. Vue Core L1, Cartographie FinOps…',
                 border: const OutlineInputBorder(),
                 errorText: _errorText,
@@ -898,7 +950,7 @@ class _PlanProfileFormDialogState extends State<_PlanProfileFormDialog> {
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
               dense: true,
-              title: const Text('Profil par défaut à l’ouverture du Plan'),
+              title: const Text('Afficher à l’ouverture du plan'),
               onChanged: (value) => setState(() => _isDefault = value ?? false),
             ),
             if (widget.capturedSummary != null) ...[
@@ -924,7 +976,7 @@ class _PlanProfileFormDialogState extends State<_PlanProfileFormDialog> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Paramètres capturés : ${widget.capturedSummary}',
+                        'Réglages enregistrés : ${widget.capturedSummary}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),

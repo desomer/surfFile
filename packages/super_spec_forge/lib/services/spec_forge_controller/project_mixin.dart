@@ -45,6 +45,8 @@ mixin _SpecForgeProjectMixin
     required Set<DomainEntryKey> selection,
     String idea = '',
     String? name,
+    List<({SpecForgeProject project, String featureId})> deliveredFeatures =
+        const [],
   }) async {
     _requireEditablePage();
     await _activateNewProject(
@@ -54,8 +56,29 @@ mixin _SpecForgeProjectMixin
         idea: idea,
         name: name,
         modelPreferences: _modelPreferences,
+        deliveredFeatures: deliveredFeatures,
       ),
     );
+  }
+
+  /// Charge, sans l'ouvrir, le projet qui contient la feature livrée [key], ou
+  /// `null` s'il a disparu, ne se lit pas ou si la feature a été rouverte.
+  Future<SpecForgeProject?> loadDeliveredFeature(
+    DeliveredFeatureKey key,
+  ) async {
+    SpecForgeProject? project = _project;
+    if (project?.id != key.projectId) {
+      try {
+        project = await _store.loadProject(key.projectId);
+      } on Object {
+        return null;
+      }
+    }
+    return project != null &&
+            DeliveredFeatureImporter.deliveredFeature(project, key.featureId) !=
+                null
+        ? project
+        : null;
   }
 
   Future<void> _activateNewProject(SpecForgeProject created) async {

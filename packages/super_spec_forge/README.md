@@ -537,11 +537,15 @@ Un projet décrit un changement ; les domaines applicatifs décrivent le SI. La 
 
 ### Nouveau projet à partir des domaines
 
-La carte **Faire évoluer l’existant** de la page **Nouveau projet / évolution** ouvre le cycle suivant : un parcours en trois étapes (**Patrimoine**, **Évolution**, **Vérifier**) reprend des objets métier des domaines et leurs règles de gestion dans un nouveau projet (`DomainProjectBuilder`).
+La carte **Faire évoluer l’existant** de la page **Nouveau projet / évolution** ouvre le cycle suivant : un parcours guidé (**Patrimoine**, **Acquis**, **Évolution**, **Vérifier**) reprend des objets métier des domaines et leurs règles de gestion dans un nouveau projet (`DomainProjectBuilder`).
 
 - Un objet **livré**, ou **présent dans le code** (étape « Code » terminée, par exemple après un reverse), est marqué **Existant**, ainsi que ses règles. Les autres restent **À créer**. **Tout l’existant** sélectionne d’un coup ce qui est en place dans un domaine.
 - Les objets référencés dans le même domaine, et les parents dont un objet hérite, sont repris avec la sélection. Les références et l’héritage sont conservés, dans le projet comme à la promotion.
 - Deux objets de même nom technique ne peuvent pas être repris ensemble. Deux règles distinctes de même code sont gardées : la seconde est renumérotée.
+- L’étape **Acquis** n’apparaît que si des features closes ont livré les objets choisis, d’après les jalons du domaine. Elle propose de reprendre ce que le domaine ne stocke pas (`DeliveredFeatureImporter`) : exigences, cas d’usage, parcours, écrans, documents, Event Storming, Example Mapping, jeux de données, scénarios et tests, avec les acteurs, modules et termes du lexique qu’ils citent.
+  - Seul ce que le constat de clôture déclare **livré** est repris, marqué **Existant**. Ce qui ne concerne que des objets non choisis est laissé de côté.
+  - À nom égal, la feature la plus récente l’emporte. Un code déjà pris est renuméroté, y compris dans les textes.
+  - Résultats de tests, conversations IA, coûts et contraintes du projet d’origine ne sont pas repris. Une feature rouverte ou dont le projet a disparu est signalée indisponible.
 - Les domaines ne sont pas modifiés. Un objet repris et inchangé n’apparaît pas dans les **Objets métier non dispatchés** ; une fois modifié, passez-le à **À modifier** et promouvez-le : il met à jour son contrat d’origine.
 
 ## Party Mode & Advanced Elicitation transverses (tous ateliers)

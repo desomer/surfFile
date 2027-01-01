@@ -907,7 +907,8 @@ void main() {
           await tap('plan-view-profiles-btn');
           expect(byKey('plan-lens-app_landscape'), findsOneWidget);
           expect(byKey('plan-view-profiles-popover'), findsOneWidget);
-          await tap('plan-view-profiles-btn');
+          await tester.tap(find.text('Fermer'));
+          await tester.pumpAndSettle();
 
           await tap('plan-filters-menu-btn');
           await tap('plan-more-filters-btn');
@@ -1443,6 +1444,10 @@ void main() {
 
         // Supprimer le profil via confirmation
         await tester.tap(profilesBtnFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(ValueKey('plan-profile-menu-${saved.id}')),
+        );
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(ValueKey('plan-profile-delete-${saved.id}')),

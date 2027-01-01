@@ -137,7 +137,7 @@ Le jalon ne devient la référence active par défaut que si le domaine ne conti
 - **Bilan** : coût estimé contre réel, délais, enseignements.
 - **Points d'entrée et mappings sortants** dans les jalons.
 - **Nouveau projet à partir des domaines**, avec l'existant déjà marqué « Existant » — fait depuis : carte « Faire évoluer l’existant » de la page Nouveau projet / évolution.
-- **Exigences, parcours et scénarios de test** dans le patrimoine. D'ici là, ils restent consultables dans le projet clos.
+- **Exigences, parcours et scénarios de test** dans le patrimoine. Ils restent dans le projet clos, mais un nouveau projet à partir des domaines les y retrouve (étape **Acquis**).
 
 ## 8. Risques
 
