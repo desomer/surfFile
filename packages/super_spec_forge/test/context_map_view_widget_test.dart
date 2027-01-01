@@ -4121,7 +4121,7 @@ google_pub_sub:
           find.byKey(const ValueKey('context-map-profile-reset-view-btn')),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Profils (1)'), findsOneWidget);
+        expect(find.text('Vues (1)'), findsOneWidget);
 
         await tester.tap(
           find.byKey(const ValueKey('context-map-view-profiles-btn')),
@@ -4154,6 +4154,10 @@ google_pub_sub:
         );
         await tester.pumpAndSettle();
         await tester.tap(
+          find.byKey(ValueKey('context-map-profile-menu-${saved.id}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
           find.byKey(ValueKey('context-map-profile-delete-${saved.id}')),
         );
         await tester.pumpAndSettle();
@@ -4163,7 +4167,7 @@ google_pub_sub:
         await tester.pumpAndSettle();
 
         expect(controller.domainCatalog.contextMapViewProfiles, isEmpty);
-        expect(find.text('Profils'), findsOneWidget);
+        expect(find.text('Vues'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

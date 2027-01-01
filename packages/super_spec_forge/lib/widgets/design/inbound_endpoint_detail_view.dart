@@ -42,6 +42,7 @@ class InboundEndpointDetailView extends StatefulWidget {
     required this.document,
     required this.endpoint,
     this.onJumpToUseCase,
+    this.onJumpToSaga,
     this.onJumpToBusinessRule,
     super.key,
   });
@@ -60,6 +61,9 @@ class InboundEndpointDetailView extends StatefulWidget {
 
   /// Callback de navigation directe vers un Use Case Design.
   final ValueChanged<CapabilityUseCaseJumpTarget>? onJumpToUseCase;
+
+  /// Callback de navigation directe vers une Saga Design `(domainId, sagaId)`.
+  final void Function(String domainId, String sagaId)? onJumpToSaga;
 
   /// Callback de navigation directe vers une règle de gestion.
   final ValueChanged<CapabilityBusinessRuleJumpTarget>? onJumpToBusinessRule;
@@ -822,6 +826,14 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                   loadingProjects: _loadingWorkspaceProjects,
                   onJumpToUseCase: widget.onJumpToUseCase,
                   onJumpToBusinessRule: widget.onJumpToBusinessRule,
+                  sagas: [...?domain?.useCaseOrchestration?.sagas],
+                  explicitSagaIds: detail.linkedSagaIds,
+                  onSaveSagaLinks: (nextSagaIds) => _saveDetails(
+                    detail.copyWith(linkedSagaIds: nextSagaIds),
+                  ),
+                  onJumpToSaga: widget.onJumpToSaga == null || domain == null
+                      ? null
+                      : (saga) => widget.onJumpToSaga!(domain.id, saga.id),
                   onSaveLinks: (nextUseCaseIds, nextRuleIds) => _saveDetails(
                     detail.copyWith(
                       linkedUseCaseIds: nextUseCaseIds,

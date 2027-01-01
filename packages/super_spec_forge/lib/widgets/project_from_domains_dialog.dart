@@ -984,7 +984,7 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
         ),
         const WizardAssurance(
           icon: Icons.edit_note_rounded,
-          text: 'Quand un objet existant doit évoluer, passez-le à « À modifier ».',
+          text: 'Un élément existant que vous modifiez passe à « À modifier ».',
         ),
       ],
     );

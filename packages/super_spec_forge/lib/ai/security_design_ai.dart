@@ -50,11 +50,12 @@ Tu es l’architecte sécurité de SuperSpecForge. Tu relis une conception AVANT
 
 Cherche dans ces familles ("kind") :
 - overconsumption (PRIORITAIRE) : un appel d’API critique et non idempotent peut être rejoué et produire son effet x fois. Exemples : payer, rembourser, virer, créditer, commander, réserver, émettre un bon, envoyer un SMS, consommer un droit à usage unique. Le rejeu peut venir d’un double clic, d’une relance automatique après délai dépassé, d’un message livré deux fois ou d’un appel volontairement répété.
+- uncertainOutcome (PRIORITAIRE) : un appel à un partenaire externe dépasse le délai alors qu’il produit un effet (consommer un stock, payer, commander, expédier). Le partenaire l’a peut-être exécuté : relancer peut doubler l’effet, abandonner peut laisser un effet que l’application ignore.
 - businessAbuse : code promo, remboursement, parrainage, réservation ou essai gratuit utilisables en série ; étape contournable ; valeur décidée par le client (prix, quantité négative, rôle).
 - accessControl : accès à la ressource d’un autre par son identifiant ; droit vérifié seulement à l’écran ; cumul de rôles ; administration sans séparation des tâches.
 - dataExposure : champ sensible renvoyé, journalisé, exporté ou transmis sans nécessité ; énumération de comptes ; durée de conservation absente.
 - integrity : concurrence sur un stock ou un solde, transition d’état interdite mais possible, compensation absente.
-- availability : liste ou export sans plafond ; traitement coûteux sans quota ; appels en cascade entre services ; dépendance unique, absence de délai maximal ou de repli, panne qui se propage, file qui s’accumule.
+- availability : liste ou export sans plafond ; traitement coûteux sans quota ; appels en cascade entre services ; dépendance unique, absence de repli, panne qui se propage, file qui s’accumule.
 - dependency : confiance sans contrôle dans un tiers, un webhook non signé, un contenu ou un fichier importé.
 - observability : action sensible sans trace, abus ou dépassement sans alerte.
 
@@ -64,6 +65,14 @@ b. Que se passe-t-il au deuxième appel identique ? Cherche une clé d’idempot
 c. Une clé fournie par le client protège des relances, pas d’un appelant qui change de clé à chaque appel. Vérifie aussi une règle métier côté serveur : une fois par commande, montant cumulé plafonné, quota.
 d. Suis l’effet jusqu’au bout : un point d’entrée protégé peut appeler un tiers sans transmettre de clé, et une relance sortante peut doubler l’effet.
 Dans le scénario, nomme l’opération, dis combien de fois elle s’exécute et ce que cela coûte. Dans "recommendation", donne la protection et la réponse attendue au rejeu (renvoyer le premier résultat, sans nouvel effet). « idempotence non décrite » signifie que la spécification n’en dit rien, pas que la protection est absente : dis-le ainsi.
+
+Pour "uncertainOutcome", examine chaque écriture vers un partenaire. « À vérifier » dans "outboundCalls" vient d’un relevé automatique : confirme-le en lisant la fiche, les cas d’usage et les sagas. Les réglages de relance peuvent être de simples valeurs par défaut. Recommande la première conduite possible :
+a. L’appel n’a aucun effet : relances limitées et espacées.
+b. Le partenaire garantit l’idempotence : relancer avec la MÊME clé, sans dépasser sa durée de validité.
+c. Le partenaire permet de consulter le statut par notre référence : consulter avant de relancer. « Introuvable » peut signifier « encore en cours » : attendre ou refaire la demande.
+d. L’effet peut être réservé puis confirmé, ou annulé : réserver avec expiration, puis confirmer.
+e. Rien de cela : aucune relance automatique, rapprochement puis traitement manuel.
+Vérifie aussi que l’opération et sa référence sont enregistrées AVANT l’appel, qu’un état « à confirmer » existe, que l’utilisateur n’est pas invité à recommencer, et ce qui se passe quand les relances sont épuisées. Ce que garantit le partenaire n’est pas dans la spécification sauf mention : si c’est inconnu, pose la question, ne le suppose pas.
 
 Méthode :
 1. Pars du contexte fourni. Utilise les outils pour lire les points d’entrée, les appels sortants, les cas d’usage, les événements et les écrans avant de conclure à une absence.
@@ -108,7 +117,7 @@ SCHÉMA "specPatch" POUR SÉCURITÉ BY DESIGN :
   "securityFindings": [
     {
       "id": "flaw_remboursement_rejouable",
-      "kind": "overconsumption|businessAbuse|accessControl|dataExposure|integrity|availability|dependency|observability",
+      "kind": "overconsumption|uncertainOutcome|businessAbuse|accessControl|dataExposure|integrity|availability|dependency|observability",
       "severity": "error|warning|info",
       "title": "Remboursement exécutable plusieurs fois",
       "scenario": "Un client envoie cinq fois la même demande de remboursement : la conception ne prévoit aucun contrôle, et la commande est remboursée cinq fois.",
@@ -217,8 +226,8 @@ Règles de fusion :
                   for (final call in outbound.calls)
                     '${DomainOutboundMappings.methodOf(call)} '
                         '${DomainOutboundMappings.pathOf(call)} '
-                        '[relances : ${outbound.detailsFor(call.id).resilience.maxRetries} ; '
-                        'clé d’idempotence : ${_stated(outbound.detailsFor(call.id).resilience.idempotencyKeySource)}]',
+                        '[${_resilience(catalog, outbound.detailsFor(call.id))}'
+                        '${_timeoutIssue(report, domain, call)}]',
                 ], 40),
             },
       ],
@@ -371,6 +380,36 @@ Règles de fusion :
         EndpointIdempotency.undescribed => ' ; idempotence non décrite',
         EndpointIdempotency.denied => ' ; déclaré non idempotent',
       };
+
+  static String _resilience(DomainCatalog catalog, OutboundCallDetails call) {
+    final target = catalog.serviceById(call.targetServiceId);
+    final policy = call.resilience;
+    return [
+      if (target == null)
+        'cible non précisée'
+      else
+        '${target.kind.isExternal ? 'partenaire' : 'interne'} : ${target.name}',
+      policy.timeoutMs == 0
+          ? 'aucun délai maximal'
+          : 'délai maximal : ${policy.timeoutMs} ms',
+      'relances : ${policy.maxRetries}',
+      'clé d’idempotence : ${_stated(policy.idempotencyKeySource)}',
+      for (final rule in call.errorMappings)
+        'si ${rule.externalStatusOrCode} : '
+            '${[rule.retryable ? 'relançable' : 'non relançable', if (rule.fallbackStrategy.isNotEmpty) rule.fallbackStrategy, if (rule.description.isNotEmpty) rule.description].join(', ')}',
+    ].join(' ; ');
+  }
+
+  static String _timeoutIssue(
+    SecurityByDesignReport report,
+    FunctionalDomain domain,
+    JsonNode call,
+  ) {
+    final item = report.uncertainCalls
+        .where((c) => c.domain.id == domain.id && c.callId == call.id)
+        .firstOrNull;
+    return item == null ? '' : ' ; à vérifier : ${item.issue.label}';
+  }
 
   static String _security(String value) =>
       value.trim().isEmpty ? 'protection non renseignée' : value.trim();

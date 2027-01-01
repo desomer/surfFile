@@ -12,10 +12,12 @@ const Set<String> _featureSpecLinks = <String>{
 
 /// Accueil : projet livré, reste à faire, avancement et prochaine action.
 extension _ShellLifecycleHome on _SpecForgeShellState {
-  /// Signale au-dessus de [content] les fichiers illisibles du workspace.
+  /// Signale au-dessus de [content] les fichiers illisibles du workspace et
+  /// les sauvegardes échouées.
   Widget _withStorageFailureBanner(Widget content) {
     final controller = widget.controller;
     final failures = controller.storageLoadFailures;
+    final saveFailures = controller.storageSaveFailures;
     return Column(
       children: [
         if (failures.isNotEmpty)
@@ -24,6 +26,13 @@ extension _ShellLifecycleHome on _SpecForgeShellState {
             onReload: controller.isSending || controller.isSaving
                 ? null
                 : () => unawaited(controller.reloadWorkspace()),
+          ),
+        if (saveFailures.isNotEmpty)
+          StorageSaveFailureBanner(
+            failures: saveFailures,
+            onRetry: controller.isSaving
+                ? null
+                : () => unawaited(controller.retryFailedSaves()),
           ),
         Expanded(key: const ValueKey('spec-forge-page'), child: content),
       ],

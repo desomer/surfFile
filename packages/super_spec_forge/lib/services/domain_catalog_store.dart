@@ -1708,9 +1708,7 @@ class DomainCatalogStore with SpecStoreLoadGuard {
 
   Future<void> _deleteFileIfExists(File file) async {
     if (await file.exists()) {
-      try {
-        await file.delete();
-      } catch (_) {}
+      await SpecStorageIo.deleteIfExists(file);
     }
   }
 

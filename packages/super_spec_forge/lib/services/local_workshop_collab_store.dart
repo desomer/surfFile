@@ -13,18 +13,25 @@ import 'dart:io';
 
 import '../models/collab/workshop_collab_session.dart';
 import 'spec_storage_slug.dart';
+import 'spec_store_load_guard.dart';
 import 'spec_workspace_store.dart';
 
 /// Store disque lisant et enregistrant les sessions Party Mode / Élicitation
 /// avancée sous `<workspaceRoot>/.local/workshop_collab/`.
-class LocalWorkshopCollabStore {
+class LocalWorkshopCollabStore with SpecStoreLoadGuard {
   /// Crée un store rattaché au dossier workspace [rootDirectory].
   LocalWorkshopCollabStore([Directory? rootDirectory])
     : rootDirectory =
           rootDirectory ?? SpecWorkspaceStore.defaultRootDirectory();
 
   /// Dossier racine du workspace `super_spec_forge`.
+  @override
   final Directory rootDirectory;
+
+  /// Seuls les participants et lentilles sont verrouillés : l'index des
+  /// sessions, lui, se reconstruit.
+  @override
+  String get storageLabel => 'Participants et lentilles personnalisés';
 
   Directory get _collabDir => Directory(
     '${rootDirectory.path}${Platform.pathSeparator}.local'
@@ -49,32 +56,44 @@ class LocalWorkshopCollabStore {
   }
 
   /// Charge la liste triée (plus récent d'abord) des entrées d'index locales.
+  ///
+  /// Un index illisible est reconstruit depuis les fichiers de session : le
+  /// croire vide ferait perdre de vue toutes les sessions à la sauvegarde.
   Future<List<WorkshopCollabSessionIndexEntry>> loadIndex() async {
-    try {
-      if (!indexFile.existsSync()) {
-        return const <WorkshopCollabSessionIndexEntry>[];
-      }
-      final rawText = indexFile.readAsStringSync();
-      if (rawText.trim().isEmpty) {
-        return const <WorkshopCollabSessionIndexEntry>[];
-      }
-      final decoded = jsonDecode(rawText);
-      final rawList = decoded is Map ? decoded['sessions'] : decoded;
-      if (rawList is! List) return const <WorkshopCollabSessionIndexEntry>[];
-      final entries = <WorkshopCollabSessionIndexEntry>[];
-      for (final item in rawList) {
-        try {
-          final entry = WorkshopCollabSessionIndexEntry.fromJson(item);
-          if (entry.id.isNotEmpty && entry.scopeKey.isNotEmpty) {
-            entries.add(entry);
-          }
-        } catch (_) {}
-      }
-      entries.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      return List<WorkshopCollabSessionIndexEntry>.unmodifiable(entries);
-    } catch (_) {
+    if (!indexFile.existsSync()) {
       return const <WorkshopCollabSessionIndexEntry>[];
     }
+    final entries = _readIndex() ?? await _rebuildIndex();
+    entries.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return List<WorkshopCollabSessionIndexEntry>.unmodifiable(entries);
+  }
+
+  /// Entrées de l'index, ou `null` si une partie est illisible.
+  List<WorkshopCollabSessionIndexEntry>? _readIndex() {
+    try {
+      final decoded = jsonDecode(indexFile.readAsStringSync());
+      final rawList = decoded is Map ? decoded['sessions'] : decoded;
+      if (rawList is! List) return null;
+      return <WorkshopCollabSessionIndexEntry>[
+        for (final item in rawList)
+          if (WorkshopCollabSessionIndexEntry.fromJson(item) case final entry
+              when entry.id.isNotEmpty && entry.scopeKey.isNotEmpty)
+            entry,
+      ];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<WorkshopCollabSessionIndexEntry>> _rebuildIndex() async {
+    final entries = <WorkshopCollabSessionIndexEntry>[];
+    if (!_sessionsDir.existsSync()) return entries;
+    for (final file in _sessionsDir.listSync().whereType<File>()) {
+      if (!file.path.endsWith('.json')) continue;
+      final session = _readSession(file);
+      if (session != null) entries.add(session.toIndexEntry());
+    }
+    return entries;
   }
 
   /// Retourne les entrées d'index locales filtrées pour [scopeKey].
@@ -88,16 +107,18 @@ class LocalWorkshopCollabStore {
   }
 
   /// Charge une session complète par son identifiant [sessionId], ou `null`.
-  Future<WorkshopCollabSession?> loadSession(String sessionId) async {
+  Future<WorkshopCollabSession?> loadSession(String sessionId) async =>
+      _readSession(sessionFileFor(sessionId));
+
+  WorkshopCollabSession? _readSession(File file) {
     try {
-      final file = sessionFileFor(sessionId);
       if (!file.existsSync()) return null;
-      final content = file.readAsStringSync();
-      if (content.trim().isEmpty) return null;
-      final session = WorkshopCollabSession.fromJson(jsonDecode(content));
-      if (session.id.isEmpty) return null;
-      return session;
+      final session = WorkshopCollabSession.fromJson(
+        jsonDecode(file.readAsStringSync()),
+      );
+      return session.id.isEmpty ? null : session;
     } catch (_) {
+      // Le fichier est conservé : aucune écriture ne le remplace.
       return null;
     }
   }
@@ -163,22 +184,21 @@ class LocalWorkshopCollabStore {
     return List<WorkshopCollabSessionIndexEntry>.unmodifiable(next);
   }
 
-  /// Charge les personas et lentilles personnalisés locaux.
-  Future<WorkshopCollabCustomPresets> loadCustomPresets() async {
-    try {
-      if (!customPresetsFile.existsSync()) {
-        return WorkshopCollabCustomPresets.empty;
-      }
-      final raw = customPresetsFile.readAsStringSync();
-      if (raw.trim().isEmpty) return WorkshopCollabCustomPresets.empty;
-      return WorkshopCollabCustomPresets.fromJson(jsonDecode(raw));
-    } catch (_) {
-      return WorkshopCollabCustomPresets.empty;
-    }
-  }
+  /// Charge les personas et lentilles personnalisés locaux. Un fichier
+  /// illisible verrouille leur écriture.
+  Future<WorkshopCollabCustomPresets> loadCustomPresets() =>
+      guardLoad(() async {
+        final raw = await SpecStorageReader.readOptionalMap(customPresetsFile);
+        if (raw == null) return WorkshopCollabCustomPresets.empty;
+        return SpecStorageReader.parse(
+          customPresetsFile,
+          () => WorkshopCollabCustomPresets.fromJson(raw),
+        );
+      });
 
   /// Sauvegarde les personas et lentilles personnalisés locaux.
   Future<void> saveCustomPresets(WorkshopCollabCustomPresets presets) async {
+    ensureWritable();
     _collabDir.createSync(recursive: true);
     _writeJsonAtomically(customPresetsFile, presets.toJson());
   }

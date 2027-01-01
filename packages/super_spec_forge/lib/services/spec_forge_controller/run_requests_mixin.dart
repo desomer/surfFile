@@ -732,8 +732,9 @@ mixin _SpecForgeRunRequestsMixin
     _syncActiveBacklogCache(scope);
 
     final store = _storeFor(scope);
-    await store.deleteBacklogStorage(target);
+    // Le registre d'abord : un dossier non supprimé reste alors sans effet.
     await store.saveBacklogRegistry(nextRegistry);
+    await store.deleteBacklogStorage(target);
     notifyListeners();
     return true;
   }

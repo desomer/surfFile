@@ -14,6 +14,7 @@ import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_inbound_endpoints.dart';
+import '../models/domain_outbound_mappings.dart';
 import '../models/project_audit_spec.dart';
 import '../models/security_design_finding.dart';
 import '../models/spec_cahier_des_charges.dart';
@@ -65,6 +66,9 @@ enum SecurityTheme {
 
   /// Entrées malveillantes et surcharge.
   exposure('Exposition aux attaques', 'Que peut tenter un attaquant ?'),
+
+  /// Appels dont l'issue dépend d'un tiers.
+  partners('Partenaires externes', 'Que fait-on quand un tiers ne répond pas ?'),
 
   /// Preuve, composants et reprise.
   operations('Exploitation', 'Comment détecter, prouver et repartir ?');
@@ -192,6 +196,24 @@ enum SecurityControl {
     metric: 'Seuil de débit défini pour chaque point d’entrée exposé',
   ),
 
+  /// Conduite à tenir quand un partenaire ne répond pas à temps.
+  partnerTimeout(
+    label: 'Appel partenaire sans réponse',
+    question: 'Après un timeout, faut-il relancer un appel qui a peut-être été exécuté ?',
+    threat: 'Double exécution, écart avec le partenaire',
+    category: NonFunctionalCategory.reliability,
+    requirementTitle: 'Appels partenaires interrompus par un timeout',
+    requirement:
+        'Après un timeout, un appel partenaire qui produit un effet n’est '
+        'relancé automatiquement que si le partenaire garantit '
+        'l’idempotence, avec la même clé à chaque essai. Sinon, l’opération '
+        'passe à l’état « à confirmer » : son statut est vérifié auprès du '
+        'partenaire avant toute nouvelle tentative, ou traité à la main.',
+    metric:
+        'Aucune double exécution ; aucune opération « à confirmer » au-delà '
+        'd’un délai à définir',
+  ),
+
   /// Preuve des actions sensibles.
   auditTrail(
     label: 'Traçabilité',
@@ -249,6 +271,7 @@ enum SecurityControl {
     authentication || authorization || secrets => SecurityTheme.access,
     privacy || payment || encryption => SecurityTheme.data,
     inputValidation || abuse => SecurityTheme.exposure,
+    partnerTimeout => SecurityTheme.partners,
     auditTrail || dependencies || recovery => SecurityTheme.operations,
   };
 
@@ -471,6 +494,79 @@ class ReplayableEndpoint {
   final EndpointIdempotency idempotency;
 }
 
+/// Raison de vérifier ce qui suit le timeout d'un appel sortant.
+enum OutboundTimeoutIssue {
+  /// Relance sans moyen, pour le partenaire, de reconnaître un doublon.
+  blindRetry(
+    'Relance automatique sans clé d’idempotence',
+    'Le partenaire a peut-être déjà exécuté l’appel : chaque relance peut '
+        'répéter l’effet. Une fiche prévoit 2 relances par défaut ; ce choix '
+        'n’a peut-être jamais été discuté.',
+  ),
+
+  /// Attente sans limite.
+  noTimeout(
+    'Aucun délai maximal',
+    'Un partenaire lent peut bloquer l’application, et rien ne dit quand '
+        'l’appel est considéré comme perdu.',
+  ),
+
+  /// Pas de relance, mais rien sur l'opération restée en suspens.
+  undecided(
+    'Suite d’un timeout non décrite',
+    'L’appel a peut-être abouti : le stock peut être consommé chez le '
+        'partenaire sans que l’application le sache.',
+  );
+
+  const OutboundTimeoutIssue(this.label, this.risk);
+
+  /// Libellé affiché.
+  final String label;
+
+  /// Conséquence possible.
+  final String risk;
+}
+
+/// Écriture vers un partenaire dont l'issue est à décider en cas de timeout.
+@immutable
+class UncertainOutboundCall {
+  /// Crée un appel à vérifier.
+  const UncertainOutboundCall({
+    required this.domain,
+    required this.callId,
+    required this.method,
+    required this.path,
+    required this.issue,
+    required this.maxRetries,
+    required this.timeoutMs,
+    this.partnerName = '',
+  });
+
+  /// Domaine qui émet l'appel.
+  final FunctionalDomain domain;
+
+  /// Identifiant stable de l'appel dans le domaine.
+  final String callId;
+
+  /// Méthode HTTP ou opération GraphQL.
+  final String method;
+
+  /// Chemin ou nom d'opération.
+  final String path;
+
+  /// Raison de la vérification.
+  final OutboundTimeoutIssue issue;
+
+  /// Nombre de relances prévues.
+  final int maxRetries;
+
+  /// Délai maximal par essai, `0` s'il n'est pas fixé.
+  final int timeoutMs;
+
+  /// Application externe appelée, ou vide si la cible n'est pas précisée.
+  final String partnerName;
+}
+
 /// Faille relevée par l'IA, avec ce que l'équipe en a fait.
 @immutable
 class SecurityDesignFindingState {
@@ -505,6 +601,9 @@ class SecurityByDesignReport {
     required List<EndpointExposure> exposures,
     required this.endpointCount,
     List<ReplayableEndpoint> replayableEndpoints = const <ReplayableEndpoint>[],
+    List<UncertainOutboundCall> uncertainCalls =
+        const <UncertainOutboundCall>[],
+    this.partnerCallCount = 0,
     List<SecurityDesignFindingState> designFindings =
         const <SecurityDesignFindingState>[],
   }) : controls = List<SecurityControlFinding>.unmodifiable(controls),
@@ -514,6 +613,9 @@ class SecurityByDesignReport {
        exposures = List<EndpointExposure>.unmodifiable(exposures),
        replayableEndpoints = List<ReplayableEndpoint>.unmodifiable(
          replayableEndpoints,
+       ),
+       uncertainCalls = List<UncertainOutboundCall>.unmodifiable(
+         uncertainCalls,
        ),
        designFindings = List<SecurityDesignFindingState>.unmodifiable(
          designFindings,
@@ -533,6 +635,12 @@ class SecurityByDesignReport {
 
   /// Écritures dont l'idempotence n'est pas décrite, critiques ou non.
   final List<ReplayableEndpoint> replayableEndpoints;
+
+  /// Écritures vers un partenaire dont le timeout n'est pas traité.
+  final List<UncertainOutboundCall> uncertainCalls;
+
+  /// Nombre d'écritures vers un partenaire examinées.
+  final int partnerCallCount;
 
   /// Nombre de points d'entrée à vérifier, chacun compté une seule fois.
   int get endpointsToCheckCount => {
@@ -561,6 +669,16 @@ class SecurityByDesignReport {
 
 /// Construit le relevé et les exigences proposées.
 abstract final class SecurityByDesignAnalyzer {
+  /// Un timeout seul ne suffit pas : il peut s'agir d'une session.
+  static const String _timeoutWords =
+      r'time-?outs?|delais? (?:d.attente )?(?:maximal )?(?:depasses?|expires?)'
+      r'|depassement d[eu] delai'
+      r'|(?:partenaire|fournisseur|tiers|api) ne repond(?:ent)? pas';
+
+  static const String _outcomeWords =
+      r'relanc\w*|retry|retries|rejou\w*|reessa\w*|nouvelles? tentatives?'
+      r'|rapproche\w*|reconcili\w*|compens\w*|idempoten\w*|a confirmer';
+
   /// Mots cherchés pour chaque contrôle, dans un texte sans accents en minuscules.
   static final Map<SecurityControl, RegExp>
   _mentionPatterns = <SecurityControl, RegExp>{
@@ -587,6 +705,11 @@ abstract final class SecurityByDesignAnalyzer {
     ),
     SecurityControl.abuse: RegExp(
       r'\b(rate ?-?limit\w*|throttl\w*|limitation de debit|anti-?ddos|ddos|waf|captcha|force brute|brute ?-?force|deni de service)\b',
+    ),
+    SecurityControl.partnerTimeout: RegExp(
+      '\\b(?:$_timeoutWords)\\b[^.;!?\\n]{0,200}?\\b(?:$_outcomeWords)\\b'
+      '|\\b(?:$_outcomeWords)\\b[^.;!?\\n]{0,200}?\\b(?:$_timeoutWords)\\b'
+      r'|\b(?:issue|reponse) (?:incertaine|inconnue)\b',
     ),
     SecurityControl.auditTrail: RegExp(
       r'\b(tracabilite|journalis\w*|journal d.audit|journaux d.audit|piste d.audit|audit trail|audit log\w*|logs? d.audit)\b',
@@ -663,6 +786,95 @@ abstract final class SecurityByDesignAnalyzer {
         : EndpointIdempotency.described;
   }
 
+  static final RegExp _timeoutCode = RegExp(
+    r'time[ _-]?out|timed[ _-]?out|delai|^\s*(?:408|504)\b',
+  );
+
+  /// Écriture REST ou GraphQL vers une application externe ou une cible non
+  /// précisée. PUT et DELETE, idempotents selon HTTP, peuvent être relancés.
+  static bool _isPartnerWrite(
+    DomainCatalog catalog,
+    FunctionalDomain domain,
+    JsonNode call,
+  ) {
+    final method = DomainOutboundMappings.methodOf(call);
+    if (DomainOutboundMappings.isAsyncCall(call) ||
+        _readMethods.contains(method) ||
+        _idempotentMethods.contains(method)) {
+      return false;
+    }
+    final target = catalog.serviceById(
+      domain.outboundMappings?.detailsFor(call.id).targetServiceId,
+    );
+    return target == null || target.kind.isExternal;
+  }
+
+  /// Ce qui reste à décider pour un timeout de [call], ou `null` si la fiche,
+  /// un cas d'usage ou une saga liés le disent.
+  static OutboundTimeoutIssue? timeoutIssueOf(
+    FunctionalDomain domain,
+    JsonNode call,
+  ) {
+    final details = domain.outboundMappings?.detailsFor(call.id);
+    if (details == null) return null;
+    final orchestration = domain.useCaseOrchestration;
+    final text = _fold(
+      <String>[
+        details.title,
+        details.description,
+        for (final useCase
+            in orchestration?.useCases ?? const <ApplicationUseCaseSpec>[])
+          if (details.linkedUseCaseIds.contains(useCase.id)) ...[
+            useCase.concurrencyAndIdempotency,
+            ...useCase.detailedProcess,
+            ...useCase.possibleErrors,
+          ],
+        for (final saga
+            in orchestration?.sagas ?? const <OrchestrationSagaSpec>[])
+          if (details.linkedSagaIds.contains(saga.id))
+            saga.failureRecoveryStrategy,
+      ].join('\n'),
+    );
+    final rules = details.errorMappings.where(
+      (rule) => _timeoutCode.hasMatch(_fold(rule.externalStatusOrCode)),
+    );
+    final resilience = details.resilience;
+    // La règle propre au timeout prime sur le nombre général de relances.
+    final retries =
+        resilience.maxRetries > 0 &&
+        (rules.isEmpty || rules.any((rule) => rule.retryable));
+    final hasKey =
+        resilience.idempotencyKeySource.trim().isNotEmpty ||
+        _isStated(
+          _idempotencyPattern,
+          '$text\n${_fold(details.requestSource)}',
+        );
+    if (retries && !hasKey) return OutboundTimeoutIssue.blindRetry;
+    if (resilience.timeoutMs == 0) return OutboundTimeoutIssue.noTimeout;
+    final decided =
+        retries ||
+        rules.any(
+          (rule) =>
+              rule.fallbackStrategy.trim().isNotEmpty ||
+              rule.description.trim().isNotEmpty,
+        ) ||
+        _isStated(
+          _mentionPatterns[SecurityControl.partnerTimeout]!,
+          text,
+          isDecision: true,
+        );
+    return decided ? null : OutboundTimeoutIssue.undecided;
+  }
+
+  /// Vrai si [pattern] est cité dans [text] autrement que pour être exclu.
+  static bool _isStated(
+    RegExp pattern,
+    String text, {
+    bool isDecision = false,
+  }) => pattern
+      .allMatches(text)
+      .any((match) => !_isNegated(text, match, isDecision: isDecision));
+
   /// Features étudiées : ni archivées, ni abandonnées, initiative comprise.
   static List<SpecFeatureSpec> featuresInScope(SpecForgeProject project) =>
       <SpecFeatureSpec>[
@@ -696,14 +908,39 @@ abstract final class SecurityByDesignAnalyzer {
     var endpointCount = 0;
     final exposures = <EndpointExposure>[];
     final replayable = <ReplayableEndpoint>[];
+    final uncertainCalls = <UncertainOutboundCall>[];
+    var partnerCallCount = 0;
     if (catalog != null) {
       final impactedIds = ProjectDocumentationBuilder.impactedDomainIds(
         project: project,
         catalog: catalog,
       );
       for (final domain in catalog.domains) {
+        if (!impactedIds.contains(domain.id)) continue;
+        for (final call in domain.outboundMappings?.calls ?? const []) {
+          if (!_isPartnerWrite(catalog, domain, call)) continue;
+          partnerCallCount++;
+          final issue = timeoutIssueOf(domain, call);
+          if (issue == null) continue;
+          final details = domain.outboundMappings!.detailsFor(call.id);
+          uncertainCalls.add(
+            UncertainOutboundCall(
+              domain: domain,
+              callId: call.id,
+              method: DomainOutboundMappings.methodOf(call),
+              path: DomainOutboundMappings.isGraphQlCall(call)
+                  ? DomainOutboundMappings.operationNameOf(call)
+                  : DomainOutboundMappings.openApiPathOf(call),
+              issue: issue,
+              maxRetries: details.resilience.maxRetries,
+              timeoutMs: details.resilience.timeoutMs,
+              partnerName:
+                  catalog.serviceById(details.targetServiceId)?.name ?? '',
+            ),
+          );
+        }
         final inbound = domain.inboundEndpoints;
-        if (inbound == null || !impactedIds.contains(domain.id)) continue;
+        if (inbound == null) continue;
         for (final endpoint in inbound.endpoints) {
           // La protection d'un canal d'événements dépend du broker.
           if (DomainInboundEndpoints.isAsyncEndpoint(endpoint)) continue;
@@ -767,6 +1004,8 @@ abstract final class SecurityByDesignAnalyzer {
       exposures: exposures,
       endpointCount: endpointCount,
       replayableEndpoints: replayable,
+      uncertainCalls: uncertainCalls,
+      partnerCallCount: partnerCallCount,
       designFindings: <SecurityDesignFindingState>[
         for (final severity in CoherenceSeverity.values)
           for (final finding in project.projectAudit.securityFindings)
@@ -814,6 +1053,7 @@ abstract final class SecurityByDesignAnalyzer {
       id: _findingRequirementId(finding),
       category: switch (finding.kind) {
         SecurityFlawKind.overconsumption ||
+        SecurityFlawKind.uncertainOutcome ||
         SecurityFlawKind.availability ||
         SecurityFlawKind.dependency => NonFunctionalCategory.reliability,
         _ => NonFunctionalCategory.security,
@@ -1041,6 +1281,25 @@ abstract final class SecurityByDesignAnalyzer {
         }
       }
     }
+    if (report.partnerCallCount > 0) {
+      out
+        ..writeln()
+        ..writeln('## Appels partenaires : que faire après un timeout ?')
+        ..writeln();
+      if (report.uncertainCalls.isEmpty) {
+        out.writeln(
+          'Rien à vérifier sur ${report.partnerCallCount} écriture(s) '
+          'examinée(s).',
+        );
+      }
+      for (final item in report.uncertainCalls) {
+        out.writeln(
+          '- `${item.method} ${item.path}` (${item.domain.name} → '
+          '${item.partnerName.isEmpty ? 'cible non précisée' : item.partnerName}) : '
+          '${item.issue.label}',
+        );
+      }
+    }
     if (report.designFindings.isNotEmpty) {
       out
         ..writeln()
@@ -1142,7 +1401,10 @@ abstract final class SecurityByDesignAnalyzer {
   );
 
   /// Vrai si le terme [match] de [text] n'est cité que pour être exclu.
-  static bool _isNegated(String text, Match match) {
+  ///
+  /// Avec [isDecision], une négation placée avant reste une réponse : « pas de
+  /// relance après un timeout ».
+  static bool _isNegated(String text, Match match, {bool isDecision = false}) {
     if (_protectiveWhenNegated.hasMatch(match[0]!)) return false;
     final start = text.lastIndexOf(RegExp(r'[.;!?\n]'), match.start) + 1;
     final end = text.indexOf(RegExp(r'[.;!?\n]'), match.end);
@@ -1151,6 +1413,7 @@ abstract final class SecurityByDesignAnalyzer {
     if (_scopeBefore.hasMatch(before) || _negationAfter.hasMatch(after)) {
       return true;
     }
+    if (isDecision) return false;
     final negation = _negationBefore.firstMatch(before);
     if (negation == null) return false;
     // Seul « sans » ou « non » peut dépendre d'une interdiction placée après.
@@ -1172,12 +1435,16 @@ abstract final class SecurityByDesignAnalyzer {
       final text = _fold(texts.join('\n'));
       for (final MapEntry(key: control, value: pattern)
           in _mentionPatterns.entries) {
-        final matches = pattern.allMatches(text);
-        if (matches.isEmpty) continue;
+        if (!pattern.hasMatch(text)) continue;
         // Une seule affirmation suffit, même à côté d'une négation.
-        final target = matches.every((match) => _isNegated(text, match))
-            ? result[control]!.negated
-            : result[control]!.stated;
+        final isStated = _isStated(
+          pattern,
+          text,
+          isDecision: control == SecurityControl.partnerTimeout,
+        );
+        final target = isStated
+            ? result[control]!.stated
+            : result[control]!.negated;
         target.add(mention);
       }
     }

@@ -221,6 +221,7 @@ class EndpointDetails {
     this.serviceId,
     List<String> linkedUseCaseIds = const <String>[],
     List<String> linkedBusinessRuleIds = const <String>[],
+    List<String> linkedSagaIds = const <String>[],
   }) : states = Map.unmodifiable(states),
        tags = List.unmodifiable(tags),
        requestPropertyMeta = Map.unmodifiable({
@@ -235,7 +236,8 @@ class EndpointDetails {
        linkedUseCaseIds = _normalizeEndpointLinkIds(linkedUseCaseIds),
        linkedBusinessRuleIds = _normalizeEndpointLinkIds(
          linkedBusinessRuleIds,
-       ) {
+       ),
+       linkedSagaIds = _normalizeEndpointLinkIds(linkedSagaIds) {
     validate();
   }
 
@@ -356,6 +358,9 @@ class EndpointDetails {
   /// Identifiants des règles de gestion ([BusinessRuleSpec.id]) explicitement liées à cet endpoint.
   final List<String> linkedBusinessRuleIds;
 
+  /// Identifiants des Sagas Design ([OrchestrationSagaSpec.id]) explicitement liées à cet endpoint.
+  final List<String> linkedSagaIds;
+
   /// Indique si cet endpoint est visible pour le service [targetServiceId].
   bool matchesService(String? targetServiceId) =>
       targetServiceId == null ||
@@ -403,6 +408,7 @@ class EndpointDetails {
     bool clearServiceId = false,
     List<String>? linkedUseCaseIds,
     List<String>? linkedBusinessRuleIds,
+    List<String>? linkedSagaIds,
   }) => EndpointDetails(
     title: title ?? this.title,
     description: description ?? this.description,
@@ -428,6 +434,7 @@ class EndpointDetails {
     serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
     linkedUseCaseIds: linkedUseCaseIds ?? this.linkedUseCaseIds,
     linkedBusinessRuleIds: linkedBusinessRuleIds ?? this.linkedBusinessRuleIds,
+    linkedSagaIds: linkedSagaIds ?? this.linkedSagaIds,
   );
 
   /// Sérialise les détails d'endpoint en JSON.
@@ -465,6 +472,7 @@ class EndpointDetails {
     if (linkedUseCaseIds.isNotEmpty) 'linkedUseCaseIds': linkedUseCaseIds,
     if (linkedBusinessRuleIds.isNotEmpty)
       'linkedBusinessRuleIds': linkedBusinessRuleIds,
+    if (linkedSagaIds.isNotEmpty) 'linkedSagaIds': linkedSagaIds,
   };
 
   /// Désérialise les détails d'endpoint depuis JSON.
@@ -522,6 +530,7 @@ class EndpointDetails {
       linkedBusinessRuleIds: _parseEndpointLinkIdsJson(
         raw['linkedBusinessRuleIds'],
       ),
+      linkedSagaIds: _parseEndpointLinkIdsJson(raw['linkedSagaIds']),
     );
   }
 
@@ -550,7 +559,8 @@ class EndpointDetails {
           listEquals(other.versions, versions) &&
           other.serviceId == serviceId &&
           listEquals(other.linkedUseCaseIds, linkedUseCaseIds) &&
-          listEquals(other.linkedBusinessRuleIds, linkedBusinessRuleIds);
+          listEquals(other.linkedBusinessRuleIds, linkedBusinessRuleIds) &&
+          listEquals(other.linkedSagaIds, linkedSagaIds);
 
   @override
   int get hashCode => Object.hashAll([
@@ -582,6 +592,7 @@ class EndpointDetails {
     serviceId,
     Object.hashAll(linkedUseCaseIds),
     Object.hashAll(linkedBusinessRuleIds),
+    Object.hashAll(linkedSagaIds),
   ]);
 }
 

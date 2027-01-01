@@ -14,6 +14,12 @@ enum SecurityFlawKind {
     'Peut-on répéter un appel critique et l’exécuter plusieurs fois ?',
   ),
 
+  /// Appel à un partenaire dont on ignore s'il a été exécuté.
+  uncertainOutcome(
+    'Partenaire sans réponse',
+    'Après un timeout, sait-on si l’appel a été exécuté, et quoi faire ?',
+  ),
+
   /// Fonction normale utilisée contre son intention.
   businessAbuse(
     'Détournement d’une fonction',

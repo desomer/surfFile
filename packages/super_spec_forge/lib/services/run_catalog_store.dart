@@ -611,22 +611,16 @@ class RunCatalogStore with SpecStoreLoadGuard {
           );
           final attDir = attachmentsDirectoryForBacklog(descriptor);
           if (await attDir.exists()) {
-            try {
-              await attDir.delete(recursive: true);
-            } catch (_) {}
+            await SpecStorageIo.deleteIfExists(attDir);
           }
           if (await requestsChatFile.exists()) {
-            try {
-              await requestsChatFile.delete();
-            } catch (_) {}
+            await SpecStorageIo.deleteIfExists(requestsChatFile);
           }
           return;
         }
         final dir = directoryForBacklog(descriptor);
         if (await dir.exists()) {
-          try {
-            await dir.delete(recursive: true);
-          } catch (_) {}
+          await SpecStorageIo.deleteIfExists(dir);
         }
       });
 

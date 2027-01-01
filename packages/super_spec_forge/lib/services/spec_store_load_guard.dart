@@ -115,6 +115,14 @@ abstract final class SpecStorageReader {
     }
   }
 
+  /// Lit l'objet JSON de [file], ou `null` si le fichier est absent ou vide.
+  static Future<Map<Object?, Object?>?> readOptionalMap(File file) async {
+    if (!file.existsSync() || file.lengthSync() == 0) return null;
+    final raw = await readJson(file);
+    if (raw is Map) return raw;
+    throw SpecStorageReadException(file.path, 'objet JSON attendu');
+  }
+
   /// Vrai si [content] contient un marqueur de conflit Git.
   static bool hasGitConflict(String content) =>
       RegExp(r'^<{7} ', multiLine: true).hasMatch(content);

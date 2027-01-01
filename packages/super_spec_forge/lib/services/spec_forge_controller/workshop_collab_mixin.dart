@@ -81,8 +81,16 @@ mixin _SpecForgeWorkshopCollabMixin
     _workshopCollabCustomPresets = presets;
     notifyListeners();
     try {
-      await _localWorkshopCollabStore.saveCustomPresets(presets);
-    } catch (_) {}
+      await _trackSave(
+        'collab_presets',
+        'Participants et lentilles personnalisés',
+        () => _localWorkshopCollabStore.saveCustomPresets(
+          _workshopCollabCustomPresets,
+        ),
+      );
+    } catch (_) {
+      // Signalé par [storageSaveFailures] ou [storageLoadFailures].
+    }
   }
 
   /// Ajoute un persona personnalisé local partagé entre Party Mode et Three Amigos.
@@ -116,6 +124,7 @@ mixin _SpecForgeWorkshopCollabMixin
   /// Supprime une session locale par son identifiant [sessionId].
   Future<void> deleteWorkshopCollabSession(String sessionId) async {
     _workshopCollabSessionsCache.remove(sessionId);
+    _saveFailures.remove('collab_session:$sessionId');
     try {
       _workshopCollabIndex = await _localWorkshopCollabStore.deleteSession(
         sessionId,
@@ -130,6 +139,11 @@ mixin _SpecForgeWorkshopCollabMixin
 
   /// Supprime toutes les sessions locales rattachées à [scopeKey].
   Future<void> clearWorkshopCollabScope(String scopeKey) async {
+    for (final session in _workshopCollabSessionsCache.values) {
+      if (session.scopeKey == scopeKey) {
+        _saveFailures.remove('collab_session:${session.id}');
+      }
+    }
     _workshopCollabSessionsCache.removeWhere((_, s) => s.scopeKey == scopeKey);
     try {
       _workshopCollabIndex = await _localWorkshopCollabStore.clearScope(
@@ -148,8 +162,12 @@ mixin _SpecForgeWorkshopCollabMixin
   ) async {
     _workshopCollabSessionsCache[session.id] = session;
     try {
-      _workshopCollabIndex = await _localWorkshopCollabStore.saveSession(
-        session,
+      _workshopCollabIndex = await _trackSave(
+        'collab_session:${session.id}',
+        'Session d’atelier « ${session.workshopTitle} »',
+        () => _localWorkshopCollabStore.saveSession(
+          _workshopCollabSessionsCache[session.id] ?? session,
+        ),
       );
     } catch (_) {
       final updatedEntry = session.toIndexEntry();

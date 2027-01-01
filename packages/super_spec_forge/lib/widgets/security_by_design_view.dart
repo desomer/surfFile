@@ -28,6 +28,9 @@ String _dataFocusId(SensitiveAttribute item) =>
     'data-${SpecChatFocus.nestedItemId(item.feature.id, item.object.id)}'
     '/${Uri.encodeComponent(item.path)}';
 
+String _outboundFocusId(UncertainOutboundCall item) =>
+    'outbound-${SpecChatFocus.nestedItemId(item.domain.id, item.callId)}';
+
 String _endpointFocusId(String domainId, String method, String path) =>
     'endpoint-${SpecChatFocus.nestedItemId(domainId, '$method $path')}';
 
@@ -44,6 +47,7 @@ class SecurityByDesignView extends StatefulWidget {
     required this.controller,
     this.onOpenFeatureStage,
     this.onOpenEndpoints,
+    this.onOpenOutboundCalls,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -59,6 +63,9 @@ class SecurityByDesignView extends StatefulWidget {
 
   /// Ouvre les points d'entrée d'un domaine.
   final ValueChanged<String>? onOpenEndpoints;
+
+  /// Ouvre les appels sortants d'un domaine.
+  final ValueChanged<String>? onOpenOutboundCalls;
 
   /// Sélecteur de fichiers du chat.
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -202,7 +209,7 @@ class _SecurityByDesignViewState extends State<SecurityByDesignView> {
     final missing = report.countOf(SecurityControlStatus.missing);
 
     final workspace = DefaultTabController(
-      length: 4,
+      length: 5,
       child: Column(
         key: const ValueKey('security-by-design-view'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -283,6 +290,11 @@ class _SecurityByDesignViewState extends State<SecurityByDesignView> {
                         key: const ValueKey('security-tab-endpoints'),
                         text: 'Points d’entrée (${report.endpointsToCheckCount})',
                       ),
+                      Tab(
+                        key: const ValueKey('security-tab-partners'),
+                        text:
+                            'Appels partenaires (${report.uncertainCalls.length})',
+                      ),
                     ],
                   ),
                   Expanded(
@@ -292,6 +304,7 @@ class _SecurityByDesignViewState extends State<SecurityByDesignView> {
                         _buildDesignFindings(context, project, report),
                         _buildSensitiveData(context, report),
                         _buildEndpoints(context, report),
+                        _buildPartnerCalls(context, report),
                       ],
                     ),
                   ),
@@ -320,6 +333,10 @@ class _SecurityByDesignViewState extends State<SecurityByDesignView> {
         for (final item in report.replayableEndpoints)
           _endpointFocusId(item.domain.id, item.method, item.path):
               '${item.method} ${item.path} (${item.domain.name})',
+        for (final item in report.uncertainCalls)
+          _outboundFocusId(item):
+              'Appel sortant · ${item.method} ${item.path} '
+              '(${item.domain.name} → ${_partnerLabel(item)})',
       },
       child: workspace,
     );
@@ -392,6 +409,7 @@ class _SecurityByDesignViewState extends State<SecurityByDesignView> {
               key: ValueKey('security-flaws-${kind.name}'),
               icon: switch (kind) {
                 SecurityFlawKind.overconsumption => Icons.replay_rounded,
+                SecurityFlawKind.uncertainOutcome => Icons.timer_off_outlined,
                 SecurityFlawKind.businessAbuse => Icons.sync_problem_rounded,
                 SecurityFlawKind.accessControl => Icons.key_rounded,
                 SecurityFlawKind.dataExposure => Icons.visibility_outlined,
@@ -626,6 +644,7 @@ class _SecurityByDesignViewState extends State<SecurityByDesignView> {
                 SecurityTheme.access => Icons.key_rounded,
                 SecurityTheme.data => Icons.storage_rounded,
                 SecurityTheme.exposure => Icons.public_rounded,
+                SecurityTheme.partners => Icons.handshake_outlined,
                 SecurityTheme.operations => Icons.monitor_heart_outlined,
               },
               title: theme.label,
@@ -825,7 +844,117 @@ class _SecurityByDesignViewState extends State<SecurityByDesignView> {
       ],
     );
   }
+
+  Widget _buildPartnerCalls(
+    BuildContext context,
+    SecurityByDesignReport report,
+  ) => ListView(
+    key: const ValueKey('security-partners-list'),
+    padding: const EdgeInsets.all(16),
+    children: [
+      Text(
+        report.partnerCallCount == 0
+            ? 'Aucune écriture vers un partenaire dans les domaines impactés '
+                  'par ce projet.'
+            : report.uncertainCalls.isEmpty
+            ? 'Rien à vérifier sur les ${report.partnerCallCount} écriture(s) '
+                  'vers un partenaire.'
+            : '${report.uncertainCalls.length} écriture(s) à vérifier sur '
+                  '${report.partnerCallCount}, vers une application externe ou '
+                  'une cible non précisée. Commencez par celles qui consomment '
+                  'un stock ou engagent de l’argent.',
+      ),
+      const SizedBox(height: 12),
+      for (final issue in OutboundTimeoutIssue.values)
+        if ([
+              for (final item in report.uncertainCalls)
+                if (item.issue == issue) item,
+            ]
+            case final items when items.isNotEmpty)
+          _Accordion(
+            key: ValueKey('security-timeout-${issue.name}'),
+            icon: switch (issue) {
+              OutboundTimeoutIssue.blindRetry => Icons.replay_rounded,
+              OutboundTimeoutIssue.noTimeout => Icons.hourglass_empty_rounded,
+              OutboundTimeoutIssue.undecided => Icons.help_outline_rounded,
+            },
+            title: issue.label,
+            subtitle: issue.risk,
+            trailing: Text('${items.length} appel(s)'),
+            expanded: _isExpanded('timeout-${issue.name}', initially: true),
+            onToggle: () => _toggle('timeout-${issue.name}'),
+            children: [
+              for (final item in items)
+                _LinkRow(
+                  focusId: _outboundFocusId(item),
+                  title: '${item.method} ${item.path}',
+                  subtitle: [
+                    '${item.domain.name} → ${_partnerLabel(item)}',
+                    if (item.timeoutMs > 0) 'délai ${item.timeoutMs} ms',
+                    item.maxRetries == 0
+                        ? 'aucune relance'
+                        : '${item.maxRetries} relance(s)',
+                  ].join(' · '),
+                  tooltip: 'Ouvrir les appels sortants',
+                  onOpen: widget.onOpenOutboundCalls == null
+                      ? null
+                      : () => widget.onOpenOutboundCalls!(item.domain.id),
+                ),
+            ],
+          ),
+      _Accordion(
+        key: const ValueKey('security-timeout-guide'),
+        icon: Icons.alt_route_rounded,
+        title: 'Faut-il relancer après un timeout ?',
+        subtitle:
+            'Retenez la première ligne qui s’applique. Dans tous les cas, '
+            'enregistrez l’opération et sa référence avant l’appel.',
+        trailing: const SizedBox.shrink(),
+        expanded: _isExpanded('timeout-guide', initially: true),
+        onToggle: () => _toggle('timeout-guide'),
+        children: [
+          for (final (condition, decision) in _timeoutGuide)
+            ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.only(left: 46, right: 16),
+              title: Text(condition),
+              subtitle: Text(decision),
+            ),
+        ],
+      ),
+    ],
+  );
 }
+
+String _partnerLabel(UncertainOutboundCall item) =>
+    item.partnerName.isEmpty ? 'cible non précisée' : item.partnerName;
+
+/// Conduite à tenir après un timeout, de la plus simple à la plus prudente.
+const List<(String, String)> _timeoutGuide = [
+  (
+    'L’appel ne fait que lire',
+    'Relancer, avec un nombre d’essais limité et espacé.',
+  ),
+  (
+    'Le partenaire garantit l’idempotence',
+    'Relancer avec la même clé à chaque essai, tant qu’elle est valable.',
+  ),
+  (
+    'Le partenaire permet de consulter le statut',
+    'Consulter d’abord, avec notre référence. « Introuvable » peut vouloir '
+        'dire « encore en cours » : attendre avant de relancer.',
+  ),
+  (
+    'L’effet peut être réservé, puis confirmé ou annulé',
+    'Réserver avec une expiration, puis confirmer. Une réservation perdue se '
+        'libère seule.',
+  ),
+  (
+    'Rien de tout cela',
+    'Ne pas relancer automatiquement. Passer l’opération « à confirmer », '
+        'rapprocher avec le partenaire, puis traiter à la main.',
+  ),
+];
 
 IconData _statusIcon(SecurityControlStatus status) => switch (status) {
   SecurityControlStatus.missing => Icons.help_outline_rounded,

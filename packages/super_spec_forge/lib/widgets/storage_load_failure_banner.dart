@@ -1,5 +1,6 @@
 /// Bandeau signalant les fichiers illisibles du workspace
-/// ([StorageLoadFailureBanner]).
+/// ([StorageLoadFailureBanner]) et les sauvegardes échouées
+/// ([StorageSaveFailureBanner]).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -22,10 +23,63 @@ class StorageLoadFailureBanner extends StatelessWidget {
   final VoidCallback? onReload;
 
   @override
+  Widget build(BuildContext context) => _StorageBanner(
+    key: const ValueKey('storage-load-failure-banner'),
+    message:
+        'Contenu illisible, verrouillé pour protéger vos fichiers. '
+        'Corrigez-le, puis rechargez.\n'
+        '${failures.map((f) => f.description).join('\n')}',
+    actionKey: const ValueKey('storage-load-failure-reload'),
+    actionLabel: 'Recharger',
+    onAction: onReload,
+  );
+}
+
+/// Nomme les modifications absentes du disque et propose de réessayer.
+class StorageSaveFailureBanner extends StatelessWidget {
+  /// Crée le bandeau de [failures].
+  const StorageSaveFailureBanner({
+    required this.failures,
+    required this.onRetry,
+    super.key,
+  });
+
+  /// Sauvegardes échouées, non vide.
+  final List<String> failures;
+
+  /// Retente les sauvegardes ; `null` pendant une sauvegarde.
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) => _StorageBanner(
+    key: const ValueKey('storage-save-failure-banner'),
+    message:
+        'Modifications non enregistrées : elles seront perdues à la '
+        'fermeture.\n${failures.join('\n')}',
+    actionKey: const ValueKey('storage-save-failure-retry'),
+    actionLabel: 'Réessayer',
+    onAction: onRetry,
+  );
+}
+
+class _StorageBanner extends StatelessWidget {
+  const _StorageBanner({
+    required this.message,
+    required this.actionKey,
+    required this.actionLabel,
+    required this.onAction,
+    super.key,
+  });
+
+  final String message;
+  final Key actionKey;
+  final String actionLabel;
+  final VoidCallback? onAction;
+
+  @override
   Widget build(BuildContext context) {
     final foreground = Theme.of(context).colorScheme.onErrorContainer;
     return Material(
-      key: const ValueKey('storage-load-failure-banner'),
       color: Theme.of(context).colorScheme.errorContainer,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -35,19 +89,17 @@ class StorageLoadFailureBanner extends StatelessWidget {
             Icon(Icons.warning_amber_rounded, size: 18, color: foreground),
             Expanded(
               child: Text(
-                'Contenu illisible, verrouillé pour protéger vos fichiers. '
-                'Corrigez-le, puis rechargez.\n'
-                '${failures.map((f) => f.description).join('\n')}',
+                message,
                 maxLines: 6,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: foreground),
               ),
             ),
             TextButton(
-              key: const ValueKey('storage-load-failure-reload'),
+              key: actionKey,
               style: TextButton.styleFrom(foregroundColor: foreground),
-              onPressed: onReload,
-              child: const Text('Recharger'),
+              onPressed: onAction,
+              child: Text(actionLabel),
             ),
           ],
         ),

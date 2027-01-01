@@ -22,9 +22,10 @@ const String securityDesignChatKeyPrefix = 'security-design-chat';
 /// Demande d'analyse complète, partagée par le chat et l'onglet des failles.
 const String securityDesignFullReviewPrompt =
     'Cherche les failles de conception du projet dans toutes les familles : '
-    'surconsommation, détournement de fonctions, accès, exposition de données, '
+    'surconsommation, partenaire sans réponse, détournement de fonctions, accès, exposition de données, '
     'intégrité, disponibilité, dépendances externes et détection. Commence par '
-    'les appels critiques non idempotents, exécutables x fois. Consulte les '
+    'les appels critiques non idempotents, exécutables x fois, et les appels '
+    'partenaires dont le timeout n’est pas traité. Consulte les '
     'points d’entrée, les appels sortants et les cas d’usage avant de conclure, '
     'puis enregistre les failles étayées.';
 
@@ -38,6 +39,16 @@ const List<({IconData icon, String label, String prompt})> _suggestions = [
         'répéter pour exécuter l’opération x fois : paiement, remboursement, '
         'commande, crédit, envoi… Pour chacun, dis ce que produit le deuxième '
         'appel et quelle protection manque.',
+  ),
+  (
+    icon: Icons.timer_off_outlined,
+    label: 'Timeout d’un partenaire',
+    prompt:
+        'Pour chaque appel à un partenaire externe qui produit un effet '
+        '(stock, paiement, commande…), dis ce qui se passe après un timeout : '
+        'l’appel a-t-il pu être exécuté, faut-il relancer, et comment le '
+        'savoir ? Demande-moi ce que garantit le partenaire si la '
+        'spécification ne le dit pas.',
   ),
   (
     icon: Icons.sync_problem_rounded,

@@ -15,6 +15,8 @@ import 'package:super_container_layout/super_container_layout.dart'
 
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
+import '../../models/domain_inbound_endpoints.dart';
+import '../../models/domain_outbound_mappings.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
@@ -84,6 +86,8 @@ class UseCaseOrchestrationView extends StatefulWidget {
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
     this.jsSandboxExecutor,
+    this.onOpenInboundEndpoint,
+    this.onOpenOutboundCall,
     super.key,
   });
 
@@ -117,6 +121,13 @@ class UseCaseOrchestrationView extends StatefulWidget {
   /// Exécuteur sandbox JavaScript QuickJS injectable (par défaut [QuickJsSandboxRunner]).
   final JsSandboxExecutor? jsSandboxExecutor;
 
+  /// Ouvre la fiche d'un point d'entrée `(domainId, endpointId)` lié à un Use Case ou une Saga.
+  final void Function(String domainId, String endpointId)?
+  onOpenInboundEndpoint;
+
+  /// Ouvre la fiche d'un appel sortant `(domainId, callId)` lié à un Use Case ou une Saga.
+  final void Function(String domainId, String callId)? onOpenOutboundCall;
+
   @override
   State<UseCaseOrchestrationView> createState() =>
       _UseCaseOrchestrationViewState();
@@ -133,6 +144,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
   late final TabController _tabController;
   final Set<String> _collapsedUseCaseIds = <String>{};
   final ScrollController _useCasesScroll = ScrollController();
+  final ScrollController _sagasScroll = ScrollController();
   int _revealedHighlight = -1;
   final Set<String> _collapsedUseCaseSectionKeys = <String>{};
   final Set<String> _collapsedSagaIds = <String>{};
@@ -198,6 +210,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
       ..removeListener(_onTabChanged)
       ..dispose();
     _useCasesScroll.dispose();
+    _sagasScroll.dispose();
     super.dispose();
   }
 
@@ -216,6 +229,33 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_scrollToUseCase(index, visible.length));
     });
+  }
+
+  /// Déplie la Saga visée par un lien (`saga:<id>`) et la fait défiler à l'écran.
+  void _revealHighlightedSaga(List<OrchestrationSagaSpec> visible) {
+    final revision = widget.controller.focusHighlightRevision;
+    final target = widget.controller.focusHighlightTargetKey;
+    if (revision == _revealedHighlight || target == null) return;
+    final index = visible.indexWhere((s) => 'saga:${s.id}' == target);
+    if (index < 0 || !widget.controller.consumeFocusHighlight()) return;
+    _revealedHighlight = revision;
+    _collapsedSagaIds
+      ..addAll([for (final s in visible) s.id])
+      ..remove(visible[index].id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_scrollToSaga(index, visible.length));
+    });
+  }
+
+  Future<void> _scrollToSaga(int index, int count) async {
+    for (var attempt = 0; attempt < 8; attempt++) {
+      if (!mounted || !_sagasScroll.hasClients) return;
+      final position = _sagasScroll.position;
+      final wanted = position.maxScrollExtent * index / count;
+      if ((position.pixels - wanted).abs() < 1) return;
+      _sagasScroll.jumpTo(wanted);
+      await WidgetsBinding.instance.endOfFrame;
+    }
   }
 
   Future<void> _scrollToUseCase(int index, int count) async {
@@ -937,6 +977,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
         if (uc.matchesService(selectedServiceId)) uc,
     ];
     _revealHighlightedUseCase(visibleUseCases);
+    final ioLinks = _DomainIoLinks.of(domain);
     final allCollapsed =
         visibleUseCases.isNotEmpty &&
         visibleUseCases.every((uc) => _collapsedUseCaseIds.contains(uc.id));
@@ -1074,6 +1115,15 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                         expanded:
                             isHighlightedUseCase ||
                             !_collapsedUseCaseIds.contains(uc.id),
+                        linkedInbound: ioLinks.inboundFor(useCaseId: uc.id),
+                        linkedOutbound: ioLinks.outboundFor(useCaseId: uc.id),
+                        onOpenInbound: widget.onOpenInboundEndpoint == null
+                            ? null
+                            : (id) =>
+                                  widget.onOpenInboundEndpoint!(domain.id, id),
+                        onOpenOutbound: widget.onOpenOutboundCall == null
+                            ? null
+                            : (id) => widget.onOpenOutboundCall!(domain.id, id),
                       moderationEntry: ucModeration,
                       onModerate: (status, {reviewerNote}) => widget.controller
                           .moderateDesignReverseSpecArtifact(
@@ -1175,6 +1225,8 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
           (k) => visibleSagas.any((s) => k.startsWith('${s.id}:')),
         );
     final domainEvolution = widget.controller.analyzeDomainEvolution(domain.id);
+    _revealHighlightedSaga(visibleSagas);
+    final ioLinks = _DomainIoLinks.of(domain);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1255,6 +1307,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       'ou inter-Bounded Contexts avec diagramme Mermaid et matrice de compensations.',
                 )
               : ListView.separated(
+                  controller: _sagasScroll,
                   padding: const EdgeInsets.all(16),
                   itemCount: visibleSagas.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 14),
@@ -1269,13 +1322,35 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                           ReverseSpecArtifactKind.orchestrationSaga,
                           saga.id,
                         );
-                    return _SagaCard(
+                    final highlightRevision =
+                        widget.controller.focusHighlightRevision;
+                    final isHighlightedSaga =
+                        widget.controller.focusHighlightTargetKey ==
+                            'saga:${saga.id}' &&
+                        _revealedHighlight == highlightRevision;
+                    return SpecFocusHighlight(
+                      key: ValueKey('spec-focus-highlight-saga-${saga.id}'),
+                      active: isHighlightedSaga,
+                      revision: highlightRevision,
+                      borderRadius: 12,
+                      child: _SagaCard(
                       key: ValueKey('usecase-saga-card-${saga.id}'),
                       saga: saga,
                       theme: theme,
                       colors: colors,
                       isAiBusy: widget.controller.isSending,
-                      expanded: !_collapsedSagaIds.contains(saga.id),
+                      expanded:
+                          isHighlightedSaga ||
+                          !_collapsedSagaIds.contains(saga.id),
+                      linkedInbound: ioLinks.inboundFor(sagaId: saga.id),
+                      linkedOutbound: ioLinks.outboundFor(sagaId: saga.id),
+                      onOpenInbound: widget.onOpenInboundEndpoint == null
+                          ? null
+                          : (id) =>
+                                widget.onOpenInboundEndpoint!(domain.id, id),
+                      onOpenOutbound: widget.onOpenOutboundCall == null
+                          ? null
+                          : (id) => widget.onOpenOutboundCall!(domain.id, id),
                       moderationEntry: sagaModeration,
                       onModerate: (status, {reviewerNote}) => widget.controller
                           .moderateDesignReverseSpecArtifact(
@@ -1414,6 +1489,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                               .toList(),
                         ),
                       ),
+                    ),
                     );
                   },
                 ),
@@ -2720,10 +2796,18 @@ class _UseCaseCard extends StatelessWidget {
     this.moderationEntry,
     this.onModerate,
     this.onDismiss,
+    this.linkedInbound = const <_LinkedIoEntry>[],
+    this.linkedOutbound = const <_LinkedIoEntry>[],
+    this.onOpenInbound,
+    this.onOpenOutbound,
     super.key,
   });
 
   final ApplicationUseCaseSpec useCase;
+  final List<_LinkedIoEntry> linkedInbound;
+  final List<_LinkedIoEntry> linkedOutbound;
+  final ValueChanged<String>? onOpenInbound;
+  final ValueChanged<String>? onOpenOutbound;
   final ThemeData theme;
   final ColorScheme colors;
   final bool isAiBusy;
@@ -3039,6 +3123,23 @@ class _UseCaseCard extends StatelessWidget {
                               onToggle: () => onToggleSection('rules'),
                               child: _BulletLines(useCase.businessRules),
                             ),
+                          _CollapsibleSection(
+                            toggleKey: ValueKey(
+                              'usecase-section-${useCase.id}-io',
+                            ),
+                            title:
+                                'Entrées & sorties associées '
+                                '(${linkedInbound.length} · ${linkedOutbound.length})',
+                            expanded: isSectionExpanded('io'),
+                            onToggle: () => onToggleSection('io'),
+                            child: _LinkedIoPanel(
+                              keyPrefix: 'usecase-io-${useCase.id}',
+                              inbound: linkedInbound,
+                              outbound: linkedOutbound,
+                              onOpenInbound: onOpenInbound,
+                              onOpenOutbound: onOpenOutbound,
+                            ),
+                          ),
                           if (useCase.inboundPort.isNotEmpty ||
                               useCase.outboundPorts.isNotEmpty ||
                               useCase.emittedEvents.isNotEmpty)
@@ -3326,10 +3427,18 @@ class _SagaCard extends StatelessWidget {
     this.moderationEntry,
     this.onModerate,
     this.onDismiss,
+    this.linkedInbound = const <_LinkedIoEntry>[],
+    this.linkedOutbound = const <_LinkedIoEntry>[],
+    this.onOpenInbound,
+    this.onOpenOutbound,
     super.key,
   });
 
   final OrchestrationSagaSpec saga;
+  final List<_LinkedIoEntry> linkedInbound;
+  final List<_LinkedIoEntry> linkedOutbound;
+  final ValueChanged<String>? onOpenInbound;
+  final ValueChanged<String>? onOpenOutbound;
   final ThemeData theme;
   final ColorScheme colors;
   final bool isAiBusy;
@@ -3548,6 +3657,23 @@ class _SagaCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         spacing: 12,
                         children: [
+                          _CollapsibleSection(
+                            toggleKey: ValueKey(
+                              'usecase-saga-section-${saga.id}-io',
+                            ),
+                            title:
+                                'Entrées & sorties associées '
+                                '(${linkedInbound.length} · ${linkedOutbound.length})',
+                            expanded: isSectionExpanded('io'),
+                            onToggle: () => onToggleSection('io'),
+                            child: _LinkedIoPanel(
+                              keyPrefix: 'saga-io-${saga.id}',
+                              inbound: linkedInbound,
+                              outbound: linkedOutbound,
+                              onOpenInbound: onOpenInbound,
+                              onOpenOutbound: onOpenOutbound,
+                            ),
+                          ),
                           if (hasMeta)
                             _CollapsibleSection(
                               toggleKey: ValueKey(
@@ -3741,6 +3867,212 @@ class _PillBadge extends StatelessWidget {
         onTap: onTap,
         child: pill,
       ),
+    );
+  }
+}
+
+/// Point d'entrée ou appel sortant explicitement lié à un Use Case ou une Saga.
+class _LinkedIoEntry {
+  const _LinkedIoEntry({
+    required this.id,
+    required this.method,
+    required this.path,
+    required this.title,
+  });
+
+  final String id;
+  final String method;
+  final String path;
+  final String title;
+}
+
+/// Index des liens explicites (`linkedUseCaseIds` / `linkedSagaIds`) des
+/// points d'entrée et appels sortants d'un domaine.
+class _DomainIoLinks {
+  _DomainIoLinks._();
+
+  final Map<String, List<_LinkedIoEntry>> _inboundByUseCase = {};
+  final Map<String, List<_LinkedIoEntry>> _outboundByUseCase = {};
+  final Map<String, List<_LinkedIoEntry>> _inboundBySaga = {};
+  final Map<String, List<_LinkedIoEntry>> _outboundBySaga = {};
+
+  static _DomainIoLinks of(FunctionalDomain domain) {
+    final links = _DomainIoLinks._();
+    final inbound = domain.inboundEndpoints;
+    if (inbound != null) {
+      for (final node in inbound.endpoints) {
+        final details = inbound.detailsFor(node.id);
+        final entry = _LinkedIoEntry(
+          id: node.id,
+          method: DomainInboundEndpoints.methodOf(node),
+          path: DomainInboundEndpoints.pathOf(node),
+          title: details.title,
+        );
+        _index(links._inboundByUseCase, details.linkedUseCaseIds, entry);
+        _index(links._inboundBySaga, details.linkedSagaIds, entry);
+      }
+    }
+    final outbound = domain.outboundMappings;
+    if (outbound != null) {
+      for (final node in outbound.calls) {
+        final details = outbound.detailsFor(node.id);
+        final entry = _LinkedIoEntry(
+          id: node.id,
+          method: DomainOutboundMappings.methodOf(node),
+          path: DomainOutboundMappings.pathOf(node),
+          title: details.title,
+        );
+        _index(links._outboundByUseCase, details.linkedUseCaseIds, entry);
+        _index(links._outboundBySaga, details.linkedSagaIds, entry);
+      }
+    }
+    return links;
+  }
+
+  static void _index(
+    Map<String, List<_LinkedIoEntry>> target,
+    List<String> ids,
+    _LinkedIoEntry entry,
+  ) {
+    for (final id in ids) {
+      (target[id] ??= <_LinkedIoEntry>[]).add(entry);
+    }
+  }
+
+  List<_LinkedIoEntry> inboundFor({String? useCaseId, String? sagaId}) =>
+      (useCaseId != null
+          ? _inboundByUseCase[useCaseId]
+          : _inboundBySaga[sagaId]) ??
+      const <_LinkedIoEntry>[];
+
+  List<_LinkedIoEntry> outboundFor({String? useCaseId, String? sagaId}) =>
+      (useCaseId != null
+          ? _outboundByUseCase[useCaseId]
+          : _outboundBySaga[sagaId]) ??
+      const <_LinkedIoEntry>[];
+}
+
+/// Liste cliquable des Entrées et Sorties liées à un Use Case ou une Saga.
+class _LinkedIoPanel extends StatelessWidget {
+  const _LinkedIoPanel({
+    required this.keyPrefix,
+    required this.inbound,
+    required this.outbound,
+    this.onOpenInbound,
+    this.onOpenOutbound,
+  });
+
+  final String keyPrefix;
+  final List<_LinkedIoEntry> inbound;
+  final List<_LinkedIoEntry> outbound;
+  final ValueChanged<String>? onOpenInbound;
+  final ValueChanged<String>? onOpenOutbound;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        _group(
+          theme,
+          colors,
+          label: 'Entrées',
+          icon: Icons.login_rounded,
+          color: colors.primary,
+          entries: inbound,
+          kind: 'inbound',
+          emptyLabel:
+              'Aucun point d’entrée lié. Associez-le depuis l’onglet « Use Cases & RG » de la fiche Entrée.',
+          onOpen: onOpenInbound,
+        ),
+        _group(
+          theme,
+          colors,
+          label: 'Sorties',
+          icon: Icons.logout_rounded,
+          color: colors.tertiary,
+          entries: outbound,
+          kind: 'outbound',
+          emptyLabel:
+              'Aucun appel sortant lié. Associez-le depuis l’onglet « Use Cases & RG » de la fiche Sortie.',
+          onOpen: onOpenOutbound,
+        ),
+      ],
+    );
+  }
+
+  Widget _group(
+    ThemeData theme,
+    ColorScheme colors, {
+    required String label,
+    required IconData icon,
+    required Color color,
+    required List<_LinkedIoEntry> entries,
+    required String kind,
+    required String emptyLabel,
+    required ValueChanged<String>? onOpen,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Row(
+          spacing: 6,
+          children: [
+            Icon(icon, size: 15, color: color),
+            Text(
+              '$label (${entries.length})',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        if (entries.isEmpty)
+          Text(
+            emptyLabel,
+            key: ValueKey('$keyPrefix-$kind-empty'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontStyle: FontStyle.italic,
+            ),
+          )
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final entry in entries)
+                Tooltip(
+                  message: onOpen == null
+                      ? entry.title
+                      : 'Ouvrir la fiche${entry.title.isEmpty ? '' : ' « ${entry.title} »'}',
+                  child: ActionChip(
+                    key: ValueKey('$keyPrefix-$kind-${entry.id}'),
+                    avatar: Text(
+                      entry.method,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: color,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    label: Text(
+                      entry.path,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    side: BorderSide(color: color.withValues(alpha: 0.45)),
+                    onPressed: onOpen == null ? null : () => onOpen(entry.id),
+                  ),
+                ),
+            ],
+          ),
+      ],
     );
   }
 }

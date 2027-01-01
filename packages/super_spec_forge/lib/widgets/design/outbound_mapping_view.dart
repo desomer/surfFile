@@ -75,10 +75,12 @@ class OutboundMappingView extends StatefulWidget {
     required this.onBack,
     required this.onManageDomains,
     this.initialDomainId,
+    this.initialCallId,
     this.initialSearchQuery,
     this.initialProtocolFilter,
     this.onOpenCallChanged,
     this.onJumpToUseCase,
+    this.onJumpToSaga,
     this.onJumpToBusinessRule,
     this.navigationController,
     this.pickAttachments,
@@ -100,6 +102,9 @@ class OutboundMappingView extends StatefulWidget {
   /// Domaine initial sélectionné.
   final String? initialDomainId;
 
+  /// Identifiant optionnel de la fiche (appel sortant) à ouvrir directement au niveau 1.
+  final String? initialCallId;
+
   /// Requête de recherche initiale appliquée dans la barre de filtres.
   final String? initialSearchQuery;
 
@@ -111,6 +116,9 @@ class OutboundMappingView extends StatefulWidget {
 
   /// Callback de navigation directe vers un Use Case Design.
   final ValueChanged<CapabilityUseCaseJumpTarget>? onJumpToUseCase;
+
+  /// Callback de navigation directe vers une Saga Design `(domainId, sagaId)`.
+  final void Function(String domainId, String sagaId)? onJumpToSaga;
 
   /// Callback de navigation directe vers une règle de gestion.
   final ValueChanged<CapabilityBusinessRuleJumpTarget>? onJumpToBusinessRule;
@@ -139,13 +147,24 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
   String? _openId;
   int _level = 0;
   double _codeFraction = DomainOutboundMappingsEditor.defaultCodeFraction;
-  final _pages = PageController();
+  late final PageController _pages;
 
   @override
   void initState() {
     super.initState();
     _selectedId =
         widget.initialDomainId ?? widget.controller.activeDesignDomainId;
+    final initialOpenId = widget.initialCallId;
+    if (initialOpenId != null && initialOpenId.isNotEmpty) {
+      _openId = initialOpenId;
+      _level = 1;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _openId != initialOpenId) return;
+        widget.navigationController?._updateLevel(_level);
+        widget.onOpenCallChanged?.call(_selectedId, initialOpenId);
+      });
+    }
+    _pages = PageController(initialPage: _level);
     widget.navigationController?._attach(this, _level, _handleBackFromShell);
   }
 
@@ -424,6 +443,7 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
             document: document,
             call: opened,
             onJumpToUseCase: widget.onJumpToUseCase,
+            onJumpToSaga: widget.onJumpToSaga,
             onJumpToBusinessRule: widget.onJumpToBusinessRule,
           ),
       ],

@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../models/run/codebase_source_root.dart' show normalizeCodebasePathKey;
+import 'spec_store_load_guard.dart';
 import 'spec_workspace_store.dart';
 
 /// Catégorie d'import Reverse mémorisée pour rejeu sur disque.
@@ -424,14 +425,18 @@ class ReverseImportHistory {
 
 /// Store disque lisant et enregistrant [ReverseImportHistory] dans
 /// `<workspaceRoot>/.local/reverse_import_paths.json`.
-class ReverseImportHistoryStore {
+class ReverseImportHistoryStore with SpecStoreLoadGuard {
   /// Crée un store rattaché au dossier workspace [rootDirectory].
   ReverseImportHistoryStore([Directory? rootDirectory])
     : rootDirectory =
           rootDirectory ?? SpecWorkspaceStore.defaultRootDirectory();
 
   /// Dossier racine du workspace `super_spec_forge`.
+  @override
   final Directory rootDirectory;
+
+  @override
+  String get storageLabel => 'Imports Reverse mémorisés';
 
   Directory get _localDir =>
       Directory('${rootDirectory.path}${Platform.pathSeparator}.local');
@@ -441,20 +446,20 @@ class ReverseImportHistoryStore {
     '${_localDir.path}${Platform.pathSeparator}reverse_import_paths.json',
   );
 
-  /// Charge l'historique des chemins depuis le disque.
-  Future<ReverseImportHistory> load() async {
-    try {
-      if (!historyFile.existsSync()) return ReverseImportHistory.empty;
-      final content = historyFile.readAsStringSync();
-      if (content.trim().isEmpty) return ReverseImportHistory.empty;
-      return ReverseImportHistory.fromJson(jsonDecode(content));
-    } catch (_) {
-      return ReverseImportHistory.empty;
-    }
-  }
+  /// Charge l'historique des chemins depuis le disque. Un fichier illisible
+  /// verrouille les écritures.
+  Future<ReverseImportHistory> load() => guardLoad(() async {
+    final raw = await SpecStorageReader.readOptionalMap(historyFile);
+    if (raw == null) return ReverseImportHistory.empty;
+    return SpecStorageReader.parse(
+      historyFile,
+      () => ReverseImportHistory.fromJson(raw),
+    );
+  });
 
   /// Sauvegarde [history] de manière atomique dans `.local/reverse_import_paths.json`.
   Future<void> save(ReverseImportHistory history) async {
+    ensureWritable();
     _localDir.createSync(recursive: true);
     final payload = const JsonEncoder.withIndent('  ').convert(
       history.toJson(),

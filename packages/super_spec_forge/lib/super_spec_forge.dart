@@ -228,6 +228,7 @@ export 'services/exporters/ux_super_designer_prompt_exporter.dart';
 export 'services/exporters/wbs_work_dossier_exporter.dart';
 export 'services/delivered_feature_importer.dart';
 export 'services/domain_project_builder.dart';
+export 'services/existing_change_tracker.dart';
 export 'services/feature_closure_engine.dart';
 export 'services/feature_object_sync_engine.dart';
 export 'services/front_nocode_bridge_resolver.dart';

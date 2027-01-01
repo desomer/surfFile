@@ -875,6 +875,10 @@ class SpecProjectStore {
           prev.activeFeature.reverseSpecModeration !=
               project.activeFeature.reverseSpecModeration ||
           !mapEquals(prev.implementationStates, project.implementationStates) ||
+          !mapEquals(
+            prev.activeFeature.existingFingerprints,
+            project.activeFeature.existingFingerprints,
+          ) ||
           prev.reverseSpecAuditReport != project.reverseSpecAuditReport ||
           prev.projectAudit != project.projectAudit;
       final deferAtomicManifest = !projectDirExisted && bulkMode;
@@ -959,9 +963,7 @@ class SpecProjectStore {
         } else if (await briefDocsFile.exists()) {
           anyChatOrAttachmentDirty = true;
           writes.add(() async {
-            try {
-              await briefDocsFile.delete();
-            } catch (_) {}
+            await SpecStorageIo.deleteIfExists(briefDocsFile);
           }());
         }
       }
@@ -990,9 +992,7 @@ class SpecProjectStore {
         } else if (await portfolioChatFile.exists()) {
           anyChatOrAttachmentDirty = true;
           writes.add(() async {
-            try {
-              await portfolioChatFile.delete();
-            } catch (_) {}
+            await SpecStorageIo.deleteIfExists(portfolioChatFile);
           }());
         }
       }
@@ -1165,17 +1165,13 @@ class SpecProjectStore {
       for (final f in filesToDelete)
         () async {
           if (await f.exists()) {
-            try {
-              await f.delete();
-            } catch (_) {}
+            await SpecStorageIo.deleteIfExists(f);
           }
         }(),
       for (final d in dirsToDelete)
         () async {
           if (await d.exists()) {
-            try {
-              await d.delete(recursive: true);
-            } catch (_) {}
+            await SpecStorageIo.deleteIfExists(d);
           }
         }(),
     ]);
@@ -1433,9 +1429,7 @@ class SpecProjectStore {
         );
       } else if (!assumeNew && await impactFile.exists()) {
         writes.add(() async {
-          try {
-            await impactFile.delete();
-          } catch (_) {}
+          await SpecStorageIo.deleteIfExists(impactFile);
         }());
       }
     }
@@ -1482,9 +1476,7 @@ class SpecProjectStore {
         );
       } else if (!assumeNew && await syncBaselinesFile.exists()) {
         writes.add(() async {
-          try {
-            await syncBaselinesFile.delete();
-          } catch (_) {}
+          await SpecStorageIo.deleteIfExists(syncBaselinesFile);
         }());
       }
     }
@@ -2191,9 +2183,7 @@ class SpecProjectStore {
   Future<void> _pruneEmptyCostArtifacts(Directory projectDir) async {
     final costDir = _costDir(projectDir);
     if (await costDir.exists()) {
-      try {
-        await costDir.delete(recursive: true);
-      } catch (_) {}
+      await SpecStorageIo.deleteIfExists(costDir);
     }
     final chatsDir = _chatsDir(projectDir);
     if (await chatsDir.exists()) {
@@ -2202,9 +2192,7 @@ class SpecProjectStore {
           () async {
             final chatFile = _costStageChatFile(projectDir, stage);
             if (await chatFile.exists()) {
-              try {
-                await chatFile.delete();
-              } catch (_) {}
+              await SpecStorageIo.deleteIfExists(chatFile);
             }
           }(),
       ]);
@@ -2347,9 +2335,7 @@ class SpecProjectStore {
   Future<void> _pruneEmptyProjectCostArtifacts(Directory projectDir) async {
     final costDir = _projectCostDir(projectDir);
     if (await costDir.exists()) {
-      try {
-        await costDir.delete(recursive: true);
-      } catch (_) {}
+      await SpecStorageIo.deleteIfExists(costDir);
     }
     final chatsDir = _chatsDir(projectDir);
     if (await chatsDir.exists()) {
@@ -2358,9 +2344,7 @@ class SpecProjectStore {
           () async {
             final chatFile = _projectCostStageChatFile(projectDir, stage);
             if (await chatFile.exists()) {
-              try {
-                await chatFile.delete();
-              } catch (_) {}
+              await SpecStorageIo.deleteIfExists(chatFile);
             }
           }(),
       ]);
@@ -2981,6 +2965,9 @@ class SpecProjectStore {
     final feature = loaded.copyWith(
       reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
         rawModeration,
+      ),
+      existingFingerprints: SpecFeatureSpec.parseExistingFingerprints(
+        metadata['existingFingerprints'],
       ),
       closures: FeatureClosureRecord.parseList(metadata['closures']),
     );
@@ -4172,6 +4159,9 @@ class SpecProjectStore {
           for (final entry in project.implementationStates.entries)
             entry.key: entry.value.name,
         },
+      if (project.hasSingleDefaultFeature &&
+          project.activeFeature.existingFingerprints.isNotEmpty)
+        'existingFingerprints': project.activeFeature.existingFingerprints,
       if (!project.hasSingleDefaultFeature) ...<String, Object?>{
         'activeFeatureId': project.activeFeatureId,
         'activeFeatureName': project.activeFeature.name,
@@ -4738,8 +4728,10 @@ class SpecProjectStore {
       if (name.contains('.tmp.')) continue;
       if (!referencedFiles.contains(name)) {
         try {
-          await entity.delete();
-        } catch (_) {}
+          await SpecStorageIo.deleteIfExists(entity);
+        } on FileSystemException {
+          // Sans effet visible : retenté à la prochaine sauvegarde du chat.
+        }
       }
     }
   }

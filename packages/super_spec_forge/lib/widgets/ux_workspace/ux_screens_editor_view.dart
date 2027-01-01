@@ -22,6 +22,7 @@ import '../../models/ux/ux_shell_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 import '../../services/ux_project_aggregator.dart';
+import '../implementation_state_widgets.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../spec_focus_highlight.dart';
@@ -1217,6 +1218,18 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
+                            if (widget
+                                    .controller
+                                    .project
+                                    ?.implementationStates[screen.id]
+                                case final state?)
+                              ImplementationStateChip(
+                                key: ValueKey('spec-state-${screen.id}'),
+                                controller: widget.controller,
+                                artifactIds: [screen.id],
+                                state: state,
+                                enabled: SpecForgePrismScope.of(context).canEdit,
+                              ),
                             _CompactBadge(
                               icon: Icons.grid_view_rounded,
                               label: screen.pattern.label,

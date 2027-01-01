@@ -112,7 +112,8 @@ mixin _SpecForgeProjectMixin
     _clearProjectFocusState();
     _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
     _lastError = null;
-    _project = imported;
+    // Un audit constate le code : ses écarts ne sont pas des évolutions.
+    _replaceProject(imported);
     await _persistProject(imported);
     await refreshRecentProjects();
     notifyListeners();

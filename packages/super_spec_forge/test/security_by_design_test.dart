@@ -326,6 +326,10 @@ void main() {
       ('Les échanges ne sont pas chiffrés', SecurityControl.encryption),
       ('Données non chiffrées au repos', SecurityControl.encryption),
       ('Il n’y a pas de sauvegarde', SecurityControl.recovery),
+      (
+        'La relance après un timeout n’est pas gérée',
+        SecurityControl.partnerTimeout,
+      ),
     ]) {
       final finding = read(text, control);
       expect(finding.status, SecurityControlStatus.missing, reason: text);
@@ -343,6 +347,12 @@ void main() {
       ('Aucune injection possible', SecurityControl.inputValidation),
       ('Aucune donnée personnelle dans les journaux', SecurityControl.privacy),
       ('Aucune donnée bancaire conservée', SecurityControl.payment),
+      // Ne pas relancer est une décision, pas une absence.
+      ('Pas de relance après un timeout', SecurityControl.partnerTimeout),
+      (
+        'Délai dépassé : rapprochement avec le fournisseur',
+        SecurityControl.partnerTimeout,
+      ),
     ]) {
       final finding = read(text, control);
       expect(finding.status, SecurityControlStatus.mentioned, reason: text);
@@ -1027,6 +1037,179 @@ void main() {
           .first,
     );
     expect(opened, 'dom');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('liste les appels partenaires dont le timeout est à décider', (
+    tester,
+  ) async {
+    var outbound = DomainOutboundMappings.parse(
+      'fournisseur:\n'
+      '  GET /stock:\n'
+      '  PUT /stock:\n'
+      '  POST /defaut:\n'
+      '  POST /cle:\n'
+      '  POST /muet:\n'
+      '  POST /decide:\n'
+      '  POST /regle:\n'
+      '  POST /regle-relance:\n'
+      '  POST /saga:\n'
+      '  POST /sans-delai:\n'
+      '  POST /interne:\n',
+    );
+    void describe(
+      String path,
+      OutboundCallDetails Function(OutboundCallDetails) edit,
+    ) {
+      final id = outbound.calls
+          .firstWhere(
+            (c) =>
+                DomainOutboundMappings.pathOf(c) == path &&
+                DomainOutboundMappings.methodOf(c) == 'POST',
+          )
+          .id;
+      outbound = outbound.withDetails(id, edit(outbound.detailsFor(id)));
+    }
+
+    final noRetry = OutboundResiliencePolicy(maxRetries: 0);
+    OutboundErrorMappingRule rule({bool retryable = false}) =>
+        OutboundErrorMappingRule(
+          id: 'r',
+          externalStatusOrCode: 'TIMEOUT',
+          domainErrorName: 'StockInconnu',
+          retryable: retryable,
+          fallbackStrategy: 'Vérifier le statut',
+        );
+    describe('/defaut', (d) => d.copyWith(targetServiceId: 'wms'));
+    describe(
+      '/cle',
+      (d) => d.copyWith(
+        resilience: OutboundResiliencePolicy(idempotencyKeySource: 'Order.id'),
+      ),
+    );
+    describe('/muet', (d) => d.copyWith(resilience: noRetry));
+    describe(
+      '/decide',
+      (d) => d.copyWith(
+        resilience: noRetry,
+        description: 'Aucune relance après un timeout : état à confirmer.',
+      ),
+    );
+    describe('/regle', (d) => d.copyWith(errorMappings: [rule()]));
+    describe(
+      '/regle-relance',
+      (d) => d.copyWith(errorMappings: [rule(retryable: true)]),
+    );
+    describe(
+      '/saga',
+      (d) => d.copyWith(resilience: noRetry, linkedSagaIds: ['saga']),
+    );
+    describe(
+      '/sans-delai',
+      (d) => d.copyWith(
+        resilience: OutboundResiliencePolicy(maxRetries: 0, timeoutMs: 0),
+      ),
+    );
+    describe('/interne', (d) => d.copyWith(targetServiceId: 'api'));
+    final catalog = DomainCatalog(
+      domains: [
+        FunctionalDomain(
+          id: 'dom',
+          domainCode: 'VENTES',
+          name: 'Ventes',
+          outboundMappings: outbound,
+          useCaseOrchestration: UseCaseOrchestrationSpec(
+            sagas: [
+              OrchestrationSagaSpec(
+                id: 'saga',
+                code: 'SAGA-001',
+                name: 'Expedier',
+                failureRecoveryStrategy: 'Délai dépassé : compensation du stock',
+              ),
+            ],
+          ),
+        ),
+      ],
+      microservices: const [
+        Microservice(
+          id: 'wms',
+          domainId: 'dom',
+          serviceCode: 'wms',
+          name: 'Entrepôt',
+          kind: DomainSystemKind.externalApp,
+        ),
+        Microservice(
+          id: 'api',
+          domainId: 'dom',
+          serviceCode: 'api',
+          name: 'API interne',
+        ),
+      ],
+    );
+    final project = _project(domainId: 'dom');
+    final report = SecurityByDesignAnalyzer.build(project, catalog: catalog);
+    expect(report.partnerCallCount, 8);
+    expect(report.uncertainCalls.map((c) => (c.path, c.issue)), [
+      ('/defaut', OutboundTimeoutIssue.blindRetry),
+      ('/muet', OutboundTimeoutIssue.undecided),
+      ('/regle-relance', OutboundTimeoutIssue.blindRetry),
+      ('/sans-delai', OutboundTimeoutIssue.noTimeout),
+    ]);
+    expect(
+      SecurityByDesignAnalyzer.toMarkdown(report),
+      contains(
+        '`POST /defaut` (Ventes → Entrepôt) : '
+        'Relance automatique sans clé d’idempotence',
+      ),
+    );
+    final prompt = SecurityDesignAiAgent.buildTurnPrompt(
+      project: project,
+      catalog: catalog,
+      history: const [],
+      userInput: 'Analyse',
+      questioningLevel: VibeQuestioningLevel.none,
+      afterAskUserReply: false,
+    );
+    expect(
+      prompt,
+      contains(
+        'POST /defaut [partenaire : Entrepôt ; délai maximal : 5000 ms ; '
+        'relances : 2 ; clé d’idempotence : non décrite ; '
+        'à vérifier : Relance automatique sans clé d’idempotence]',
+      ),
+    );
+    expect(prompt, contains('si TIMEOUT : non relançable, Vérifier le statut'));
+
+    tester.view.physicalSize = const Size(1600, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = SpecForgeController(
+      store: _MemorySpecProjectStore()..seedProject(project),
+      glossaryStore: _MemoryCompanyGlossaryStore(),
+      modelDictionaryStore: _MemoryModelDictionaryStore(),
+      domainCatalogStore: _MemoryDomainCatalogStore().._catalog = catalog,
+      enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-section-evaluate')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('nav-link-security_by_design')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Appels partenaires (4)'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Ventes → Entrepôt · délai 5000 ms · 2 relance(s)'),
+      findsOneWidget,
+    );
+    expect(find.text('Faut-il relancer après un timeout ?'), findsOneWidget);
+    await tester.tap(find.byTooltip('Ouvrir les appels sortants').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(OutboundMappingView), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

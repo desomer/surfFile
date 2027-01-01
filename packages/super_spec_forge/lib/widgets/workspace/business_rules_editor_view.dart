@@ -10,6 +10,7 @@ import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/spec_forge_controller.dart';
+import '../implementation_state_widgets.dart';
 import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -373,6 +374,18 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                                   fontWeight: FontWeight.w700,
                                                 ),
                                           ),
+                                          if (project
+                                                  .implementationStates[rule.id]
+                                              case final state?)
+                                            ImplementationStateChip(
+                                              key: ValueKey(
+                                                'spec-state-${rule.id}',
+                                              ),
+                                              controller: widget.controller,
+                                              artifactIds: [rule.id],
+                                              state: state,
+                                              enabled: cardPrism.canEdit,
+                                            ),
                                           if (modEntry != null)
                                             ReverseSpecModerationBadge(
                                               entry: modEntry,

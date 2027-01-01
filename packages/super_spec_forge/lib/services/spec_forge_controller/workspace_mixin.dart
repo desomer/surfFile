@@ -959,6 +959,7 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
 
   Future<void> _loadWorkspaceState({required bool restoreLastProject}) async {
     _projectLoadFailure = null;
+    _saveFailures.clear();
     for (final store in _guardedStores) {
       store.resetLoadFailure();
     }
@@ -1107,6 +1108,20 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     _triggerInitialSearchIndexSync();
   }
 
+  /// Enregistre un contenu local à la machine. Un échec est signalé sans
+  /// interrompre l'action en cours, qui garde son résultat en mémoire.
+  Future<void> _saveLocal(
+    String key,
+    String label,
+    Future<void> Function() save,
+  ) async {
+    try {
+      await _trackSave(key, label, save);
+    } catch (_) {
+      // Signalé par [storageSaveFailures] ou [storageLoadFailures].
+    }
+  }
+
   /// Table locale machine (`.local/codebase_links.json`, hors Git) des
   /// liaisons vers les dossiers de code source.
   LocalCodebaseLinks get localCodebaseLinks => _localCodebaseLinks;
@@ -1123,9 +1138,11 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     if (next == _localCodebaseLinks) return;
     _localCodebaseLinks = next;
     notifyListeners();
-    try {
-      await _localCodebaseLinksStore.save(next);
-    } catch (_) {}
+    await _saveLocal(
+      'codebase_links',
+      'Dossiers de code liés',
+      () => _localCodebaseLinksStore.save(_localCodebaseLinks),
+    );
   }
 
   /// Retourne les dossiers de code source explicitement attachés au ticket
@@ -1143,9 +1160,11 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     if (next == _localCodebaseLinks) return;
     _localCodebaseLinks = next;
     notifyListeners();
-    try {
-      await _localCodebaseLinksStore.save(next);
-    } catch (_) {}
+    await _saveLocal(
+      'codebase_links',
+      'Dossiers de code liés',
+      () => _localCodebaseLinksStore.save(_localCodebaseLinks),
+    );
   }
 
   /// Résout la liste dédupliquée des [CodebaseSourceRoot] actives pour
@@ -1173,9 +1192,11 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     if (next == _reverseImportHistory) return;
     _reverseImportHistory = next;
     notifyListeners();
-    try {
-      await _reverseImportHistoryStore.save(next);
-    } catch (_) {}
+    await _saveLocal(
+      'reverse_imports',
+      'Imports Reverse mémorisés',
+      () => _reverseImportHistoryStore.save(_reverseImportHistory),
+    );
   }
 
   /// Supprime une entrée de chemin mémorisée par son identifiant [id].
@@ -1184,9 +1205,11 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     if (next == _reverseImportHistory) return;
     _reverseImportHistory = next;
     notifyListeners();
-    try {
-      await _reverseImportHistoryStore.save(next);
-    } catch (_) {}
+    await _saveLocal(
+      'reverse_imports',
+      'Imports Reverse mémorisés',
+      () => _reverseImportHistoryStore.save(_reverseImportHistory),
+    );
   }
 
   /// Rafraîchit la liste des projets sauvegardés.

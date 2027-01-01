@@ -311,7 +311,7 @@ class _ArchitectureContextMapViewState
       nextProfiles,
       nextActiveProfileId: newProfile.id,
       updateActiveProfileId: true,
-      feedbackMessage: 'Profil « ${newProfile.name} » enregistré.',
+      feedbackMessage: 'Vue « ${newProfile.name} » enregistrée.',
     );
   }
 
@@ -335,7 +335,7 @@ class _ArchitectureContextMapViewState
       nextProfiles,
       nextActiveProfileId: updated.id,
       updateActiveProfileId: true,
-      feedbackMessage: 'Profil « ${updated.name} » mis à jour.',
+      feedbackMessage: 'Vue « ${updated.name} » mise à jour.',
     );
   }
 
@@ -361,7 +361,7 @@ class _ArchitectureContextMapViewState
     ];
     await _persistProfiles(
       nextProfiles,
-      feedbackMessage: 'Profil « ${form.name} » renommé.',
+      feedbackMessage: 'Vue « ${form.name} » modifiée.',
     );
   }
 
@@ -380,8 +380,8 @@ class _ArchitectureContextMapViewState
     await _persistProfiles(
       nextProfiles,
       feedbackMessage: nextDefault
-          ? '« ${target.name} » défini comme profil par défaut.'
-          : 'Profil par défaut retiré.',
+          ? '« ${target.name} » s’affichera à l’ouverture.'
+          : 'Plus aucune vue choisie pour l’ouverture.',
     );
   }
 
@@ -397,7 +397,7 @@ class _ArchitectureContextMapViewState
           ? null
           : _activeProfileId,
       updateActiveProfileId: _activeProfileId == target.id,
-      feedbackMessage: 'Profil « ${target.name} » supprimé.',
+      feedbackMessage: 'Vue « ${target.name} » supprimée.',
     );
   }
 

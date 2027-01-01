@@ -76,10 +76,12 @@ class InboundEntryPointsView extends StatefulWidget {
     required this.onBack,
     required this.onManageDomains,
     this.initialDomainId,
+    this.initialEndpointId,
     this.initialSearchQuery,
     this.initialProtocolFilter,
     this.onOpenEndpointChanged,
     this.onJumpToUseCase,
+    this.onJumpToSaga,
     this.onJumpToBusinessRule,
     this.navigationController,
     this.pickAttachments,
@@ -101,6 +103,9 @@ class InboundEntryPointsView extends StatefulWidget {
   /// Identifiant optionnel du domaine sélectionné à l'ouverture.
   final String? initialDomainId;
 
+  /// Identifiant optionnel de la fiche (point d’entrée) à ouvrir directement au niveau 1.
+  final String? initialEndpointId;
+
   /// Requête de recherche initiale appliquée dans la barre de filtres.
   final String? initialSearchQuery;
 
@@ -113,6 +118,9 @@ class InboundEntryPointsView extends StatefulWidget {
 
   /// Callback de navigation directe vers un Use Case Design.
   final ValueChanged<CapabilityUseCaseJumpTarget>? onJumpToUseCase;
+
+  /// Callback de navigation directe vers une Saga Design `(domainId, sagaId)`.
+  final void Function(String domainId, String sagaId)? onJumpToSaga;
 
   /// Callback de navigation directe vers une règle de gestion.
   final ValueChanged<CapabilityBusinessRuleJumpTarget>? onJumpToBusinessRule;
@@ -141,13 +149,24 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
   String? _openId;
   int _level = 0;
   double _codeFraction = DomainInboundEndpointsEditor.defaultCodeFraction;
-  final _pages = PageController();
+  late final PageController _pages;
 
   @override
   void initState() {
     super.initState();
     _selectedId =
         widget.initialDomainId ?? widget.controller.activeDesignDomainId;
+    final initialOpenId = widget.initialEndpointId;
+    if (initialOpenId != null && initialOpenId.isNotEmpty) {
+      _openId = initialOpenId;
+      _level = 1;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _openId != initialOpenId) return;
+        widget.navigationController?._updateLevel(_level);
+        widget.onOpenEndpointChanged?.call(_selectedId, initialOpenId);
+      });
+    }
+    _pages = PageController(initialPage: _level);
     widget.navigationController?._attach(this, _level, _handleBackFromShell);
   }
 
@@ -429,6 +448,7 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
             document: document,
             endpoint: opened,
             onJumpToUseCase: widget.onJumpToUseCase,
+            onJumpToSaga: widget.onJumpToSaga,
             onJumpToBusinessRule: widget.onJumpToBusinessRule,
           ),
       ],

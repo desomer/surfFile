@@ -37,6 +37,10 @@ class EndpointUseCasesRulesTab extends StatefulWidget {
     this.loadingProjects = false,
     this.onJumpToUseCase,
     this.onJumpToBusinessRule,
+    this.sagas,
+    this.explicitSagaIds = const <String>[],
+    this.onSaveSagaLinks,
+    this.onJumpToSaga,
     super.key,
   });
 
@@ -67,6 +71,18 @@ class EndpointUseCasesRulesTab extends StatefulWidget {
 
   /// Callback de navigation directe vers une règle de gestion (Spec ou Design).
   final ValueChanged<CapabilityBusinessRuleJumpTarget>? onJumpToBusinessRule;
+
+  /// Sagas du domaine associables ; `null` masque le volet « Sagas liées ».
+  final List<OrchestrationSagaSpec>? sagas;
+
+  /// Identifiants des Sagas explicitement liées (aucune détection automatique).
+  final List<String> explicitSagaIds;
+
+  /// Persiste la nouvelle sélection de Sagas liées.
+  final Future<void> Function(List<String> linkedSagaIds)? onSaveSagaLinks;
+
+  /// Callback de navigation directe vers une Saga Design.
+  final ValueChanged<OrchestrationSagaSpec>? onJumpToSaga;
 
   @override
   State<EndpointUseCasesRulesTab> createState() =>
@@ -110,6 +126,23 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
       next.remove(id);
     }
     return _updateLinks(useCaseIds: next);
+  }
+
+  Future<void> _toggleSaga(String id, bool selected) async {
+    final save = widget.onSaveSagaLinks;
+    if (save == null || _saving) return;
+    final next = List<String>.from(widget.explicitSagaIds);
+    if (selected) {
+      if (!next.contains(id)) next.add(id);
+    } else {
+      next.remove(id);
+    }
+    setState(() => _saving = true);
+    try {
+      await save(next);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _toggleRule(String id, bool selected) {
@@ -292,11 +325,28 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
             builder: (context, constraints) {
               final useCasePane = _buildUseCasesColumn(theme, colors);
               final rulesPane = _buildBusinessRulesColumn(theme, colors);
+              final sagaPane = widget.sagas == null
+                  ? null
+                  : _buildSagasColumn(theme, colors, widget.sagas!);
               if (constraints.maxWidth >= 760) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: useCasePane),
+                    Expanded(
+                      child: sagaPane == null
+                          ? useCasePane
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(flex: 3, child: useCasePane),
+                                Divider(
+                                  height: 1,
+                                  color: colors.outlineVariant,
+                                ),
+                                Expanded(flex: 2, child: sagaPane),
+                              ],
+                            ),
+                    ),
                     VerticalDivider(
                       width: 1,
                       thickness: 1,
@@ -311,6 +361,10 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
                 children: [
                   SizedBox(height: 360, child: useCasePane),
                   Divider(height: 1, color: colors.outlineVariant),
+                  if (sagaPane != null) ...[
+                    SizedBox(height: 260, child: sagaPane),
+                    Divider(height: 1, color: colors.outlineVariant),
+                  ],
                   SizedBox(height: 360, child: rulesPane),
                 ],
               );
@@ -727,6 +781,196 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _buildSagasColumn(
+    ThemeData theme,
+    ColorScheme colors,
+    List<OrchestrationSagaSpec> sagas,
+  ) {
+    final explicitSet = widget.explicitSagaIds.toSet();
+    final isCatalogMode = _mode == _LinksViewMode.catalogEdit;
+    final canEdit = widget.onSaveSagaLinks != null;
+    final items = [
+      for (final saga in sagas)
+        if ((isCatalogMode || explicitSet.contains(saga.id)) &&
+            _matchesQuery(
+              '${saga.code} ${saga.name} ${saga.title} '
+              '${saga.triggerEventOrCommand}',
+            ))
+          saga,
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
+            border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+          ),
+          child: Row(
+            spacing: 6,
+            children: [
+              Icon(Icons.hub_outlined, size: 16, color: colors.tertiary),
+              Expanded(
+                child: Text(
+                  isCatalogMode
+                      ? 'Catalogue des Sagas (${items.length}/${sagas.length})'
+                      : 'Sagas liées (${items.length})',
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (!isCatalogMode && canEdit && sagas.isNotEmpty)
+                TextButton.icon(
+                  key: ValueKey('${widget.keyPrefix}-add-saga-btn'),
+                  onPressed: () =>
+                      setState(() => _mode = _LinksViewMode.catalogEdit),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const Icon(Icons.add_link_rounded, size: 15),
+                  label: const Text('Associer'),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: items.isEmpty
+              ? _buildEmptyState(
+                  theme: theme,
+                  colors: colors,
+                  icon: Icons.hub_outlined,
+                  title: sagas.isEmpty
+                      ? 'Aucune Saga dans ce domaine'
+                      : (isCatalogMode
+                            ? 'Aucune Saga ne correspond à la recherche.'
+                            : 'Aucune Saga liée'),
+                  subtitle: sagas.isEmpty
+                      ? 'Modélisez des Sagas dans « Cas d’usage & orchestration » pour les associer ici.'
+                      : (isCatalogMode
+                            ? 'Essayez un autre mot-clé.'
+                            : 'Les Sagas ne sont jamais détectées automatiquement : associez-les dans « Gérer les liens ».'),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(10),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) => _buildSagaCard(
+                    theme,
+                    colors,
+                    items[index],
+                    isExplicit: explicitSet.contains(items[index].id),
+                    isCatalogMode: isCatalogMode,
+                    canEdit: canEdit,
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSagaCard(
+    ThemeData theme,
+    ColorScheme colors,
+    OrchestrationSagaSpec saga, {
+    required bool isExplicit,
+    required bool isCatalogMode,
+    required bool canEdit,
+  }) {
+    return Card(
+      key: ValueKey('${widget.keyPrefix}-saga-card-${saga.id}'),
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(
+          color: isExplicit
+              ? colors.tertiary.withValues(alpha: 0.6)
+              : colors.outlineVariant,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            if (isCatalogMode)
+              Checkbox(
+                key: ValueKey('${widget.keyPrefix}-saga-checkbox-${saga.id}'),
+                value: isExplicit,
+                visualDensity: VisualDensity.compact,
+                onChanged: _saving || !canEdit
+                    ? null
+                    : (v) => unawaited(_toggleSaga(saga.id, v ?? false)),
+              ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (saga.code.isNotEmpty)
+                        _Badge(label: saga.code, color: colors.tertiary),
+                      _Badge(
+                        label: saga.coordinationMode.label,
+                        color: Colors.blueGrey.shade600,
+                      ),
+                    ],
+                  ),
+                  Text(
+                    saga.title.isNotEmpty ? saga.title : saga.name,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (saga.name.isNotEmpty && saga.title.isNotEmpty)
+                    Text(
+                      saga.name,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontFamily: 'monospace',
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!isCatalogMode && isExplicit && canEdit)
+                  IconButton(
+                    key: ValueKey('${widget.keyPrefix}-unpin-saga-${saga.id}'),
+                    tooltip: 'Retirer le lien',
+                    icon: const Icon(Icons.link_off_rounded, size: 17),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _saving
+                        ? null
+                        : () => unawaited(_toggleSaga(saga.id, false)),
+                  ),
+                if (widget.onJumpToSaga != null)
+                  IconButton(
+                    key: ValueKey('${widget.keyPrefix}-jump-saga-${saga.id}'),
+                    tooltip: 'Ouvrir la Saga',
+                    icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => widget.onJumpToSaga!(saga),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 

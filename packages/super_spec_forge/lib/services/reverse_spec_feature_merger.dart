@@ -595,6 +595,7 @@ abstract final class ReverseSpecFeatureMerger {
       ..remove('objectSyncBaselines')
       ..remove('reverseSpecModeration')
       ..remove('implementationStates')
+      ..remove('existingFingerprints')
       ..remove('closures')
       ..remove('coherenceIssues')
       ..remove('stageStates');

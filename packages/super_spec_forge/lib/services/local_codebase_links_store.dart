@@ -11,17 +11,22 @@ import 'dart:io';
 import '../models/domain_catalog.dart';
 import '../models/run/codebase_source_root.dart';
 import '../models/run/run_request.dart';
+import 'spec_store_load_guard.dart';
 import 'spec_workspace_store.dart';
 
 /// Store disque lisant et enregistrant [LocalCodebaseLinks] dans `.local/`.
-class LocalCodebaseLinksStore {
+class LocalCodebaseLinksStore with SpecStoreLoadGuard {
   /// Crée un store rattaché au dossier workspace [rootDirectory].
   LocalCodebaseLinksStore([Directory? rootDirectory])
     : rootDirectory =
           rootDirectory ?? SpecWorkspaceStore.defaultRootDirectory();
 
   /// Dossier racine du workspace `super_spec_forge`.
+  @override
   final Directory rootDirectory;
+
+  @override
+  String get storageLabel => 'Dossiers de code liés';
 
   Directory get _localDir =>
       Directory('${rootDirectory.path}${Platform.pathSeparator}.local');
@@ -30,21 +35,20 @@ class LocalCodebaseLinksStore {
   File get linksFile =>
       File('${_localDir.path}${Platform.pathSeparator}codebase_links.json');
 
-  /// Charge les liaisons locales depuis le disque (retourne [LocalCodebaseLinks.empty]
-  /// si le fichier est absent ou illisible).
-  Future<LocalCodebaseLinks> load() async {
-    try {
-      if (!linksFile.existsSync()) return LocalCodebaseLinks.empty;
-      final content = linksFile.readAsStringSync();
-      if (content.trim().isEmpty) return LocalCodebaseLinks.empty;
-      return LocalCodebaseLinks.fromJson(jsonDecode(content));
-    } catch (_) {
-      return LocalCodebaseLinks.empty;
-    }
-  }
+  /// Charge les liaisons locales ([LocalCodebaseLinks.empty] si le fichier est
+  /// absent). Un fichier illisible verrouille les écritures.
+  Future<LocalCodebaseLinks> load() => guardLoad(() async {
+    final raw = await SpecStorageReader.readOptionalMap(linksFile);
+    if (raw == null) return LocalCodebaseLinks.empty;
+    return SpecStorageReader.parse(
+      linksFile,
+      () => LocalCodebaseLinks.fromJson(raw),
+    );
+  });
 
   /// Sauvegarde [links] dans `<workspace>/.local/codebase_links.json`.
   Future<void> save(LocalCodebaseLinks links) async {
+    ensureWritable();
     _localDir.createSync(recursive: true);
     final payload = const JsonEncoder.withIndent('  ').convert(links.toJson());
     final tmp = File(

@@ -134,6 +134,7 @@ import 'delivered_feature_importer.dart';
 import 'domain_project_builder.dart';
 import 'enterprise_rate_card_store.dart';
 import 'event_storming_operations.dart';
+import 'existing_change_tracker.dart';
 import 'example_mapping_operations.dart';
 import 'exporters/adr_markdown_exporter.dart';
 import 'exporters/qa_tdd_prompt_exporter.dart';
@@ -366,10 +367,16 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   SpecForgeProject? get _project => _projectValue;
 
   /// Toute écriture du projet ouvert passe ici : une feature close y garde son
-  /// contenu, quelle que soit l'origine de la modification.
-  set _project(SpecForgeProject? next) => _projectValue = next == null
-      ? null
-      : ClosedFeatureGuard.restore(_projectValue, next).project;
+  /// contenu, et un élément existant modifié passe à « À modifier », quelle que
+  /// soit l'origine de la modification.
+  set _project(SpecForgeProject? next) =>
+      _projectValue = next == null ? null : _settle(next);
+
+  SpecForgeProject _settle(SpecForgeProject next) =>
+      ExistingChangeTracker.track(
+        _projectValue,
+        ClosedFeatureGuard.restore(_projectValue, next).project,
+      );
 
   /// Remplace le projet sans protéger ses features closes : relecture du disque,
   /// clôture ou réouverture.
@@ -1110,6 +1117,9 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     _adrStore,
     _runCatalogStore,
     _buildBacklogStore,
+    _localCodebaseLinksStore,
+    _reverseImportHistoryStore,
+    _localWorkshopCollabStore,
   ];
 
   /// Contenus du workspace illisibles au dernier chargement. Les catalogues
@@ -1121,6 +1131,59 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
           if (failure.path != _projectLoadFailure?.path) failure,
         for (final store in _guardedStores) ?store.loadFailure,
       ];
+
+  /// Sauvegardes échouées, par contenu, avec de quoi les retenter.
+  final Map<String, ({String description, Future<void> Function() retry})>
+  _saveFailures = {};
+
+  /// Modifications affichées mais absentes du disque, sur une ligne chacune.
+  List<String> get storageSaveFailures => <String>[
+    for (final failure in _saveFailures.values) failure.description,
+  ];
+
+  /// Retente les sauvegardes échouées ; un nouvel échec reste signalé.
+  Future<void> retryFailedSaves() async {
+    for (final failure in _saveFailures.values.toList()) {
+      try {
+        await failure.retry();
+      } catch (_) {
+        // [_trackSave] a mis à jour [storageSaveFailures].
+      }
+    }
+  }
+
+  /// Exécute [save] et signale son échec sous [label] avant de le relever.
+  ///
+  /// [key] identifie le contenu : une sauvegarde réussie efface l'échec
+  /// précédent. [retry] remplace [save] si le contenu a pu changer depuis.
+  Future<T> _trackSave<T>(
+    String key,
+    String label,
+    Future<T> Function() save, {
+    Future<void> Function()? retry,
+  }) async {
+    try {
+      final result = await save();
+      if (_saveFailures.remove(key) != null) notifyListeners();
+      return result;
+    } on SpecStorageLockedException {
+      // Déjà signalé par [storageLoadFailures].
+      rethrow;
+    } catch (error) {
+      final reason = switch (error) {
+        FileSystemException(:final message, :final osError) =>
+          osError?.message ?? message,
+        FormatException(:final message) => message,
+        _ => '$error',
+      };
+      _saveFailures[key] = (
+        description: '$label : ${reason.trim()}',
+        retry: retry ?? () => _trackSave(key, label, save),
+      );
+      notifyListeners();
+      rethrow;
+    }
+  }
 
   /// Vrai lorsqu'une sauvegarde disque est en cours.
   bool get isSaving => _isSavingNotifier.value;
@@ -1605,12 +1668,23 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   }
 
   Future<void> _persistProject(SpecForgeProject project) async {
-    project = ClosedFeatureGuard.restore(_project, project).project;
+    project = _settle(project);
     final gen = ++_saveGeneration;
     _isSavingNotifier.value = true;
     try {
       try {
-        await _store.saveProject(project);
+        await _trackSave(
+          'project:${project.id}',
+          'Projet « ${project.name} »',
+          () => _store.saveProject(project),
+          // Le projet ouvert a pu évoluer depuis l'échec.
+          retry: () {
+            final current = _project;
+            return _persistProject(
+              current != null && current.id == project.id ? current : project,
+            );
+          },
+        );
         _projectLoadFailure = null;
       } on SpecStorageReadException catch (error) {
         _projectLoadFailure = SpecStorageLoadFailure.fromError(

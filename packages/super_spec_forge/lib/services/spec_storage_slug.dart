@@ -443,6 +443,30 @@ abstract final class SpecStorageIo {
     await tmp.rename(target.path);
   }
 
+  static const List<Duration> _deleteRetryDelays = <Duration>[
+    Duration(milliseconds: 50),
+    Duration(milliseconds: 200),
+  ];
+
+  /// Supprime [entity] (un dossier avec son contenu) s'il existe.
+  ///
+  /// Un antivirus ou Git peut tenir un fichier un court instant : la suppression
+  /// est retentée, puis son échec est levé. L'ignorer ferait réapparaître au
+  /// prochain chargement un contenu supprimé.
+  static Future<void> deleteIfExists(FileSystemEntity entity) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        await entity.delete(recursive: entity is Directory);
+        return;
+      } on PathNotFoundException {
+        return;
+      } on FileSystemException {
+        if (attempt == _deleteRetryDelays.length) rethrow;
+        await Future<void>.delayed(_deleteRetryDelays[attempt]);
+      }
+    }
+  }
+
   /// Supprime dans [directory] les fichiers [extension] absents de [keepFileNames].
   static Future<void> pruneUnexpectedFiles(
     Directory directory,
@@ -457,9 +481,7 @@ abstract final class SpecStorageIo {
       if (fileName.contains('.tmp.')) continue;
       if (!fileName.toLowerCase().endsWith(extension.toLowerCase())) continue;
       if (!lowerKeep.contains(fileName.toLowerCase())) {
-        try {
-          await entity.delete();
-        } catch (_) {}
+        await SpecStorageIo.deleteIfExists(entity);
       }
     }
   }

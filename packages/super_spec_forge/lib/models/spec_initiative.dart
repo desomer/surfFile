@@ -136,6 +136,7 @@ class SpecFeatureSpec {
     ReverseSpecModerationRegistry? reverseSpecModeration,
     Map<String, ImplementationState> implementationStates =
         const <String, ImplementationState>{},
+    Map<String, String> existingFingerprints = const <String, String>{},
     List<FeatureClosureRecord> closures = const <FeatureClosureRecord>[],
   }) : disabledSpecStages = _normalizeDisabledSpecStages(disabledSpecStages),
        currentStage = _normalizeCurrentStage(
@@ -163,6 +164,9 @@ class SpecFeatureSpec {
        reverseSpecModeration =
            reverseSpecModeration ?? ReverseSpecModerationRegistry.empty,
        closures = List<FeatureClosureRecord>.unmodifiable(closures),
+       existingFingerprints = Map<String, String>.unmodifiable(
+         existingFingerprints,
+       ),
        implementationStates = Map<String, ImplementationState>.unmodifiable(
          implementationStates,
        );
@@ -397,6 +401,10 @@ class SpecFeatureSpec {
   /// État de réalisation des exigences, objets métiers et impacts SI, par
   /// identifiant d'artefact (absent = [ImplementationState.toCreate]).
   final Map<String, ImplementationState> implementationStates;
+
+  /// Empreinte du contenu d'origine des éléments existants déjà modifiés, tenue
+  /// par `ExistingChangeTracker` (vide = état fixé à la main).
+  final Map<String, String> existingFingerprints;
 
   /// Constats de clôture, du plus ancien au plus récent.
   final List<FeatureClosureRecord> closures;
@@ -716,6 +724,7 @@ class SpecFeatureSpec {
     CostForgeSpec? costSpec,
     ReverseSpecModerationRegistry? reverseSpecModeration,
     Map<String, ImplementationState>? implementationStates,
+    Map<String, String>? existingFingerprints,
     List<FeatureClosureRecord>? closures,
   }) => SpecFeatureSpec(
     id: id ?? this.id,
@@ -745,6 +754,7 @@ class SpecFeatureSpec {
     reverseSpecModeration:
         reverseSpecModeration ?? this.reverseSpecModeration,
     implementationStates: implementationStates ?? this.implementationStates,
+    existingFingerprints: existingFingerprints ?? this.existingFingerprints,
     closures: closures ?? this.closures,
   );
 
@@ -770,6 +780,8 @@ class SpecFeatureSpec {
         for (final entry in implementationStates.entries)
           entry.key: entry.value.name,
       },
+    if (existingFingerprints.isNotEmpty)
+      'existingFingerprints': existingFingerprints,
     if (closures.isNotEmpty)
       'closures': [for (final c in closures) c.toJson()],
   };
@@ -865,6 +877,9 @@ class SpecFeatureSpec {
       reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
         raw['reverseSpecModeration'],
       ),
+      existingFingerprints: parseExistingFingerprints(
+        raw['existingFingerprints'],
+      ),
       closures: FeatureClosureRecord.parseList(raw['closures']),
     );
     feature.validate();
@@ -873,6 +888,13 @@ class SpecFeatureSpec {
         ? feature.withInferredImplementationStates()
         : feature.copyWith(implementationStates: states);
   }
+
+  /// Lit la table des empreintes d'éléments existants.
+  static Map<String, String> parseExistingFingerprints(Object? raw) => {
+    if (raw is Map)
+      for (final entry in raw.entries)
+        if (entry.value case final String value) '${entry.key}': value,
+  };
 
   /// Désérialise une table JSON d'empreintes de synchronisation d'objets métiers (`objectId -> baseline`).
   static Map<String, FeatureObjectSyncBaseline> parseObjectSyncBaselines(
@@ -961,6 +983,7 @@ class SpecFeatureSpec {
       setEquals(disabledSpecStages, other.disabledSpecStages) &&
       reverseSpecModeration == other.reverseSpecModeration &&
       mapEquals(implementationStates, other.implementationStates) &&
+      mapEquals(existingFingerprints, other.existingFingerprints) &&
       listEquals(closures, other.closures);
 
   @override

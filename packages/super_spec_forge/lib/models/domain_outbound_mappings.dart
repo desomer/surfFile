@@ -598,6 +598,7 @@ class OutboundCallDetails {
     this.serviceId,
     List<String> linkedUseCaseIds = const <String>[],
     List<String> linkedBusinessRuleIds = const <String>[],
+    List<String> linkedSagaIds = const <String>[],
   }) : states = Map.unmodifiable(states),
        tags = List.unmodifiable(tags),
        requestPropertyMeta = Map.unmodifiable({
@@ -616,7 +617,8 @@ class OutboundCallDetails {
        linkedUseCaseIds = _normalizeOutboundLinkIds(linkedUseCaseIds),
        linkedBusinessRuleIds = _normalizeOutboundLinkIds(
          linkedBusinessRuleIds,
-       ) {
+       ),
+       linkedSagaIds = _normalizeOutboundLinkIds(linkedSagaIds) {
     validate();
   }
 
@@ -742,6 +744,9 @@ class OutboundCallDetails {
   /// Identifiants des règles de gestion ([BusinessRuleSpec.id]) explicitement liées à cet appel sortant.
   final List<String> linkedBusinessRuleIds;
 
+  /// Identifiants des Sagas Design ([OrchestrationSagaSpec.id]) explicitement liées à cet appel sortant.
+  final List<String> linkedSagaIds;
+
   /// Indique si cet appel sortant est visible pour le service [targetServiceId].
   bool matchesService(String? targetServiceId) =>
       targetServiceId == null ||
@@ -791,6 +796,7 @@ class OutboundCallDetails {
     serviceId: serviceId,
     linkedUseCaseIds: linkedUseCaseIds,
     linkedBusinessRuleIds: linkedBusinessRuleIds,
+    linkedSagaIds: linkedSagaIds,
   );
 
   /// Vérifie les invariants.
@@ -855,6 +861,7 @@ class OutboundCallDetails {
     bool clearServiceId = false,
     List<String>? linkedUseCaseIds,
     List<String>? linkedBusinessRuleIds,
+    List<String>? linkedSagaIds,
   }) => OutboundCallDetails(
     title: title ?? this.title,
     description: description ?? this.description,
@@ -894,6 +901,7 @@ class OutboundCallDetails {
     serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
     linkedUseCaseIds: linkedUseCaseIds ?? this.linkedUseCaseIds,
     linkedBusinessRuleIds: linkedBusinessRuleIds ?? this.linkedBusinessRuleIds,
+    linkedSagaIds: linkedSagaIds ?? this.linkedSagaIds,
   );
 
   /// Sérialise les détails en JSON.
@@ -946,6 +954,7 @@ class OutboundCallDetails {
     if (linkedUseCaseIds.isNotEmpty) 'linkedUseCaseIds': linkedUseCaseIds,
     if (linkedBusinessRuleIds.isNotEmpty)
       'linkedBusinessRuleIds': linkedBusinessRuleIds,
+    if (linkedSagaIds.isNotEmpty) 'linkedSagaIds': linkedSagaIds,
   };
 
   /// Désérialise depuis JSON.
@@ -1034,6 +1043,7 @@ class OutboundCallDetails {
       linkedBusinessRuleIds: _parseOutboundLinkIdsJson(
         raw['linkedBusinessRuleIds'],
       ),
+      linkedSagaIds: _parseOutboundLinkIdsJson(raw['linkedSagaIds']),
     );
   }
 
@@ -1070,7 +1080,8 @@ class OutboundCallDetails {
           listEquals(other.versions, versions) &&
           other.serviceId == serviceId &&
           listEquals(other.linkedUseCaseIds, linkedUseCaseIds) &&
-          listEquals(other.linkedBusinessRuleIds, linkedBusinessRuleIds);
+          listEquals(other.linkedBusinessRuleIds, linkedBusinessRuleIds) &&
+          listEquals(other.linkedSagaIds, linkedSagaIds);
 
   @override
   int get hashCode => Object.hashAll([
@@ -1110,6 +1121,7 @@ class OutboundCallDetails {
     serviceId,
     Object.hashAll(linkedUseCaseIds),
     Object.hashAll(linkedBusinessRuleIds),
+    Object.hashAll(linkedSagaIds),
   ]);
 }
 

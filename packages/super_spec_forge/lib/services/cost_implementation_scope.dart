@@ -30,40 +30,53 @@ abstract final class CostImplementationScope {
     return states.isEmpty ? null : ImplementationState.combine(states);
   }
 
-  /// État d'un écran, déduit des exigences qu'il réalise, sinon le sien.
-  static ImplementationState stateOfScreen(
-    SpecForgeProject project,
-    UxScreenSpec screen,
-  ) =>
-      stateOfRequirements(project, screen.requirementIds) ??
-      project.implementationStateOf(screen.id);
-
-  /// État commun des règles de gestion désignées par [refs], ou `null`.
-  static ImplementationState? stateOfRules(
+  /// États connus des règles de gestion désignées par [refs]. Une règle sans
+  /// état ne dit rien : la plupart n'en ont pas.
+  static List<ImplementationState> _knownRuleStates(
     SpecForgeProject project,
     Iterable<String> refs,
   ) {
     final needles = {for (final ref in refs) _norm(ref)}..remove('');
-    final states = [
+    return [
       for (final rule in project.businessRules)
         if (needles.contains(_norm(rule.id)) ||
             needles.contains(_norm(rule.code)))
-          project.implementationStateOf(rule.id),
+          ?project.implementationStates[rule.id],
     ];
-    return states.isEmpty ? null : ImplementationState.combine(states);
   }
 
-  /// État d'une feature Gherkin, déduit des exigences de ses scénarios, sinon de
-  /// leurs règles de gestion.
+  static ImplementationState? _combineKnown(
+    Iterable<ImplementationState?> states,
+  ) {
+    final known = states.nonNulls;
+    return known.isEmpty ? null : ImplementationState.combine(known);
+  }
+
+  /// État d'un écran, déduit des exigences qu'il réalise et du sien s'il est
+  /// connu.
+  static ImplementationState stateOfScreen(
+    SpecForgeProject project,
+    UxScreenSpec screen,
+  ) =>
+      _combineKnown([
+        stateOfRequirements(project, screen.requirementIds),
+        project.implementationStates[screen.id],
+      ]) ??
+      ImplementationState.toCreate;
+
+  /// État d'une feature Gherkin, déduit des exigences et des règles de gestion
+  /// de ses scénarios.
   static ImplementationState stateOfQaFeature(
     SpecForgeProject project,
     GherkinFeatureSpec feature,
   ) =>
-      stateOfRequirements(project, [
-        for (final scenario in feature.scenarios) ...scenario.requirementIds,
-      ]) ??
-      stateOfRules(project, [
-        for (final scenario in feature.scenarios) ...scenario.businessRuleIds,
+      _combineKnown([
+        stateOfRequirements(project, [
+          for (final scenario in feature.scenarios) ...scenario.requirementIds,
+        ]),
+        ..._knownRuleStates(project, [
+          for (final scenario in feature.scenarios) ...scenario.businessRuleIds,
+        ]),
       ]) ??
       ImplementationState.toCreate;
 
@@ -76,8 +89,10 @@ abstract final class CostImplementationScope {
     for (final testCase in suite.cases)
       if (testCase.presence == TddTestPresence.missing ||
           (testCase.presence == null &&
-              (stateOfRequirements(project, testCase.requirementIds) ??
-                      stateOfRules(project, testCase.businessRuleIds)) !=
+              _combineKnown([
+                    stateOfRequirements(project, testCase.requirementIds),
+                    ..._knownRuleStates(project, testCase.businessRuleIds),
+                  ]) !=
                   ImplementationState.existing))
         testCase,
   ];

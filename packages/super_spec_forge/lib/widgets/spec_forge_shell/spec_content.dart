@@ -223,6 +223,14 @@ extension _ShellSpecContent on _SpecForgeShellState {
             SpecForgeSolutionDestination.designInboundEntryPoints,
           );
         },
+        onOpenOutboundCalls: (domainId) {
+          widget.controller.setActiveDesignDomainId(domainId);
+          // Même espace et même remise à zéro que les points d'entrée.
+          _openSolutionDestination(
+            SpecForgeSolutionDestination.designInboundEntryPoints,
+          );
+          _update(() => _activeDesignLinkId = 'outbound_mapping');
+        },
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
