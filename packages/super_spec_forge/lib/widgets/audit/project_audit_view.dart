@@ -17,6 +17,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../models/ux/ux_forge_stage.dart';
 import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/exporters/project_audit_markdown_exporter.dart';
+import '../../services/identity_memo.dart';
 import '../../services/project_audit_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
@@ -88,6 +89,8 @@ class ProjectAuditView extends StatefulWidget {
 }
 
 class _ProjectAuditViewState extends State<ProjectAuditView> {
+  final _reportMemo =
+      IdentityMemo<({ProjectAuditReport report, String markdown})>();
   final GlobalKey _splitRowKey = GlobalKey();
   double _chatPaneFraction = 0.30;
   double _chatDragOffset = SpecSplitHandle.width / 2;
@@ -218,13 +221,24 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
     if (project == null) return const SizedBox.shrink();
     _syncDecisionDraftFromController();
 
-    final report = ProjectAuditAnalyzer.analyze(
-      project,
-      companyGlossary: widget.controller.companyGlossary,
-      modelPreferences: widget.controller.modelPreferences,
-      domainCatalog: widget.controller.domainCatalog,
+    final companyGlossary = widget.controller.companyGlossary;
+    final modelPreferences = widget.controller.modelPreferences;
+    final domainCatalog = widget.controller.domainCatalog;
+    final (:report, markdown: markdownReport) = _reportMemo.resolve(
+      [project, companyGlossary, modelPreferences, domainCatalog],
+      () {
+        final report = ProjectAuditAnalyzer.analyze(
+          project,
+          companyGlossary: companyGlossary,
+          modelPreferences: modelPreferences,
+          domainCatalog: domainCatalog,
+        );
+        return (
+          report: report,
+          markdown: ProjectAuditMarkdownExporter.export(project, report),
+        );
+      },
     );
-    final markdownReport = ProjectAuditMarkdownExporter.export(project, report);
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;

@@ -94,6 +94,45 @@ void main() {
     return gesture;
   }
 
+  testWidgets('grille tarifaire : un glissement, une seule modification', (
+    tester,
+  ) async {
+    final (:controller, store: _) = await pumpEditor(
+      tester,
+      (c) => EnterpriseRateCardView(controller: c),
+    );
+    await tester.tap(find.byKey(const ValueKey('enterprise-tab-ratios-ai')));
+    await tester.pumpAndSettle();
+    final before = controller.enterpriseRateCard;
+    var changes = 0;
+    var last = before;
+    controller.addListener(() {
+      if (!identical(last, controller.enterpriseRateCard)) changes++;
+      last = controller.enterpriseRateCard;
+    });
+    String rate() => tester
+        .widget<EditableText>(
+          find.descendant(
+            of: find.byKey(const ValueKey('enterprise-ratio-pm-field')),
+            matching: find.byType(EditableText),
+          ),
+        )
+        .controller
+        .text;
+    final shownBefore = rate();
+
+    final gesture = await dragFirstSlider(tester);
+    expect(rate(), isNot(shownBefore));
+    expect(changes, 0);
+    await gesture.up();
+    await tester.pump();
+    expect(changes, 1);
+    expect(
+      controller.enterpriseRateCard.transverseRatios.projectManagementPct,
+      double.parse(rate()),
+    );
+  });
+
   final editors = <String, Widget Function(SpecForgeController)>{
     'gains et ratios de coûts': (c) => CostAssumptionsEditorView(controller: c),
     'largeur de menu UX': (c) => UxShellEditorView(controller: c),

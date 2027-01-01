@@ -11,6 +11,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import '../../models/enterprise_rate_card.dart';
 import '../../services/enterprise_rate_card_store.dart';
 import '../../services/spec_forge_controller.dart';
+import '../commit_on_release_slider.dart';
 import '../spec_forge_prism_scope.dart';
 
 /// Vue dédiée au paramétrage global de la **Grille TJM & Abaques IT d'entreprise**
@@ -39,15 +40,8 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
 
   static const List<double> _presetHoursPerDay = <double>[7.0, 7.5, 8.0];
 
-  Future<void> _updateCard(
-    EnterpriseRateCard next, {
-    bool recordUndo = true,
-  }) async {
-    await widget.controller.updateEnterpriseRateCard(
-      next,
-      recordUndo: recordUndo,
-    );
-  }
+  Future<void> _updateCard(EnterpriseRateCard next) =>
+      widget.controller.updateEnterpriseRateCard(next);
 
   Future<void> _applyToActiveProject(BuildContext context) async {
     final project = widget.controller.project;
@@ -556,13 +550,12 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 value: ratios.projectManagementPct,
                 maxAllowed: 200.0,
                 defaultSliderMax: 100.0,
-                onChanged: (val, {required recordUndo}) => _updateCard(
+                onChanged: (val) => _updateCard(
                   card.copyWith(
                     transverseRatios: ratios.copyWith(
                       projectManagementPct: val,
                     ),
                   ),
-                  recordUndo: recordUndo,
                 ),
               ),
               const Divider(height: 20),
@@ -575,13 +568,12 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 value: ratios.architectureDevOpsPct,
                 maxAllowed: 200.0,
                 defaultSliderMax: 100.0,
-                onChanged: (val, {required recordUndo}) => _updateCard(
+                onChanged: (val) => _updateCard(
                   card.copyWith(
                     transverseRatios: ratios.copyWith(
                       architectureDevOpsPct: val,
                     ),
                   ),
-                  recordUndo: recordUndo,
                 ),
               ),
               const Divider(height: 20),
@@ -594,11 +586,10 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 value: ratios.transverseQaPct,
                 maxAllowed: 200.0,
                 defaultSliderMax: 100.0,
-                onChanged: (val, {required recordUndo}) => _updateCard(
+                onChanged: (val) => _updateCard(
                   card.copyWith(
                     transverseRatios: ratios.copyWith(transverseQaPct: val),
                   ),
-                  recordUndo: recordUndo,
                 ),
               ),
               const Divider(height: 20),
@@ -613,11 +604,10 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 value: ratios.contingencyPct,
                 maxAllowed: 200.0,
                 defaultSliderMax: 100.0,
-                onChanged: (val, {required recordUndo}) => _updateCard(
+                onChanged: (val) => _updateCard(
                   card.copyWith(
                     transverseRatios: ratios.copyWith(contingencyPct: val),
                   ),
-                  recordUndo: recordUndo,
                 ),
               ),
             ],
@@ -667,11 +657,10 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 maxAllowed: maxAiGainPct,
                 defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
-                onChanged: (val, {required recordUndo}) => _updateCard(
+                onChanged: (val) => _updateCard(
                   card.copyWith(
                     aiProductivity: ai.copyWith(backendGainPct: val),
                   ),
-                  recordUndo: recordUndo,
                 ),
               ),
               const Divider(height: 16),
@@ -685,11 +674,10 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 maxAllowed: maxAiGainPct,
                 defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
-                onChanged: (val, {required recordUndo}) => _updateCard(
+                onChanged: (val) => _updateCard(
                   card.copyWith(
                     aiProductivity: ai.copyWith(frontendUxGainPct: val),
                   ),
-                  recordUndo: recordUndo,
                 ),
               ),
               const Divider(height: 16),
@@ -704,11 +692,10 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 maxAllowed: maxAiGainPct,
                 defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
-                onChanged: (val, {required recordUndo}) => _updateCard(
+                onChanged: (val) => _updateCard(
                   card.copyWith(
                     aiProductivity: ai.copyWith(dataIntegrationGainPct: val),
                   ),
-                  recordUndo: recordUndo,
                 ),
               ),
               const Divider(height: 16),
@@ -723,11 +710,10 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 maxAllowed: maxAiGainPct,
                 defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
-                onChanged: (val, {required recordUndo}) => _updateCard(
+                onChanged: (val) => _updateCard(
                   card.copyWith(
                     aiProductivity: ai.copyWith(qaTestingGainPct: val),
                   ),
-                  recordUndo: recordUndo,
                 ),
               ),
               const Divider(height: 16),
@@ -741,11 +727,10 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 maxAllowed: maxAiGainPct,
                 defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
-                onChanged: (val, {required recordUndo}) => _updateCard(
+                onChanged: (val) => _updateCard(
                   card.copyWith(
                     aiProductivity: ai.copyWith(devSecOpsGainPct: val),
                   ),
-                  recordUndo: recordUndo,
                 ),
               ),
               const Divider(height: 16),
@@ -760,11 +745,10 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 maxAllowed: maxAiGainPct,
                 defaultSliderMax: maxAiGainPct,
                 enabled: ai.enabled,
-                onChanged: (val, {required recordUndo}) => _updateCard(
+                onChanged: (val) => _updateCard(
                   card.copyWith(
                     aiProductivity: ai.copyWith(pmSpecsGainPct: val),
                   ),
-                  recordUndo: recordUndo,
                 ),
               ),
             ],
@@ -1290,7 +1274,7 @@ class _TShirtPresetRow extends StatelessWidget {
   }
 }
 
-class _PercentageSliderRow extends StatefulWidget {
+class _PercentageSliderRow extends StatelessWidget {
   const _PercentageSliderRow({
     required this.sliderKey,
     required this.fieldKey,
@@ -1312,47 +1296,39 @@ class _PercentageSliderRow extends StatefulWidget {
   final double value;
   final double maxAllowed;
   final double defaultSliderMax;
-  final void Function(double value, {required bool recordUndo}) onChanged;
+  final ValueChanged<double> onChanged;
   final bool enabled;
-
-  @override
-  State<_PercentageSliderRow> createState() => _PercentageSliderRowState();
-}
-
-class _PercentageSliderRowState extends State<_PercentageSliderRow> {
-  bool _recordedUndoInDrag = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final sliderMax = widget.value > widget.defaultSliderMax
-        ? widget.maxAllowed
-        : widget.defaultSliderMax;
-    final clampedSliderVal = widget.value.clamp(0.0, sliderMax);
-    final enabled = widget.enabled && SpecForgePrismScope.of(context).canEdit;
+    final sliderMax = value > defaultSliderMax
+        ? maxAllowed
+        : defaultSliderMax;
+    final canDrag = enabled && SpecForgePrismScope.of(context).canEdit;
 
     return Opacity(
-      opacity: widget.enabled ? 1.0 : 0.55,
+      opacity: enabled ? 1.0 : 0.55,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final compact = constraints.maxWidth < 620;
           final header = Row(
             children: [
-              Icon(widget.icon, size: 19, color: colors.primary),
+              Icon(icon, size: 19, color: colors.primary),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      widget.label,
+                      label,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
-                      widget.subtitle,
+                      subtitle,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -1363,47 +1339,33 @@ class _PercentageSliderRowState extends State<_PercentageSliderRow> {
             ],
           );
 
-          final controls = Row(
-            children: [
-              Expanded(
-                child: Slider(
-                  key: widget.sliderKey,
-                  value: clampedSliderVal,
-                  min: 0.0,
-                  max: sliderMax,
-                  divisions: sliderMax.round(),
-                  label: '${_formatEditableNumber(clampedSliderVal)} %',
-                  onChangeStart: enabled
-                      ? (_) => _recordedUndoInDrag = false
-                      : null,
-                  onChanged: enabled
-                      ? (val) {
-                          final rounded = (val * 2.0).round() / 2.0;
-                          final shouldRecord = !_recordedUndoInDrag;
-                          _recordedUndoInDrag = true;
-                          widget.onChanged(rounded, recordUndo: shouldRecord);
-                        }
-                      : null,
-                  onChangeEnd: enabled
-                      ? (_) => _recordedUndoInDrag = false
-                      : null,
+          final controls = CommitOnReleaseSlider(
+            sliderKey: sliderKey,
+            value: value,
+            min: 0.0,
+            max: sliderMax,
+            divisions: sliderMax.round(),
+            labelOf: (value) => '${_formatEditableNumber(value)} %',
+            onCommitted: canDrag ? onChanged : null,
+            builder: (context, value, slider) => Row(
+              children: [
+                Expanded(child: slider),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 100,
+                  child: _SyncedNumberField(
+                    fieldKey: fieldKey,
+                    label: 'Taux',
+                    suffixText: '%',
+                    value: value,
+                    min: 0.0,
+                    max: maxAllowed,
+                    enabled: enabled,
+                    onChanged: onChanged,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 100,
-                child: _SyncedNumberField(
-                  fieldKey: widget.fieldKey,
-                  label: 'Taux',
-                  suffixText: '%',
-                  value: widget.value,
-                  min: 0.0,
-                  max: widget.maxAllowed,
-                  enabled: widget.enabled,
-                  onChanged: (val) => widget.onChanged(val, recordUndo: true),
-                ),
-              ),
-            ],
+              ],
+            ),
           );
 
           if (compact) {

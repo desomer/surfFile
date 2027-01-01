@@ -856,7 +856,7 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
                       ? 'Modélisez des Sagas dans « Cas d’usage & orchestration » pour les associer ici.'
                       : (isCatalogMode
                             ? 'Essayez un autre mot-clé.'
-                            : 'Les Sagas ne sont jamais détectées automatiquement : associez-les dans « Gérer les liens ».'),
+                            : 'Les Sagas ne sont jamais détectées automatiquement : cochez-les en mode gestion des liens.'),
                 )
               : ListView.separated(
                   padding: const EdgeInsets.all(10),

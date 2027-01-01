@@ -8,12 +8,15 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/business_object_model_preferences.dart';
+import '../../models/company_glossary.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/ux/ux_coherence_issue.dart';
 import '../../models/ux/ux_forge_stage.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/exporters/ux_markdown_exporter.dart';
+import '../../services/identity_memo.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/ux_coherence_analyzer.dart';
 import '../../services/ux_project_aggregator.dart';
@@ -24,7 +27,7 @@ import '../workspace/markdown_viewer_dialog.dart';
 import 'ux_stage_close_button.dart';
 
 /// Vue d'audit de cohérence Métier↔UX, de prévisualisation des livrables UX et d'export SuperDesigner.
-class UxReviewExportView extends StatelessWidget {
+class UxReviewExportView extends StatefulWidget {
   /// Crée la vue connectée au [controller].
   const UxReviewExportView({
     required this.controller,
@@ -47,6 +50,34 @@ class UxReviewExportView extends StatelessWidget {
   final SpecMarkdownBrowserLauncher? markdownBrowserLauncher;
 
   @override
+  State<UxReviewExportView> createState() => _UxReviewExportViewState();
+}
+
+/// Projection UX du projet entier, constats et livrables qui en découlent.
+typedef _UxReview = ({
+  SpecForgeProject project,
+  List<UxCoherenceIssue> allIssues,
+  SuperDesignerExportBundle bundle,
+  String uxMarkdown,
+  String designMd,
+  String sdPrompt,
+  String bundlePreview,
+  String uxJson,
+});
+
+class _UxReviewExportViewState extends State<UxReviewExportView> {
+  final _reviewMemo = IdentityMemo<_UxReview?>();
+  final _featureIssuesMemo = IdentityMemo<List<UxCoherenceIssue>>();
+
+  SpecForgeController get controller => widget.controller;
+  SpecChatFocusWorkspaceBuilder? get buildFocusedWorkspace =>
+      widget.buildFocusedWorkspace;
+  SpecMarkdownViewerSurfaceBuilder? get markdownViewerSurfaceBuilder =>
+      widget.markdownViewerSurfaceBuilder;
+  SpecMarkdownBrowserLauncher? get markdownBrowserLauncher =>
+      widget.markdownBrowserLauncher;
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: controller,
@@ -54,37 +85,62 @@ class UxReviewExportView extends StatelessWidget {
     );
   }
 
-  Widget _buildContent(BuildContext context) {
-    final rawProject = controller.project;
+  _UxReview? _computeReview(
+    CompanyGlossary companyGlossary,
+    BusinessObjectModelPreferences modelPreferences,
+  ) {
     final project = controller.consolidatedUxProject;
-    if (rawProject == null || project == null) return const SizedBox.shrink();
-
+    if (project == null) return null;
     final localIssues = UxCoherenceAnalyzer.analyze(
       project,
-      companyGlossary: controller.companyGlossary,
+      companyGlossary: companyGlossary,
     );
     final localIds = <String>{for (final issue in localIssues) issue.id};
-    final aiIssues = project.uxSpec.coherenceIssues
-        .where((i) => i.source == 'ai' && !localIds.contains(i.id))
-        .toList();
-    final allIssues = <UxCoherenceIssue>[...localIssues, ...aiIssues];
-
     final bundle = SpecSuperDesignerExporter.toRepositoriesBundle(
       project,
-      modelPreferencesOverride: controller.modelPreferences,
+      modelPreferencesOverride: modelPreferences,
       seedCount: 1,
     );
-    final uxMarkdown = UxMarkdownExporter.export(project);
-    final designMd = SpecSuperDesignerExporter.toDesignMarkdown(project);
-    final sdPrompt = SpecSuperDesignerExporter.toSuperDesignerChatPrompt(
-      project,
+    const encoder = JsonEncoder.withIndent('  ');
+    return (
+      project: project,
+      allIssues: <UxCoherenceIssue>[
+        ...localIssues,
+        for (final issue in project.uxSpec.coherenceIssues)
+          if (issue.source == 'ai' && !localIds.contains(issue.id)) issue,
+      ],
+      bundle: bundle,
+      uxMarkdown: UxMarkdownExporter.export(project),
+      designMd: SpecSuperDesignerExporter.toDesignMarkdown(project),
+      sdPrompt: SpecSuperDesignerExporter.toSuperDesignerChatPrompt(project),
+      bundlePreview: encoder.convert({
+        'repositoriesJsonSchemas': bundle.repositoriesJsonSchemas,
+        'repositoriesSeedData': bundle.repositoriesSeedData,
+      }),
+      uxJson: encoder.convert(project.uxSpec.toJson()),
     );
-    final bundlePreview = const JsonEncoder.withIndent('  ').convert({
-      'repositoriesJsonSchemas': bundle.repositoriesJsonSchemas,
-      'repositoriesSeedData': bundle.repositoriesSeedData,
-    });
-    final uxJson = const JsonEncoder.withIndent('  ')
-        .convert(project.uxSpec.toJson());
+  }
+
+  Widget _buildContent(BuildContext context) {
+    final rawProject = controller.project;
+    final companyGlossary = controller.companyGlossary;
+    final modelPreferences = controller.modelPreferences;
+    final review = _reviewMemo.resolve([
+      rawProject,
+      companyGlossary,
+      modelPreferences,
+    ], () => _computeReview(companyGlossary, modelPreferences));
+    if (rawProject == null || review == null) return const SizedBox.shrink();
+    final (
+      :project,
+      :allIssues,
+      :bundle,
+      :uxMarkdown,
+      :designMd,
+      :sdPrompt,
+      :bundlePreview,
+      :uxJson,
+    ) = review;
     final previewDirectory =
         UxSuperDesignerPreviewService.resolveSandboxDirectory(
           workspaceRoot: controller.store.rootDirectory,
@@ -299,9 +355,12 @@ class UxReviewExportView extends StatelessWidget {
         controller.uxScopeMode == UxWorkspaceScopeMode.activeFeature &&
             rawProject.totalFeatureCount > 1
         ? {
-            for (final issue in UxCoherenceAnalyzer.analyze(
-              rawProject,
-              companyGlossary: controller.companyGlossary,
+            for (final issue in _featureIssuesMemo.resolve(
+              [rawProject, companyGlossary],
+              () => UxCoherenceAnalyzer.analyze(
+                rawProject,
+                companyGlossary: companyGlossary,
+              ),
             ))
               signature(issue),
             for (final issue in rawProject.uxSpec.coherenceIssues)

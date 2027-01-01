@@ -61,6 +61,67 @@ mixin _SpecForgeProjectMixin
     );
   }
 
+  /// Ajoute à la feature active des objets [selection] des domaines, avec leurs
+  /// règles et le contenu de [deliveredFeatures]. S'annule comme toute
+  /// modification. Lève une [FormatException] si la sélection est invalide.
+  Future<void> addDomainObjectsToProject({
+    required Set<DomainEntryKey> selection,
+    List<({SpecForgeProject project, String featureId})> deliveredFeatures =
+        const [],
+  }) async {
+    final current = _project;
+    if (current == null || _refuseIfActiveFeatureLocked()) return;
+    await updateProject(
+      DomainProjectBuilder.addTo(
+        current,
+        catalog: _domainCatalog,
+        selection: selection,
+        modelPreferences: _modelPreferences,
+        deliveredFeatures: deliveredFeatures,
+      ),
+    );
+  }
+
+  /// Demande à l'IA quels objets des domaines et quelles features livrées
+  /// reprendre pour [need], hors objets [present] dans le projet. N'écrit rien.
+  ///
+  /// Retourne `null` dès que [isCancelled] devient vrai.
+  Future<DomainSelectionProposal?> proposeDomainSelection({
+    required String need,
+    Set<DomainEntryKey> present = const {},
+    bool Function()? isCancelled,
+  }) async {
+    final choices = DomainSelectionChoices.of(_domainCatalog, present: present);
+    if (need.trim().isEmpty || choices.isEmpty) {
+      throw const FormatException(
+        'Décrivez l’évolution et vérifiez qu’il reste des objets à reprendre.',
+      );
+    }
+    var text = '';
+    await for (final event in _aiService.streamTurn(
+      stage: SpecForgeStage.vision,
+      prompt: DomainSelectionAiAgent.buildPrompt(need: need, choices: choices),
+      speedMode: _speedMode,
+      systemInstructionOverride: DomainSelectionAiAgent.systemInstruction,
+      staticGuideOverride: DomainSelectionAiAgent.responseGuide,
+    )) {
+      if (isCancelled?.call() ?? false) return null;
+      if (event.deltaText.isNotEmpty) {
+        text += event.deltaText;
+      } else if (event.accumulatedText.isNotEmpty) {
+        text = event.accumulatedText;
+      }
+    }
+    if (isCancelled?.call() ?? false) return null;
+    if (text.trim().isEmpty) throw StateError('L’IA n’a rien répondu.');
+    final response = SpecAgentResponse.parse(text.trim());
+    return DomainSelectionAiAgent.parse(
+      message: response.message,
+      patch: response.specPatch,
+      choices: choices,
+    );
+  }
+
   /// Charge, sans l'ouvrir, le projet qui contient la feature livrée [key], ou
   /// `null` s'il a disparu, ne se lit pas ou si la feature a été rouverte.
   Future<SpecForgeProject?> loadDeliveredFeature(

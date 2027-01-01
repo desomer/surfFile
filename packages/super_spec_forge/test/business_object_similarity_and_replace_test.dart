@@ -217,15 +217,12 @@ _buildFixtures() {
   );
 
   contracts = contracts
-      .patch(
-        contracts.source,
-        <String, ContractDetails>{
-          ...contracts.details,
-          enhNode.id: ContractDetails(title: 'Commande d’enrichissement'),
-          siteNode.id: ContractDetails(title: 'Site de livraison'),
-          metaNode.id: ContractDetails(title: 'Métadonnées enrichissement'),
-        },
-      )
+      .patch(contracts.source, <String, ContractDetails>{
+        ...contracts.details,
+        enhNode.id: ContractDetails(title: 'Commande d’enrichissement'),
+        siteNode.id: ContractDetails(title: 'Site de livraison'),
+        metaNode.id: ContractDetails(title: 'Métadonnées enrichissement'),
+      })
       .withModel(
         siteNode.id,
         object: BusinessObjectSpec(
@@ -389,258 +386,250 @@ _buildFixtures() {
 
 void main() {
   group('BusinessObjectSimilarityAnalyzer & BusinessObjectReplaceEngine', () {
-    test(
-      'classe le contrat Design EnhancementOrder en tête pour EnhancementOrderEntity et détecte les sous-objets similaires/manquants',
-      () {
-        final fx = _buildFixtures();
-        final target = fx.activeProject.activeFeature.businessObjects
-            .firstWhere((o) => o.id == fx.targetEnhId);
+    test('classe le contrat Design EnhancementOrder en tête pour EnhancementOrderEntity et détecte les sous-objets similaires/manquants', () {
+      final fx = _buildFixtures();
+      final target = fx.activeProject.activeFeature.businessObjects.firstWhere(
+        (o) => o.id == fx.targetEnhId,
+      );
 
-        final matches =
-            BusinessObjectSimilarityAnalyzer.findSimilarDeterministic(
-              targetObject: target,
-              activeProject: fx.activeProject,
-              domainCatalog: fx.catalog,
-              otherWorkspaceProjects: [fx.otherProject],
-            );
+      final matches = BusinessObjectSimilarityAnalyzer.findSimilarDeterministic(
+        targetObject: target,
+        activeProject: fx.activeProject,
+        domainCatalog: fx.catalog,
+        otherWorkspaceProjects: [fx.otherProject],
+      );
 
-        expect(matches, isNotEmpty);
-        // On retrouve bien les 3 sources : Design, Feature sœur, Autre projet
-        expect(
-          matches.map((m) => m.sourceKind).toSet(),
-          containsAll(const {
-            SimilarObjectSourceKind.designDomain,
-            SimilarObjectSourceKind.siblingFeature,
-            SimilarObjectSourceKind.otherProject,
-          }),
-        );
+      expect(matches, isNotEmpty);
+      // On retrouve bien les 3 sources : Design, Feature sœur, Autre projet
+      expect(
+        matches.map((m) => m.sourceKind).toSet(),
+        containsAll(const {
+          SimilarObjectSourceKind.designDomain,
+          SimilarObjectSourceKind.siblingFeature,
+          SimilarObjectSourceKind.otherProject,
+        }),
+      );
 
-        final designMatch = matches.firstWhere(
-          (m) =>
-              m.sourceKind == SimilarObjectSourceKind.designDomain &&
-              m.candidateObject.technicalName == 'EnhancementOrder',
-        );
-        expect(designMatch.similarityScore, greaterThanOrEqualTo(75.0));
-        expect(designMatch.identityScore, greaterThanOrEqualTo(90.0));
-        expect(designMatch.designBusinessRulesCount, 1);
-        expect(designMatch.designMissingSpecOrigin, isTrue);
+      final designMatch = matches.firstWhere(
+        (m) =>
+            m.sourceKind == SimilarObjectSourceKind.designDomain &&
+            m.candidateObject.technicalName == 'EnhancementOrder',
+      );
+      expect(designMatch.similarityScore, greaterThanOrEqualTo(75.0));
+      expect(designMatch.identityScore, greaterThanOrEqualTo(90.0));
+      expect(designMatch.designBusinessRulesCount, 1);
+      expect(designMatch.designMissingSpecOrigin, isTrue);
 
-        // Sous-objets référencés : DeliverySite matche DeliverySiteEntity, EnhancementMeta est absent
-        expect(designMatch.relatedSubObjects, hasLength(2));
-        final siteSub = designMatch.relatedSubObjects.firstWhere(
-          (s) => s.sourceObject.technicalName == 'DeliverySite',
-        );
-        expect(siteSub.hasExistingMatch, isTrue);
-        expect(siteSub.existingSimilarTargetObject!.id, fx.deliverySiteSpecId);
-        expect(
-          siteSub.defaultAction,
-          SubObjectResolutionAction.cascadeReplaceExisting,
-        );
+      // Sous-objets référencés : DeliverySite matche DeliverySiteEntity, EnhancementMeta est absent
+      expect(designMatch.relatedSubObjects, hasLength(2));
+      final siteSub = designMatch.relatedSubObjects.firstWhere(
+        (s) => s.sourceObject.technicalName == 'DeliverySite',
+      );
+      expect(siteSub.hasExistingMatch, isTrue);
+      expect(siteSub.existingSimilarTargetObject!.id, fx.deliverySiteSpecId);
+      expect(
+        siteSub.defaultAction,
+        SubObjectResolutionAction.cascadeReplaceExisting,
+      );
 
-        final metaSub = designMatch.relatedSubObjects.firstWhere(
-          (s) => s.sourceObject.technicalName == 'EnhancementMeta',
-        );
-        expect(metaSub.hasExistingMatch, isFalse);
-        expect(metaSub.defaultAction, SubObjectResolutionAction.importNew);
-      },
-    );
+      final metaSub = designMatch.relatedSubObjects.firstWhere(
+        (s) => s.sourceObject.technicalName == 'EnhancementMeta',
+      );
+      expect(metaSub.hasExistingMatch, isFalse);
+      expect(metaSub.defaultAction, SubObjectResolutionAction.importNew);
+    });
 
-    test(
-      'exécute remplacement ciblé avec conservation d’ID, cascade anti-doublon, import sous-objet, import RG, propagation FEAT-02 et SpecOriginBaseline',
-      () {
-        final fx = _buildFixtures();
-        final target = fx.activeProject.activeFeature.businessObjects
-            .firstWhere((o) => o.id == fx.targetEnhId);
-        final matches =
-            BusinessObjectSimilarityAnalyzer.findSimilarDeterministic(
-              targetObject: target,
-              activeProject: fx.activeProject,
-              domainCatalog: fx.catalog,
-            );
-        final designMatch = matches.firstWhere(
-          (m) =>
-              m.sourceKind == SimilarObjectSourceKind.designDomain &&
-              m.candidateObject.technicalName == 'EnhancementOrder',
-        );
+    test('exécute remplacement ciblé avec conservation d’ID, cascade anti-doublon, import sous-objet, import RG, propagation FEAT-02 et SpecOriginBaseline', () {
+      final fx = _buildFixtures();
+      final target = fx.activeProject.activeFeature.businessObjects.firstWhere(
+        (o) => o.id == fx.targetEnhId,
+      );
+      final matches = BusinessObjectSimilarityAnalyzer.findSimilarDeterministic(
+        targetObject: target,
+        activeProject: fx.activeProject,
+        domainCatalog: fx.catalog,
+      );
+      final designMatch = matches.firstWhere(
+        (m) =>
+            m.sourceKind == SimilarObjectSourceKind.designDomain &&
+            m.candidateObject.technicalName == 'EnhancementOrder',
+      );
 
-        final req = TargetObjectReplaceRequest(
+      final req = TargetObjectReplaceRequest(
+        targetObjectId: target.id,
+        sourceMatch: designMatch,
+        resolution: FeatureObjectSyncResolution.overwriteFromSource,
+        adoptSourceIdentity: true,
+        preserveSpecDescriptionNotes: true,
+        subObjectActions: {
+          for (final sub in designMatch.relatedSubObjects)
+            sub.sourceCandidateKey: sub.defaultAction,
+        },
+        importMissingDesignBusinessRules: true,
+        syncDesignSpecOriginBaseline: true,
+        propagateToFeatureIds: {fx.feat2Id},
+      );
+
+      final preview = BusinessObjectReplaceEngine.preview(
+        project: fx.activeProject,
+        domainCatalog: fx.catalog,
+        request: req,
+      );
+      expect(preview.sharedFeatureTargets, hasLength(1));
+      expect(preview.sharedFeatureTargets.single.featureId, fx.feat2Id);
+      expect(preview.subObjectsToCascadeCount, 1);
+      expect(preview.subObjectsToImportCount, 1);
+      expect(preview.designRulesToImportCount, 1);
+
+      final res = BusinessObjectReplaceEngine.execute(
+        project: fx.activeProject,
+        domainCatalog: fx.catalog,
+        request: req,
+      );
+
+      // 1. ID Spec conservé, technicalName adopté, invariants Spec préservés
+      expect(res.updatedObject.id, fx.targetEnhId);
+      expect(res.updatedObject.technicalName, 'EnhancementOrder');
+      expect(res.updatedObject.name, 'Commande d’enrichissement');
+      expect(res.updatedObject.description, contains('Invariants :'));
+      expect(res.updatedObject.description, contains('Alias code :'));
+
+      // 2. Sous-objets : DeliverySiteEntity remplacé en cascade (ID conservé) + EnhancementMeta importé
+      final feat1After = res.updatedProject.activeFeature;
+      expect(feat1After.businessObjects, hasLength(3));
+      final siteAfter = feat1After.businessObjects.firstWhere(
+        (o) => o.id == fx.deliverySiteSpecId,
+      );
+      expect(siteAfter.technicalName, 'DeliverySite');
+      expect(siteAfter.attributes.map((a) => a.name), contains('postalCode'));
+
+      final metaAfter = feat1After.businessObjects.firstWhere(
+        (o) => o.technicalName == 'EnhancementMeta',
+      );
+      final sitesAttr = res.updatedObject.attributes.firstWhere(
+        (a) => a.name == 'deliverySites',
+      );
+      expect(sitesAttr.type, BusinessAttributeType.reference);
+      expect(sitesAttr.referenceObjectId, fx.deliverySiteSpecId);
+      final metaAttr = res.updatedObject.attributes.firstWhere(
+        (a) => a.name == 'enhancement',
+      );
+      expect(metaAttr.type, BusinessAttributeType.reference);
+      expect(metaAttr.referenceObjectId, metaAfter.id);
+
+      // 3. RG Design importée et rattachée à l'ID Spec conservé
+      expect(res.importedRulesCount, 1);
+      expect(
+        feat1After.businessRules.any(
+          (r) =>
+              r.title == 'Unicité du couple institutionId et orderId' &&
+              r.targetObjectIds.contains(fx.targetEnhId),
+        ),
+        isTrue,
+      );
+
+      // 4. Propagation vers FEAT-02
+      expect(res.propagatedFeatureCount, 1);
+      final feat2After = res.updatedProject.featureById(fx.feat2Id)!;
+      final feat2Obj = feat2After.businessObjects.firstWhere(
+        (o) => o.id == 'obj_feat2_enhancement',
+      );
+      expect(feat2Obj.technicalName, 'EnhancementOrder');
+
+      // 5. SpecOriginBaseline initialisé côté Design (suivi bidirectionnel)
+      expect(res.linkedDesignSpecOriginsCount, greaterThanOrEqualTo(1));
+      expect(res.updatedCatalog, isNotNull);
+      final domAfter = res.updatedCatalog!.domains.single;
+      final enhNode = domAfter.contracts!.entryById(designMatch.sourceEntryId)!;
+      expect(
+        domAfter.contracts!.details[enhNode.id]?.specOrigin?.specObjectId,
+        fx.targetEnhId,
+      );
+
+      // 6. Après remplacement, isSyncedUpToDateWithSource doit être vrai
+      // (même si les notes/invariants Spec ont été conservés et même sans adopter l'identité).
+      final keepNameReq = TargetObjectReplaceRequest(
+        targetObjectId: target.id,
+        sourceMatch: designMatch,
+        resolution: FeatureObjectSyncResolution.overwriteFromSource,
+        adoptSourceIdentity: false,
+        preserveSpecDescriptionNotes: true,
+        subObjectActions: {
+          for (final sub in designMatch.relatedSubObjects)
+            sub.sourceCandidateKey: sub.defaultAction,
+        },
+        syncDesignSpecOriginBaseline: true,
+      );
+      final keepNameRes = BusinessObjectReplaceEngine.execute(
+        project: fx.activeProject,
+        domainCatalog: fx.catalog,
+        request: keepNameReq,
+      );
+      expect(
+        FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
+          project: keepNameRes.updatedProject,
+          objectId: fx.targetEnhId,
+          sourceKind: ObjectSyncSourceKind.designDomain,
+          sourceDomainId: 'dom_oms',
+          catalog: keepNameRes.updatedCatalog ?? fx.catalog,
+        ),
+        isTrue,
+      );
+
+      // 7. Même avec rewireExisting sur DeliverySiteEntity (sans le remplacer),
+      // avec ou sans adoptSourceIdentity, le lien SpecOriginBaseline + sameRawId
+      // garantit 0 diff sur la référence/relation et isSyncedUpToDate == true.
+      for (final adoptIdentity in [true, false]) {
+        final rewireReq = TargetObjectReplaceRequest(
           targetObjectId: target.id,
           sourceMatch: designMatch,
           resolution: FeatureObjectSyncResolution.overwriteFromSource,
-          adoptSourceIdentity: true,
-          preserveSpecDescriptionNotes: true,
+          adoptSourceIdentity: adoptIdentity,
+          preserveSpecDescriptionNotes: false,
           subObjectActions: {
             for (final sub in designMatch.relatedSubObjects)
-              sub.sourceCandidateKey: sub.defaultAction,
-          },
-          importMissingDesignBusinessRules: true,
-          syncDesignSpecOriginBaseline: true,
-          propagateToFeatureIds: {fx.feat2Id},
-        );
-
-        final preview = BusinessObjectReplaceEngine.preview(
-          project: fx.activeProject,
-          domainCatalog: fx.catalog,
-          request: req,
-        );
-        expect(preview.sharedFeatureTargets, hasLength(1));
-        expect(preview.sharedFeatureTargets.single.featureId, fx.feat2Id);
-        expect(preview.subObjectsToCascadeCount, 1);
-        expect(preview.subObjectsToImportCount, 1);
-        expect(preview.designRulesToImportCount, 1);
-
-        final res = BusinessObjectReplaceEngine.execute(
-          project: fx.activeProject,
-          domainCatalog: fx.catalog,
-          request: req,
-        );
-
-        // 1. ID Spec conservé, technicalName adopté, invariants Spec préservés
-        expect(res.updatedObject.id, fx.targetEnhId);
-        expect(res.updatedObject.technicalName, 'EnhancementOrder');
-        expect(res.updatedObject.name, 'Commande d’enrichissement');
-        expect(res.updatedObject.description, contains('Invariants :'));
-        expect(res.updatedObject.description, contains('Alias code :'));
-
-        // 2. Sous-objets : DeliverySiteEntity remplacé en cascade (ID conservé) + EnhancementMeta importé
-        final feat1After = res.updatedProject.activeFeature;
-        expect(feat1After.businessObjects, hasLength(3));
-        final siteAfter = feat1After.businessObjects.firstWhere(
-          (o) => o.id == fx.deliverySiteSpecId,
-        );
-        expect(siteAfter.technicalName, 'DeliverySite');
-        expect(siteAfter.attributes.map((a) => a.name), contains('postalCode'));
-
-        final metaAfter = feat1After.businessObjects.firstWhere(
-          (o) => o.technicalName == 'EnhancementMeta',
-        );
-        final sitesAttr = res.updatedObject.attributes.firstWhere(
-          (a) => a.name == 'deliverySites',
-        );
-        expect(sitesAttr.type, BusinessAttributeType.reference);
-        expect(sitesAttr.referenceObjectId, fx.deliverySiteSpecId);
-        final metaAttr = res.updatedObject.attributes.firstWhere(
-          (a) => a.name == 'enhancement',
-        );
-        expect(metaAttr.type, BusinessAttributeType.reference);
-        expect(metaAttr.referenceObjectId, metaAfter.id);
-
-        // 3. RG Design importée et rattachée à l'ID Spec conservé
-        expect(res.importedRulesCount, 1);
-        expect(
-          feat1After.businessRules.any(
-            (r) =>
-                r.title == 'Unicité du couple institutionId et orderId' &&
-                r.targetObjectIds.contains(fx.targetEnhId),
-          ),
-          isTrue,
-        );
-
-        // 4. Propagation vers FEAT-02
-        expect(res.propagatedFeatureCount, 1);
-        final feat2After = res.updatedProject.featureById(fx.feat2Id)!;
-        final feat2Obj = feat2After.businessObjects.firstWhere(
-          (o) => o.id == 'obj_feat2_enhancement',
-        );
-        expect(feat2Obj.technicalName, 'EnhancementOrder');
-
-        // 5. SpecOriginBaseline initialisé côté Design (suivi bidirectionnel)
-        expect(res.linkedDesignSpecOriginsCount, greaterThanOrEqualTo(1));
-        expect(res.updatedCatalog, isNotNull);
-        final domAfter = res.updatedCatalog!.domains.single;
-        final enhNode = domAfter.contracts!.entryById(
-          designMatch.sourceEntryId,
-        )!;
-        expect(
-          domAfter.contracts!.details[enhNode.id]?.specOrigin?.specObjectId,
-          fx.targetEnhId,
-        );
-
-        // 6. Après remplacement, isSyncedUpToDateWithSource doit être vrai
-        // (même si les notes/invariants Spec ont été conservés et même sans adopter l'identité).
-        final keepNameReq = TargetObjectReplaceRequest(
-          targetObjectId: target.id,
-          sourceMatch: designMatch,
-          resolution: FeatureObjectSyncResolution.overwriteFromSource,
-          adoptSourceIdentity: false,
-          preserveSpecDescriptionNotes: true,
-          subObjectActions: {
-            for (final sub in designMatch.relatedSubObjects)
-              sub.sourceCandidateKey: sub.defaultAction,
+              sub.sourceCandidateKey: sub.hasExistingMatch
+                  ? SubObjectResolutionAction.rewireExisting
+                  : SubObjectResolutionAction.importNew,
           },
           syncDesignSpecOriginBaseline: true,
         );
-        final keepNameRes = BusinessObjectReplaceEngine.execute(
+        final rewireRes = BusinessObjectReplaceEngine.execute(
           project: fx.activeProject,
           domainCatalog: fx.catalog,
-          request: keepNameReq,
+          request: rewireReq,
         );
         expect(
           FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
-            project: keepNameRes.updatedProject,
+            project: rewireRes.updatedProject,
             objectId: fx.targetEnhId,
             sourceKind: ObjectSyncSourceKind.designDomain,
             sourceDomainId: 'dom_oms',
-            catalog: keepNameRes.updatedCatalog ?? fx.catalog,
+            catalog: rewireRes.updatedCatalog ?? fx.catalog,
           ),
           isTrue,
         );
-
-        // 7. Même avec rewireExisting sur DeliverySiteEntity (sans le remplacer),
-        // avec ou sans adoptSourceIdentity, le lien SpecOriginBaseline + sameRawId
-        // garantit 0 diff sur la référence/relation et isSyncedUpToDate == true.
-        for (final adoptIdentity in [true, false]) {
-          final rewireReq = TargetObjectReplaceRequest(
-            targetObjectId: target.id,
-            sourceMatch: designMatch,
-            resolution: FeatureObjectSyncResolution.overwriteFromSource,
-            adoptSourceIdentity: adoptIdentity,
-            preserveSpecDescriptionNotes: false,
-            subObjectActions: {
-              for (final sub in designMatch.relatedSubObjects)
-                sub.sourceCandidateKey: sub.hasExistingMatch
-                    ? SubObjectResolutionAction.rewireExisting
-                    : SubObjectResolutionAction.importNew,
-            },
-            syncDesignSpecOriginBaseline: true,
-          );
-          final rewireRes = BusinessObjectReplaceEngine.execute(
-            project: fx.activeProject,
-            domainCatalog: fx.catalog,
-            request: rewireReq,
-          );
-          expect(
-            FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
-              project: rewireRes.updatedProject,
-              objectId: fx.targetEnhId,
-              sourceKind: ObjectSyncSourceKind.designDomain,
-              sourceDomainId: 'dom_oms',
-              catalog: rewireRes.updatedCatalog ?? fx.catalog,
-            ),
-            isTrue,
-          );
-          final diffBundle = BusinessObjectDiffAnalyzer.analyzeObject(
-            project: rewireRes.updatedProject,
-            object: rewireRes.updatedObject,
-            domainCatalog: rewireRes.updatedCatalog ?? fx.catalog,
-          );
-          final designReport = diffBundle.reportsByTargetKey.values.firstWhere(
-            (r) => r.target.kind == ObjectDiffReferenceKind.designDomain,
-          );
-          expect(designReport.modifiedCount, 0);
-          expect(designReport.addedCount, 0);
-          expect(designReport.removedCount, 0);
-          expect(
-            designReport.relations.where((r) => r.kind.hasDifference),
-            isEmpty,
-          );
-          if (adoptIdentity) {
-            expect(designReport.isIdentical, isTrue);
-            expect(designReport.metadataDiffs, isEmpty);
-          }
+        final diffBundle = BusinessObjectDiffAnalyzer.analyzeObject(
+          project: rewireRes.updatedProject,
+          object: rewireRes.updatedObject,
+          domainCatalog: rewireRes.updatedCatalog ?? fx.catalog,
+        );
+        final designReport = diffBundle.reportsByTargetKey.values.firstWhere(
+          (r) => r.target.kind == ObjectDiffReferenceKind.designDomain,
+        );
+        expect(designReport.modifiedCount, 0);
+        expect(designReport.addedCount, 0);
+        expect(designReport.removedCount, 0);
+        expect(
+          designReport.relations.where((r) => r.kind.hasDifference),
+          isEmpty,
+        );
+        if (adoptIdentity) {
+          expect(designReport.isIdentical, isTrue);
+          expect(designReport.metadataDiffs, isEmpty);
         }
-      },
-    );
+      }
+    });
 
     testWidgets(
       'BusinessObjectInspectorPane affiche le bouton Importer / Remplacer et applique le remplacement via la modale',
@@ -688,6 +677,22 @@ void main() {
           find.byKey(const ValueKey('replace-similar-business-object-dialog')),
           findsOneWidget,
         );
+
+        // Les options avancées se déplient et tiennent sur une fenêtre étroite.
+        tester.view.physicalSize = const Size(520, 900);
+        await tester.pumpAndSettle();
+        final advanced = find.byKey(const ValueKey('replace-similar-advanced'));
+        await tester.ensureVisible(advanced);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Options avancées'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('replace-similar-preserve-notes')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        tester.view.physicalSize = const Size(1500, 960);
+        await tester.pumpAndSettle();
 
         // Cocher l'adoption du technicalName Design
         final adoptTile = find.byKey(

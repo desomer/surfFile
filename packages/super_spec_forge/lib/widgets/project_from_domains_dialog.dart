@@ -1,10 +1,12 @@
-/// Parcours de création d'un projet à partir des domaines applicatifs
-/// ([showProjectFromDomainsDialog]) : choisir le patrimoine à reprendre et ce que
+/// Parcours de reprise de l'existant des domaines applicatifs, pour créer un
+/// projet ([showProjectFromDomainsDialog]) ou compléter celui qui est ouvert
+/// ([showAddFromDomainsDialog]) : choisir le patrimoine à reprendre et ce que
 /// les features livrées en savent, décrire l'évolution, vérifier.
 library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/domain_selection_ai.dart';
 import '../models/domain_catalog.dart';
 import '../models/implementation_state.dart';
 import '../models/spec_forge_project.dart';
@@ -31,6 +33,22 @@ Future<bool> showProjectFromDomainsDialog(
         controller: controller,
         initialName: initialName,
         initialIdea: initialIdea,
+      ),
+    ) ??
+    false;
+
+/// Ouvre le parcours pour compléter la feature active du projet ouvert.
+/// Retourne `true` si des objets ont été ajoutés.
+Future<bool> showAddFromDomainsDialog(
+  BuildContext context, {
+  required SpecForgeController controller,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ProjectFromDomainsDialog(
+        controller: controller,
+        target: controller.project,
       ),
     ) ??
     false;
@@ -78,11 +96,15 @@ const List<({IconData icon, String label, String text})> _starters = [
 class _ProjectFromDomainsDialog extends StatefulWidget {
   const _ProjectFromDomainsDialog({
     required this.controller,
-    required this.initialName,
-    required this.initialIdea,
+    this.target,
+    this.initialName = '',
+    this.initialIdea = '',
   });
 
   final SpecForgeController controller;
+
+  /// Projet à compléter, ou `null` pour en créer un.
+  final SpecForgeProject? target;
   final String initialName;
   final String initialIdea;
 
@@ -108,6 +130,12 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
     }
     return result;
   }();
+
+  /// Objets que le projet à compléter contient déjà.
+  late final Set<DomainEntryKey> _present = switch (widget.target) {
+    final target? => DomainProjectBuilder.presentIn(_catalog, target),
+    null => const {},
+  };
 
   /// Domaines dépliés ; tous le sont au départ si le catalogue est court.
   late final Set<String> _expanded = _sources.length <= 24
@@ -146,7 +174,13 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
   /// Étapes utiles : sans feature livrée, il n'y a pas d'acquis à montrer.
   List<_Step> get _steps => [
     for (final step in _Step.values)
-      if (step != _Step.acquired || _delivered.isNotEmpty) step,
+      if (switch (step) {
+        _Step.acquired => _delivered.isNotEmpty,
+        // Un projet ouvert a déjà son sujet.
+        _Step.evolution => widget.target == null,
+        _ => true,
+      })
+        step,
   ];
 
   _Step _stepAt(int offset) {
@@ -161,6 +195,17 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
         if (_projects[ref.key] case final project?)
           (project: project, featureId: ref.key.featureId),
   ];
+
+  /// Dernière proposition de l'IA. Ses choix restent modifiables.
+  DomainSelectionProposal? _proposal;
+
+  /// Objets cochés par elle seule.
+  Set<DomainEntryKey> _proposed = const {};
+
+  /// Numéro de la demande en cours à l'IA, ou `null`.
+  int? _proposing;
+  int _proposalCount = 0;
+  String? _proposalError;
 
   bool _onlyExisting = false;
   SpecForgeProject? _preview;
@@ -181,7 +226,10 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
   void _toggle(Iterable<DomainEntryKey> keys, bool selected) => setState(() {
     _error = null;
     selected ? _picked.addAll(keys) : _picked.removeAll(keys.toList());
-    _selected = DomainProjectBuilder.withReferences(_catalog, _picked);
+    _selected = DomainProjectBuilder.withReferences(
+      _catalog,
+      _picked,
+    ).difference(_present);
     _homonyms = DomainProjectBuilder.homonymsOf(_catalog, _selected);
     _requiredBy = {
       for (final source in _sources)
@@ -198,6 +246,48 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
     _delivered = DeliveredFeatureImporter.refsOf(_catalog, entryIds);
   });
 
+  /// Demande une sélection à l'IA. Elle remplace sa proposition précédente, pas
+  /// les choix faits à la main.
+  Future<void> _propose() async {
+    final request = ++_proposalCount;
+    bool isStale() => !mounted || _proposing != request;
+    setState(() {
+      _proposing = request;
+      _proposalError = null;
+    });
+    try {
+      final proposal = await widget.controller.proposeDomainSelection(
+        need: _idea.text,
+        present: _present,
+        isCancelled: isStale,
+      );
+      if (proposal == null || isStale()) return;
+      _picked.removeAll(_proposed);
+      _proposed = proposal.objects.keys.toSet().difference(_picked);
+      _toggle(_proposed, true);
+      setState(() {
+        _proposing = null;
+        _proposal = proposal;
+        // Sans avis sur les features, toutes restent proposées.
+        _declined.clear();
+        if (proposal.features.isNotEmpty) {
+          _declined.addAll([
+            for (final ref in _delivered)
+              if (!proposal.features.containsKey(ref.key)) ref.key,
+          ]);
+        }
+      });
+    } on Object catch (error) {
+      if (isStale()) return;
+      setState(() {
+        _proposing = null;
+        _proposalError = error is FormatException
+            ? error.message
+            : 'Proposition impossible : $error';
+      });
+    }
+  }
+
   /// Lit les features livrées et mesure leur apport à la sélection.
   Future<void> _loadDelivered() async {
     setState(() => _loading = true);
@@ -208,18 +298,17 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
       );
       if (!mounted) return;
     }
-    final base = _build(const []);
+    final baseCounts = DeliveredContentCounts.of(_build(const []));
     final contents = <DeliveredFeatureKey, DeliveredContentCounts>{};
     for (final ref in _delivered) {
       final project = _projects[ref.key];
       if (project == null) continue;
       try {
-        contents[ref.key] = DeliveredContentCounts.of(
-          DeliveredFeatureImporter.apply(
-            target: base,
-            sources: [(project: project, featureId: ref.key.featureId)],
-          ),
-        );
+        contents[ref.key] =
+            DeliveredContentCounts.of(
+              _build([(project: project, featureId: ref.key.featureId)]),
+            ) -
+            baseCounts;
       } on Object {
         // Contenu incohérent : la création se fera sans lui.
         _projects[ref.key] = null;
@@ -233,17 +322,26 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
 
   SpecForgeProject _build(
     List<({SpecForgeProject project, String featureId})> acquired,
-  ) => DomainProjectBuilder.build(
-    catalog: _catalog,
-    selection: _picked,
-    idea: _idea.text,
-    name: _name.text,
-    modelPreferences: widget.controller.modelPreferences,
-    deliveredFeatures: acquired,
-  );
+  ) => switch (widget.target) {
+    final target? => DomainProjectBuilder.addTo(
+      target,
+      catalog: _catalog,
+      selection: _picked,
+      modelPreferences: widget.controller.modelPreferences,
+      deliveredFeatures: acquired,
+    ),
+    null => DomainProjectBuilder.build(
+      catalog: _catalog,
+      selection: _picked,
+      idea: _idea.text,
+      name: _name.text,
+      modelPreferences: widget.controller.modelPreferences,
+      deliveredFeatures: acquired,
+    ),
+  };
 
   Future<void> _goTo(_Step step) async {
-    if (_submitting || _loading) return;
+    if (_submitting || _loading || _proposing != null) return;
     if (step != _Step.heritage && !_canLeaveHeritage) return;
     if (_step == _Step.heritage && step != _Step.heritage) {
       if (step == _Step.acquired) setState(() => _step = step);
@@ -286,7 +384,10 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
       found = DomainSelectionImpact.concurrentFeatures(
         _catalog,
         selected,
-        await widget.controller.loadAllWorkspaceProjects(),
+        [
+          for (final p in await widget.controller.loadAllWorkspaceProjects())
+            if (p.id != widget.target?.id) p,
+        ],
       );
     } on Object {
       found = const [];
@@ -312,12 +413,19 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
       _error = null;
     });
     try {
-      await widget.controller.createProjectFromDomains(
-        selection: _picked,
-        idea: _idea.text,
-        name: _name.text,
-        deliveredFeatures: _acquired,
-      );
+      if (widget.target == null) {
+        await widget.controller.createProjectFromDomains(
+          selection: _picked,
+          idea: _idea.text,
+          name: _name.text,
+          deliveredFeatures: _acquired,
+        );
+      } else {
+        await widget.controller.addDomainObjectsToProject(
+          selection: _picked,
+          deliveredFeatures: _acquired,
+        );
+      }
       if (mounted) Navigator.of(context).pop(true);
     } on Object catch (error) {
       if (!mounted) return;
@@ -325,7 +433,7 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
         _submitting = false;
         _error = error is FormatException
             ? error.message
-            : 'Création impossible : $error';
+            : 'Enregistrement impossible : $error';
       });
     }
   }
@@ -334,10 +442,18 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
   Widget build(BuildContext context) => WizardDialog(
     key: const ValueKey('project-from-domains-dialog'),
     icon: Icons.hub_rounded,
-    title: _step.question,
-    subtitle: 'Nouveau projet à partir des domaines',
+    title: widget.target != null && _step == _Step.review
+        ? 'Prêt à compléter ?'
+        : _step.question,
+    subtitle: switch (widget.target) {
+      final target? =>
+        'Ajouter de l’existant à ${target.activeFeature.displayLabel}',
+      null => 'Nouveau projet à partir des domaines',
+    },
     closeKey: const ValueKey('project-from-domains-close'),
-    closeTooltip: 'Fermer sans créer',
+    closeTooltip: widget.target == null
+        ? 'Fermer sans créer'
+        : 'Fermer sans ajouter',
     onClose: _submitting ? null : () => Navigator.of(context).pop(false),
     steps: [
       for (final (index, step) in _steps.indexed)
@@ -402,13 +518,20 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
                     height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.rocket_launch_rounded, size: 18),
-            label: const Text('Créer le projet'),
+                : Icon(
+                    widget.target == null
+                        ? Icons.rocket_launch_rounded
+                        : Icons.library_add_check_rounded,
+                    size: 18,
+                  ),
+            label: Text(
+              widget.target == null ? 'Créer le projet' : 'Ajouter au projet',
+            ),
           )
         else
           FilledButton.icon(
             key: const ValueKey('project-from-domains-next'),
-            onPressed: _canLeaveHeritage && !_loading
+            onPressed: _canLeaveHeritage && !_loading && _proposing == null
                 ? () => _goTo(_stepAt(1))
                 : null,
             iconAlignment: IconAlignment.end,
@@ -480,25 +603,25 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
           ),
         ),
         Expanded(
-          child: visible.isEmpty
-              ? const WizardEmptyState(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
+            children: [
+              if (query.isEmpty) _proposalPanel(context),
+              if (visible.isEmpty)
+                const WizardEmptyState(
                   icon: Icons.search_off_rounded,
                   title: 'Aucun objet trouvé',
                   message: 'Essayez un autre mot ou retirez le filtre.',
-                )
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
-                  children: [
-                    for (final MapEntry(key: id, value: sources)
-                        in visible.entries)
-                      _domainCard(
-                        context,
-                        id,
-                        sources,
-                        isExpanded: query.isNotEmpty || _expanded.contains(id),
-                      ),
-                  ],
                 ),
+              for (final MapEntry(key: id, value: sources) in visible.entries)
+                _domainCard(
+                  context,
+                  id,
+                  sources,
+                  isExpanded: query.isNotEmpty || _expanded.contains(id),
+                ),
+            ],
+          ),
         ),
       ],
     );
@@ -509,6 +632,96 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
         Expanded(child: browser),
         _basket(context),
       ],
+    );
+  }
+
+  /// Partir du besoin : l'IA présélectionne, l'utilisateur ajuste.
+  Widget _proposalPanel(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final proposal = _proposal;
+    final isBusy = _proposing != null;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.tertiaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_awesome_rounded, color: colors.tertiary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Partir du besoin',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('project-from-domains-need'),
+            controller: _idea,
+            enabled: !isBusy,
+            minLines: 1,
+            maxLines: 4,
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: colors.surface,
+              hintText:
+                  'Décrivez l’évolution : l’IA propose les objets à reprendre',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _proposalError ??
+                      (isBusy
+                          ? 'L’IA parcourt vos domaines…'
+                          : proposal?.message ??
+                                'Ou choisissez vous-même ci-dessous.'),
+                  key: const ValueKey('project-from-domains-proposal'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: _proposalError != null
+                        ? colors.error
+                        : colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              if (isBusy)
+                OutlinedButton(
+                  key: const ValueKey('project-from-domains-stop'),
+                  onPressed: () => setState(() => _proposing = null),
+                  child: const Text('Arrêter'),
+                )
+              else
+                ValueListenableBuilder(
+                  valueListenable: _idea,
+                  builder: (context, value, _) => FilledButton.tonalIcon(
+                    key: const ValueKey('project-from-domains-propose'),
+                    onPressed: value.text.trim().isEmpty ? null : _propose,
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                    label: Text(proposal == null ? 'Proposer' : 'Reproposer'),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -525,8 +738,9 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
       for (final s in all)
         if (s.isExisting) s.key,
     };
+    final addable = existing.difference(_present);
     final selectedCount = all.where((s) => _selected.contains(s.key)).length;
-    final allExisting = existing.isNotEmpty && _selected.containsAll(existing);
+    final allExisting = addable.isNotEmpty && _selected.containsAll(addable);
     final description = _catalog.domains
         .firstWhere((d) => d.id == domainId)
         .description
@@ -596,7 +810,9 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
                       ),
                       const SizedBox(width: 12),
                       Tooltip(
-                        message: existing.isEmpty
+                        message: existing.isNotEmpty && addable.isEmpty
+                            ? 'Tout l’existant est déjà dans le projet'
+                            : existing.isEmpty
                             ? 'Rien n’est encore en place : choisissez les '
                                   'objets un par un'
                             : 'Tous les objets livrés ou présents dans le code',
@@ -605,13 +821,13 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
                           style: FilledButton.styleFrom(
                             visualDensity: VisualDensity.compact,
                           ),
-                          onPressed: existing.isEmpty
+                          onPressed: addable.isEmpty
                               ? null
                               : () => allExisting
                                     ? _toggle([
                                         for (final s in all) s.key,
                                       ], false)
-                                    : _toggle(existing, true),
+                                    : _toggle(addable, true),
                           icon: Icon(
                             allExisting
                                 ? Icons.remove_done_rounded
@@ -661,7 +877,13 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
                                 ),
                                 source: source,
                                 isSelected: _selected.contains(source.key),
-                                requiredBy: _requiredBy[source.key],
+                                isPresent: _present.contains(source.key),
+                                reason: _picked.contains(source.key)
+                                    ? _proposal?.objects[source.key]
+                                    : null,
+                                requiredBy: _present.contains(source.key)
+                                    ? null
+                                    : _requiredBy[source.key],
                                 onTap: () => _toggle([
                                   source.key,
                                 ], !_picked.contains(source.key)),
@@ -753,6 +975,7 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
               ),
               feature: ref,
               content: _contents[ref.key],
+              reason: _proposal?.features[ref.key] ?? '',
               isSelected:
                   _projects[ref.key] != null && !_declined.contains(ref.key),
               onTap: _projects[ref.key] == null
@@ -848,9 +1071,7 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
       if (concurrent == null)
         const Padding(
           padding: EdgeInsets.only(bottom: 12),
-          child: LinearProgressIndicator(
-            semanticsLabel: 'Recherche des projets en cours',
-          ),
+          child: Text('Recherche d’autres projets sur ces objets…'),
         )
       else if (concurrent.isNotEmpty)
         _ImpactPanel(
@@ -909,8 +1130,14 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final feature = preview.activeFeature;
-    final acquired = DeliveredContentCounts.of(preview);
-    final existing = preview.businessObjects
+    final target = widget.target;
+    final acquired = target == null
+        ? DeliveredContentCounts.of(preview)
+        : DeliveredContentCounts.of(preview) - DeliveredContentCounts.of(target);
+    final added = preview.businessObjects.where(
+      (o) => !(target?.businessObjects.any((t) => t.id == o.id) ?? false),
+    );
+    final existing = added
         .where(
           (o) =>
               feature.implementationStateOf(o.id) ==
@@ -933,23 +1160,29 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      preview.name,
+                      target == null
+                          ? preview.name
+                          : feature.displayLabel,
                       key: const ValueKey('project-from-domains-review-name'),
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Modifier le nom ou la description',
-                    onPressed: () => _goTo(_Step.evolution),
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                  ),
+                  if (target == null)
+                    IconButton(
+                      tooltip: 'Modifier le nom ou la description',
+                      onPressed: () => _goTo(_Step.evolution),
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                    ),
                 ],
               ),
               const SizedBox(height: 6),
               Text(
-                preview.initialIdea,
+                target == null
+                    ? preview.initialIdea
+                    : 'Projet ${target.name}. Ce qu’il contient déjà n’est ni '
+                          'modifié ni dupliqué.',
                 maxLines: 5,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -972,7 +1205,7 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
             const SizedBox(width: 12),
             Expanded(
               child: WizardMetric(
-                value: preview.businessObjects.length - existing,
+                value: added.length - existing,
                 label: 'objets à créer',
                 color: colors.tertiary,
               ),
@@ -980,7 +1213,9 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
             const SizedBox(width: 12),
             Expanded(
               child: WizardMetric(
-                value: preview.businessRules.length,
+                value:
+                    preview.businessRules.length -
+                    (target?.businessRules.length ?? 0),
                 label: 'règles de gestion',
                 color: colors.secondary,
               ),
@@ -1034,7 +1269,7 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
         const SizedBox(height: 4),
         const WizardAssurance(
           icon: Icons.shield_outlined,
-          text: 'Vos domaines ne sont pas modifiés par cette création.',
+          text: 'Vos domaines ne sont pas modifiés.',
         ),
         const WizardAssurance(
           icon: Icons.savings_outlined,
@@ -1096,6 +1331,8 @@ class _ObjectCard extends StatelessWidget {
   const _ObjectCard({
     required this.source,
     required this.isSelected,
+    required this.isPresent,
+    required this.reason,
     required this.requiredBy,
     required this.onTap,
     super.key,
@@ -1103,6 +1340,12 @@ class _ObjectCard extends StatelessWidget {
 
   final DomainProjectSource source;
   final bool isSelected;
+
+  /// Vrai si le projet à compléter le contient déjà.
+  final bool isPresent;
+
+  /// Pourquoi l'IA le propose, ou `null`.
+  final String? reason;
 
   /// Objet qui l'entraîne : il ne peut alors pas être retiré seul.
   final String? requiredBy;
@@ -1135,7 +1378,7 @@ class _ObjectCard extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: isRequired ? null : onTap,
+          onTap: isRequired || isPresent ? null : onTap,
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -1154,7 +1397,9 @@ class _ObjectCard extends StatelessWidget {
                       ),
                     ),
                     Icon(
-                      isRequired
+                      isPresent
+                          ? Icons.inventory_2_outlined
+                          : isRequired
                           ? Icons.link_rounded
                           : (isSelected
                                 ? Icons.check_circle_rounded
@@ -1173,15 +1418,28 @@ class _ObjectCard extends StatelessWidget {
                   ].join(' · '),
                   style: muted,
                 ),
+                if (reason case final reason? when reason.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'IA : $reason',
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.tertiary,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Row(
                   children: [
                     _StatePill(source: source),
-                    if (isRequired) ...[
+                    if (isRequired || isPresent) ...[
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Requis par $requiredBy',
+                          isPresent
+                              ? 'Déjà dans le projet'
+                              : 'Requis par $requiredBy',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: muted,
@@ -1234,12 +1492,16 @@ class _FeatureCard extends StatelessWidget {
   const _FeatureCard({
     required this.feature,
     required this.content,
+    required this.reason,
     required this.isSelected,
     required this.onTap,
     super.key,
   });
 
   final DeliveredFeatureRef feature;
+
+  /// Pourquoi l'IA la propose, ou vide.
+  final String reason;
 
   /// Apport de la feature, ou `null` si elle n'est plus disponible.
   final DeliveredContentCounts? content;
@@ -1306,6 +1568,13 @@ class _FeatureCard extends StatelessWidget {
                         ].join(' · '),
                         style: muted,
                       ),
+                      if (reason.isNotEmpty)
+                        Text(
+                          'IA : $reason',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.tertiary,
+                          ),
+                        ),
                       const SizedBox(height: 10),
                       if (content == null)
                         Text(

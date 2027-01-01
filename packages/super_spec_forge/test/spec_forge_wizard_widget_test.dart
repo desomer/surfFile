@@ -278,7 +278,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Saisie de l'idée sur l'écran Projets.
-      expect(find.text('Nouvelle forge à partir d’une idée'), findsOneWidget);
+      expect(find.text('Que voulez-vous construire ?'), findsOneWidget);
       await tester.enterText(
         find.byType(TextField).at(1),
         'Une application de gestion de devis pour artisans',
@@ -286,7 +286,7 @@ void main() {
       await tester.pump();
 
       final startWizardButton = find.text(
-        'Démarrer le wizard (Étape 1 : Cadrage & Acteurs)',
+        'Commencer par le cadrage',
       );
       await tester.ensureVisible(startWizardButton);
       await tester.pumpAndSettle();
@@ -1200,7 +1200,7 @@ Facture:
       openMenuPage(tester, 'projects');
       await tester.pumpAndSettle();
       expect(breadcrumbOf(tester), endsWith('Mes projets'));
-      expect(find.text('Nouvelle forge à partir d’une idée'), findsOneWidget);
+      expect(find.text('Que voulez-vous construire ?'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
@@ -1274,7 +1274,7 @@ Facture:
       openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
       expect(breadcrumbOf(tester), endsWith('Concevoir'));
-      expect(find.text('Nouvelle forge à partir d’une idée'), findsNothing);
+      expect(find.text('Que voulez-vous construire ?'), findsNothing);
 
       // Conventions techniques -> ouvre ModelDictionaryView puis retour.
       openMenuPage(tester, 'modeling_dictionary');
@@ -3418,7 +3418,7 @@ Facture:
       expect(ideaField.controller!.text, contains('CAPEX/OPEX'));
 
       final startWizardButton = find.text(
-        'Démarrer le wizard (Étape 1 : Cadrage & Acteurs)',
+        'Commencer par le cadrage',
       );
       await tester.ensureVisible(startWizardButton);
       await tester.pumpAndSettle();

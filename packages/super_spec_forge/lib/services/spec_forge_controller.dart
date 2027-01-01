@@ -25,6 +25,7 @@ import '../ai/domain_layer_ai.dart';
 import '../ai/domain_layer_js_preview_ai.dart';
 import '../ai/domain_management_ai.dart';
 import '../ai/domain_model_ai.dart';
+import '../ai/domain_selection_ai.dart';
 import '../ai/frontend_design_ai.dart';
 import '../ai/inbound_endpoints_ai.dart';
 import '../ai/outbound_mappings_ai.dart';

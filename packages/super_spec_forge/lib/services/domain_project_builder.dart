@@ -18,6 +18,7 @@ import '../models/implementation_state.dart';
 import '../models/spec_forge_project.dart';
 import 'delivered_feature_importer.dart';
 import 'event_storming_operations.dart';
+import 'existing_change_tracker.dart';
 import 'feature_object_sync_engine.dart';
 import 'spec_design_promoter.dart';
 
@@ -146,7 +147,65 @@ abstract final class DomainProjectBuilder {
         const [],
     DateTime? now,
   }) {
-    final selected = withReferences(catalog, selection);
+    final sources = _checkedSources(catalog, selection);
+    final domainNames = {for (final s in sources) s.domainName}.join(', ');
+    final trimmedName = name?.trim() ?? '';
+    final trimmedIdea = idea.trim();
+    return _add(
+      SpecForgeProject.fromIdea(
+        idea: trimmedIdea.isNotEmpty
+            ? trimmedIdea
+            : 'Faire évoluer l’existant : $domainNames.',
+        name: trimmedName.isNotEmpty
+            ? trimmedName
+            : (trimmedIdea.isEmpty ? 'Évolution de $domainNames' : null),
+      ),
+      catalog,
+      sources,
+      modelPreferences,
+      deliveredFeatures,
+      now,
+    );
+  }
+
+  /// Objets des domaines que la feature active de [project] contient déjà, repris
+  /// d'eux ou de même nom technique.
+  static Set<DomainEntryKey> presentIn(
+    DomainCatalog catalog,
+    SpecForgeProject project,
+  ) => {
+    for (final source in sourcesOf(catalog))
+      if (_objectOf(project, source) != null) source.key,
+  };
+
+  /// Ajoute à la feature active de [project] les objets de [selection] qu'elle
+  /// n'a pas encore, avec leurs règles et le contenu de [deliveredFeatures].
+  /// Ce qu'elle contient n'est ni modifié ni dupliqué ; seule une règle partagée
+  /// avec un objet ajouté le mentionne désormais.
+  static SpecForgeProject addTo(
+    SpecForgeProject project, {
+    required DomainCatalog catalog,
+    required Set<DomainEntryKey> selection,
+    BusinessObjectModelPreferences? modelPreferences,
+    List<({SpecForgeProject project, String featureId})> deliveredFeatures =
+        const [],
+    DateTime? now,
+  }) => _add(
+    project,
+    catalog,
+    _checkedSources(catalog, selection, presentIn(catalog, project)),
+    modelPreferences,
+    deliveredFeatures,
+    now,
+  );
+
+  /// Objets de [selection] et ceux qu'ils exigent, sans ceux [present].
+  static List<DomainProjectSource> _checkedSources(
+    DomainCatalog catalog,
+    Set<DomainEntryKey> selection, [
+    Set<DomainEntryKey> present = const {},
+  ]) {
+    final selected = withReferences(catalog, selection).difference(present);
     final sources = [
       for (final source in sourcesOf(catalog))
         if (selected.contains(source.key)) source,
@@ -163,20 +222,41 @@ abstract final class DomainProjectBuilder {
     if (homonyms.isNotEmpty) {
       throw FormatException(homonymMessage(homonyms.first));
     }
+    return sources;
+  }
 
-    final domainNames = {for (final s in sources) s.domainName}.join(', ');
-    final trimmedName = name?.trim() ?? '';
-    final trimmedIdea = idea.trim();
-    final draft = SpecForgeProject.fromIdea(
-      idea: trimmedIdea.isNotEmpty
-          ? trimmedIdea
-          : 'Faire évoluer l’existant : $domainNames.',
-      name: trimmedName.isNotEmpty
-          ? trimmedName
-          : (trimmedIdea.isEmpty ? 'Évolution de $domainNames' : null),
-    );
+  static BusinessObjectSpec? _objectOf(
+    SpecForgeProject project,
+    DomainProjectSource source,
+  ) {
+    for (final object in project.businessObjects) {
+      final baseline = project.objectSyncBaselines[object.id];
+      if (baseline != null &&
+          baseline.sourceKind == ObjectSyncSourceKind.designDomain &&
+          baseline.sourceDomainId == source.key.domainId &&
+          baseline.sourceEntryId == source.key.entryId) {
+        return object;
+      }
+    }
+    return project.businessObjects
+        .where(
+          (o) =>
+              o.technicalName.toLowerCase() ==
+              source.technicalName.toLowerCase(),
+        )
+        .firstOrNull;
+  }
+
+  static SpecForgeProject _add(
+    SpecForgeProject target,
+    DomainCatalog catalog,
+    List<DomainProjectSource> sources,
+    BusinessObjectModelPreferences? modelPreferences,
+    List<({SpecForgeProject project, String featureId})> deliveredFeatures,
+    DateTime? now,
+  ) {
     final synced = FeatureObjectSyncEngine.executeSync(
-      project: draft,
+      project: target,
       catalog: catalog,
       modelPreferences: modelPreferences,
       now: now,
@@ -190,32 +270,43 @@ abstract final class DomainProjectBuilder {
       ],
     ).updatedProject;
 
+    // Objets ajoutés et déjà présents : les règles peuvent citer les deux.
     final objectIds = <DomainEntryKey, String>{
-      for (final baseline in synced.objectSyncBaselines.values)
-        (domainId: baseline.sourceDomainId, entryId: baseline.sourceEntryId):
-            baseline.objectId,
+      for (final source in sourcesOf(catalog))
+        if (_objectOf(synced, source) case final object?)
+          source.key: object.id,
     };
-    final rules = _importRules(catalog, sources, objectIds);
-    final project = synced.copyWith(
-      businessRules: rules.rules,
-      implementationStates: {
-        for (final source in sources)
-          if (source.isExisting) objectIds[source.key]!: source.state,
-        for (final id in rules.existingIds) id: ImplementationState.existing,
-      },
+    final rules = _importRules(catalog, sources, objectIds, target);
+    final feature = synced.activeFeature;
+    final project = synced.updateFeature(
+      feature.copyWith(
+        businessRules: rules.rules,
+        implementationStates: {
+          ...feature.implementationStates,
+          for (final source in sources)
+            if (source.isExisting) objectIds[source.key]!: source.state,
+          for (final id in rules.existingIds)
+            id:
+                feature.implementationStates[id] ??
+                ImplementationState.existing,
+        },
+        existingOriginals: {...feature.existingOriginals, ...rules.originals},
+      ),
+      updatedAt: synced.updatedAt,
     );
     project.validate();
     if (deliveredFeatures.isEmpty) return project;
     return DeliveredFeatureImporter.apply(
       target: project,
       sources: deliveredFeatures,
+      newObjectIds: {for (final source in sources) objectIds[source.key]!},
       objectIdsByOrigin: {
-        for (final source in sources)
-          if (_contractsOf(catalog, source.key.domainId)
-                  ?.details[source.key.entryId]
+        for (final MapEntry(:key, value: id) in objectIds.entries)
+          if (_contractsOf(catalog, key.domainId)
+                  ?.details[key.entryId]
                   ?.specOrigin
               case final origin?)
-            (origin.projectId, origin.specObjectId): objectIds[source.key]!,
+            (origin.projectId, origin.specObjectId): id,
       },
     );
   }
@@ -297,13 +388,21 @@ abstract final class DomainProjectBuilder {
   /// Reprend les règles des contrats. Une règle portée par plusieurs contrats
   /// n'est reprise qu'une fois ; deux règles distinctes de même code, venues de
   /// projets différents, sont toutes deux gardées et la seconde est renumérotée.
-  static ({List<BusinessRuleSpec> rules, Set<String> existingIds})
+  ///
+  /// Les règles de [target] sont conservées ; une règle déjà présente n'est pas
+  /// reprise une seconde fois, même modifiée depuis.
+  static ({
+    List<BusinessRuleSpec> rules,
+    Set<String> existingIds,
+    Map<String, String> originals,
+  })
   _importRules(
     DomainCatalog catalog,
     List<DomainProjectSource> sources,
     Map<DomainEntryKey, String> objectIds,
+    SpecForgeProject target,
   ) {
-    final aliases = _objectAliases(catalog, sources, objectIds);
+    final aliases = _objectAliases(catalog, objectIds);
     final rulesByKey = {
       for (final source in sources)
         source.key: () {
@@ -315,8 +414,9 @@ abstract final class DomainProjectBuilder {
     };
     final allRules = [for (final rules in rulesByKey.values) ...rules];
 
-    final imported = <BusinessRuleSpec>[];
-    final contents = <BusinessRuleSpec>[];
+    final imported = [...target.businessRules];
+    final contents = [for (final rule in imported) _contentOf(rule)];
+    final ownCount = imported.length;
     final existingIds = <String>{};
     for (final source in sources) {
       final indexes = <int>{};
@@ -329,6 +429,11 @@ abstract final class DomainProjectBuilder {
             ?aliases[source.key.domainId]![target.trim().toLowerCase()],
         };
         var index = contents.indexOf(content);
+        if (index < 0) {
+          index = target.businessRules.indexWhere(
+            (r) => r.id == rule.id && r.title == rule.title,
+          );
+        }
         if (index >= 0) {
           final known = imported[index];
           imported[index] = known.copyWith(
@@ -370,11 +475,26 @@ abstract final class DomainProjectBuilder {
         );
       }
     }
-    return (rules: imported, existingIds: existingIds);
+    return (
+      rules: imported,
+      existingIds: existingIds,
+      // Citer un objet de plus n'est pas une évolution de la règle.
+      originals: {
+        for (final (index, rule) in imported.take(ownCount).indexed)
+          if (rule != target.businessRules[index] &&
+              target.implementationStateOf(rule.id) ==
+                  ImplementationState.existing)
+            rule.id: ExistingChangeTracker.contentOf(rule),
+      },
+    );
   }
 
-  /// Ce qui distingue deux règles, hors rattachements et échanges IA.
+  /// Ce qui distingue deux règles, hors identifiant, code, rattachements et
+  /// échanges IA.
   static BusinessRuleSpec _contentOf(BusinessRuleSpec rule) => rule.copyWith(
+    id: '-',
+    code: '',
+    parentRuleCode: '',
     targetObjectIds: const [],
     detailAttachments: const [],
     detailChatMessages: const [],
@@ -384,11 +504,12 @@ abstract final class DomainProjectBuilder {
   /// règles d'un contrat citent encore les objets de leur projet d'origine.
   static Map<String, Map<String, String>> _objectAliases(
     DomainCatalog catalog,
-    List<DomainProjectSource> sources,
     Map<DomainEntryKey, String> objectIds,
   ) {
     final aliases = <String, Map<String, String>>{};
-    for (final source in sources) {
+    for (final source in sourcesOf(catalog)) {
+      final id = objectIds[source.key];
+      if (id == null) continue;
       final origin = _contractsOf(
         catalog,
         source.key.domainId,
@@ -400,10 +521,7 @@ abstract final class DomainProjectBuilder {
         source.technicalName,
         source.name,
       ]) {
-        domainAliases.putIfAbsent(
-          alias.trim().toLowerCase(),
-          () => objectIds[source.key]!,
-        );
+        domainAliases.putIfAbsent(alias.trim().toLowerCase(), () => id);
       }
     }
     return aliases;

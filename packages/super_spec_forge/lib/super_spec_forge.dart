@@ -26,6 +26,7 @@ export 'ai/domain_layer_js_preview_ai.dart';
 export 'ai/domain_contracts_ai.dart';
 export 'ai/domain_management_ai.dart';
 export 'ai/domain_model_ai.dart';
+export 'ai/domain_selection_ai.dart';
 export 'ai/frontend_design_ai.dart';
 export 'ai/glossary_governance_ai.dart';
 export 'ai/inbound_endpoints_ai.dart';

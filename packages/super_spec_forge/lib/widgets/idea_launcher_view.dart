@@ -1,4 +1,5 @@
-/// Écran d'accueil permettant de démarrer un projet depuis une idée ou de reprendre un projet existant ([IdeaLauncherView]).
+/// Page « Mes projets » : lancer un projet depuis une idée ou depuis les domaines,
+/// ou en reprendre un ([IdeaLauncherView]).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -7,8 +8,10 @@ import '../models/spec_forge_stage.dart';
 import '../services/domain_project_builder.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_project_store.dart';
+import 'feature_closure_view.dart' show formatClosureDate;
 import 'project_from_domains_dialog.dart';
 import 'rename_project_dialog.dart';
+import 'wizard_dialog_widgets.dart';
 
 /// Vue d'amorçage d'un nouveau cahier d'exigence à partir d'une idée brute.
 class IdeaLauncherView extends StatefulWidget {
@@ -40,53 +43,48 @@ class IdeaLauncherView extends StatefulWidget {
 class _IdeaLauncherViewState extends State<IdeaLauncherView> {
   final _nameController = TextEditingController();
   final _ideaController = TextEditingController();
+  final _search = TextEditingController();
   bool _submitting = false;
+
+  /// Choix de l'utilisateur ; `null` tant qu'il n'a ni ouvert ni fermé la saisie.
+  bool? _isFormOpen;
 
   static const List<({String title, String idea})> _sampleIdeas = [
     (
       title: 'Gestion de flotte automobile',
-      idea:
-          'Application de suivi d’une flotte de véhicules d’entreprise : réservations par les collaborateurs, suivi kilométrique, alertes d’entretien périodique, gestion des sinistres et refacturation par service.',
+      idea: 'Application de suivi d’une flotte de véhicules d’entreprise : réservations par les collaborateurs, suivi kilométrique, alertes d’entretien périodique, gestion des sinistres et refacturation par service.',
     ),
     (
       title: 'Location & maintenance matériels',
-      idea:
-          'Plateforme B2B de location de matériel de chantier : catalogue, devis, contrats de location, check-in/check-out avec état des lieux, facturation au prorata et maintenance préventive.',
+      idea: 'Plateforme B2B de location de matériel de chantier : catalogue, devis, contrats de location, check-in/check-out avec état des lieux, facturation au prorata et maintenance préventive.',
     ),
     (
       title: 'Portail SAV & tickets clients',
-      idea:
-          'Outil de support client multi-équipes avec portail client, SLA par niveau de contrat, escalade automatique, base de connaissances et suivi des interventions terrain.',
+      idea: 'Outil de support client multi-équipes avec portail client, SLA par niveau de contrat, escalade automatique, base de connaissances et suivi des interventions terrain.',
     ),
     (
       title: 'CRM B2B',
-      idea:
-          'Plateforme CRM B2B pour équipes commerciales : gestion des comptes clients et contacts multi-sites, suivi des pistes et opportunités dans un pipeline par étapes, devis et relances automatisées, prévisions de chiffre d’affaires et historique des interactions.',
+      idea: 'Plateforme CRM B2B pour équipes commerciales : gestion des comptes clients et contacts multi-sites, suivi des pistes et opportunités dans un pipeline par étapes, devis et relances automatisées, prévisions de chiffre d’affaires et historique des interactions.',
     ),
     (
       title: 'Comptabilité',
-      idea:
-          'Application de comptabilité générale et analytique pour PME : gestion du plan comptable, saisie et validation des écritures par journaux, rapprochement bancaire, suivi des factures clients/fournisseurs, déclarations de TVA et clôture périodique avec piste d’audit.',
+      idea: 'Application de comptabilité générale et analytique pour PME : gestion du plan comptable, saisie et validation des écritures par journaux, rapprochement bancaire, suivi des factures clients/fournisseurs, déclarations de TVA et clôture périodique avec piste d’audit.',
     ),
     (
       title: 'Gestion RH & Paie',
-      idea:
-          'SIRH de gestion des ressources humaines et de préparation de la paie : dossiers collaborateurs, contrats et avenants, demandes de congés et absences avec circuit d’approbation, suivi des temps, variables de paie, notes de frais et entretiens annuels.',
+      idea: 'SIRH de gestion des ressources humaines et de préparation de la paie : dossiers collaborateurs, contrats et avenants, demandes de congés et absences avec circuit d’approbation, suivi des temps, variables de paie, notes de frais et entretiens annuels.',
     ),
     (
       title: 'E-commerce & Stocks',
-      idea:
-          'Plateforme e-commerce omnicanale et gestion des stocks : catalogue produits avec variantes et tarifs B2C/B2B, panier et commandes en ligne, réservation multi-entrepôts, réapprovisionnement sur seuils, préparation des expéditions et gestion des retours.',
+      idea: 'Plateforme e-commerce omnicanale et gestion des stocks : catalogue produits avec variantes et tarifs B2C/B2B, panier et commandes en ligne, réservation multi-entrepôts, réapprovisionnement sur seuils, préparation des expéditions et gestion des retours.',
     ),
     (
       title: 'Gestion de projets & Facturation temps',
-      idea:
-          'Outil de pilotage de projets pour sociétés de services : découpage en jalons et tâches, affectation des consultants et plan de charge, saisie des feuilles de temps et frais, suivi de rentabilité forfait/régie et génération automatique de la facturation client.',
+      idea: 'Outil de pilotage de projets pour sociétés de services : découpage en jalons et tâches, affectation des consultants et plan de charge, saisie des feuilles de temps et frais, suivi de rentabilité forfait/régie et génération automatique de la facturation client.',
     ),
     (
       title: 'Gestion de budget IT',
-      idea:
-          'Application de pilotage du budget IT d’une entreprise : construction budgétaire annuelle par direction et enveloppes CAPEX/OPEX, demandes d’engagement et workflows d’approbation, suivi des licences SaaS et contrats fournisseurs, rapprochement prévisionnel/engagé/réalisé et refacturation analytique interne.',
+      idea: 'Application de pilotage du budget IT d’une entreprise : construction budgétaire annuelle par direction et enveloppes CAPEX/OPEX, demandes d’engagement et workflows d’approbation, suivi des licences SaaS et contrats fournisseurs, rapprochement prévisionnel/engagé/réalisé et refacturation analytique interne.',
     ),
   ];
 
@@ -94,6 +92,7 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
   void dispose() {
     _nameController.dispose();
     _ideaController.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -182,340 +181,425 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    key: const ValueKey('spec-projects-view'),
+    listenable: widget.controller,
+    builder: (context, _) {
+      final all = widget.controller.recentProjects;
+      final query = _search.text.trim().toLowerCase();
+      final shown = [
+        for (final summary in all)
+          if (query.isEmpty ||
+              summary.name.toLowerCase().contains(query) ||
+              summary.initialIdea.toLowerCase().contains(query))
+            summary,
+      ];
+      final recents = [
+        for (final summary in shown)
+          if (!summary.isClosed) summary,
+      ];
+      final closed = [
+        for (final summary in shown)
+          if (summary.isClosed) summary,
+      ];
+      final sources = DomainProjectBuilder.sourcesOf(
+        widget.controller.domainCatalog,
+      );
+      // Sans projet, décrire une idée est la première chose à faire.
+      final isFormOpen = _isFormOpen ?? all.isEmpty;
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(context),
+            const SizedBox(height: 20),
+            WizardCardGrid(
+              minCardWidth: 400,
+              children: [
+                _StartCard(
+                  key: const ValueKey('idea-launcher-idea-card'),
+                  icon: Icons.lightbulb_rounded,
+                  title: 'Partir d’une idée',
+                  message:
+                      'Décrivez votre besoin : l’IA vous guide en '
+                      '${SpecForgeStage.values.length} étapes.',
+                  isSelected: isFormOpen,
+                  onTap: () => setState(() => _isFormOpen = !isFormOpen),
+                  action: AnimatedRotation(
+                    turns: isFormOpen ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 180),
+                    child: const Icon(Icons.expand_more_rounded),
+                  ),
+                ),
+                _buildDomainsCard(sources),
+              ],
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              alignment: Alignment.topCenter,
+              child: isFormOpen
+                  ? _buildIdeaForm(context)
+                  : const SizedBox(width: double.infinity),
+            ),
+            if (all.isNotEmpty) ...[
+              const SizedBox(height: 28),
+              _buildProjectsTitle(context, recents.length, all.length),
+              const SizedBox(height: 12),
+              if (shown.isEmpty)
+                const WizardEmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'Aucun projet trouvé',
+                  message: 'Essayez un autre mot.',
+                )
+              else
+                _buildProjects(recents),
+              if (closed.isNotEmpty)
+                ExpansionTile(
+                  key: const ValueKey('idea-launcher-closed-projects'),
+                  tilePadding: EdgeInsets.zero,
+                  shape: const Border(),
+                  title: Text(
+                    'Projets clos (${closed.length})',
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  children: [_buildProjects(closed)],
+                ),
+            ],
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _buildHeader(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-
-    return ListenableBuilder(
-      key: const ValueKey('spec-projects-view'),
-      listenable: widget.controller,
-      builder: (context, _) {
-        final all = widget.controller.recentProjects;
-        final recents = [
-          for (final summary in all)
-            if (!summary.isClosed) summary,
-        ];
-        final closed = [
-          for (final summary in all)
-            if (summary.isClosed) summary,
-        ];
-        final domainSources = DomainProjectBuilder.sourcesOf(
-          widget.controller.domainCatalog,
-        );
-        Widget tileFor(SpecProjectSummary summary) => _RecentProjectTile(
-          summary: summary,
-          onOpen: () => _openProject(summary.id),
-          onRename: () => _confirmRenameProject(summary),
-          onDelete: () => _confirmDeleteProject(summary),
-        );
-        return Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 960),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          colors: [colors.primaryContainer, colors.tertiaryContainer],
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 24,
+          runSpacing: 12,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 16,
+              children: [
+                WizardIconBadge(
+                  icon: Icons.auto_awesome_rounded,
+                  background: colors.primary,
+                  foreground: colors.onPrimary,
+                  size: 52,
+                ),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: colors.primaryContainer,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Icon(
-                          Icons.auto_awesome_rounded,
+                      Text(
+                        'Que voulez-vous construire ?',
+                        style: theme.textTheme.headlineSmall?.copyWith(
                           color: colors.onPrimaryContainer,
-                          size: 26,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'SuperSpecForge',
-                              style: theme.textTheme.headlineMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Transformez une idée brute en lexique métier, cahier d’exigence, objets métiers et règles de gestion via un wizard de ${SpecForgeStage.values.length} agents IA spécialisés.',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
+                      Text(
+                        'Lancez un projet ou reprenez là où vous en étiez.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onPrimaryContainer,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  Card(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: colors.outlineVariant),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'Nouvelle forge à partir d’une idée',
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          TextField(
-                            controller: _nameController,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom du projet / évolution (optionnel)',
-                              hintText: 'Ex. Portail de gestion des commandes B2B',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          TextField(
-                            controller: _ideaController,
-                            minLines: 4,
-                            maxLines: 8,
-                            onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(
-                              labelText:
-                                  'Décrivez votre idée d’application ou de produit *',
-                              hintText:
-                                  'Décrivez les utilisateurs, le problème à résoudre, les opérations principales… L’assistant IA va ensuite vous poser des questions étape par étape.',
-                              border: OutlineInputBorder(),
-                              alignLabelWithHint: true,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(
-                                'Exemples :',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                              for (final sample in _sampleIdeas)
-                                ActionChip(
-                                  avatar: const Icon(
-                                    Icons.bolt_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(sample.title),
-                                  onPressed: () {
-                                    _nameController.text = sample.title;
-                                    _ideaController.text = sample.idea;
-                                    setState(() {});
-                                  },
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            alignment: WrapAlignment.end,
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed:
-                                    _ideaController.text.trim().isEmpty ||
-                                        _submitting
-                                    ? null
-                                    : () => _submit(openInitiatives: false),
-                                icon: const Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: 18,
-                                ),
-                                label: const Text(
-                                  'Démarrer le wizard (Étape 1 : Cadrage & Acteurs)',
-                                ),
-                              ),
-                              FilledButton.icon(
-                                key: const ValueKey(
-                                  'idea-launcher-open-initiatives-btn',
-                                ),
-                                onPressed:
-                                    _ideaController.text.trim().isEmpty ||
-                                        _submitting
-                                    ? null
-                                    : () => _submit(openInitiatives: true),
-                                icon: _submitting
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.account_tree_rounded,
-                                        size: 18,
-                                      ),
-                                label: const Text(
-                                  'Créer & découper en Initiatives / Features',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _FromDomainsCard(
-                    sources: domainSources,
-                    onStart: domainSources.isEmpty || _submitting
-                        ? null
-                        : _startFromDomains,
-                  ),
-                  if (all.isNotEmpty) ...[
-                    const SizedBox(height: 28),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Projets / Évolutions récents (${recents.length})',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        if (widget.onSelectWorkspace != null)
-                          TextButton.icon(
-                            onPressed: widget.onSelectWorkspace,
-                            icon: const Icon(
-                              Icons.folder_copy_outlined,
-                              size: 16,
-                            ),
-                            label: Text(
-                              widget.controller.workspaceDirectory.path,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    for (final summary in recents) tileFor(summary),
-                    if (closed.isNotEmpty)
-                      ExpansionTile(
-                        key: const ValueKey('idea-launcher-closed-projects'),
-                        tilePadding: EdgeInsets.zero,
-                        shape: const Border(),
-                        title: Text(
-                          'Projets clos (${closed.length})',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        children: [
-                          for (final summary in closed) tileFor(summary),
-                        ],
-                      ),
-                  ],
-                ],
-              ),
+                ),
+              ],
             ),
-          ),
-        );
-      },
+            if (widget.onSelectWorkspace != null)
+              Tooltip(
+                message:
+                    '${widget.controller.workspaceDirectory.path}\n'
+                    'Changer de workspace',
+                child: TextButton.icon(
+                  key: const ValueKey('idea-launcher-workspace-btn'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.onPrimaryContainer,
+                  ),
+                  onPressed: widget.onSelectWorkspace,
+                  icon: const Icon(Icons.folder_copy_outlined, size: 18),
+                  label: Text(
+                    widget.controller.workspaceMetadata?.name ??
+                        'Workspace actif',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
+
+  Widget _buildDomainsCard(List<DomainProjectSource> sources) {
+    final domains = {for (final s in sources) s.key.domainId}.length;
+    final existing = sources.where((s) => s.isExisting).length;
+    final onStart = sources.isEmpty || _submitting ? null : _startFromDomains;
+    return _StartCard(
+      icon: Icons.hub_rounded,
+      title: 'Faire évoluer l’existant',
+      message: sources.isEmpty
+          ? 'Disponible dès qu’un domaine contient un objet métier.'
+          : '${_count(domains, 'domaine', 'domaines')}, '
+                '${_count(sources.length, 'objet métier', 'objets métier')} '
+                'dont $existing en place.',
+      onTap: onStart,
+      action: FilledButton.tonalIcon(
+        key: const ValueKey('idea-launcher-from-domains-btn'),
+        onPressed: onStart,
+        iconAlignment: IconAlignment.end,
+        icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+        label: const Text('Choisir'),
+      ),
+    );
+  }
+
+  Widget _buildIdeaForm(BuildContext context) {
+    final theme = Theme.of(context);
+    final canSubmit = _ideaController.text.trim().isNotEmpty && !_submitting;
+    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(14));
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: WizardCard(
+        onTap: null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [
+            TextField(
+              controller: _nameController,
+              decoration: InputDecoration(
+                labelText: 'Nom du projet (facultatif)',
+                hintText: 'Ex. Portail de gestion des commandes B2B',
+                border: border,
+              ),
+            ),
+            TextField(
+              controller: _ideaController,
+              minLines: 4,
+              maxLines: 8,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Votre idée',
+                hintText:
+                    'Qui l’utilisera, quel problème résoudre, quelles '
+                    'opérations principales…',
+                border: border,
+                alignLabelWithHint: true,
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Exemples :',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                for (final sample in _sampleIdeas)
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.bolt_rounded, size: 16),
+                    label: Text(sample.title),
+                    onPressed: () => setState(() {
+                      _nameController.text = sample.title;
+                      _ideaController.text = sample.idea;
+                    }),
+                  ),
+              ],
+            ),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.end,
+              children: [
+                OutlinedButton(
+                  key: const ValueKey('idea-launcher-start-wizard-btn'),
+                  onPressed: canSubmit ? () => _submit() : null,
+                  child: const Text('Commencer par le cadrage'),
+                ),
+                FilledButton.icon(
+                  key: const ValueKey('idea-launcher-open-initiatives-btn'),
+                  onPressed: canSubmit
+                      ? () => _submit(openInitiatives: true)
+                      : null,
+                  icon: _submitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.account_tree_rounded, size: 18),
+                  label: const Text('Découper en initiatives et features'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProjectsTitle(BuildContext context, int openCount, int total) =>
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 24,
+        runSpacing: 12,
+        children: [
+          Text(
+            'Vos projets ($openCount)',
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          // Chercher n'a d'intérêt que dans une longue liste.
+          if (total > 6)
+            SizedBox(
+              width: 320,
+              child: TextField(
+                key: const ValueKey('idea-launcher-search'),
+                controller: _search,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  hintText: 'Rechercher un projet',
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  suffixIcon: _search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Effacer la recherche',
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () => setState(_search.clear),
+                        ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+
+  Widget _buildProjects(List<SpecProjectSummary> summaries) => WizardCardGrid(
+    minCardWidth: 400,
+    maxColumns: 4,
+    children: [
+      for (final summary in summaries)
+        _ProjectCard(
+          summary: summary,
+          isOpen: summary.id == widget.controller.project?.id,
+          onOpen: () => _openProject(summary.id),
+          onRename: () => _confirmRenameProject(summary),
+          onDelete: () => _confirmDeleteProject(summary),
+        ),
+    ],
+  );
 }
 
-/// Invite à démarrer un projet depuis ce qui existe déjà dans les domaines.
-class _FromDomainsCard extends StatelessWidget {
-  const _FromDomainsCard({required this.sources, required this.onStart});
+String _count(int count, String one, String many) =>
+    '$count ${count <= 1 ? one : many}';
 
-  final List<DomainProjectSource> sources;
-  final VoidCallback? onStart;
+/// Façon de démarrer un projet.
+class _StartCard extends StatelessWidget {
+  const _StartCard({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.onTap,
+    required this.action,
+    this.isSelected = false,
+    super.key,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final VoidCallback? onTap;
+  final Widget action;
+  final bool isSelected;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final domains = {for (final s in sources) s.key.domainId}.length;
-    final existing = sources.where((s) => s.isExisting).length;
-    String count(int value, String word) =>
-        '$value $word${value > 1 ? 's' : ''}';
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 4),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        color: sources.isEmpty ? colors.surfaceContainerLow : null,
-        gradient: sources.isEmpty
-            ? null
-            : LinearGradient(
-                colors: [colors.primaryContainer, colors.tertiaryContainer],
-              ),
-      ),
+    final isEnabled = onTap != null;
+    return WizardCard(
+      isSelected: isSelected,
+      onTap: onTap,
       child: Row(
+        spacing: 14,
         children: [
-          Icon(
-            Icons.hub_rounded,
-            size: 32,
-            color: sources.isEmpty ? colors.outline : colors.primary,
+          WizardIconBadge(
+            icon: icon,
+            background: isEnabled
+                ? colors.primary
+                : colors.surfaceContainerHighest,
+            foreground: isEnabled ? colors.onPrimary : colors.outline,
+            size: 48,
           ),
-          const SizedBox(width: 16),
           Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Faire évoluer l’existant',
+                  title,
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 2),
                 Text(
-                  sources.isEmpty
-                      ? 'Disponible dès qu’un domaine contient un objet métier.'
-                      : '${count(domains, 'domaine')}, '
-                            '${count(sources.length, 'objet')} métier dont '
-                            '$existing en place : repartez de ce que vous avez '
-                            'déjà.',
-                  style: theme.textTheme.bodyMedium,
+                  message,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 16),
-          FilledButton.icon(
-            key: const ValueKey('idea-launcher-from-domains-btn'),
-            onPressed: onStart,
-            iconAlignment: IconAlignment.end,
-            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-            label: const Text('Partir des domaines'),
-          ),
+          action,
         ],
       ),
     );
   }
 }
 
-class _RecentProjectTile extends StatelessWidget {
-  const _RecentProjectTile({
+/// Projet du workspace, avec son avancement.
+class _ProjectCard extends StatelessWidget {
+  const _ProjectCard({
     required this.summary,
+    required this.isOpen,
     required this.onOpen,
     required this.onRename,
     required this.onDelete,
   });
 
   final SpecProjectSummary summary;
+
+  /// Vrai pour le projet actuellement ouvert.
+  final bool isOpen;
   final VoidCallback onOpen;
   final VoidCallback onRename;
   final VoidCallback onDelete;
@@ -524,59 +608,125 @@ class _RecentProjectTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: CircleAvatar(
-          backgroundColor: colors.secondaryContainer,
-          child: Icon(
-            summary.currentStage.icon,
-            color: colors.onSecondaryContainer,
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final stage = summary.currentStage;
+    final stageCount = SpecForgeStage.values.length;
+    final idea = summary.initialIdea.trim();
+    return WizardCard(
+      key: ValueKey('idea-launcher-project-${summary.id}'),
+      isSelected: isOpen,
+      onTap: onOpen,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            spacing: 12,
+            children: [
+              WizardIconBadge(
+                icon: summary.isClosed ? Icons.flag_rounded : stage.icon,
+                background: colors.secondaryContainer,
+                foreground: colors.onSecondaryContainer,
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Tooltip(
+                      message: summary.folderName == null
+                          ? summary.name
+                          : '${summary.name}\nprojects/${summary.folderName}',
+                      child: Text(
+                        summary.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${isOpen ? 'Ouvert · modifié' : 'Modifié'} le '
+                      '${formatClosureDate(summary.updatedAt)}',
+                      style: muted,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                key: ValueKey('idea-launcher-rename-${summary.id}'),
+                tooltip: 'Renommer ce projet',
+                visualDensity: VisualDensity.compact,
+                iconSize: 20,
+                icon: const Icon(Icons.drive_file_rename_outline_rounded),
+                onPressed: onRename,
+              ),
+              IconButton(
+                key: ValueKey('idea-launcher-delete-${summary.id}'),
+                tooltip: 'Supprimer ce projet',
+                visualDensity: VisualDensity.compact,
+                iconSize: 20,
+                icon: const Icon(Icons.delete_outline_rounded),
+                onPressed: onDelete,
+              ),
+            ],
           ),
-        ),
-        title: Text(
-          summary.name,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        subtitle: Text(
-          '${summary.specFeatureCount > 1 || summary.initiativeCount > 1 ? '${summary.initiativeCount} init. · ${summary.specFeatureCount} feat. · ' : ''}'
-          'Étape ${summary.currentStage.stepNumber}/${SpecForgeStage.values.length} (${summary.currentStage.shortLabel}) · '
-          '${summary.objectCount} objet(s) · ${summary.ruleCount} règle(s)'
-          '${summary.folderName != null ? ' · projects/${summary.folderName}' : ''}\n${summary.initialIdea}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              key: ValueKey('idea-launcher-rename-${summary.id}'),
-              tooltip: 'Renommer ce projet / évolution',
-              icon: const Icon(Icons.drive_file_rename_outline_rounded),
-              onPressed: onRename,
+          if (idea.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                idea,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: muted,
+              ),
             ),
-            IconButton(
-              key: ValueKey('idea-launcher-delete-${summary.id}'),
-              tooltip: 'Supprimer ce projet / évolution',
-              icon: const Icon(Icons.delete_outline_rounded),
-              onPressed: onDelete,
+          const SizedBox(height: 12),
+          if (!summary.isClosed) ...[
+            LinearProgressIndicator(
+              value: stage.stepNumber / stageCount,
+              minHeight: 4,
+              borderRadius: BorderRadius.circular(2),
+              backgroundColor: colors.surfaceContainerHighest,
             ),
-            const SizedBox(width: 4),
-            FilledButton.tonal(
-              onPressed: onOpen,
-              child: Text(summary.isClosed ? 'Consulter' : 'Reprendre'),
-            ),
+            const SizedBox(height: 6),
           ],
-        ),
-        onTap: onOpen,
+          Row(
+            spacing: 12,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!summary.isClosed)
+                      Text(
+                        'Étape ${stage.stepNumber} sur $stageCount · '
+                        '${stage.shortLabel}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium,
+                      ),
+                    Text(
+                      [
+                        _count(summary.specFeatureCount, 'feature', 'features'),
+                        _count(summary.objectCount, 'objet', 'objets'),
+                        _count(summary.ruleCount, 'règle', 'règles'),
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: muted,
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton.tonal(
+                onPressed: onOpen,
+                child: Text(summary.isClosed ? 'Consulter' : 'Reprendre'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

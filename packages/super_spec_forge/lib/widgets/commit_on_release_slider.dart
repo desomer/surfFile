@@ -15,6 +15,7 @@ class CommitOnReleaseSlider extends StatefulWidget {
     required this.onCommitted,
     required this.builder,
     this.labelOf,
+    this.sliderKey,
     super.key,
   });
 
@@ -37,6 +38,9 @@ class CommitOnReleaseSlider extends StatefulWidget {
   /// Dispose [slider] avec la valeur affichée, qui suit le glissement.
   final Widget Function(BuildContext context, double value, Widget slider)
   builder;
+
+  /// Clé du [Slider] transmis à [builder].
+  final Key? sliderKey;
 
   /// Bulle affichée pendant le glissement.
   final String Function(double value)? labelOf;
@@ -63,6 +67,7 @@ class _CommitOnReleaseSliderState extends State<CommitOnReleaseSlider> {
       context,
       value,
       Slider(
+        key: widget.sliderKey,
         value: value.clamp(widget.min, widget.max),
         min: widget.min,
         max: widget.max,

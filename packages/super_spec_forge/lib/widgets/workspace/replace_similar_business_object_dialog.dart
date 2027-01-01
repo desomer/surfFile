@@ -13,6 +13,7 @@ import '../../services/business_object_replace_engine.dart';
 import '../../services/business_object_similarity_analyzer.dart';
 import '../../services/feature_object_sync_engine.dart';
 import '../../services/spec_forge_controller.dart';
+import '../wizard_dialog_widgets.dart';
 
 /// Modale « Importer / Remplacer depuis un objet similaire » permettant de
 /// trouver les meilleurs candidats Design / Features / Projets pour enrichir ou
@@ -52,11 +53,12 @@ class ReplaceSimilarBusinessObjectDialog extends StatefulWidget {
 class _ReplaceSimilarBusinessObjectDialogState
     extends State<ReplaceSimilarBusinessObjectDialog> {
   final TextEditingController _searchCtrl = TextEditingController();
-  final Set<SimilarObjectSourceKind> _enabledSources = <SimilarObjectSourceKind>{
-    SimilarObjectSourceKind.designDomain,
-    SimilarObjectSourceKind.siblingFeature,
-    SimilarObjectSourceKind.otherProject,
-  };
+  final Set<SimilarObjectSourceKind> _enabledSources =
+      <SimilarObjectSourceKind>{
+        SimilarObjectSourceKind.designDomain,
+        SimilarObjectSourceKind.siblingFeature,
+        SimilarObjectSourceKind.otherProject,
+      };
 
   bool _includeDtos = false;
   bool _loadingAsyncEnrichment = false;
@@ -127,7 +129,8 @@ class _ReplaceSimilarBusinessObjectDialogState
       List<SpecForgeProject> loadedProjects = _otherProjects;
       if (_enabledSources.contains(SimilarObjectSourceKind.otherProject)) {
         try {
-          final allProjects = await widget.controller.loadAllWorkspaceProjects();
+          final allProjects = await widget.controller
+              .loadAllWorkspaceProjects();
           loadedProjects = allProjects
               .where((p) => p.id != project.id)
               .toList(growable: false);
@@ -218,9 +221,7 @@ class _ReplaceSimilarBusinessObjectDialogState
 
   SimilarObjectMatch? get _selectedMatch {
     if (_selectedMatchKey == null) return null;
-    return _matches
-        .where((m) => m.matchKey == _selectedMatchKey)
-        .firstOrNull;
+    return _matches.where((m) => m.matchKey == _selectedMatchKey).firstOrNull;
   }
 
   TargetObjectReplaceRequest? _buildRequest(SimilarObjectMatch? match) {
@@ -270,16 +271,9 @@ class _ReplaceSimilarBusinessObjectDialogState
 
   @override
   Widget build(BuildContext context) {
-    final project = _project;
-    if (project == null) return const SizedBox.shrink();
-
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final screen = MediaQuery.sizeOf(context);
-    final filtered = _filteredMatches;
+    if (_project == null) return const SizedBox.shrink();
     final selected = _selectedMatch;
     final request = _buildRequest(selected);
-
     TargetObjectReplacePreview? preview;
     if (request != null) {
       try {
@@ -290,711 +284,554 @@ class _ReplaceSimilarBusinessObjectDialogState
         preview = null;
       }
     }
+    final isMerge = _resolution == FeatureObjectSyncResolution.smartMerge;
+    final target = widget.targetObject;
 
-    return AlertDialog(
+    return WizardDialog(
       key: const ValueKey('replace-similar-business-object-dialog'),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-      titlePadding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
-      contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
-      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-      title: Row(
-        children: [
-          Icon(Icons.auto_fix_high_rounded, color: colors.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Importer / Remplacer « ${widget.targetObject.name} »',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  'Cible : ${widget.targetObject.technicalName} '
-                  '(${widget.targetObject.totalAttributeCount} attributs · ID Spec conservé)',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (_loadingAsyncEnrichment)
-            const Padding(
-              padding: EdgeInsets.only(left: 8),
-              child: Tooltip(
-                message: 'Enrichissement sémantique et autres projets…',
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            ),
-        ],
-      ),
-      content: SizedBox(
-        width: (screen.width * 0.86).clamp(640.0, 1180.0),
-        height: (screen.height * 0.78).clamp(420.0, 660.0),
-        child: Column(
+      icon: Icons.auto_fix_high_rounded,
+      title: 'Par quoi le remplacer ?',
+      subtitle:
+          '${target.name} (${target.technicalName}) · '
+          '${_count(target.totalAttributeCount, 'attribut', 'attributs')}',
+      closeKey: const ValueKey('replace-similar-cancel-btn'),
+      closeTooltip: 'Fermer sans remplacer',
+      onClose: _submitting ? null : () => Navigator.of(context).pop(),
+      bodyBuilder: (context, wide) {
+        final colors = Theme.of(context).colorScheme;
+        final detail = selected == null || preview == null
+            ? WizardEmptyState(
+                icon: Icons.touch_app_outlined,
+                title: selected == null
+                    ? 'Avant / après'
+                    : 'Aperçu indisponible',
+                message: selected == null
+                    ? 'Choisissez un objet pour voir ce qui change.'
+                    : 'Cet objet ne peut pas être évalué. Essayez-en un autre.',
+              )
+            : _buildDetail(context, selected, preview);
+        final edge = BorderSide(color: colors.outlineVariant);
+        final side = Material(
+          color: colors.surfaceContainerLow,
+          shape: wide ? Border(left: edge) : Border(top: edge),
+          child: detail,
+        );
+        return Flex(
+          direction: wide ? Axis.horizontal : Axis.vertical,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildFilterBar(theme, colors, filtered.length),
-            if (_errorMessage != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _errorMessage!,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.error,
-                    fontWeight: FontWeight.w600,
+            Expanded(child: _buildMatches(context, selected)),
+            Expanded(child: side),
+          ],
+        );
+      },
+      footer: WizardFooter(
+        error: _errorMessage,
+        message: _loadingAsyncEnrichment
+            ? 'Recherche dans les autres projets…'
+            : 'Les règles et relations qui utilisent cet objet restent liées.',
+        actions: [
+          FilledButton.icon(
+            key: const ValueKey('replace-similar-apply-btn'),
+            onPressed: _submitting || request == null || preview == null
+                ? null
+                : () => _submit(request),
+            icon: _submitting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    isMerge ? Icons.merge_rounded : Icons.swap_horiz_rounded,
+                    size: 18,
+                  ),
+            label: Text(isMerge ? 'Fusionner' : 'Remplacer'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _count(int count, String one, String many) =>
+      '$count ${count <= 1 ? one : many}';
+
+  // ---------------------------------------------------------------------------
+  // Objets similaires
+  // ---------------------------------------------------------------------------
+
+  Widget _buildMatches(BuildContext context, SimilarObjectMatch? selected) {
+    final matches = _filteredMatches;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 18, 24, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              TextField(
+                key: const ValueKey('replace-similar-search-field'),
+                controller: _searchCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  hintText: 'Rechercher un objet ou un attribut',
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  suffixIcon: _searchCtrl.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Effacer la recherche',
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () => setState(_searchCtrl.clear),
+                        ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
                   ),
                 ),
               ),
-            const SizedBox(height: 10),
-            const Divider(height: 1),
-            const SizedBox(height: 10),
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  Expanded(
-                    flex: 5,
-                    child: _buildMatchesList(theme, colors, filtered, selected),
-                  ),
-                  const SizedBox(width: 14),
-                  const VerticalDivider(width: 1),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    flex: 6,
-                    child: selected == null || preview == null
-                        ? Center(
-                            child: Text(
-                              'Sélectionnez un objet similaire à gauche pour prévisualiser les changements.',
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          )
-                        : _buildPreviewAndOptionsPane(
-                            theme,
-                            colors,
-                            selected,
-                            preview,
-                          ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          key: const ValueKey('replace-similar-cancel-btn'),
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('Annuler'),
-        ),
-        FilledButton.icon(
-          key: const ValueKey('replace-similar-apply-btn'),
-          onPressed: (_submitting || request == null)
-              ? null
-              : () => _submit(request),
-          icon: _submitting
-              ? const SizedBox(
-                  width: 15,
-                  height: 15,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.download_done_rounded, size: 17),
-          label: Text(
-            _resolution == FeatureObjectSyncResolution.smartMerge
-                ? 'Fusionner en 3-voies'
-                : 'Importer & remplacer',
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFilterBar(
-    ThemeData theme,
-    ColorScheme colors,
-    int filteredCount,
-  ) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        SizedBox(
-          width: 280,
-          child: TextField(
-            key: const ValueKey('replace-similar-search-field'),
-            controller: _searchCtrl,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              isDense: true,
-              prefixIcon: const Icon(Icons.search_rounded, size: 18),
-              hintText: 'Filtrer nom, technicalName, attribut…',
-              border: const OutlineInputBorder(),
-              suffixIcon: _searchCtrl.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.clear_rounded, size: 16),
-                      onPressed: () {
-                        _searchCtrl.clear();
-                        setState(() {});
-                      },
+                  for (final kind in SimilarObjectSourceKind.values)
+                    FilterChip(
+                      key: ValueKey('replace-similar-source-${kind.name}'),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(switch (kind) {
+                        SimilarObjectSourceKind.designDomain => 'Domaines',
+                        SimilarObjectSourceKind.siblingFeature =>
+                          'Autres features',
+                        SimilarObjectSourceKind.otherProject =>
+                          'Autres projets',
+                      }),
+                      selected: _enabledSources.contains(kind),
+                      onSelected: _submitting
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                _enabledSources.add(kind);
+                              } else if (_enabledSources.length > 1) {
+                                _enabledSources.remove(kind);
+                              }
+                              _reloadForFilterChange();
+                            },
                     ),
-            ),
+                  if (_enabledSources.contains(
+                    SimilarObjectSourceKind.designDomain,
+                  ))
+                    FilterChip(
+                      key: const ValueKey('replace-similar-include-dtos'),
+                      visualDensity: VisualDensity.compact,
+                      label: const Text('Avec les DTO et messages'),
+                      selected: _includeDtos,
+                      onSelected: _submitting
+                          ? null
+                          : (value) {
+                              _includeDtos = value;
+                              _reloadForFilterChange();
+                            },
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
-        for (final kind in SimilarObjectSourceKind.values)
-          FilterChip(
-            key: ValueKey('replace-similar-source-${kind.name}'),
-            visualDensity: VisualDensity.compact,
-            label: Text(kind.label),
-            selected: _enabledSources.contains(kind),
-            onSelected: _submitting
-                ? null
-                : (selected) {
-                    if (selected) {
-                      _enabledSources.add(kind);
-                    } else if (_enabledSources.length > 1) {
-                      _enabledSources.remove(kind);
-                    }
-                    _reloadForFilterChange();
-                  },
-          ),
-        if (_enabledSources.contains(SimilarObjectSourceKind.designDomain))
-          FilterChip(
-            key: const ValueKey('replace-similar-include-dtos'),
-            visualDensity: VisualDensity.compact,
-            label: const Text('Inclure DTOs & messages'),
-            selected: _includeDtos,
-            onSelected: _submitting
-                ? null
-                : (v) {
-                    _includeDtos = v;
-                    _reloadForFilterChange();
-                  },
-          ),
-        Text(
-          '$filteredCount candidat(s)',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
+        Expanded(
+          child: matches.isEmpty
+              ? WizardEmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'Aucun objet similaire',
+                  message: _loadingAsyncEnrichment
+                      ? 'La recherche continue dans les autres projets.'
+                      : 'Essayez un autre mot ou élargissez les sources.',
+                )
+              : ListView.separated(
+                  key: const ValueKey('replace-similar-matches-list'),
+                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
+                  itemCount: matches.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) => _MatchCard(
+                    key: ValueKey(
+                      'replace-similar-candidate-${matches[index].matchKey}',
+                    ),
+                    match: matches[index],
+                    isSelected: matches[index].matchKey == selected?.matchKey,
+                    onTap: _submitting
+                        ? null
+                        : () => setState(() => _selectMatch(matches[index])),
+                  ),
+                ),
         ),
       ],
     );
   }
 
-  Widget _buildMatchesList(
-    ThemeData theme,
-    ColorScheme colors,
-    List<SimilarObjectMatch> filtered,
-    SimilarObjectMatch? selected,
-  ) {
-    if (filtered.isEmpty) {
-      return Center(
-        child: Text(
-          'Aucun objet candidat trouvé dans les sources sélectionnées.',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
-        ),
-      );
-    }
+  // ---------------------------------------------------------------------------
+  // Avant / après
+  // ---------------------------------------------------------------------------
 
-    return ListView.separated(
-      key: const ValueKey('replace-similar-matches-list'),
-      itemCount: filtered.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, index) {
-        final match = filtered[index];
-        final isSelected = selected?.matchKey == match.matchKey;
-        final score = match.similarityScore.round();
-        final Color scoreBg;
-        final Color scoreFg;
-        if (score >= 70) {
-          scoreBg = Colors.green.withValues(alpha: 0.16);
-          scoreFg = Colors.green.shade700;
-        } else if (score >= 40) {
-          scoreBg = Colors.amber.withValues(alpha: 0.18);
-          scoreFg = Colors.amber.shade900;
-        } else {
-          scoreBg = colors.surfaceContainerHighest;
-          scoreFg = colors.onSurfaceVariant;
-        }
+  Widget _sectionTitle(BuildContext context, String text) => Text(
+    text,
+    style: Theme.of(context).textTheme.titleSmall
+        ?.copyWith(fontWeight: FontWeight.w700),
+  );
 
-        final delta = match.attributeRichnessDelta;
-        return Material(
-          key: ValueKey('replace-similar-candidate-${match.matchKey}'),
-          color: isSelected
-              ? colors.primaryContainer.withValues(alpha: 0.45)
-              : colors.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              color: isSelected ? colors.primary : colors.outlineVariant,
-              width: isSelected ? 1.5 : 1,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => setState(() => _selectMatch(match)),
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 6,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: scoreBg,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          '$score%',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scoreFg,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '${match.candidateObject.name} (${match.candidateObject.technicalName})',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      _SmallPill(
-                        label: match.sourceLabel,
-                        background: colors.secondaryContainer.withValues(
-                          alpha: 0.7,
-                        ),
-                        foreground: colors.onSecondaryContainer,
-                      ),
-                      if (match.contractType.isNotEmpty)
-                        _SmallPill(
-                          label: match.contractType,
-                          background: colors.surfaceContainerHighest,
-                          foreground: colors.onSurfaceVariant,
-                        ),
-                      _SmallPill(
-                        label:
-                            '${match.targetAttributeCount} → ${match.sourceAttributeCount} attr.'
-                            '${delta > 0 ? ' (+$delta)' : ''}',
-                        background: delta > 0
-                            ? Colors.teal.withValues(alpha: 0.14)
-                            : colors.surfaceContainerHighest,
-                        foreground: delta > 0
-                            ? Colors.teal.shade700
-                            : colors.onSurfaceVariant,
-                      ),
-                      for (final reason in match.matchReasons.take(3))
-                        _SmallPill(
-                          label: reason,
-                          background: colors.surfaceContainerHighest,
-                          foreground: colors.onSurfaceVariant,
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildPreviewAndOptionsPane(
-    ThemeData theme,
-    ColorScheme colors,
+  Widget _buildDetail(
+    BuildContext context,
     SimilarObjectMatch match,
     TargetObjectReplacePreview preview,
   ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isMerge = _resolution == FeatureObjectSyncResolution.smartMerge;
     return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
+        spacing: 16,
         children: [
-          // En-tête source -> cible
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              SegmentedButton<FeatureObjectSyncResolution>(
+                key: const ValueKey('replace-similar-resolution-segmented'),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: FeatureObjectSyncResolution.overwriteFromSource,
+                    label: Text('Remplacer'),
+                  ),
+                  ButtonSegment(
+                    value: FeatureObjectSyncResolution.smartMerge,
+                    label: Text('Fusionner'),
+                  ),
+                ],
+                selected: {_resolution},
+                onSelectionChanged: _submitting
+                    ? null
+                    : (selection) =>
+                          setState(() => _resolution = selection.single),
+              ),
+              Text(
+                isMerge
+                    ? 'Reprend la source et garde ce que vous avez ajouté.'
+                    : 'Reprend la source telle quelle.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          _buildDiff(context, preview),
+          SwitchListTile(
+            key: const ValueKey('replace-similar-adopt-identity'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Reprendre aussi le nom de la source'),
+            subtitle: Text(
+              '${widget.targetObject.technicalName} → '
+              '${match.candidateObject.technicalName}',
+            ),
+            value: _adoptSourceIdentity,
+            onChanged: _submitting
+                ? null
+                : (value) => setState(() => _adoptSourceIdentity = value),
+          ),
+          if (preview.sharedFeatureTargets.isNotEmpty)
+            _buildPropagation(context, preview.sharedFeatureTargets),
+          _buildAdvanced(context, match, preview),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDiff(BuildContext context, TargetObjectReplacePreview preview) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final groups = [
+      (preview.addedAttributes, 'ajouté', 'ajoutés', colors.primary),
+      (preview.updatedAttributes, 'modifié', 'modifiés', colors.tertiary),
+      (preview.removedAttributes, 'retiré', 'retirés', colors.error),
+    ];
+    final warnings = preview.localImpactedWarnings;
+    const maxNames = 10;
+    const maxWarnings = 4;
+    return Column(
+      key: const ValueKey('replace-similar-diff-preview'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        _sectionTitle(
+          context,
+          'Attributs : ${preview.beforeObject.attributes.length} avant, '
+          '${preview.afterObject.attributes.length} après',
+        ),
+        Row(
+          spacing: 10,
+          children: [
+            for (final (names, one, many, color) in groups)
+              Expanded(
+                child: WizardMetric(
+                  value: names.length,
+                  label: names.length <= 1 ? one : many,
+                  color: names.isEmpty ? colors.outline : color,
+                ),
+              ),
+          ],
+        ),
+        for (final (names, one, many, color) in groups)
+          if (names.isNotEmpty)
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '${names.length == 1 ? one : many} : ',
+                    style: TextStyle(color: color, fontWeight: FontWeight.w700),
+                  ),
+                  TextSpan(text: names.take(maxNames).join(', ')),
+                  if (names.length > maxNames)
+                    TextSpan(text: ' et ${names.length - maxNames} de plus'),
+                ],
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
+        if (preview.unresolvedExternalRefCount > 0)
+          Text(
+            _count(
+              preview.unresolvedExternalRefCount,
+              'référence sera convertie en identifiant.',
+              'références seront converties en identifiants.',
+            ),
+            style: theme.textTheme.bodySmall,
+          ),
+        if (warnings.isNotEmpty)
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: colors.outlineVariant),
+              color: colors.errorContainer,
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 4,
               children: [
                 Text(
-                  '${match.candidateObject.name} (${match.candidateObject.technicalName})',
-                  style: theme.textTheme.titleSmall?.copyWith(
+                  'À vérifier ensuite',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: colors.onErrorContainer,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                Text(
-                  'Source : ${match.sourceLabel} · Score ${match.similarityScore.round()}% '
-                  '(identité ${match.identityScore.round()}% · structure ${match.structureScore.round()}%'
-                  '${match.semanticScore > 0 ? ' · sémantique ${match.semanticScore.round()}%' : ''})',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
+                for (final warning in [
+                  ...warnings.take(maxWarnings),
+                  if (warnings.length > maxWarnings)
+                    'Et ${warnings.length - maxWarnings} de plus.',
+                ])
+                  Text(
+                    warning,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onErrorContainer,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
+      ],
+    );
+  }
 
-          // Stratégie Remplacer vs Fusion 3-voies
-          SegmentedButton<FeatureObjectSyncResolution>(
-            key: const ValueKey('replace-similar-resolution-segmented'),
-            segments: const <ButtonSegment<FeatureObjectSyncResolution>>[
-              ButtonSegment<FeatureObjectSyncResolution>(
-                value: FeatureObjectSyncResolution.overwriteFromSource,
-                icon: Icon(Icons.swap_horiz_rounded, size: 16),
-                label: Text('Remplacer le contenu'),
-              ),
-              ButtonSegment<FeatureObjectSyncResolution>(
-                value: FeatureObjectSyncResolution.smartMerge,
-                icon: Icon(Icons.merge_rounded, size: 16),
-                label: Text('Fusionner en 3-voies'),
-              ),
-            ],
-            selected: <FeatureObjectSyncResolution>{_resolution},
-            onSelectionChanged: _submitting
+  Widget _buildPropagation(
+    BuildContext context,
+    List<SharedFeatureObjectTarget> targets,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 8,
+    children: [
+      _sectionTitle(context, 'Changer aussi dans ces features'),
+      Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final target in targets)
+            FilterChip(
+              key: ValueKey('replace-similar-propagate-${target.featureId}'),
+              visualDensity: VisualDensity.compact,
+              label: Text(target.featureLabel),
+              selected: _selectedPropagateFeatureIds.contains(target.featureId),
+              onSelected: _submitting
+                  ? null
+                  : (selected) => setState(() {
+                      if (selected) {
+                        _selectedPropagateFeatureIds.add(target.featureId);
+                      } else {
+                        _selectedPropagateFeatureIds.remove(target.featureId);
+                      }
+                    }),
+            ),
+        ],
+      ),
+    ],
+  );
+
+  /// Réglages rarement changés ; leur effet se lit sans les déplier.
+  Widget _buildAdvanced(
+    BuildContext context,
+    SimilarObjectMatch match,
+    TargetObjectReplacePreview preview,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final effects = [
+      if (preview.designRulesToImportCount > 0)
+        _count(
+          preview.designRulesToImportCount,
+          'règle importée',
+          'règles importées',
+        ),
+      if (preview.subObjectsToImportCount > 0)
+        _count(
+          preview.subObjectsToImportCount,
+          'sous-objet ajouté',
+          'sous-objets ajoutés',
+        ),
+      if (preview.subObjectsToCascadeCount > 0)
+        _count(
+          preview.subObjectsToCascadeCount,
+          'sous-objet remplacé',
+          'sous-objets remplacés',
+        ),
+      if (preview.subObjectsToRewireCount > 0)
+        _count(
+          preview.subObjectsToRewireCount,
+          'sous-objet conservé',
+          'sous-objets conservés',
+        ),
+    ];
+    return Material(
+      color: colors.surfaceContainerLowest,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: ExpansionTile(
+        key: const ValueKey('replace-similar-advanced'),
+        shape: const Border(),
+        title: _sectionTitle(context, 'Options avancées'),
+        subtitle: effects.isEmpty ? null : Text(effects.join(', ')),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        children: [
+          SwitchListTile(
+            key: const ValueKey('replace-similar-preserve-notes'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Garder les alias et invariants décrits'),
+            value: _preserveSpecDescriptionNotes,
+            onChanged: _submitting
                 ? null
-                : (sel) => setState(() => _resolution = sel.first),
+                : (value) =>
+                      setState(() => _preserveSpecDescriptionNotes = value),
           ),
-
-          // Options de fidélité & synchronisation
-          Column(
-            children: [
-              CheckboxListTile(
-                key: const ValueKey('replace-similar-adopt-identity'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: Text(
-                  'Adopter le nom technique et le libellé de la source '
-                  '(${widget.targetObject.technicalName} → ${match.candidateObject.technicalName})',
-                ),
-                subtitle: const Text(
-                  'L’identifiant interne Spec (id) reste inchangé : aucune RG ni relation entrante n’est cassée.',
-                ),
-                value: _adoptSourceIdentity,
-                onChanged: _submitting
-                    ? null
-                    : (v) => setState(() => _adoptSourceIdentity = v ?? false),
+          if (match.designBusinessRulesCount > 0)
+            SwitchListTile(
+              key: const ValueKey('replace-similar-import-design-rules'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Importer les règles de gestion du domaine '
+                '(${match.designBusinessRulesCount})',
               ),
-              CheckboxListTile(
-                key: const ValueKey('replace-similar-preserve-notes'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
-                  'Conserver les alias et invariants de la description Spec',
-                ),
-                value: _preserveSpecDescriptionNotes,
-                onChanged: _submitting
-                    ? null
-                    : (v) => setState(
-                        () => _preserveSpecDescriptionNotes = v ?? true,
-                      ),
-              ),
-              if (match.designBusinessRulesCount > 0)
-                CheckboxListTile(
-                  key: const ValueKey('replace-similar-import-design-rules'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(
-                    'Importer les ${match.designBusinessRulesCount} règle(s) de gestion (RG) du contrat Design',
-                  ),
-                  value: _importDesignRules,
-                  onChanged: _submitting
-                      ? null
-                      : (v) => setState(() => _importDesignRules = v ?? false),
-                ),
-              if (match.sourceKind == SimilarObjectSourceKind.designDomain &&
-                  match.designMissingSpecOrigin)
-                CheckboxListTile(
-                  key: const ValueKey('replace-similar-sync-spec-origin'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text(
-                    'Relier SpecOriginBaseline côté Design (suivi de dérive Spec ↔ Design)',
-                  ),
-                  value: _syncDesignSpecOrigin,
-                  onChanged: _submitting
-                      ? null
-                      : (v) =>
-                            setState(() => _syncDesignSpecOrigin = v ?? true),
-                ),
-            ],
-          ),
-
-          // Propagation aux autres Features partageant cet objet
-          if (preview.sharedFeatureTargets.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: colors.outlineVariant),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 6,
-                children: [
-                  Text(
-                    'Propager aussi aux autres Features partageant cet objet (${preview.sharedFeatureTargets.length})',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final shared in preview.sharedFeatureTargets)
-                        FilterChip(
-                          key: ValueKey(
-                            'replace-similar-propagate-${shared.featureId}',
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          label: Text(shared.featureLabel),
-                          selected: _selectedPropagateFeatureIds.contains(
-                            shared.featureId,
-                          ),
-                          onSelected: _submitting
-                              ? null
-                              : (sel) => setState(() {
-                                  if (sel) {
-                                    _selectedPropagateFeatureIds.add(
-                                      shared.featureId,
-                                    );
-                                  } else {
-                                    _selectedPropagateFeatureIds.remove(
-                                      shared.featureId,
-                                    );
-                                  }
-                                }),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+              value: _importDesignRules,
+              onChanged: _submitting
+                  ? null
+                  : (value) => setState(() => _importDesignRules = value),
             ),
-
-          // Sous-objets référencés (`ref` / `relations`) avec anti-doublon
-          if (match.relatedSubObjects.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: colors.outlineVariant),
+          if (match.sourceKind == SimilarObjectSourceKind.designDomain &&
+              match.designMissingSpecOrigin)
+            SwitchListTile(
+              key: const ValueKey('replace-similar-sync-spec-origin'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Suivre les écarts avec le domaine'),
+              subtitle: const Text(
+                'Relie l’objet du domaine à cette spécification.',
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 8,
-                children: [
-                  Text(
-                    'Sous-objets référencés (${match.relatedSubObjects.length})',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  for (final sub in match.relatedSubObjects)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${sub.sourceObject.name} (${sub.sourceObject.technicalName})',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                sub.hasExistingMatch
-                                    ? 'Similaire existant : ${sub.existingSimilarTargetObject!.technicalName} (${sub.existingMatchScore.round()}%)'
-                                    : 'Absent de la Feature (${sub.sourceObject.totalAttributeCount} attr.)',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: sub.hasExistingMatch
-                                      ? colors.primary
-                                      : colors.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        DropdownButton<SubObjectResolutionAction>(
-                          key: ValueKey(
-                            'replace-similar-sub-${sub.sourceCandidateKey}',
-                          ),
-                          isDense: true,
-                          value:
-                              _subObjectActions[sub.sourceCandidateKey] ??
-                              sub.defaultAction,
-                          items: <DropdownMenuItem<SubObjectResolutionAction>>[
-                            if (sub.hasExistingMatch) ...const [
-                              DropdownMenuItem(
-                                value: SubObjectResolutionAction
-                                    .cascadeReplaceExisting,
-                                child: Text('Remplacer en cascade'),
-                              ),
-                              DropdownMenuItem(
-                                value:
-                                    SubObjectResolutionAction.rewireExisting,
-                                child: Text('Recâbler sur l’existant'),
-                              ),
-                            ],
-                            const DropdownMenuItem(
-                              value: SubObjectResolutionAction.importNew,
-                              child: Text('Importer (nouveau)'),
-                            ),
-                            const DropdownMenuItem(
-                              value: SubObjectResolutionAction.ignore,
-                              child: Text('Ignorer'),
-                            ),
-                          ],
-                          onChanged: _submitting
-                              ? null
-                              : (v) {
-                                  if (v == null) return;
-                                  setState(
-                                    () => _subObjectActions[
-                                            sub.sourceCandidateKey] =
-                                        v,
-                                  );
-                                },
-                        ),
-                      ],
-                    ),
-                ],
-              ),
+              value: _syncDesignSpecOrigin,
+              onChanged: _submitting
+                  ? null
+                  : (value) => setState(() => _syncDesignSpecOrigin = value),
             ),
+          for (final sub in match.relatedSubObjects)
+            _buildSubObject(context, sub),
+        ],
+      ),
+    );
+  }
 
-          // Aperçu diff des attributs (+ / ~ / -)
-          Container(
-            key: const ValueKey('replace-similar-diff-preview'),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: colors.outlineVariant),
-            ),
+  Widget _buildSubObject(BuildContext context, RelatedSubObjectMatch sub) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        spacing: 12,
+        children: [
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
               children: [
                 Text(
-                  'Aperçu des attributs racine '
-                  '(${preview.beforeObject.attributes.length} → ${preview.afterObject.attributes.length})',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+                  '${sub.sourceObject.name} (${sub.sourceObject.technicalName})',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                Text(
+                  sub.hasExistingMatch
+                      ? 'Ressemble à ${sub.existingSimilarTargetObject!.technicalName} '
+                            '(${sub.existingMatchScore.round()} %)'
+                      : 'Absent de votre feature',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    _SmallPill(
-                      label: '+${preview.addedAttributes.length} ajouté(s)',
-                      background: Colors.green.withValues(alpha: 0.14),
-                      foreground: Colors.green.shade700,
-                    ),
-                    _SmallPill(
-                      label: '~${preview.updatedAttributes.length} modifié(s)',
-                      background: Colors.amber.withValues(alpha: 0.16),
-                      foreground: Colors.amber.shade900,
-                    ),
-                    _SmallPill(
-                      label: '-${preview.removedAttributes.length} supprimé(s)',
-                      background: Colors.red.withValues(alpha: 0.13),
-                      foreground: Colors.red.shade700,
-                    ),
-                    if (preview.unresolvedExternalRefCount > 0)
-                      _SmallPill(
-                        label:
-                            '${preview.unresolvedExternalRefCount} réf. externe(s) convertie(s) en ID',
-                        background: colors.surfaceContainerHighest,
-                        foreground: colors.onSurfaceVariant,
-                      ),
-                  ],
-                ),
-                if (preview.addedAttributes.isNotEmpty)
-                  Text(
-                    '+ ${preview.addedAttributes.take(10).join(', ')}'
-                    '${preview.addedAttributes.length > 10 ? '…' : ''}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.green.shade700,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                if (preview.updatedAttributes.isNotEmpty)
-                  Text(
-                    '~ ${preview.updatedAttributes.take(10).join(', ')}'
-                    '${preview.updatedAttributes.length > 10 ? '…' : ''}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.amber.shade900,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                if (preview.removedAttributes.isNotEmpty)
-                  Text(
-                    '- ${preview.removedAttributes.take(10).join(', ')}'
-                    '${preview.removedAttributes.length > 10 ? '…' : ''}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.red.shade700,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                if (preview.localImpactedWarnings.isNotEmpty) ...[
-                  const Divider(height: 8),
-                  for (final w in preview.localImpactedWarnings.take(4))
-                    Text(
-                      '⚠ $w',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.error,
-                      ),
-                    ),
-                ],
               ],
+            ),
+          ),
+          Flexible(
+            child: DropdownButton<SubObjectResolutionAction>(
+              key: ValueKey('replace-similar-sub-${sub.sourceCandidateKey}'),
+              isDense: true,
+              isExpanded: true,
+              value:
+                  _subObjectActions[sub.sourceCandidateKey] ??
+                  sub.defaultAction,
+              items: [
+                if (sub.hasExistingMatch) ...const [
+                  DropdownMenuItem(
+                    value: SubObjectResolutionAction.cascadeReplaceExisting,
+                    child: Text('Le remplacer aussi'),
+                  ),
+                  DropdownMenuItem(
+                    value: SubObjectResolutionAction.rewireExisting,
+                    child: Text('Garder l’existant'),
+                  ),
+                ],
+                const DropdownMenuItem(
+                  value: SubObjectResolutionAction.importNew,
+                  child: Text('Ajouter'),
+                ),
+                const DropdownMenuItem(
+                  value: SubObjectResolutionAction.ignore,
+                  child: Text('Ignorer'),
+                ),
+              ],
+              onChanged: _submitting
+                  ? null
+                  : (value) {
+                      if (value == null) return;
+                      setState(
+                        () => _subObjectActions[sub.sourceCandidateKey] = value,
+                      );
+                    },
             ),
           ),
         ],
@@ -1003,30 +840,113 @@ class _ReplaceSimilarBusinessObjectDialogState
   }
 }
 
-class _SmallPill extends StatelessWidget {
-  const _SmallPill({
-    required this.label,
-    required this.background,
-    required this.foreground,
+/// Objet proposé, avec sa ressemblance en jauge.
+class _MatchCard extends StatelessWidget {
+  const _MatchCard({
+    required this.match,
+    required this.isSelected,
+    required this.onTap,
+    super.key,
   });
 
-  final String label;
-  final Color background;
-  final Color foreground;
+  final SimilarObjectMatch match;
+  final bool isSelected;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-    decoration: BoxDecoration(
-      color: background,
-      borderRadius: BorderRadius.circular(6),
-    ),
-    child: Text(
-      label,
-      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-        color: foreground,
-        fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final object = match.candidateObject;
+    final score = match.similarityScore.round();
+    final scoreColor = score >= 70
+        ? (isDark ? Colors.green.shade300 : Colors.green.shade700)
+        : score >= 40
+        ? (isDark ? Colors.amber.shade300 : Colors.amber.shade900)
+        : colors.outline;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: WizardCard(
+        isSelected: isSelected,
+        onTap: onTap,
+        child: Row(
+          spacing: 14,
+          children: [
+            Tooltip(
+              message: [
+                'Ressemblance : $score %',
+                'Nom ${match.identityScore.round()} %',
+                'Structure ${match.structureScore.round()} %',
+                if (match.semanticScore > 0)
+                  'Sens ${match.semanticScore.round()} %',
+              ].join('\n'),
+              child: SizedBox.square(
+                dimension: 48,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CircularProgressIndicator(
+                      value: score.clamp(0, 100) / 100,
+                      color: scoreColor,
+                      backgroundColor: colors.surfaceContainerHighest,
+                    ),
+                    Center(
+                      child: Text(
+                        '$score',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: scoreColor,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    object.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    '${object.technicalName} · '
+                    '${match.sourceAttributeCount} '
+                    '${match.sourceAttributeCount <= 1 ? 'attribut' : 'attributs'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                  Text(
+                    match.sourceLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                  if (match.matchReasons.isNotEmpty)
+                    Text(
+                      match.matchReasons.take(2).join(', '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: muted?.copyWith(fontStyle: FontStyle.italic),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

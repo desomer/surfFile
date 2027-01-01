@@ -83,6 +83,24 @@ class DeliveredContentCounts {
       vocabulary =
           project.lexicon.terms.length + project.vision.personas.length;
 
+  const DeliveredContentCounts._(
+    this.requirements,
+    this.journeys,
+    this.screens,
+    this.tests,
+    this.vocabulary,
+  );
+
+  /// Ce que ce contenu ajoute à [other].
+  DeliveredContentCounts operator -(DeliveredContentCounts other) =>
+      DeliveredContentCounts._(
+        requirements - other.requirements,
+        journeys - other.journeys,
+        screens - other.screens,
+        tests - other.tests,
+        vocabulary - other.vocabulary,
+      );
+
   /// Exigences fonctionnelles et non fonctionnelles.
   final int requirements;
 
@@ -161,17 +179,28 @@ abstract final class DeliveredFeatureImporter {
   ///
   /// [objectIdsByOrigin] retrouve un objet renommé dans le domaine depuis sa
   /// livraison (`projet`, `objet de la spec` → objet de [target]).
+  ///
+  /// Ce que [target] contient déjà n'est ni modifié ni dupliqué. Avec
+  /// [newObjectIds], seul ce qui concerne ces objets est repris : le reste y est
+  /// déjà, ou en a été retiré.
   static SpecForgeProject apply({
     required SpecForgeProject target,
     required List<({SpecForgeProject project, String featureId})> sources,
     Map<(String, String), String> objectIdsByOrigin =
         const <(String, String), String>{},
+    Set<String>? newObjectIds,
   }) {
     final output = _Output(target);
     for (final source in sources) {
       final feature = deliveredFeature(source.project, source.featureId);
       if (feature == null) continue;
-      _FeatureImport(output, source.project, feature, objectIdsByOrigin).run();
+      _FeatureImport(
+        output,
+        source.project,
+        feature,
+        objectIdsByOrigin,
+        newObjectIds,
+      ).run();
     }
     return output.build();
   }
@@ -251,11 +280,98 @@ typedef _Json = Map<String, Object?>;
 /// Contenu accumulé, toutes features confondues.
 class _Output {
   _Output(this.target) {
-    for (final rule in target.businessRules) {
-      ids[_Kind.rule]!.add(rule.id);
-      codes[_Kind.rule]!.add(_norm(rule.code));
+    void known(_Kind kind, String id, {String code = '', String subject = ''}) {
+      ids[kind]!.add(id);
+      if (code.trim().isNotEmpty) codes[kind]!.add(_norm(code));
+      if (subject.trim().isNotEmpty) {
+        subjects.putIfAbsent(
+          (kind, _norm(subject)),
+          () => (id: id, owner: this),
+        );
+      }
+    }
+
+    final cdc = target.cahierDesCharges;
+    final ux = target.uxSpec;
+    final qa = target.qaSpec;
+    for (final r in target.businessRules) {
+      known(_Kind.rule, r.id, code: r.code);
+    }
+    for (final p in target.vision.personas) {
+      known(_Kind.persona, p.id, subject: p.name);
+    }
+    for (final m in cdc.modules) {
+      known(_Kind.module, m.id, subject: m.name);
+    }
+    for (final r in cdc.functionalRequirements) {
+      known(_Kind.requirement, r.id, code: r.code, subject: r.title);
+    }
+    for (final r in cdc.nonFunctionalRequirements) {
+      known(_Kind.requirement, r.id, code: r.code, subject: r.title);
+    }
+    for (final u in cdc.useCases) {
+      known(_Kind.useCase, u.id, subject: u.title);
+    }
+    for (final t in target.lexicon.terms) {
+      known(_Kind.term, t.id, subject: t.term);
+    }
+    for (final j in ux.journeys) {
+      known(_Kind.journey, j.id, code: j.code, subject: j.name);
+    }
+    for (final r in ux.navigation.routes) {
+      known(
+        _Kind.route,
+        r.id,
+        subject: r.pageType.isModal ? '' : r.path,
+      );
+    }
+    for (final s in ux.navigation.shells) {
+      known(_Kind.shell, s.id, subject: s.name);
+    }
+    for (final s in ux.screens) {
+      known(_Kind.screen, s.id, code: s.code, subject: s.name);
+    }
+    for (final d in ux.documents) {
+      known(_Kind.document, d.id, code: d.code, subject: d.name);
+    }
+    for (final s in qa.stepCatalog) {
+      known(_Kind.step, s.id, subject: '${s.keyword.name} ${s.pattern}');
+    }
+    // Sans nom unique : un élément déjà repris se reconnaît à son identifiant
+    // et à son titre.
+    void titled(_Kind kind, String id, String code, String title) {
+      known(kind, id, code: code);
+      _titles.add((kind, id, _norm(title)));
+    }
+
+    for (final f in qa.fixtures) {
+      titled(_Kind.fixture, f.id, f.code, f.name);
+    }
+    for (final f in qa.features) {
+      known(_Kind.gherkin, f.id, code: f.code);
+      for (final s in f.scenarios) {
+        titled(_Kind.scenario, s.id, s.code, s.title);
+      }
+    }
+    for (final s in qa.tddSuites) {
+      known(_Kind.suite, s.id, code: s.code);
+      for (final c in s.cases) {
+        titled(_Kind.testCase, c.id, c.code, c.title);
+      }
+    }
+    for (final s in target.exampleMappings) {
+      titled(_Kind.story, s.id, s.code, s.title);
+    }
+    for (final d in target.eventStorming.documents) {
+      titled(_Kind.eventStorm, d.id, '', d.meta.boundedContext);
     }
   }
+
+  final _titles = <(_Kind, String, String)>{};
+
+  /// Vrai si le projet de départ contient déjà cet élément.
+  bool contains(_Kind kind, String id, String title) =>
+      _titles.contains((kind, id, _norm(title)));
 
   final SpecForgeProject target;
   final ids = {for (final kind in _Kind.values) kind: <String>{}};
@@ -317,10 +433,14 @@ class _Output {
       businessRules: [...target.businessRules, ...rules],
       uxSpec: ux.copyWith(
         journeys: [...ux.journeys, ...journeys],
-        navigation: (navigation ?? ux.navigation).copyWith(
-          routes: routes,
-          shells: shells,
-        ),
+        navigation:
+            (ux.navigation.hasContent
+                    ? ux.navigation
+                    : navigation ?? ux.navigation)
+                .copyWith(
+                  routes: [...ux.navigation.routes, ...routes],
+                  shells: [...ux.navigation.shells, ...shells],
+                ),
         screens: [...ux.screens, ...screens],
         documents: [...ux.documents, ...documents],
       ),
@@ -342,12 +462,19 @@ class _Output {
 
 /// Reprise d'une feature : choisit, renomme ce qui entre en conflit, recâble.
 class _FeatureImport {
-  _FeatureImport(this.out, this.project, this.feature, this.objectIdsByOrigin);
+  _FeatureImport(
+    this.out,
+    this.project,
+    this.feature,
+    this.objectIdsByOrigin,
+    this.newObjectIds,
+  );
 
   final _Output out;
   final SpecForgeProject project;
   final SpecFeatureSpec feature;
   final Map<(String, String), String> objectIdsByOrigin;
+  final Set<String>? newObjectIds;
 
   /// Par nature : identifiant, code ou nom de la source → identifiant repris.
   final _mapped = {for (final kind in _Kind.values) kind: <String, String>{}};
@@ -373,9 +500,16 @@ class _FeatureImport {
   String? _find(_Kind kind, String ref) => _mapped[kind]![_norm(ref)];
   bool _has(_Kind kind, String ref) => _resolve(kind, ref) != null;
 
+  /// Vrai si [ref] désigne un objet à documenter, et non un objet que le projet
+  /// contenait déjà.
+  bool _isNewObject(String ref) {
+    final id = _find(_Kind.object, ref);
+    return id != null && (newObjectIds?.contains(id) ?? true);
+  }
+
   void run() {
     _mapObjects();
-    if (_mapped[_Kind.object]!.isEmpty) return;
+    if (!feature.businessObjects.any((o) => _isNewObject(o.id))) return;
     _mapRules();
 
     // 1. Choisir et attribuer les identifiants, avant de recâbler.
@@ -383,7 +517,7 @@ class _FeatureImport {
     final linked = _objectsByArtifact();
     bool concerns(_Kind kind, String id) {
       final objects = linked[(kind, id)];
-      return objects == null || objects.any((o) => _has(_Kind.object, o));
+      return objects == null || objects.any(_isNewObject);
     }
 
     final requirements = [
@@ -403,7 +537,7 @@ class _FeatureImport {
         if (concerns(_Kind.useCase, u.id))
           (u, _claim(_Kind.useCase, u.id, '', u.title)),
     ];
-    bool ownsObject(String ref) => ref.trim().isEmpty || _has(_Kind.object, ref);
+    bool ownsObject(String ref) => ref.trim().isEmpty || _isNewObject(ref);
     final ux = feature.uxSpec;
     final screens = [
       for (final s in ux.screens)
@@ -434,7 +568,8 @@ class _FeatureImport {
       for (final f in qa.features)
         if ([
               for (final s in f.scenarios)
-                if (isAnchored({
+                if (!out.contains(_Kind.scenario, s.id, s.title) &&
+                    isAnchored({
                   _Kind.requirement: s.requirementIds,
                   _Kind.rule: s.businessRuleIds,
                   _Kind.screen: s.screenIds,
@@ -452,7 +587,8 @@ class _FeatureImport {
         if (ownsObject(s.targetObjectId))
           if ([
                 for (final c in s.cases)
-                  if (isAnchored({
+                  if (!out.contains(_Kind.testCase, c.id, c.title) &&
+                      isAnchored({
                     _Kind.requirement: c.requirementIds,
                     _Kind.rule: c.businessRuleIds,
                     _Kind.screen: c.screenIds,
@@ -467,12 +603,15 @@ class _FeatureImport {
     ];
     final stories = [
       for (final s in feature.exampleMappings)
-        if (ownsObject(s.targetObjectId))
+        if (ownsObject(s.targetObjectId) &&
+            !out.contains(_Kind.story, s.id, s.title))
           (s, _claim(_Kind.story, s.id, s.code, '')),
     ];
     final eventStorms = [
       for (final d in feature.eventStorming.documents)
-        if (_mentionsObject(d)) (d, _claim(_Kind.eventStorm, d.id, '', '')),
+        if (_mentionsObject(d) &&
+            !out.contains(_Kind.eventStorm, d.id, d.meta.boundedContext))
+          (d, _claim(_Kind.eventStorm, d.id, '', '')),
     ];
     _importTerms([
       for (final (r, _) in requirements) r.toJson(),
@@ -703,7 +842,7 @@ class _FeatureImport {
       for (final a in document.catalog.aggregates) ...[a.id, a.name],
       for (final step in document.flow) step.aggregate,
     };
-    return names.any((name) => _find(_Kind.object, name) != null);
+    return names.any(_isNewObject);
   }
 
   // ---------------------------------------------------------------------------
@@ -801,6 +940,9 @@ class _FeatureImport {
             (f.businessObjectId.trim().isNotEmpty &&
                 _find(_Kind.object, f.businessObjectId) == null)) {
           return null;
+        }
+        if (out.contains(kind, f.id, f.name)) {
+          return _mapped[kind]![needle] = f.id;
         }
         return add(
           out.fixtures,

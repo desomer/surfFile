@@ -14,6 +14,7 @@ import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
+import '../services/identity_memo.dart';
 import '../services/security_by_design_analyzer.dart';
 import '../services/spec_forge_controller.dart';
 import 'security_design_chat_pane.dart';
@@ -84,6 +85,7 @@ class SecurityByDesignView extends StatefulWidget {
 }
 
 class _SecurityByDesignViewState extends State<SecurityByDesignView> {
+  final _reportMemo = IdentityMemo<SecurityByDesignReport>();
   String? _targetFeatureId;
   String? _projectId;
   SecurityControlStatus? _statusFilter;
@@ -200,10 +202,11 @@ class _SecurityByDesignViewState extends State<SecurityByDesignView> {
       _statusFilter = null;
       _expanded.clear();
     }
-    final report = SecurityByDesignAnalyzer.build(
+    final catalog = widget.controller.domainCatalog;
+    final report = _reportMemo.resolve([
       project,
-      catalog: widget.controller.domainCatalog,
-    );
+      catalog,
+    ], () => SecurityByDesignAnalyzer.build(project, catalog: catalog));
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final missing = report.countOf(SecurityControlStatus.missing);

@@ -456,7 +456,7 @@ void main() {
   testWidgets(
     'Concevoir › Cas d’usage : fil d’Ariane, chat à gauche, génération depuis le projet actif, 3 onglets et CRUD manuel',
     (WidgetTester tester) async {
-      await tester.binding.setSurfaceSize(const Size(1440, 920));
+      await tester.binding.setSurfaceSize(const Size(1440, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final now = DateTime.utc(2026, 6, 1);

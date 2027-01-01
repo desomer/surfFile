@@ -459,6 +459,142 @@ void main() {
     expect(DeliveredContentCounts.of(project).isEmpty, isTrue);
   });
 
+  group('Compléter un projet ouvert', () {
+    SpecForgeProject add(
+      SpecForgeProject project,
+      DomainCatalog catalog,
+      List<String> names,
+      List<SpecForgeProject> sources,
+    ) => DomainProjectBuilder.addTo(
+      project,
+      catalog: catalog,
+      selection: {for (final name in names) _key(catalog, name)},
+      deliveredFeatures: [
+        for (final p in sources) (project: p, featureId: p.activeFeatureId),
+      ],
+    );
+
+    test('ajoute Facture et ses acquis sans toucher à Commande', () {
+      final world = _world();
+      var project = build(world.catalog, ['Commande'], [world.first]);
+      // L'utilisateur a fait évoluer puis élagué ce qu'il avait repris.
+      project = ExistingChangeTracker.track(
+        project,
+        project.copyWith(
+          businessObjects: [
+            project.businessObjects.single.copyWith(description: 'À moi'),
+          ],
+          cahierDesCharges: project.cahierDesCharges.copyWith(
+            useCases: const [],
+          ),
+          uxSpec: project.uxSpec.copyWith(
+            screens: [
+              project.uxSpec.screens.single.copyWith(purpose: 'À moi'),
+            ],
+          ),
+        ),
+      );
+      final next = add(
+        project,
+        world.catalog,
+        ['Commande', 'Facture'],
+        [world.first],
+      );
+      ImplementationState of(String id) =>
+          next.activeFeature.implementationStateOf(id);
+
+      expect(next.id, project.id);
+      expect(next.businessObjects.first, project.businessObjects.first);
+      expect(next.businessObjects.map((o) => o.technicalName), [
+        'Commande',
+        'Facture',
+      ]);
+      expect(of(next.businessObjects.first.id), ImplementationState.toModify);
+      expect(of(next.businessObjects.last.id), ImplementationState.existing);
+
+      expect(next.businessRules.map((r) => r.title), [
+        'Commande non vide',
+        'Journaliser tout',
+        'Facture datée',
+      ]);
+      final requirements = next.cahierDesCharges.functionalRequirements;
+      expect(requirements.map((r) => r.title), ['Commander', 'Facturer']);
+      expect(next.vision.personas, hasLength(1));
+      expect(next.cahierDesCharges.modules, hasLength(1));
+      expect(requirements.last.moduleId, next.cahierDesCharges.modules.single.id);
+
+      final screens = next.uxSpec.screens;
+      expect(screens.map((s) => s.name), ['Liste des commandes', 'Factures']);
+      expect(screens.first.purpose, 'À moi');
+      expect(next.uxSpec.navigation.routes.map((r) => r.path), [
+        '/commandes',
+        '/factures',
+      ]);
+      final scenarios = [
+        for (final f in next.qaSpec.features) ...f.scenarios.map((s) => s.title),
+      ];
+      expect(scenarios, ['Refus d’une commande vide', 'Facture']);
+      expect(next.qaSpec.fixtures, hasLength(1));
+      for (final issue in [
+        ...UxCoherenceAnalyzer.analyze(next),
+        ...QaCoherenceAnalyzer.analyze(next),
+      ]) {
+        expect(
+          (issue as dynamic).severity,
+          isNot(CoherenceSeverity.error),
+          reason: '${(issue as dynamic).title}',
+        );
+      }
+    });
+
+    test('refuse un ajout qui n’apporte rien', () {
+      final world = _world();
+      final project = build(world.catalog, ['Commande'], const []);
+      expect(DomainProjectBuilder.presentIn(world.catalog, project), {
+        _key(world.catalog, 'Commande'),
+      });
+      expect(
+        () => add(project, world.catalog, ['Commande'], const []),
+        throwsFormatException,
+      );
+    });
+
+    test('une règle partagée cite le nouvel objet et reste existante', () {
+      var world = _world();
+      final entries = world.catalog.domains.single;
+      final shared = BusinessRuleSpec(
+        id: 'r1',
+        code: 'RG-001',
+        title: 'Commande non vide',
+        targetObjectIds: const ['o1', 'o2'],
+      );
+      final catalog = world.catalog.copyWith(
+        domains: [
+          entries.copyWith(
+            contracts: entries.contracts!.withBusinessRules(
+              _key(world.catalog, 'Facture').entryId,
+              [shared],
+            ),
+          ),
+        ],
+      );
+      final project = build(catalog, ['Commande'], const []);
+      final next = ExistingChangeTracker.track(
+        project,
+        add(project, catalog, ['Facture'], const []),
+      );
+      final rule = next.businessRules.single;
+      expect(
+        rule.targetObjectIds,
+        next.businessObjects.map((o) => o.id).toList(),
+      );
+      expect(
+        next.activeFeature.implementationStateOf(rule.id),
+        ImplementationState.existing,
+      );
+    });
+  });
+
   group('Parcours', () {
     late Directory root;
     late SpecForgeController controller;
@@ -478,6 +614,67 @@ void main() {
       } on FileSystemException {
         // Windows peut encore tenir l'index de recherche ouvert.
       }
+    });
+
+    testWidgets('compléter le projet ouvert, puis annuler', (tester) async {
+      Finder key(String value) => find.byKey(ValueKey(value));
+      await tester.binding.setSurfaceSize(const Size(1280, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final world = _world();
+      final project = build(world.catalog, ['Commande'], [world.first]);
+      await tester.runAsync(() async {
+        await controller.store.saveProject(world.first);
+        await controller.store.saveProject(project);
+        await controller.updateDomainCatalog(world.catalog);
+        await controller.openProject(project.id);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BusinessObjectsEditorView(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> settle(bool Function() done) async {
+        for (var i = 0; i < 300 && !done(); i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+        }
+        expect(done(), isTrue);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.ensureVisible(key('spec-objects-add-existing'));
+      await tester.tap(key('spec-objects-add-existing'));
+      await tester.pumpAndSettle();
+      expect(find.text('Déjà dans le projet'), findsOneWidget);
+      expect(key('project-from-domains-step-evolution'), findsNothing);
+      await tester.tap(key('project-from-domains-check-sales'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 objet, dont 1 existant'), findsOneWidget);
+      await tester.tap(key('project-from-domains-next'));
+      await settle(
+        () => find.textContaining('Ventes v1').evaluate().isNotEmpty,
+      );
+      // Seul l'apport de Facture est compté.
+      expect(find.text('1 exigence'), findsOneWidget);
+      await tester.tap(key('project-from-domains-next'));
+      await settle(
+        () => find.textContaining('Recherche d’autres').evaluate().isEmpty,
+      );
+      expect(key('project-from-domains-concurrent'), findsNothing);
+      await tester.tap(key('project-from-domains-create'));
+      await settle(
+        () => key('project-from-domains-dialog').evaluate().isEmpty,
+      );
+      expect(controller.project!.businessObjects, hasLength(2));
+      expect(controller.project!.uxSpec.screens, hasLength(2));
+      await tester.runAsync(controller.undo);
+      expect(controller.project!.businessObjects, hasLength(1));
+      expect(controller.project!.uxSpec.screens, hasLength(1));
     });
 
     testWidgets('choisir les acquis, créer puis relire', (tester) async {

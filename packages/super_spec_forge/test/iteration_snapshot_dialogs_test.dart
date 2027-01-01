@@ -586,8 +586,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Synthèse d’évolution — Ventes'), findsOneWidget);
-        expect(find.text('Tout bumper (SemVer suggéré)'), findsOneWidget);
+        expect(find.text('Qu’est-ce qui a changé ?'), findsOneWidget);
+        expect(find.text('Tout mettre à jour'), findsOneWidget);
+
+        // La fenêtre tient aussi sur un écran étroit.
+        tester.view.physicalSize = const Size(480, 900);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        tester.view.physicalSize = const Size(1560, 960);
+        await tester.pumpAndSettle();
 
         // Vérifie le filtrage par état dans DomainEvolutionSummaryDialog.
         await tester.tap(
@@ -638,7 +645,7 @@ void main() {
             .firstWhere((v) => v.id == 'vo_amount');
         expect(bumpedVo.version, '1.1.0');
 
-        // Bump global « Tout bumper (SemVer suggéré) » pour le modèle, le UC et la Saga impactés.
+        // Bump global « Tout mettre à jour » pour le modèle, le UC et la Saga impactés.
         await tester.tap(
           find.byKey(const ValueKey('domain-evolution-bump-all-btn')),
         );
@@ -728,11 +735,17 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Historique des jalons — Ventes (2)'), findsOneWidget);
+        expect(find.text('Ventes · 2 jalons'), findsOneWidget);
         expect(
           find.byKey(ValueKey('manage-snapshot-active-badge-${snap2.id}')),
           findsOneWidget,
         );
+
+        tester.view.physicalSize = const Size(480, 900);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        tester.view.physicalSize = const Size(1560, 960);
+        await tester.pumpAndSettle();
 
         // Bascule sur l'Itération 1 comme référence active.
         await tester.tap(

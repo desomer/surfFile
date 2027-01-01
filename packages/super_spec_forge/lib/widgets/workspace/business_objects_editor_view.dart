@@ -36,6 +36,7 @@ import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_chat_focus.dart';
 import '../implementation_state_widgets.dart';
+import '../project_from_domains_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_focus_highlight.dart';
@@ -912,6 +913,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
           (d) => d.contracts?.groups.any((g) => g.children.isNotEmpty) ?? false,
         );
         final canImportOrSync = hasSiblingObjects || hasDesignContracts;
+        final canAddExisting =
+            hasDesignContracts &&
+            !widget.controller.isSending &&
+            !widget.controller.isActiveFeatureLocked;
         final prism = SpecForgePrismScope.of(context);
         final isLight = prism.infoLevel.isLight;
         final canEdit = prism.canEdit;
@@ -1037,6 +1042,22 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                               label: const Text('Importer / Synchroniser…'),
                             ),
                           ),
+                          if (canAddExisting)
+                            Tooltip(
+                              message:
+                                  'Reprendre des objets des domaines avec leurs '
+                                  'règles et ce que les features livrées en '
+                                  'savent, marqués « Existant »',
+                              child: OutlinedButton.icon(
+                                key: const ValueKey('spec-objects-add-existing'),
+                                onPressed: () => showAddFromDomainsDialog(
+                                  context,
+                                  controller: widget.controller,
+                                ),
+                                icon: const Icon(Icons.hub_outlined, size: 16),
+                                label: const Text('Ajouter de l’existant…'),
+                              ),
+                            ),
                           FilledButton.tonalIcon(
                             key: const ValueKey('spec-objects-add-root'),
                             onPressed: () => _editObjectDialog(

@@ -528,19 +528,23 @@ class WizardEmptyState extends StatelessWidget {
   }
 }
 
-/// Cartes de même taille, sur deux colonnes si la place le permet.
+/// Cartes de même hauteur par ligne, sur autant de colonnes que la place permet.
 class WizardCardGrid extends StatelessWidget {
   /// Crée la grille.
   const WizardCardGrid({
     required this.minCardWidth,
     required this.children,
+    this.maxColumns = 2,
     super.key,
   });
 
   static const double _gap = 12;
 
-  /// Largeur sous laquelle une seule colonne est affichée.
+  /// Largeur minimale d'une carte.
   final double minCardWidth;
+
+  /// Nombre maximal de colonnes.
+  final int maxColumns;
 
   /// Cartes, le plus souvent des [WizardCard].
   final List<Widget> children;
@@ -548,7 +552,9 @@ class WizardCardGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final columns = constraints.maxWidth >= minCardWidth * 2 + _gap ? 2 : 1;
+      final columns = ((constraints.maxWidth + _gap) / (minCardWidth + _gap))
+          .floor()
+          .clamp(1, maxColumns);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: _gap,

@@ -13,6 +13,7 @@ import '../../models/domain_iteration_snapshot.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../wizard_dialog_widgets.dart';
 
 const String _kMenuActionDisableBaseline = '_disable_baseline_';
 const String _kMenuActionManageSnapshots = '_manage_snapshots_';
@@ -25,11 +26,15 @@ String _formatDateShort(DateTime dateTime) {
   return '${local.year}-${_twoDigits(local.month)}-${_twoDigits(local.day)}';
 }
 
-String _formatDateTimeLocal(DateTime dateTime) {
+/// « 31/12/2026 à 18:05 », à l'heure locale.
+String _formatDateLong(DateTime dateTime) {
   final local = dateTime.toLocal();
-  return '${local.year}-${_twoDigits(local.month)}-${_twoDigits(local.day)} '
-      '${_twoDigits(local.hour)}:${_twoDigits(local.minute)}';
+  return '${_twoDigits(local.day)}/${_twoDigits(local.month)}/${local.year} '
+      'à ${_twoDigits(local.hour)}:${_twoDigits(local.minute)}';
 }
+
+String _plural(int count, String one, String many) =>
+    '$count ${count <= 1 ? one : many}';
 
 String _formatDateTimeUtc(DateTime dateTime) {
   final utc = dateTime.toUtc();
@@ -1152,56 +1157,67 @@ class _ManageIterationSnapshotsDialogState
   }
 
   @override
-  Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
-    return ListenableBuilder(
-      listenable: widget.controller,
-      builder: (context, _) {
-        final theme = Theme.of(context);
-        final colors = theme.colorScheme;
-        final domain = widget.controller.domainCatalog.domains
-            .where((d) => d.id == widget.domainId)
-            .firstOrNull;
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller,
+    builder: (context, _) {
+      final domain = widget.controller.domainCatalog.domains
+          .where((d) => d.id == widget.domainId)
+          .firstOrNull;
+      final snapshots = _sortedSnapshotsNewestFirst(
+        domain?.iterationSnapshots ?? const [],
+      );
+      final active = snapshots
+          .where((s) => s.id == domain?.activeBaselineSnapshotId)
+          .firstOrNull;
+      void close() => Navigator.pop(context);
 
-        if (domain == null) {
-          return AlertDialog(
-            title: const Text('Historique des jalons'),
-            content: const Text('Ce domaine applicatif n’existe plus.'),
-            actions: [
-              TextButton(
-                key: const ValueKey('manage-snapshots-close-btn'),
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Fermer'),
-              ),
-            ],
-          );
-        }
-
-        final snapshots = _sortedSnapshotsNewestFirst(
-          domain.iterationSnapshots,
-        );
-        final activeId = domain.activeBaselineSnapshotId;
-        final activePalette = _paletteForState(
-          ArtifactEvolutionState.unchanged,
-          SemVerBump.none,
-          colors,
-        );
-
-        return AlertDialog(
-          insetPadding: const EdgeInsets.all(20),
-          title: Row(
-            spacing: 10,
-            children: [
-              Icon(Icons.history_rounded, color: colors.primary),
-              Expanded(
-                child: Text(
-                  'Historique des jalons — ${domain.name} (${snapshots.length})',
-                  overflow: TextOverflow.ellipsis,
+      return WizardDialog(
+        key: const ValueKey('manage-snapshots-dialog'),
+        icon: Icons.history_rounded,
+        title: 'À quel jalon comparer ?',
+        subtitle: domain == null
+            ? 'Jalons du domaine'
+            : '${domain.name} · ${_plural(snapshots.length, 'jalon', 'jalons')}',
+        maxWidth: 860,
+        maxHeight: 720,
+        onClose: close,
+        bodyBuilder: (context, _) => domain == null
+            ? const WizardEmptyState(
+                icon: Icons.domain_disabled_rounded,
+                title: 'Domaine introuvable',
+                message: 'Ce domaine n’existe plus.',
+              )
+            : snapshots.isEmpty
+            ? const WizardEmptyState(
+                icon: Icons.bookmark_add_outlined,
+                title: 'Aucun jalon',
+                message: 'Figez l’état du domaine pour voir ensuite ce qui a changé.',
+              )
+            : ListView.builder(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+                itemCount: snapshots.length,
+                itemBuilder: (context, index) => _buildMilestone(
+                  context,
+                  domain,
+                  snapshots[index],
+                  isActive: snapshots[index].id == active?.id,
+                  isLast: index == snapshots.length - 1,
                 ),
               ),
-              OutlinedButton.icon(
+        footer: WizardFooter(
+          message: active == null
+              ? 'Aucune comparaison en cours.'
+              : 'Le domaine est comparé à « ${active.label} ».',
+          actions: [
+            TextButton(
+              key: const ValueKey('manage-snapshots-close-btn'),
+              onPressed: close,
+              child: const Text('Fermer'),
+            ),
+            if (domain != null)
+              FilledButton.icon(
                 key: const ValueKey('manage-snapshots-create-btn'),
-                icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                icon: const Icon(Icons.bookmark_add_outlined, size: 18),
                 label: const Text('Figer un jalon…'),
                 onPressed: () => CreateIterationSnapshotDialog.show(
                   context,
@@ -1209,193 +1225,197 @@ class _ManageIterationSnapshotsDialogState
                   domain: domain,
                 ),
               ),
+          ],
+        ),
+      );
+    },
+  );
+
+  /// Jalon sur la frise, du plus récent au plus ancien.
+  Widget _buildMilestone(
+    BuildContext context,
+    FunctionalDomain domain,
+    DomainIterationSnapshot snapshot, {
+    required bool isActive,
+    required bool isLast,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 14,
+        children: [
+          SizedBox(
+            width: 40,
+            child: Column(
+              children: [
+                const SizedBox(height: 12),
+                Tooltip(
+                  message: 'Itération ${snapshot.iterationNumber}',
+                  child: CircleAvatar(
+                    radius: 18,
+                    backgroundColor: isActive
+                        ? colors.primary
+                        : colors.surfaceContainerHighest,
+                    foregroundColor: isActive
+                        ? colors.onPrimary
+                        : colors.onSurfaceVariant,
+                    child: Text(
+                      '${snapshot.iterationNumber}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                if (!isLast)
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      margin: const EdgeInsets.only(top: 6),
+                      color: colors.outlineVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: _buildMilestoneCard(
+                context,
+                domain,
+                snapshot,
+                isActive: isActive,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMilestoneCard(
+    BuildContext context,
+    FunctionalDomain domain,
+    DomainIterationSnapshot snapshot, {
+    required bool isActive,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final undelivered = snapshot.undeliveredArtifacts?.length ?? 0;
+    final notes = snapshot.notes.trim();
+    final content = [
+      if (snapshot.models.isNotEmpty)
+        _plural(snapshot.models.length, 'modèle', 'modèles'),
+      if (snapshot.valueObjects.isNotEmpty)
+        _plural(
+          snapshot.valueObjects.length,
+          'objet de valeur',
+          'objets de valeur',
+        ),
+      if (snapshot.useCases.isNotEmpty)
+        _plural(
+          snapshot.useCases.length,
+          'cas d’utilisation',
+          'cas d’utilisation',
+        ),
+      if (snapshot.sagas.isNotEmpty)
+        _plural(snapshot.sagas.length, 'saga', 'sagas'),
+    ];
+    return WizardCard(
+      key: ValueKey('manage-snapshot-card-${snapshot.id}'),
+      isSelected: isActive,
+      onTap: null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: Text(
+                  snapshot.label,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (isActive)
+                _buildStyledPill(
+                  key: ValueKey('manage-snapshot-active-badge-${snapshot.id}'),
+                  label: 'Référence',
+                  icon: Icons.flag_rounded,
+                  backgroundColor: colors.primary,
+                  foregroundColor: colors.onPrimary,
+                  borderColor: colors.primary,
+                ),
             ],
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            height: (screen.height * 0.68).clamp(360.0, 620.0),
-            child: snapshots.isEmpty
-                ? Center(
-                    child: Text(
-                      'Aucun jalon d’itération n’a encore été capturé pour ce domaine applicatif.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  )
-                : ListView.separated(
-                    itemCount: snapshots.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (_, index) {
-                      final snap = snapshots[index];
-                      final isActive = snap.id == activeId;
-                      final undelivered =
-                          snap.undeliveredArtifacts?.length ?? 0;
-                      final countsLabel =
-                          '${snap.models.length} modèle(s) · '
-                          '${snap.valueObjects.length} VO · '
-                          '${snap.useCases.length} UC · '
-                          '${snap.sagas.length} Saga(s)'
-                          '${undelivered == 0 ? '' : ' · $undelivered non livré(s)'}';
-
-                      return Container(
-                        key: ValueKey('manage-snapshot-card-${snap.id}'),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: isActive
-                              ? colors.secondaryContainer.withValues(
-                                  alpha: 0.35,
-                                )
-                              : colors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: isActive
-                                ? colors.primary.withValues(alpha: 0.55)
-                                : colors.outlineVariant,
-                            width: isActive ? 1.4 : 1.0,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 8,
-                          children: [
-                            Row(
-                              spacing: 8,
-                              children: [
-                                _buildStyledPill(
-                                  label: 'Itération #${snap.iterationNumber}',
-                                  backgroundColor:
-                                      colors.surfaceContainerHighest,
-                                  foregroundColor: colors.onSurface,
-                                  borderColor: colors.outlineVariant,
-                                  compact: true,
-                                ),
-                                Expanded(
-                                  child: Text(
-                                    snap.label,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                if (isActive)
-                                  _buildStyledPill(
-                                    key: ValueKey(
-                                      'manage-snapshot-active-badge-${snap.id}',
-                                    ),
-                                    label: 'Jalon actif',
-                                    icon: Icons.check_circle_rounded,
-                                    backgroundColor: activePalette.bg,
-                                    foregroundColor: activePalette.fg,
-                                    borderColor: activePalette.border,
-                                    compact: true,
-                                  ),
-                              ],
-                            ),
-                            Wrap(
-                              spacing: 12,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Tooltip(
-                                  message: _formatDateTimeUtc(snap.createdAt),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    spacing: 4,
-                                    children: [
-                                      Icon(
-                                        Icons.schedule_rounded,
-                                        size: 14,
-                                        color: colors.onSurfaceVariant,
-                                      ),
-                                      Text(
-                                        _formatDateTimeLocal(snap.createdAt),
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: colors.onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Text(
-                                  countsLabel,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (snap.notes.trim().isNotEmpty)
-                              Text(
-                                snap.notes.trim(),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.onSurface,
-                                ),
-                              ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              spacing: 8,
-                              children: [
-                                if (isActive)
-                                  OutlinedButton(
-                                    key: ValueKey(
-                                      'manage-snapshot-toggle-${snap.id}',
-                                    ),
-                                    onPressed: () => widget.controller
-                                        .setActiveBaselineSnapshot(
-                                          domain.id,
-                                          null,
-                                        ),
-                                    child: const Text('Désactiver'),
-                                  )
-                                else
-                                  FilledButton.tonal(
-                                    key: ValueKey(
-                                      'manage-snapshot-toggle-${snap.id}',
-                                    ),
-                                    onPressed: () => widget.controller
-                                        .setActiveBaselineSnapshot(
-                                          domain.id,
-                                          snap.id,
-                                        ),
-                                    child: const Text(
-                                      'Activer comme référence',
-                                    ),
-                                  ),
-                                IconButton(
-                                  key: ValueKey(
-                                    'manage-snapshot-delete-${snap.id}',
-                                  ),
-                                  tooltip: 'Supprimer ce jalon',
-                                  icon: Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 18,
-                                    color: colors.error,
-                                  ),
-                                  onPressed: () =>
-                                      _confirmDeleteSnapshot(domain, snap),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+          Tooltip(
+            message: _formatDateTimeUtc(snapshot.createdAt),
+            child: Text(_formatDateLong(snapshot.createdAt), style: muted),
           ),
-          actions: [
-            TextButton(
-              key: const ValueKey('manage-snapshots-close-btn'),
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Fermer'),
+          if (notes.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(notes, style: theme.textTheme.bodyMedium),
             ),
-          ],
-        );
-      },
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              content.isEmpty ? 'Domaine vide' : content.join(' · '),
+              style: muted,
+            ),
+          ),
+          if (undelivered > 0)
+            Text(
+              _plural(undelivered, 'élément non livré', 'éléments non livrés'),
+              style: muted?.copyWith(
+                color: _paletteForState(
+                  ArtifactEvolutionState.modified,
+                  SemVerBump.none,
+                  colors,
+                ).fg,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (isActive)
+                OutlinedButton(
+                  key: ValueKey('manage-snapshot-toggle-${snapshot.id}'),
+                  onPressed: () => widget.controller.setActiveBaselineSnapshot(
+                    domain.id,
+                    null,
+                  ),
+                  child: const Text('Ne plus comparer'),
+                )
+              else
+                FilledButton.tonal(
+                  key: ValueKey('manage-snapshot-toggle-${snapshot.id}'),
+                  onPressed: () => widget.controller.setActiveBaselineSnapshot(
+                    domain.id,
+                    snapshot.id,
+                  ),
+                  child: const Text('Comparer à ce jalon'),
+                ),
+              IconButton(
+                key: ValueKey('manage-snapshot-delete-${snapshot.id}'),
+                tooltip: 'Supprimer ce jalon',
+                icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                color: colors.error,
+                onPressed: () => _confirmDeleteSnapshot(domain, snapshot),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1661,12 +1681,9 @@ class ArtifactEvolutionDiffDialog extends StatelessWidget {
                   child: Text(
                     switch (report.state) {
                       ArtifactEvolutionState.added => 'Cet artefact a été créé après la capture du jalon de référence.',
-                      ArtifactEvolutionState.removed =>
-                        'Cet artefact figurait dans le jalon de référence mais a été supprimé du domaine applicatif.',
-                      ArtifactEvolutionState.unchanged =>
-                        'Aucune différence structurelle ou documentaire détectée depuis le jalon.',
-                      ArtifactEvolutionState.noBaseline =>
-                        'Aucun jalon de référence n’est actif sur ce domaine applicatif.',
+                      ArtifactEvolutionState.removed => 'Cet artefact figurait dans le jalon de référence mais a été supprimé du domaine applicatif.',
+                      ArtifactEvolutionState.unchanged => 'Aucune différence structurelle ou documentaire détectée depuis le jalon.',
+                      ArtifactEvolutionState.noBaseline => 'Aucun jalon de référence n’est actif sur ce domaine applicatif.',
                       ArtifactEvolutionState.modified ||
                       ArtifactEvolutionState.impacted =>
                         'Évolution détectée par rapport au jalon de référence.',
@@ -1863,12 +1880,9 @@ class _DomainEvolutionSummaryDialogState
 
   @override
   Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        final theme = Theme.of(context);
-        final colors = theme.colorScheme;
         final currentCatalog = widget.controller.domainCatalog;
         final liveDomain =
             currentCatalog.domains
@@ -1885,145 +1899,150 @@ class _DomainEvolutionSummaryDialogState
               );
 
         final baseline = liveReport.baseline;
-        final baselineSummary = baseline == null
-            ? 'Aucun jalon actif'
-            : '${baseline.label} (Itération #${baseline.iterationNumber} · '
-                  '${_formatDateShort(baseline.createdAt)})';
-
         final bumpableItems = liveReport.allCurrentReports
             .where((r) => r.needsVersionBump)
             .toList(growable: false);
         final visibleItems = _collectDisplayItems(liveReport);
-        final totalChanged =
+        final changeCount =
             liveReport.totalActionableCount + liveReport.removedCount;
+        void close() => Navigator.pop(context);
 
-        return AlertDialog(
-          insetPadding: const EdgeInsets.all(20),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
+        return WizardDialog(
+          key: const ValueKey('domain-evolution-dialog'),
+          icon: Icons.compare_arrows_rounded,
+          title: 'Qu’est-ce qui a changé ?',
+          subtitle: baseline == null
+              ? '${liveDomain.name} · aucun jalon de référence'
+              : '${liveDomain.name} · depuis « ${baseline.label} », '
+                    'le ${_formatDateLong(baseline.createdAt)}',
+          maxWidth: 1000,
+          onClose: _applyingAll ? null : close,
+          bodyBuilder: (context, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                spacing: 10,
-                children: [
-                  Icon(Icons.compare_arrows_rounded, color: colors.primary),
-                  Expanded(
-                    child: Text(
-                      'Synthèse d’évolution — ${liveDomain.name}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+                child: _buildFilters(context, liveReport, changeCount),
               ),
-              Text(
-                'Référence : $baselineSummary',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
+              Expanded(
+                child: visibleItems.isEmpty
+                    ? WizardEmptyState(
+                        icon: changeCount == 0
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.filter_alt_off_outlined,
+                        title: changeCount == 0
+                            ? 'Rien n’a changé'
+                            : 'Aucun élément de ce type',
+                        message: changeCount == 0
+                            ? 'Le domaine est conforme à son jalon de référence.'
+                            : 'Choisissez un autre chiffre ci-dessus.',
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
+                        itemCount: visibleItems.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) => _buildSummaryRow(
+                          context,
+                          domain: liveDomain,
+                          baselineLabel: baseline?.label,
+                          item: visibleItems[index],
+                        ),
+                      ),
               ),
             ],
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            height: (screen.height * 0.72).clamp(400.0, 660.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    ChoiceChip(
-                      key: const ValueKey('domain-evolution-filter-all'),
-                      label: Text('Tous ($totalChanged)'),
-                      selected: _stateFilter == null,
-                      onSelected: (_) => setState(() => _stateFilter = null),
-                    ),
-                    ChoiceChip(
-                      key: const ValueKey('domain-evolution-filter-modified'),
-                      label: Text('Δ Modifiés (${liveReport.modifiedCount})'),
-                      selected: _stateFilter == ArtifactEvolutionState.modified,
-                      onSelected: (_) => setState(
-                        () => _stateFilter = ArtifactEvolutionState.modified,
-                      ),
-                    ),
-                    ChoiceChip(
-                      key: const ValueKey('domain-evolution-filter-impacted'),
-                      label: Text('⇄ Impactés (${liveReport.impactedCount})'),
-                      selected: _stateFilter == ArtifactEvolutionState.impacted,
-                      onSelected: (_) => setState(
-                        () => _stateFilter = ArtifactEvolutionState.impacted,
-                      ),
-                    ),
-                    ChoiceChip(
-                      key: const ValueKey('domain-evolution-filter-added'),
-                      label: Text('+ Nouveaux (${liveReport.addedCount})'),
-                      selected: _stateFilter == ArtifactEvolutionState.added,
-                      onSelected: (_) => setState(
-                        () => _stateFilter = ArtifactEvolutionState.added,
-                      ),
-                    ),
-                    ChoiceChip(
-                      key: const ValueKey('domain-evolution-filter-removed'),
-                      label: Text('- Supprimés (${liveReport.removedCount})'),
-                      selected: _stateFilter == ArtifactEvolutionState.removed,
-                      onSelected: (_) => setState(
-                        () => _stateFilter = ArtifactEvolutionState.removed,
-                      ),
-                    ),
-                  ],
-                ),
-                Expanded(
-                  child: visibleItems.isEmpty
-                      ? Center(
-                          child: Text(
-                            totalChanged == 0
-                                ? 'Tous les artefacts du domaine applicatif sont conformes au jalon de référence.'
-                                : 'Aucun artefact ne correspond au filtre sélectionné.',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        )
-                      : ListView.separated(
-                          itemCount: visibleItems.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (_, index) {
-                            final item = visibleItems[index];
-                            return _buildSummaryRow(
-                              context,
-                              domain: liveDomain,
-                              baselineLabel: baseline?.label,
-                              item: item,
-                            );
-                          },
-                        ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            if (bumpableItems.isNotEmpty)
-              Tooltip(
-                message:
-                    'Appliquer la version SemVer suggérée sur '
-                    '${bumpableItems.length} artefact(s) en attente.',
-                child: FilledButton.icon(
+          footer: WizardFooter(
+            message: bumpableItems.isEmpty
+                ? 'Toutes les versions sont à jour.'
+                : _plural(
+                    bumpableItems.length,
+                    'version à mettre à jour',
+                    'versions à mettre à jour',
+                  ),
+            actions: [
+              TextButton(
+                key: const ValueKey('domain-evolution-close-btn'),
+                onPressed: _applyingAll ? null : close,
+                child: const Text('Fermer'),
+              ),
+              if (bumpableItems.isNotEmpty)
+                FilledButton.icon(
                   key: const ValueKey('domain-evolution-bump-all-btn'),
                   onPressed: _applyingAll
                       ? null
                       : () => _applyAllBumps(liveDomain.id, bumpableItems),
                   icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
-                  label: const Text('Tout bumper (SemVer suggéré)'),
+                  label: const Text('Tout mettre à jour'),
                 ),
-              ),
-            TextButton(
-              key: const ValueKey('domain-evolution-close-btn'),
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Fermer'),
-            ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// Chiffres clés, qui filtrent la liste au clic.
+  Widget _buildFilters(
+    BuildContext context,
+    DomainEvolutionReport report,
+    int changeCount,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    final tiles = [
+      for (final (state, name, value, one, many) in [
+        (null, 'all', changeCount, 'changement', 'changements'),
+        (
+          ArtifactEvolutionState.modified,
+          'modified',
+          report.modifiedCount,
+          'modifié',
+          'modifiés',
+        ),
+        (
+          ArtifactEvolutionState.impacted,
+          'impacted',
+          report.impactedCount,
+          'impacté',
+          'impactés',
+        ),
+        (
+          ArtifactEvolutionState.added,
+          'added',
+          report.addedCount,
+          'nouveau',
+          'nouveaux',
+        ),
+        (
+          ArtifactEvolutionState.removed,
+          'removed',
+          report.removedCount,
+          'supprimé',
+          'supprimés',
+        ),
+      ])
+        _FilterMetric(
+          key: ValueKey('domain-evolution-filter-$name'),
+          value: value,
+          label: value <= 1 ? one : many,
+          color: value == 0
+              ? colors.outline
+              : state == null
+              ? colors.primary
+              : _paletteForState(state, SemVerBump.none, colors).fg,
+          isSelected: _stateFilter == state,
+          onTap: () => setState(() => _stateFilter = state),
+        ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 10.0;
+        final columns = constraints.maxWidth >= 620 ? tiles.length : 2;
+        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final tile in tiles) SizedBox(width: width, child: tile),
           ],
         );
       },
@@ -2038,6 +2057,10 @@ class _DomainEvolutionSummaryDialogState
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final palette = _paletteForState(item.state, item.effectiveBump, colors);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
 
     Future<void> openDiff() => ArtifactEvolutionDiffDialog.show(
       context,
@@ -2049,112 +2072,132 @@ class _DomainEvolutionSummaryDialogState
     );
 
     final detailLine = switch (item.state) {
-      ArtifactEvolutionState.modified =>
-        '${item.directChanges.length} changement(s) direct(s)'
-            '${item.impactedBy.isEmpty ? '' : ' · ${item.impactedBy.length} impact(s) amont'}',
+      ArtifactEvolutionState.modified => [
+        _plural(
+          item.directChanges.length,
+          'changement direct',
+          'changements directs',
+        ),
+        if (item.impactedBy.isNotEmpty)
+          _plural(item.impactedBy.length, 'impact amont', 'impacts amont'),
+      ].join(' · '),
       ArtifactEvolutionState.impacted => item.impactedBy.join(' · '),
-      ArtifactEvolutionState.added => 'Nouvel artefact ajouté depuis le jalon',
+      ArtifactEvolutionState.added => 'Ajouté depuis le jalon',
       ArtifactEvolutionState.removed =>
-        'Présent dans le jalon (v${item.baselineVersion ?? item.currentVersion}), supprimé du domaine applicatif',
+        'Présent dans le jalon, retiré du domaine depuis',
       ArtifactEvolutionState.unchanged ||
       ArtifactEvolutionState.noBaseline => '',
     };
 
-    return Material(
-      color: colors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        key: ValueKey('domain-evolution-row-${item.kind.name}-${item.id}'),
-        borderRadius: BorderRadius.circular(10),
-        onTap: openDiff,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: colors.outlineVariant),
+    return WizardCard(
+      key: ValueKey('domain-evolution-row-${item.kind.name}-${item.id}'),
+      onTap: openDiff,
+      child: Row(
+        spacing: 12,
+        children: [
+          WizardIconBadge(
+            icon: _iconForArtifactKind(item.kind),
+            background: palette.bg,
+            foreground: palette.fg,
           ),
-          child: Row(
-            spacing: 10,
-            children: [
-              Icon(
-                _iconForArtifactKind(item.kind),
-                size: 18,
-                color: colors.primary,
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.name,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  [
+                    item.kind.shortLabel,
+                    if (item.valueObjectScope == ValueObjectScope.shared)
+                      'Partagé entre domaines',
+                    if (item.baselineVersion case final version?
+                        when version != item.currentVersion)
+                      'v$version → v${item.currentVersion}'
+                    else
+                      'v${item.currentVersion}',
+                  ].join(' · '),
+                  style: muted,
+                ),
+                if (detailLine.isNotEmpty)
+                  Text(
+                    detailLine,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          item.name,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                    EvolutionDriftBadge(report: item, compact: true),
+                    if (item.needsVersionBump)
+                      SemVerBumpActionChip(
+                        key: ValueKey(
+                          'domain-evolution-bump-${item.kind.name}-${item.id}',
                         ),
-                        _buildStyledPill(
-                          label: item.kind.shortLabel,
-                          backgroundColor: colors.surfaceContainerHighest,
-                          foregroundColor: colors.onSurfaceVariant,
-                          borderColor: colors.outlineVariant,
-                          compact: true,
-                        ),
-                        if (item.valueObjectScope == ValueObjectScope.shared)
-                          _buildStyledPill(
-                            label: 'Shared Kernel',
-                            backgroundColor: colors.tertiaryContainer,
-                            foregroundColor: colors.onTertiaryContainer,
-                            borderColor: colors.tertiary.withValues(
-                              alpha: 0.35,
-                            ),
-                            compact: true,
-                          ),
-                        Text(
-                          'v${item.baselineVersion ?? '—'} → v${item.currentVersion}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        EvolutionDriftBadge(report: item, compact: true),
-                      ],
-                    ),
-                    if (detailLine.isNotEmpty)
-                      Text(
-                        detailLine,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
+                        report: item,
+                        compact: true,
+                        onApplyVersion: (version) =>
+                            _applySingleBump(domain.id, item, version),
                       ),
                   ],
                 ),
-              ),
-              if (item.needsVersionBump)
-                SemVerBumpActionChip(
-                  key: ValueKey(
-                    'domain-evolution-bump-${item.kind.name}-${item.id}',
-                  ),
-                  report: item,
-                  compact: true,
-                  onApplyVersion: (ver) =>
-                      _applySingleBump(domain.id, item, ver),
-                ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: colors.onSurfaceVariant,
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: colors.onSurfaceVariant,
+          ),
+        ],
       ),
     );
   }
+}
+
+/// Chiffre clé qui filtre une liste.
+class _FilterMetric extends StatelessWidget {
+  const _FilterMetric({
+    required this.value,
+    required this.label,
+    required this.color,
+    required this.isSelected,
+    required this.onTap,
+    super.key,
+  });
+
+  final int value;
+  final String label;
+  final Color color;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: isSelected,
+    child: Material(
+      type: MaterialType.transparency,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: isSelected ? color : Colors.transparent,
+          width: 1.5,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: WizardMetric(value: value, label: label, color: color),
+      ),
+    ),
+  );
 }

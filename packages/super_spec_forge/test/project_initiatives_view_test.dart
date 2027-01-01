@@ -245,7 +245,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 2. Création d'un projet depuis Projets via « Créer & découper en Initiatives / Features ».
+      // 2. Création d'un projet depuis Projets via « Découper en initiatives et features ».
       openMenuPage(tester, 'projects');
       await tester.pumpAndSettle();
 
