@@ -14,18 +14,10 @@ import '../models/spec_initiative.dart';
 import '../models/spec_remaining_work.dart';
 import '../services/feature_closure_engine.dart';
 import '../services/spec_forge_controller.dart';
+import 'workflow_page_widgets.dart';
 
 String _plural(int count, String one, String many) =>
     count <= 1 ? '$count $one' : '$count $many';
-
-/// Largeur de lecture : au-delà, un verdict s'éloigne trop de son libellé.
-const double _maxContentWidth = 1100;
-
-/// Ce qui attend une décision, en ambre comme ailleurs dans l'application.
-Color _pendingColor(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-    ? Colors.amber.shade300
-    : const Color(0xFF9A5B00);
 
 /// Couleur d'un verdict ; `null` désigne un élément à confirmer.
 Color _verdictColor(BuildContext context, ClosureVerdict? verdict) {
@@ -34,7 +26,7 @@ Color _verdictColor(BuildContext context, ClosureVerdict? verdict) {
     ClosureVerdict.delivered => colors.primary,
     ClosureVerdict.deferred => colors.tertiary,
     ClosureVerdict.abandoned => colors.outline,
-    null => _pendingColor(context),
+    null => workflowPendingColor(context),
   };
 }
 
@@ -348,7 +340,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
           child: CustomScrollView(
             controller: _scrollController,
             slivers: [
-              _page(
+              workflowPage(
                 SliverToBoxAdapter(
                   child: _buildHeader(
                     context,
@@ -376,7 +368,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
                 top: 24,
               ),
               if (!_draft.isAbandoning)
-                _page(
+                workflowPage(
                   SliverToBoxAdapter(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -384,7 +376,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
                       children: [
                         for (final (index, label) in _steps.indexed)
                           Expanded(
-                            child: _StepTab(
+                            child: WorkflowStepTab(
                               key: ValueKey('closure-step-$index'),
                               number: index + 1,
                               label: label,
@@ -404,7 +396,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
                   top: 20,
                 ),
               const SliverToBoxAdapter(child: SizedBox(height: 20)),
-              for (final sliver in slivers) _page(sliver),
+              for (final sliver in slivers) workflowPage(sliver),
               const SliverToBoxAdapter(child: SizedBox(height: 16)),
             ],
           ),
@@ -413,70 +405,52 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
         const Divider(height: 1),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-              child: Row(
-                spacing: 12,
-                children: [
-                  if (!_draft.isAbandoning && step > 0)
-                    OutlinedButton(
-                      key: const ValueKey('closure-previous'),
-                      onPressed: () => _goTo(step - 1),
-                      child: const Text('Précédent'),
-                    ),
-                  Expanded(
-                    child: Text(
-                      status,
-                      key: const ValueKey('closure-status'),
-                      textAlign: TextAlign.end,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: _pendingColor(context),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+          child: Row(
+            spacing: 12,
+            children: [
+              if (!_draft.isAbandoning && step > 0)
+                OutlinedButton(
+                  key: const ValueKey('closure-previous'),
+                  onPressed: () => _goTo(step - 1),
+                  child: const Text('Précédent'),
+                ),
+              Expanded(
+                child: Text(
+                  status,
+                  key: const ValueKey('closure-status'),
+                  textAlign: TextAlign.end,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: workflowPendingColor(context),
+                    fontWeight: FontWeight.w600,
                   ),
-                  if (isLast)
-                    FilledButton(
-                      key: const ValueKey('closure-confirm'),
-                      onPressed: canClose
-                          ? () => unawaited(_close(preparation))
-                          : null,
-                      child: Text(
-                        _controller.isClosingFeature
-                            ? 'Enregistrement…'
-                            : _draft.isAbandoning
-                            ? 'Abandonner la feature'
-                            : 'Clôturer la feature',
-                      ),
-                    )
-                  else
-                    FilledButton(
-                      key: const ValueKey('closure-next'),
-                      onPressed: step < reachable
-                          ? () => _goTo(step + 1)
-                          : null,
-                      child: const Text('Suivant'),
-                    ),
-                ],
+                ),
               ),
-            ),
+              if (isLast)
+                FilledButton(
+                  key: const ValueKey('closure-confirm'),
+                  onPressed: canClose
+                      ? () => unawaited(_close(preparation))
+                      : null,
+                  child: Text(
+                    _controller.isClosingFeature
+                        ? 'Enregistrement…'
+                        : _draft.isAbandoning
+                        ? 'Abandonner la feature'
+                        : 'Clôturer la feature',
+                  ),
+                )
+              else
+                FilledButton(
+                  key: const ValueKey('closure-next'),
+                  onPressed: step < reachable ? () => _goTo(step + 1) : null,
+                  child: const Text('Suivant'),
+                ),
+            ],
           ),
         ),
       ],
     );
   }
-
-  /// Aligne [sliver] sur la colonne de lecture de la page.
-  Widget _page(Widget sliver, {double top = 0}) => SliverPadding(
-    padding: EdgeInsets.fromLTRB(28, top, 28, 0),
-    sliver: SliverConstrainedCrossAxis(
-      maxExtent: _maxContentWidth,
-      sliver: sliver,
-    ),
-  );
 
   bool _isExpanded(String id, {required bool initially}) =>
       _draft.expandedGroups.putIfAbsent(id, () => initially);
@@ -493,56 +467,18 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
     Color? summaryColor,
     bool initially = true,
   }) {
-    final colors = Theme.of(context).colorScheme;
     final expanded = _isExpanded(id, initially: initially);
-    return SliverPadding(
+    return WorkflowGroup(
       key: ValueKey('closure-group-sliver-$id'),
-      padding: const EdgeInsets.only(bottom: 12),
-      sliver: DecoratedSliver(
-        decoration: BoxDecoration(
-          border: Border.all(color: colors.outlineVariant),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        sliver: SliverMainAxisGroup(
-          slivers: [
-            SliverToBoxAdapter(
-              child: _GroupHeader(
-                key: ValueKey('closure-group-$id'),
-                icon: icon,
-                title: title,
-                summary: summary,
-                summaryColor: summaryColor,
-                expanded: expanded,
-                onToggle: () =>
-                    setState(() => _draft.expandedGroups[id] = !expanded),
-              ),
-            ),
-            if (expanded)
-              SliverList.builder(
-                itemCount: itemCount,
-                itemBuilder: (context, index) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // En retrait d'un pixel pour ne pas couvrir la bordure.
-                    Divider(
-                      height: 1,
-                      indent: 1,
-                      endIndent: 1,
-                      color: colors.outlineVariant,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      child: itemBuilder(context, index),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
+      headerKey: ValueKey('closure-group-$id'),
+      icon: icon,
+      title: title,
+      summary: summary,
+      summaryColor: summaryColor,
+      expanded: expanded,
+      onToggle: () => setState(() => _draft.expandedGroups[id] = !expanded),
+      itemCount: itemCount,
+      itemBuilder: itemBuilder,
     );
   }
 
@@ -738,14 +674,14 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
       if (groups.isEmpty)
         SliverToBoxAdapter(
           child: preparation.items.isEmpty
-              ? const _Notice(
+              ? const WorkflowNotice(
                   icon: Icons.info_outline_rounded,
                   text:
                       'Cette feature n’a encore ni exigence, ni règle, ni objet '
                       'métier, ni écran. Spécifiez-la avant de la livrer, '
                       'abandonnez-la ou laissez-la ouverte.',
                 )
-              : const _Notice(
+              : const WorkflowNotice(
                   icon: Icons.check_circle_outline_rounded,
                   text: 'Tout est confirmé.',
                 ),
@@ -780,7 +716,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
     },
     title: '${_kindTitle(kind)} (${items.length})',
     summary: pending == 0 ? 'Rien à confirmer' : '$pending à confirmer',
-    summaryColor: pending == 0 ? null : _pendingColor(context),
+    summaryColor: pending == 0 ? null : workflowPendingColor(context),
     itemCount: items.length,
     itemBuilder: (context, index) {
       final item = items[index];
@@ -830,7 +766,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
       const SliverToBoxAdapter(child: SizedBox(height: 12)),
       if (alerts.isEmpty)
         const SliverToBoxAdapter(
-          child: _Notice(
+          child: WorkflowNotice(
             icon: Icons.check_circle_outline_rounded,
             text: 'Aucun écart : la feature et les domaines concordent.',
           ),
@@ -866,7 +802,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
       },
       title: '${kind.label} (${entries.length})',
       summary: pending == 0 ? 'Rien à traiter' : '$pending à traiter',
-      summaryColor: pending == 0 ? null : _pendingColor(context),
+      summaryColor: pending == 0 ? null : workflowPendingColor(context),
       initially: pending > 0,
       itemCount: entries.length,
       itemBuilder: (context, index) => _alertRow(context, entries[index]),
@@ -886,7 +822,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
           size: 20,
           color: accepted
               ? Theme.of(context).colorScheme.onSurfaceVariant
-              : _pendingColor(context),
+              : workflowPendingColor(context),
         ),
         Expanded(child: Text(alert.message)),
       ],
@@ -937,7 +873,10 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
             )
           : Row(
               spacing: 16,
-              children: [Expanded(child: message), actions],
+              children: [
+                Expanded(child: message),
+                actions,
+              ],
             ),
     );
   }
@@ -1177,7 +1116,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
     ),
     if (alerts.isEmpty)
       const SliverToBoxAdapter(
-        child: _Notice(
+        child: WorkflowNotice(
           icon: Icons.check_circle_outline_rounded,
           text: 'Aucun objet non livré ne reste dans un domaine.',
         ),
@@ -1207,7 +1146,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
     return CustomScrollView(
       key: const ValueKey('feature-closure-record'),
       slivers: [
-        _page(
+        workflowPage(
           SliverToBoxAdapter(
             child: _buildHeader(
               context,
@@ -1231,16 +1170,16 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
         ),
         const SliverToBoxAdapter(child: SizedBox(height: 20)),
         if (record == null)
-          _page(
+          workflowPage(
             const SliverToBoxAdapter(
-              child: _Notice(
+              child: WorkflowNotice(
                 icon: Icons.info_outline_rounded,
                 text: 'Aucun constat n’est enregistré.',
               ),
             ),
           )
         else ...[
-          _page(
+          workflowPage(
             SliverToBoxAdapter(
               child: _Panel(
                 icon: Icons.fact_check_outlined,
@@ -1289,7 +1228,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
             ),
           ),
           if (record.acceptedAlerts.isNotEmpty)
-            _page(
+            workflowPage(
               _group(
                 id: 'record-alerts',
                 icon: Icons.warning_amber_rounded,
@@ -1305,7 +1244,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
           for (final verdict in ClosureVerdict.values)
             if (record.entriesOf(verdict) case final entries
                 when entries.isNotEmpty)
-              _page(
+              workflowPage(
                 _group(
                   id: 'record-${verdict.name}',
                   icon: _verdictIcon(verdict),
@@ -1320,7 +1259,7 @@ class _FeatureClosureViewState extends State<FeatureClosureView> {
               ),
         ],
         if (history.isNotEmpty)
-          _page(
+          workflowPage(
             _group(
               id: 'record-history',
               icon: Icons.history_rounded,
@@ -1496,7 +1435,10 @@ class ClosedFeatureChatNotice extends StatelessWidget {
 
 /// Avancement de la clôture du projet : il se clôt avec sa dernière feature.
 class _ProjectClosureProgress extends StatefulWidget {
-  const _ProjectClosureProgress({required this.project, required this.onSelect});
+  const _ProjectClosureProgress({
+    required this.project,
+    required this.onSelect,
+  });
 
   final SpecForgeProject project;
   final ValueChanged<SpecFeatureSpec>? onSelect;
@@ -1527,7 +1469,9 @@ class _ProjectClosureProgressState extends State<_ProjectClosureProgress> {
     ];
     // Replier une seule feature ne ferait rien gagner.
     final isLong = others.length > _previewCount + 1;
-    final shown = _showAll || !isLong ? others : others.take(_previewCount).toList();
+    final shown = _showAll || !isLong
+        ? others
+        : others.take(_previewCount).toList();
     final detail = project.isClosed
         ? 'Toutes ses features sont closes.'
         : remaining.length == 1 && others.isEmpty
@@ -1689,12 +1633,18 @@ class _VerdictRow extends StatelessWidget {
               spacing: 8,
               children: [
                 marked,
-                Padding(padding: const EdgeInsets.only(left: 32), child: choice),
+                Padding(
+                  padding: const EdgeInsets.only(left: 32),
+                  child: choice,
+                ),
               ],
             )
           : Row(
               spacing: 16,
-              children: [Expanded(child: marked), choice],
+              children: [
+                Expanded(child: marked),
+                choice,
+              ],
             ),
     );
   }
@@ -1710,9 +1660,8 @@ class _SectionTitle extends StatelessWidget {
     padding: const EdgeInsets.only(top: 16, bottom: 8),
     child: Text(
       text,
-      style: Theme.of(
-        context,
-      ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+      style: Theme.of(context).textTheme.titleMedium
+          ?.copyWith(fontWeight: FontWeight.w600),
     ),
   );
 }
@@ -1798,30 +1747,11 @@ class _VerdictBar extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ExcludeSemantics(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: SizedBox(
-              height: 8,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 2,
-                children: [
-                  for (final (verdict, count) in present)
-                    Expanded(
-                      flex: count,
-                      child: ColoredBox(color: _verdictColor(context, verdict)),
-                    ),
-                  if (undecided > 0)
-                    Expanded(
-                      flex: undecided,
-                      child: ColoredBox(color: _verdictColor(context, null)),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        WorkflowShareBar([
+          for (final (verdict, count) in present)
+            (_verdictColor(context, verdict), count),
+          if (undecided > 0) (_verdictColor(context, null), undecided),
+        ]),
         if (present.isNotEmpty) ...[
           const SizedBox(height: 8),
           Wrap(
@@ -1845,187 +1775,6 @@ class _VerdictBar extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-/// Étape du parcours, avec ce qu'il y reste à faire.
-class _StepTab extends StatelessWidget {
-  const _StepTab({
-    required this.number,
-    required this.label,
-    required this.detail,
-    required this.isCurrent,
-    required this.isDone,
-    required this.needsAttention,
-    required this.onTap,
-    super.key,
-  });
-
-  final int number;
-  final String label;
-  final String detail;
-  final bool isCurrent;
-  final bool isDone;
-  final bool needsAttention;
-
-  /// `null` tant que les étapes précédentes ne sont pas réglées.
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final foreground = onTap == null
-        ? colors.onSurface.withValues(alpha: 0.5)
-        : isCurrent
-        ? colors.primary
-        : colors.onSurface;
-    return Semantics(
-      button: true,
-      enabled: onTap != null,
-      selected: isCurrent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              height: 4,
-              decoration: BoxDecoration(
-                color: isCurrent || isDone
-                    ? colors.primary
-                    : colors.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    spacing: 4,
-                    children: [
-                      if (isDone)
-                        Icon(Icons.check_rounded, size: 16, color: foreground),
-                      Expanded(
-                        child: Text(
-                          '$number. $label',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: foreground,
-                            fontWeight: isCurrent ? FontWeight.w700 : null,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    detail,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: needsAttention
-                          ? _pendingColor(context)
-                          : colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// En-tête d'un groupe repliable ; son état se lit sans le déplier.
-class _GroupHeader extends StatelessWidget {
-  const _GroupHeader({
-    required this.icon,
-    required this.title,
-    required this.summary,
-    required this.summaryColor,
-    required this.expanded,
-    required this.onToggle,
-    super.key,
-  });
-
-  final IconData icon;
-  final String title;
-  final String summary;
-
-  /// Couleur d'un résumé qui appelle une action.
-  final Color? summaryColor;
-  final bool expanded;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    const radius = Radius.circular(9);
-    return Padding(
-      // Laisse voir la bordure du groupe.
-      padding: const EdgeInsets.all(1),
-      child: Material(
-        color: colors.surfaceContainerLow,
-        clipBehavior: Clip.antiAlias,
-        borderRadius: BorderRadius.vertical(
-          top: radius,
-          bottom: expanded ? Radius.zero : radius,
-        ),
-        child: Semantics(
-          button: true,
-          expanded: expanded,
-          child: InkWell(
-            onTap: onToggle,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(icon, size: 20, color: colors.primary),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (summary.isNotEmpty) ...[
-                    const SizedBox(width: 12),
-                    Text(
-                      summary,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: summaryColor ?? colors.onSurfaceVariant,
-                        fontWeight: summaryColor == null
-                            ? null
-                            : FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 8),
-                  AnimatedRotation(
-                    turns: expanded ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 160),
-                    child: Icon(
-                      Icons.expand_more_rounded,
-                      size: 20,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -2071,34 +1820,6 @@ class _Panel extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           ...children,
-        ],
-      ),
-    );
-  }
-}
-
-/// Message qui tient lieu de contenu.
-class _Notice extends StatelessWidget {
-  const _Notice({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        spacing: 12,
-        children: [
-          Icon(icon, size: 20, color: colors.onSurfaceVariant),
-          Expanded(child: Text(text)),
         ],
       ),
     );
@@ -2152,10 +1873,7 @@ class _ErrorNotice extends StatelessWidget {
       width: double.infinity,
       color: colors.errorContainer,
       padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-      child: Text(
-        text,
-        style: TextStyle(color: colors.onErrorContainer),
-      ),
+      child: Text(text, style: TextStyle(color: colors.onErrorContainer)),
     );
   }
 }

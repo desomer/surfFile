@@ -1281,6 +1281,7 @@ abstract final class SpecDesignDriftAnalyzer {
         base.name != current.name ||
         base.technicalName != current.technicalName ||
         base.description != current.description ||
+        base.extendsObjectId != current.extendsObjectId ||
         base.aggregateRoot != current.aggregateRoot ||
         !listEquals(base.lifecycleStates, current.lifecycleStates) ||
         !listEquals(base.lifecycleTransitions, current.lifecycleTransitions);

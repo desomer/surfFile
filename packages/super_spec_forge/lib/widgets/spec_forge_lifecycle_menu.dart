@@ -3,6 +3,8 @@
 /// ([SpecForgeLifecycleSectionView]) et fil d'Ariane ([SpecForgeBreadcrumb]).
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_forge_journey.dart';
@@ -19,7 +21,8 @@ const double _accentFillAlpha = 0.12;
 String _plural(int count, String one, String many) =>
     '$count ${count > 1 ? many : one}';
 
-/// Menu latéral permanent.
+/// Menu latéral permanent ; réduit à ses icônes, il s'ouvre au survol
+/// par-dessus la page, sans en changer la largeur.
 class SpecForgeLifecycleMenu extends StatefulWidget {
   /// Crée le menu ; [activePageId] est `null` sur une page de rubrique.
   const SpecForgeLifecycleMenu({
@@ -43,6 +46,13 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
   /// Largeur de fenêtre sous laquelle le menu et la barre se réduisent
   /// d'eux-mêmes, pour laisser aux ateliers leur largeur habituelle.
   static const double compactWidth = 1280;
+
+  /// Temps de survol du menu réduit avant son ouverture : assez long pour
+  /// cliquer une icône ou traverser le menu sans l'ouvrir.
+  static const Duration hoverOpenDelay = Duration(milliseconds: 300);
+
+  /// Délai avant de refermer le menu quitté par la souris.
+  static const Duration hoverCloseDelay = Duration(milliseconds: 200);
 
   /// Rubrique active.
   final SpecForgeNavSection activeSection;
@@ -91,60 +101,139 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
 }
 
 class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
+  static const double _collapsedWidth = 64;
+  static const double _expandedWidth = 256;
+
   bool? _userCollapsed;
+
+  /// Affiche le menu complet par-dessus la page pendant le survol.
+  final OverlayPortalController _hoverPanel = OverlayPortalController();
+  Timer? _hoverTimer;
+
+  @override
+  void dispose() {
+    _hoverTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleEnter(bool collapsed) {
+    _hoverTimer?.cancel();
+    if (!collapsed || _hoverPanel.isShowing) return;
+    _hoverTimer = Timer(
+      SpecForgeLifecycleMenu.hoverOpenDelay,
+      _hoverPanel.show,
+    );
+  }
+
+  void _handleExit() {
+    _hoverTimer?.cancel();
+    if (!_hoverPanel.isShowing) return;
+    _hoverTimer = Timer(
+      SpecForgeLifecycleMenu.hoverCloseDelay,
+      _hoverPanel.hide,
+    );
+  }
+
+  void _setCollapsed(bool collapsed) {
+    _hoverTimer?.cancel();
+    if (_hoverPanel.isShowing) _hoverPanel.hide();
+    setState(() => _userCollapsed = collapsed);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final collapsed =
         _userCollapsed ??
         MediaQuery.sizeOf(context).width < SpecForgeLifecycleMenu.compactWidth;
 
-    return Material(
-      color: colors.surfaceContainerLow,
-      child: SizedBox(
-        key: const ValueKey('spec-forge-lifecycle-menu'),
-        width: collapsed ? 64 : 256,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                children: [
-                  if (!collapsed)
-                    _ContextTile(
-                      tileKey: const ValueKey('nav-project'),
-                      caption: 'Projet',
-                      value: widget.project?.name ?? 'Aucun projet ouvert',
-                      icon: Icons.folder_open_outlined,
-                      progressMap: widget.progressMap,
-                      onTap: () => widget.onOpenPage(
-                        SpecForgeNavSection.home.pages.first,
-                      ),
-                    ),
-                  for (final scope in SpecForgeNavScope.values) ...[
-                    if (collapsed)
-                      if (scope != SpecForgeNavScope.project)
-                        const Divider(height: 16)
-                      else
-                        const SizedBox.shrink()
-                    else
-                      _buildHeading(context, scope.label),
-                    for (final section in SpecForgeNavSection.values)
-                      if (section.scope == scope)
-                        ..._buildSection(context, section, collapsed),
-                  ],
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            _buildFooter(context, collapsed),
-          ],
+    return OverlayPortal.overlayChildLayoutBuilder(
+      controller: _hoverPanel,
+      overlayChildBuilder: (context, info) => collapsed
+          ? _buildHoverPanel(context, info)
+          : const SizedBox.shrink(),
+      child: MouseRegion(
+        onEnter: (_) => _handleEnter(collapsed),
+        onExit: (_) => _handleExit(),
+        child: Listener(
+          // Un clic sur une icône agit directement : ne pas ouvrir le menu
+          // sous le pointeur juste après.
+          onPointerDown: (_) => _hoverTimer?.cancel(),
+          child: SizedBox(
+            key: const ValueKey('spec-forge-lifecycle-menu'),
+            width: collapsed ? _collapsedWidth : _expandedWidth,
+            child: _buildMenu(context, collapsed: collapsed),
+          ),
         ),
       ),
     );
   }
+
+  /// Menu complet, posé exactement sur le menu réduit.
+  Widget _buildHoverPanel(
+    BuildContext context,
+    OverlayChildLayoutInfo info,
+  ) => Transform(
+    transform: info.childPaintTransform,
+    child: Align(
+      alignment: Alignment.topLeft,
+      child: MouseRegion(
+        onEnter: (_) => _handleEnter(true),
+        onExit: (_) => _handleExit(),
+        child: SizedBox(
+          key: const ValueKey('spec-forge-lifecycle-menu-hover'),
+          width: _expandedWidth,
+          height: info.childSize.height,
+          child: _buildMenu(context, collapsed: false, hovering: true),
+        ),
+      ),
+    ),
+  );
+
+  /// Contenu du menu ; [hovering] pour le menu ouvert par le survol.
+  Widget _buildMenu(
+    BuildContext context, {
+    required bool collapsed,
+    bool hovering = false,
+  }) => Material(
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    elevation: hovering ? 8 : 0,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            children: [
+              if (!collapsed)
+                _ContextTile(
+                  tileKey: const ValueKey('nav-project'),
+                  caption: 'Projet',
+                  value: widget.project?.name ?? 'Aucun projet ouvert',
+                  icon: Icons.folder_open_outlined,
+                  progressMap: widget.progressMap,
+                  onTap: () =>
+                      widget.onOpenPage(SpecForgeNavSection.home.pages.first),
+                ),
+              for (final scope in SpecForgeNavScope.values) ...[
+                if (collapsed)
+                  if (scope != SpecForgeNavScope.project)
+                    const Divider(height: 16)
+                  else
+                    const SizedBox.shrink()
+                else
+                  _buildHeading(context, scope.label),
+                for (final section in SpecForgeNavSection.values)
+                  if (section.scope == scope)
+                    ..._buildSection(context, section, collapsed),
+              ],
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        _buildFooter(collapsed: collapsed, hovering: hovering),
+      ],
+    ),
+  );
 
   Widget _buildHeading(BuildContext context, String label, {double left = 12}) {
     final theme = Theme.of(context);
@@ -425,16 +514,18 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
     );
   }
 
-  Widget _buildFooter(BuildContext context, bool collapsed) {
+  Widget _buildFooter({required bool collapsed, required bool hovering}) {
+    // Ouvert par le survol, le menu reste réduit : le bouton le déplie.
+    final expands = collapsed || hovering;
     final toggle = IconButton(
       key: const ValueKey('nav-collapse-btn'),
-      tooltip: collapsed ? 'Déplier le menu' : 'Réduire le menu',
+      tooltip: expands ? 'Déplier le menu' : 'Réduire le menu',
       icon: Icon(
-        collapsed
+        expands
             ? Icons.keyboard_double_arrow_right_rounded
             : Icons.keyboard_double_arrow_left_rounded,
       ),
-      onPressed: () => setState(() => _userCollapsed = !collapsed),
+      onPressed: () => _setCollapsed(!expands),
     );
     if (collapsed) {
       return toggle;

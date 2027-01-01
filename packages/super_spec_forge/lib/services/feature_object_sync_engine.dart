@@ -622,6 +622,7 @@ abstract final class FeatureObjectSyncEngine {
           id: entrySpecIds[entry.id]!,
           name: designObj.name,
           technicalName: designObj.technicalName,
+          extendsObjectId: entrySpecIds[contracts.parentEntryOf(entry)?.id],
           description: designObj.description,
           aggregateRoot: effectiveAggregateRoot,
           valueObject: designObj.valueObject,
@@ -1019,7 +1020,15 @@ abstract final class FeatureObjectSyncEngine {
     };
     final seenTargetIdsInBatch = <String>{};
 
-    for (final choice in choices) {
+    // Un objet hérite des attributs de son parent : un parent absent de la cible
+    // est repris avec lui, après les choix explicites.
+    final queue = <({FeatureObjectSyncChoice choice, bool isParent})>[
+      for (final choice in choices) (choice: choice, isParent: false),
+    ];
+    final seenSources = <(ObjectSyncSourceKind, String, String)>{};
+
+    for (var i = 0; i < queue.length; i++) {
+      final (:choice, :isParent) = queue[i];
       final key = choice.sourceObjectKey.trim();
       if (key.isEmpty) {
         throw const FormatException(
@@ -1028,6 +1037,7 @@ abstract final class FeatureObjectSyncEngine {
       }
 
       final FeatureObjectSyncCandidate candidate;
+      final List<FeatureObjectSyncCandidate> sourcePool;
       switch (choice.sourceKind) {
         case ObjectSyncSourceKind.feature:
           final srcFeatureId = choice.sourceFeatureId?.trim() ?? '';
@@ -1060,6 +1070,7 @@ abstract final class FeatureObjectSyncEngine {
             );
           }
           candidate = found;
+          sourcePool = pool;
 
         case ObjectSyncSourceKind.designDomain:
           final srcDomainId = choice.sourceDomainId?.trim() ?? '';
@@ -1093,12 +1104,29 @@ abstract final class FeatureObjectSyncEngine {
             );
           }
           candidate = found;
+          sourcePool = pool;
       }
 
       final existingTarget = _findMatchingTargetObject(
         targetFeature: targetFeature,
         candidate: candidate,
       );
+      final isNewSource = seenSources.add((
+        candidate.sourceKind,
+        candidate.sourceDomainId + candidate.sourceFeatureId,
+        candidate.id,
+      ));
+      if (isParent && (!isNewSource || existingTarget != null)) continue;
+      final parent = _findCandidate(
+        sourcePool,
+        candidate.rawObject.extendsObjectId ?? '',
+      );
+      if (parent != null) {
+        queue.add((
+          choice: choice.copyWith(sourceObjectKey: parent.id),
+          isParent: true,
+        ));
+      }
 
       final String targetObjId;
       final String targetTechName;
@@ -1733,6 +1761,7 @@ abstract final class FeatureObjectSyncEngine {
       id: targetObjectId,
       name: rawObj.name,
       technicalName: targetTechnicalName,
+      extendsObjectId: resolveAvailableTargetId(rawObj.extendsObjectId ?? ''),
       description: rawObj.description,
       aggregateRoot: rawObj.aggregateRoot,
       valueObject: rawObj.valueObject,
@@ -2297,6 +2326,7 @@ abstract final class FeatureObjectSyncEngine {
       id: merged.id,
       name: merged.name,
       technicalName: merged.technicalName,
+      extendsObjectId: merged.extendsObjectId,
       description: merged.description,
       aggregateRoot: reconciledAggregateRoot,
       valueObject: merged.valueObject,

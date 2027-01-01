@@ -300,6 +300,168 @@ void main() {
     });
   });
 
+  group('Héritage', () {
+    /// Ventes : Vip → Client → Personne, chacun avec ses attributs propres.
+    DomainCatalog inherited() {
+      var catalog = _promote(
+        DomainCatalog(
+          domains: [
+            FunctionalDomain(id: 'sales', domainCode: 'sales', name: 'Ventes'),
+          ],
+        ),
+        _project('a', [
+          for (final name in ['Vip', 'Client', 'Personne'])
+            _object('o-$name', name),
+        ], const []),
+        'sales',
+      );
+      for (final (child, parent) in [
+        ('Vip', 'Client'),
+        ('Client', 'Personne'),
+      ]) {
+        final entry = _entry(catalog, 'sales', child);
+        final contracts = _domain(catalog, 'sales').contracts!;
+        catalog = catalog.copyWith(
+          domains: [
+            _domain(catalog, 'sales').copyWith(
+              contracts: contracts.withModel(
+                entry.id,
+                object: contracts.objectFor(entry).copyWith(
+                  extendsObjectId: _entry(catalog, 'sales', parent).id,
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+      return catalog;
+    }
+
+    String? parentOf(DomainCatalog catalog, String name) {
+      final contracts = _domain(catalog, 'sales').contracts!;
+      return contracts.parentEntryOf(_entry(catalog, 'sales', name))?.name;
+    }
+
+    SpecForgeProject edited(SpecForgeProject project, {bool forget = false}) =>
+        project.copyWith(
+          businessObjects: [
+            for (final o in project.businessObjects)
+              o.technicalName != 'Vip'
+                  ? o
+                  : o.copyWith(
+                      clearExtendsObjectId: forget,
+                      attributes: [
+                        ...o.attributes,
+                        BusinessAttribute(id: 'new', name: 'remise'),
+                      ],
+                    ),
+          ],
+        );
+
+    test('reprend toute la lignée et la conserve à la promotion', () {
+      final catalog = inherited();
+      final project = DomainProjectBuilder.build(
+        catalog: catalog,
+        selection: {_key(catalog, 'sales', 'Vip')},
+      );
+      expect(project.businessObjects, hasLength(3));
+      final client = _named(project, 'Client');
+      expect(_named(project, 'Vip').extendsObjectId, client.id);
+      expect(client.extendsObjectId, _named(project, 'Personne').id);
+
+      // Y compris pour un objet qui a perdu son parent (ancien projet).
+      for (final forget in [false, true]) {
+        final after = _promote(
+          catalog,
+          edited(project, forget: forget),
+          'sales',
+        );
+        expect(parentOf(after, 'Vip'), 'Client', reason: 'oubli : $forget');
+        expect(parentOf(after, 'Client'), 'Personne');
+        final again = SpecDesignDriftAnalyzer.analyzeDomain(
+          project: edited(project, forget: forget),
+          domain: _domain(after, 'sales'),
+          catalog: after,
+        );
+        expect(again.contractDrifts.where((d) => d.hasDrift), isEmpty);
+      }
+    });
+
+    test('un changement de parent dans le projet atteint le domaine', () {
+      final catalog = inherited();
+      final project = DomainProjectBuilder.build(
+        catalog: catalog,
+        selection: {_key(catalog, 'sales', 'Vip')},
+      );
+      final person = _named(project, 'Personne').id;
+      final moved = project.copyWith(
+        businessObjects: [
+          for (final o in project.businessObjects)
+            o.technicalName == 'Vip' ? o.copyWith(extendsObjectId: person) : o,
+        ],
+      );
+      expect(parentOf(_promote(catalog, moved, 'sales'), 'Vip'), 'Personne');
+    });
+
+    test('importer un seul objet reprend ses parents, sans doublon', () {
+      final catalog = inherited();
+      FeatureObjectSyncResult import(
+        SpecForgeProject project,
+        List<String> names,
+      ) => FeatureObjectSyncEngine.executeSync(
+        project: project,
+        catalog: catalog,
+        choices: [
+          for (final name in names)
+            FeatureObjectSyncChoice(
+              sourceObjectKey: _entry(catalog, 'sales', name).id,
+              sourceKind: ObjectSyncSourceKind.designDomain,
+              sourceDomainId: 'sales',
+            ),
+        ],
+      );
+      for (final names in [
+        ['Vip'],
+        ['Vip', 'Client'],
+        ['Personne', 'Vip'],
+      ]) {
+        final result = import(_project('b', const [], const []), names);
+        final project = result.updatedProject;
+        expect(
+          project.businessObjects.map((o) => o.technicalName).toSet(),
+          {'Vip', 'Client', 'Personne'},
+        );
+        expect(project.businessObjects, hasLength(3));
+        expect(
+          _named(project, 'Vip').extendsObjectId,
+          _named(project, 'Client').id,
+        );
+        // Un parent déjà présent n'est pas touché.
+        expect(import(project, ['Vip']).hasChanges, isFalse);
+      }
+    });
+
+    test('une réécriture par l’IA conserve le parent', () {
+      final catalog = inherited();
+      final project = DomainProjectBuilder.build(
+        catalog: catalog,
+        selection: {_key(catalog, 'sales', 'Vip')},
+      );
+      final vip = _named(project, 'Vip');
+      final result = SpecPatchApplier.apply(
+        project,
+        {
+          'businessObjects': [
+            {...vip.toJson(), 'name': 'Client VIP'}..remove('extendsObjectId'),
+          ],
+        },
+      );
+      final after = _named(result.project, 'Vip');
+      expect(after.name, 'Client VIP');
+      expect(after.extendsObjectId, vip.extendsObjectId);
+    });
+  });
+
   group('Création', () {
     late Directory root;
     late SpecForgeController controller;
@@ -364,33 +526,77 @@ void main() {
       await tester.ensureVisible(key('idea-launcher-from-domains-btn'));
       await tester.tap(key('idea-launcher-from-domains-btn'));
       await tester.pumpAndSettle();
-      expect(enabled('project-from-domains-create'), isFalse);
+      Future<void> tap(String value) async {
+        await tester.ensureVisible(key(value));
+        await tester.pumpAndSettle();
+        await tester.tap(key(value));
+        await tester.pumpAndSettle();
+      }
+
+      expect(enabled('project-from-domains-next'), isFalse);
 
       // Tout l'existant de Ventes, sans le brouillon.
-      await tester.tap(key('project-from-domains-check-sales'));
-      await tester.pumpAndSettle();
-      expect(find.text('2 objet(s), dont 2 existant(s)'), findsOneWidget);
+      await tap('project-from-domains-check-sales');
+      expect(find.text('2 objets, dont 2 existants'), findsOneWidget);
 
-      // L'homonyme de Support bloque la création.
-      await tester.tap(key('project-from-domains-check-support'));
-      await tester.pumpAndSettle();
+      // L'homonyme de Support bloque la suite.
+      await tap('project-from-domains-check-support');
       expect(key('project-from-domains-error'), findsOneWidget);
-      expect(enabled('project-from-domains-create'), isFalse);
-      await tester.tap(key('project-from-domains-check-support'));
-      await tester.pumpAndSettle();
+      expect(enabled('project-from-domains-next'), isFalse);
+      await tap('project-from-domains-check-support');
 
-      // Client reste entraîné par Commande.
-      await tester.tap(find.text('Ventes'));
-      await tester.pumpAndSettle();
+      // Client, retiré seul, reste entraîné par Commande.
       final client =
           'project-from-domains-entry-sales-'
           '${_entry(catalog, 'sales', 'Client').id}';
-      await tester.ensureVisible(key(client));
-      await tester.tap(key(client));
+      await tap(client);
+      expect(find.text('2 objets, dont 2 existants'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: key(client),
+          matching: find.text('Requis par Objet Commande'),
+        ),
+        findsOneWidget,
+      );
+      await tap(client);
+      expect(find.text('2 objets, dont 2 existants'), findsOneWidget);
+
+      // La recherche et le filtre réduisent la liste, pas la sélection.
+      await tester.enterText(key('project-from-domains-search'), 'ticket');
       await tester.pumpAndSettle();
-      final tile = tester.widget<CheckboxListTile>(key(client));
-      expect(tile.value, isTrue);
-      expect(tile.onChanged, isNull);
+      expect(key(client), findsNothing);
+      await tester.enterText(key('project-from-domains-search'), '');
+      await tap('project-from-domains-only-existing');
+      expect(
+        key(
+          'project-from-domains-entry-sales-'
+          '${_entry(catalog, 'sales', 'Brouillon').id}',
+        ),
+        findsNothing,
+      );
+      expect(find.text('2 objets, dont 2 existants'), findsOneWidget);
+
+      await tap('project-from-domains-next');
+      await tester.tap(find.text('Simplifier un parcours'));
+      await tester.pumpAndSettle();
+      expect(find.text('Simplifier le parcours de '), findsOneWidget);
+      await tester.enterText(
+        key('project-from-domains-idea'),
+        'Gérer les retours',
+      );
+      await tester.enterText(key('project-from-domains-name'), 'Retours');
+      await tap('project-from-domains-next');
+      expect(
+        tester.widget<Text>(key('project-from-domains-review-name')).data,
+        'Retours',
+      );
+      expect(find.text('Gérer les retours'), findsOneWidget);
+      expect(find.text('règles de gestion'), findsOneWidget);
+
+      // Revenir en arrière conserve la saisie.
+      await tap('project-from-domains-step-heritage');
+      expect(find.text('2 objets, dont 2 existants'), findsOneWidget);
+      await tap('project-from-domains-step-review');
 
       await tester.tap(key('project-from-domains-create'));
       for (var i = 0; i < 400 && !opened; i++) {
@@ -403,6 +609,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(key('project-from-domains-dialog'), findsNothing);
       expect(controller.project!.businessObjects, hasLength(2));
+      expect(controller.project!.name, 'Retours');
     });
   });
 }

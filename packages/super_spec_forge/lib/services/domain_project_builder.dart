@@ -34,6 +34,7 @@ class DomainProjectSource {
     required this.technicalName,
     required this.state,
     required this.stateReason,
+    required this.attributesCount,
     required this.rulesCount,
   });
 
@@ -55,6 +56,9 @@ class DomainProjectSource {
   /// Ce qui justifie [state].
   final String stateReason;
 
+  /// Nombre d'attributs, y compris hérités.
+  final int attributesCount;
+
   /// Nombre de règles de gestion rattachées.
   final int rulesCount;
 
@@ -73,11 +77,12 @@ abstract final class DomainProjectBuilder {
           _sourceOf(domain, domain.contracts!, entry),
   ];
 
-  /// Ajoute à [selection] les objets du même domaine qu'elle référence, de
-  /// proche en proche.
+  /// Ajoute à [selection] les objets du même domaine qu'elle référence ou dont
+  /// elle hérite, de proche en proche.
   ///
-  /// Sans eux, leurs références deviendraient de simples identifiants, et la
-  /// promotion du projet les dégraderait aussi dans le domaine.
+  /// Sans eux, les références deviendraient de simples identifiants, que la
+  /// promotion du projet dégraderait aussi dans le domaine, et les attributs
+  /// hérités manqueraient.
   static Set<DomainEntryKey> withReferences(
     DomainCatalog catalog,
     Set<DomainEntryKey> selection,
@@ -90,10 +95,13 @@ abstract final class DomainProjectBuilder {
       final contracts = _contractsOf(catalog, key.domainId);
       final entry = contracts?.entryById(key.entryId);
       if (contracts == null || entry == null) continue;
-      for (final ref in _referencesOf(contracts.objectFor(entry))) {
-        final target =
-            contracts.entryById(ref) ??
-            SpecDesignPromoter.findExistingEntry(contracts, ref);
+      final targets = [
+        contracts.parentEntryOf(entry),
+        for (final ref in _referencesOf(contracts.objectFor(entry)))
+          contracts.entryById(ref) ??
+              SpecDesignPromoter.findExistingEntry(contracts, ref),
+      ];
+      for (final target in targets) {
         if (target != null && _isEntity(target)) {
           pending.add((domainId: key.domainId, entryId: target.id));
         }
@@ -232,6 +240,7 @@ abstract final class DomainProjectBuilder {
       technicalName: object.technicalName,
       state: state,
       stateReason: reason,
+      attributesCount: contracts.effectiveAttributesOf(entry).length,
       rulesCount: contracts.businessRulesFor(entry).length,
     );
   }

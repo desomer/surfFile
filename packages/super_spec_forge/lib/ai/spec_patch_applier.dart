@@ -1197,8 +1197,14 @@ abstract final class SpecPatchApplier {
     final reconciled = <BusinessObjectSpec>[];
 
     for (final item in incoming) {
-      if (existingById.containsKey(item.id)) {
-        reconciled.add(item);
+      final known = existingById[item.id];
+      if (known != null) {
+        // L'IA réécrit l'objet sans toujours rappeler son parent.
+        reconciled.add(
+          item.copyWith(
+            extendsObjectId: item.extendsObjectId ?? known.extendsObjectId,
+          ),
+        );
         continue;
       }
       final matched =
@@ -1265,6 +1271,7 @@ abstract final class SpecPatchApplier {
       reconciled.add(
         item.copyWith(
           id: matched.id,
+          extendsObjectId: item.extendsObjectId ?? matched.extendsObjectId,
           name: item.name.trim().isNotEmpty ? item.name : matched.name,
           description: item.description.trim().isNotEmpty
               ? item.description
@@ -1297,6 +1304,7 @@ abstract final class SpecPatchApplier {
     return [
       for (final obj in reconciled)
         obj.copyWith(
+          extendsObjectId: idRemap[obj.extendsObjectId],
           attributes: [for (final a in obj.attributes) remapAttr(a)],
           relations: [
             for (final r in obj.relations)

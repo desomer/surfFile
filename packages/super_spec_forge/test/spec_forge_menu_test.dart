@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1164,6 +1165,58 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('le menu réduit s’ouvre au survol, par-dessus la page', (
+    tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1100, 900));
+    final panel = key('spec-forge-lifecycle-menu-hover');
+    Finder inPanel(String id) => find.descendant(of: panel, matching: key(id));
+    final home = tester.getRect(key('spec-forge-home-view'));
+    final rail = tester.getRect(lifecycleMenu);
+    expect(rail.width, 64);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(900, 500));
+    addTearDown(mouse.removePointer);
+
+    // Simple traversée : rien ne s'ouvre.
+    await mouse.moveTo(rail.center);
+    await tester.pump(const Duration(milliseconds: 100));
+    await mouse.moveTo(const Offset(900, 500));
+    await tester.pump(const Duration(seconds: 1));
+    expect(panel, findsNothing);
+
+    await mouse.moveTo(rail.center);
+    await tester.pump(SpecForgeLifecycleMenu.hoverOpenDelay);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(panel).topLeft, rail.topLeft);
+    expect(tester.getSize(panel), Size(256, rail.height));
+    expect(tester.getRect(key('spec-forge-home-view')), home);
+
+    // Il reste ouvert dans sa partie débordante et ses entrées agissent.
+    await mouse.moveTo(tester.getCenter(inPanel('nav-section-specify')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(inPanel('nav-section-specify'));
+    await tester.pumpAndSettle();
+    expect(inPanel('nav-page-wizard'), findsOneWidget);
+
+    await mouse.moveTo(const Offset(900, 500));
+    await tester.pump(SpecForgeLifecycleMenu.hoverCloseDelay);
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(tester.getSize(lifecycleMenu).width, 64);
+
+    // Le bouton du menu survolé le déplie pour de bon.
+    await mouse.moveTo(rail.center);
+    await tester.pump(SpecForgeLifecycleMenu.hoverOpenDelay);
+    await tester.pumpAndSettle();
+    await tester.tap(inPanel('nav-collapse-btn'));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(tester.getSize(lifecycleMenu).width, 256);
     expect(tester.takeException(), isNull);
   });
 

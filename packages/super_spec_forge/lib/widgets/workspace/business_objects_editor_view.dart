@@ -3018,6 +3018,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         name: nameCtrl.text.trim(),
         technicalName: effectiveTech,
         repositoryAlias: rawAlias.isEmpty ? null : rawAlias,
+        extendsObjectId: existing?.extendsObjectId,
         description: descCtrl.text.trim(),
         aggregateRoot: aggregateRoot,
         valueObject: existing?.valueObject ?? false,

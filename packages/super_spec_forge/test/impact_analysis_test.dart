@@ -965,7 +965,7 @@ void main() {
         expect(stage6Prompt, contains('« Stripe » (`stripe-gateway`) — écarté'));
 
         // 3. Exécution réelle des outils IA (capacités + impact) via SpecForgeToolRegistry.
-        final registry = SpecForgeToolRegistry.create(
+        final registry = SpecForgeToolRegistry.build(
           readProject: () => decidedProject,
           readDomainCatalog: () => catalog,
           onUpdateProject: (_) async {},

@@ -319,10 +319,22 @@ abstract final class SpecDesignMergeEngine {
           : currentDesign.name;
     }
 
+    // Aucun écran de la Spec ne retire un parent : son absence vient d'un objet
+    // qui ne le connaît pas, et ne doit pas rompre l'héritage.
+    final nextParent = nextSpecResolved.extendsObjectId;
+    final specParent = (nextSpec ?? nextSpecResolved).extendsObjectId;
+    final keepsDesignParent =
+        nextParent == null ||
+        (currentDesign.extendsObjectId != null &&
+            baseSpec?.extendsObjectId == specParent);
+
     final mergedObject = BusinessObjectSpec(
       id: currentDesign.id,
       name: mergedName,
       technicalName: currentDesign.technicalName,
+      extendsObjectId: keepsDesignParent
+          ? currentDesign.extendsObjectId
+          : nextParent,
       description: mergedDescription,
       aggregateRoot: mergedAggregateRoot,
       valueObject: currentDesign.valueObject,

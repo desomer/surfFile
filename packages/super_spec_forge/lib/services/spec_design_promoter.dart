@@ -908,6 +908,7 @@ abstract final class SpecDesignPromoter {
 
     final beforeObj = mergeResult.currentDesign;
     final afterObj = mergeResult.mergedObject;
+    if (beforeObj.extendsObjectId != afterObj.extendsObjectId) escalate(3);
     if (!_sameLifecycleStructure(beforeObj, afterObj)) {
       final beforeStateNames = <String>{
         for (final s in beforeObj.lifecycleStates) s.name.trim().toLowerCase(),
@@ -1881,6 +1882,9 @@ abstract final class SpecDesignPromoter {
       id: entry.id,
       name: specObject.name,
       technicalName: DomainContracts.technicalNameOf(entry),
+      extendsObjectId: resolveSameDomainEntryId(
+        specObject.extendsObjectId ?? '',
+      ),
       description: specObject.description,
       aggregateRoot: specObject.aggregateRoot,
       valueObject: specObject.valueObject,

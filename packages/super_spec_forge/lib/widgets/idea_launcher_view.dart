@@ -199,9 +199,9 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
           for (final summary in all)
             if (summary.isClosed) summary,
         ];
-        final canStartFromDomains = DomainProjectBuilder.sourcesOf(
+        final domainSources = DomainProjectBuilder.sourcesOf(
           widget.controller.domainCatalog,
-        ).isNotEmpty;
+        );
         Widget tileFor(SpecProjectSummary summary) => _RecentProjectTile(
           summary: summary,
           onOpen: () => _openProject(summary.id),
@@ -329,23 +329,6 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
                             runSpacing: 10,
                             alignment: WrapAlignment.end,
                             children: [
-                              Tooltip(
-                                message: canStartFromDomains
-                                    ? 'Reprendre des objets des domaines, '
-                                          'avec l’existant déjà marqué'
-                                    : 'Aucun domaine ne contient encore '
-                                          'd’objet métier',
-                                child: TextButton.icon(
-                                  key: const ValueKey(
-                                    'idea-launcher-from-domains-btn',
-                                  ),
-                                  onPressed: !canStartFromDomains || _submitting
-                                      ? null
-                                      : _startFromDomains,
-                                  icon: const Icon(Icons.hub_outlined, size: 18),
-                                  label: const Text('Partir des domaines…'),
-                                ),
-                              ),
                               OutlinedButton.icon(
                                 onPressed:
                                     _ideaController.text.trim().isEmpty ||
@@ -390,6 +373,13 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
                         ],
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 16),
+                  _FromDomainsCard(
+                    sources: domainSources,
+                    onStart: domainSources.isEmpty || _submitting
+                        ? null
+                        : _startFromDomains,
                   ),
                   if (all.isNotEmpty) ...[
                     const SizedBox(height: 28),
@@ -441,6 +431,78 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Invite à démarrer un projet depuis ce qui existe déjà dans les domaines.
+class _FromDomainsCard extends StatelessWidget {
+  const _FromDomainsCard({required this.sources, required this.onStart});
+
+  final List<DomainProjectSource> sources;
+  final VoidCallback? onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final domains = {for (final s in sources) s.key.domainId}.length;
+    final existing = sources.where((s) => s.isExisting).length;
+    String count(int value, String word) =>
+        '$value $word${value > 1 ? 's' : ''}';
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        color: sources.isEmpty ? colors.surfaceContainerLow : null,
+        gradient: sources.isEmpty
+            ? null
+            : LinearGradient(
+                colors: [colors.primaryContainer, colors.tertiaryContainer],
+              ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.hub_rounded,
+            size: 32,
+            color: sources.isEmpty ? colors.outline : colors.primary,
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Faire évoluer l’existant',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  sources.isEmpty
+                      ? 'Disponible dès qu’un domaine contient un objet métier.'
+                      : '${count(domains, 'domaine')}, '
+                            '${count(sources.length, 'objet')} métier dont '
+                            '$existing en place : repartez de ce que vous avez '
+                            'déjà.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          FilledButton.icon(
+            key: const ValueKey('idea-launcher-from-domains-btn'),
+            onPressed: onStart,
+            iconAlignment: IconAlignment.end,
+            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+            label: const Text('Partir des domaines'),
+          ),
+        ],
+      ),
     );
   }
 }

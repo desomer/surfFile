@@ -858,6 +858,7 @@ abstract final class BusinessObjectReplaceEngine {
       id: targetObjectId,
       name: targetName,
       technicalName: targetTechnicalName,
+      extendsObjectId: resolveTarget(source.extendsObjectId ?? ''),
       description: targetDescription,
       aggregateRoot: source.aggregateRoot,
       valueObject: source.valueObject,
