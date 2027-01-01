@@ -76,6 +76,18 @@ extension _ShellDesignContent on _SpecForgeShellState {
           'domain_management',
           pushCurrentToBackStack: true,
         ),
+        onOpenInboundEndpoint: (domainId, endpointId) =>
+            _openDesignEntryFromOrchestration(
+              'inbound_entry_points',
+              domainId,
+              endpointId,
+            ),
+        onOpenOutboundCall: (domainId, callId) =>
+            _openDesignEntryFromOrchestration(
+              'outbound_mapping',
+              domainId,
+              callId,
+            ),
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
@@ -87,6 +99,7 @@ extension _ShellDesignContent on _SpecForgeShellState {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
+        initialEndpointId: _initialModelsEntryId,
         initialSearchQuery: _initialDesignSearchQuery,
         initialProtocolFilter: _initialDesignProtocolFilter,
         onBack: _popDesignBackTarget,
@@ -111,6 +124,7 @@ extension _ShellDesignContent on _SpecForgeShellState {
             pushCurrentToBackStack: true,
           );
         },
+        onJumpToSaga: _jumpToSaga,
         navigationController: _inboundNavController,
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
@@ -123,6 +137,7 @@ extension _ShellDesignContent on _SpecForgeShellState {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
+        initialCallId: _initialModelsEntryId,
         initialSearchQuery: _initialDesignSearchQuery,
         initialProtocolFilter: _initialDesignProtocolFilter,
         onBack: _popDesignBackTarget,
@@ -147,6 +162,7 @@ extension _ShellDesignContent on _SpecForgeShellState {
             pushCurrentToBackStack: true,
           );
         },
+        onJumpToSaga: _jumpToSaga,
         navigationController: _outboundNavController,
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,

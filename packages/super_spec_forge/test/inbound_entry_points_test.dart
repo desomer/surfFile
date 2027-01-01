@@ -1582,6 +1582,14 @@ graphql:
           contracts: contracts,
           useCaseOrchestration: UseCaseOrchestrationSpec(
             useCases: [ucConfirm, ucCancel],
+            sagas: [
+              OrchestrationSagaSpec(
+                id: 'saga_order',
+                code: 'SAGA-001',
+                name: 'OrderSaga',
+                title: 'Saga commande',
+              ),
+            ],
           ),
           inboundEndpoints: inboundDoc,
         );
@@ -1594,6 +1602,7 @@ graphql:
         await controller.updateDomainCatalog(catalog);
 
         CapabilityUseCaseJumpTarget? jumpedUc;
+        String? jumpedSaga;
 
         await tester.pumpWidget(
           MaterialApp(
@@ -1604,6 +1613,8 @@ graphql:
                 document: inboundDoc,
                 endpoint: ep,
                 onJumpToUseCase: (t) => jumpedUc = t,
+                onJumpToSaga: (domainId, sagaId) =>
+                    jumpedSaga = '$domainId/$sagaId',
               ),
             ),
           ),
@@ -1626,11 +1637,18 @@ graphql:
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('inbound-links-rg-checkbox-rg_order_001')));
         await tester.pumpAndSettle();
+        final sagaCheckbox = find.byKey(
+          const ValueKey('inbound-links-saga-checkbox-saga_order'),
+        );
+        await tester.ensureVisible(sagaCheckbox);
+        await tester.tap(sagaCheckbox);
+        await tester.pumpAndSettle();
 
         final saved = controller.domainCatalog.domains.single.inboundEndpoints!
             .detailsFor(ep.id);
         expect(saved.linkedUseCaseIds, equals(['uc_cancel']));
         expect(saved.linkedBusinessRuleIds, equals(['rg_order_001']));
+        expect(saved.linkedSagaIds, equals(['saga_order']));
 
         // Round-trip JSON
         final restored = DomainInboundEndpoints.fromJson(
@@ -1645,6 +1663,15 @@ graphql:
           restored.detailsFor(ep.id).linkedBusinessRuleIds,
           equals(['rg_order_001']),
         );
+        expect(restored.detailsFor(ep.id).linkedSagaIds, equals(['saga_order']));
+
+        final jumpSaga = find.byKey(
+          const ValueKey('inbound-links-jump-saga-saga_order'),
+        );
+        await tester.ensureVisible(jumpSaga);
+        await tester.tap(jumpSaga);
+        await tester.pumpAndSettle();
+        expect(jumpedSaga, 'dom_orders/saga_order');
 
         await tester.tap(find.byKey(const ValueKey('inbound-links-jump-uc-uc_confirm')));
         await tester.pumpAndSettle();

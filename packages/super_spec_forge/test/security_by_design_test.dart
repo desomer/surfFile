@@ -1080,7 +1080,11 @@ void main() {
           retryable: retryable,
           fallbackStrategy: 'Vérifier le statut',
         );
-    describe('/defaut', (d) => d.copyWith(targetServiceId: 'wms'));
+    final twoRetries = OutboundResiliencePolicy.defaults;
+    describe(
+      '/defaut',
+      (d) => d.copyWith(targetServiceId: 'wms', resilience: twoRetries),
+    );
     describe(
       '/cle',
       (d) => d.copyWith(
@@ -1098,7 +1102,10 @@ void main() {
     describe('/regle', (d) => d.copyWith(errorMappings: [rule()]));
     describe(
       '/regle-relance',
-      (d) => d.copyWith(errorMappings: [rule(retryable: true)]),
+      (d) => d.copyWith(
+        errorMappings: [rule(retryable: true)],
+        resilience: twoRetries,
+      ),
     );
     describe(
       '/saga',
@@ -1200,7 +1207,10 @@ void main() {
       find.byKey(const ValueKey('nav-link-security_by_design')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Appels partenaires (4)'));
+    final partnersTab = find.text('Appels partenaires (4)');
+    await tester.ensureVisible(partnersTab);
+    await tester.pumpAndSettle();
+    await tester.tap(partnersTab);
     await tester.pumpAndSettle();
     expect(
       find.text('Ventes → Entrepôt · délai 5000 ms · 2 relance(s)'),

@@ -71,6 +71,7 @@ RÈGLES D’ARCHITECTURE OBLIGATOIRES :
 2. **Rattachement Hexagonal & Système externe** :
    - Rattache chaque appel à un `group` explicite (ex. `stripe`, `github_graphql`, `sap`, `pricing-events`) et, lorsqu'un applicatif existe dans « Applicatifs », renseigne `targetService` (son `id`, `serviceCode` ou `name`).
    - Renseigne systématiquement `outboundPortName` (ex. `PaymentGatewayPort`), `outboundPortMethod` (ex. `createPaymentIntent`), `requestDomainModel` (nom ou id du modèle/DTO source côté domaine) et `responseDomainModel` (nom ou id du modèle/DTO produit côté domaine).
+   - Lie explicitement chaque appel aux Use Cases qui l’utilisent via `linkedUseCaseCodes` (codes `UC-xxx`) et aux Sagas dont il constitue une étape ou une compensation via `linkedSagaCodes` (codes `SAGA-xxx` existants). Une clé fournie remplace la liste complète, une clé absente conserve les liens existants.
 3. **Contrats externes en YAML DSL (`yaml2jsonSchemas`)** :
    - Sans espace dans `path` (ex. `/v1/payment_intents/{intentId:string}?expand:string`, opération GraphQL `companyById`, ou canal `pricing.{region:string}.updated`).
    - REST : `requestSource` contient `path:`, `query:`, `header:`, `cookie:`, `body:` ; `responsesSource` contient les codes statut (`200:`, `201:`, `400:`, `402:`, `404:`, `429:`, `500:`).
@@ -83,6 +84,7 @@ RÈGLES D’ARCHITECTURE OBLIGATOIRES :
    - `errorMappings` : traduit les statuts HTTP / codes d’erreur tiers ou GraphQL (`402`, `404`, `429`, `503`, `UNAUTHENTICATED`, `NOT_FOUND`, `TIMEOUT`) en erreurs métier typées du domaine (`PaymentDeclinedError`, `RemoteResourceNotFound`, `GatewayUnavailableError`) en précisant `retryable` et `fallbackStrategy`.
 5. **Résilience & Auth cliente** :
    - Renseigne `resilience` (`authScheme`, `authHeaderOrParam`, `secretConfigKey` en UPPER_SNAKE_CASE, `timeoutMs`, `maxRetries`, `backoffStrategy`, `circuitBreakerEnabled`, `failureThreshold`, `idempotencyKeySource`).
+   - Pour une écriture (`POST`, `PUT`, `PATCH`, `DELETE`, `MUTATION`), laisse `maxRetries` à 0 sauf si le système externe garantit l’idempotence et que `idempotencyKeySource` est renseigné : après un timeout, l’appel a peut-être déjà été exécuté.
 
 Réponds EXCLUSIVEMENT en français pour les explications métier (`message`, `askUser`, `title`, `description`, `notes`) et utilise des identifiants techniques propres pour les chemins, opérations GraphQL, ports, modèles et erreurs.
 Renvoie UNIQUEMENT un objet JSON valide (aucun Markdown hors JSON) avec `"message"` EN PREMIER :
@@ -113,6 +115,7 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
       "requestDomainModel": "Order",
       "responseDomainModel": "Payment",
       "linkedUseCaseCodes": ["UC-001"],
+      "linkedSagaCodes": ["SAGA-001"],
       "linkedBusinessRuleCodes": ["RG-001"],
       "asyncProtocol": "kafka|amqp|mqtt|sqs|sns (uniquement si PUBLISH/SEND)",
       "messageName": "PriceUpdatedEvent (uniquement si PUBLISH/SEND)",
@@ -586,6 +589,13 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
               keepUnresolved: domain == null,
             )
           : existing.linkedBusinessRuleIds;
+      final resolvedSagaIds = item.hasLinkedSagas
+          ? EndpointUseCaseLinksResolver.resolveSagaIds(
+              item.linkedSagaRefs,
+              domain: domain,
+              keepUnresolved: domain == null,
+            )
+          : existing.linkedSagaIds;
 
       final nextDetail = existing.copyWith(
         title: item.title ?? existing.title,
@@ -626,6 +636,7 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
         resilience: item.resilience ?? existing.resilience,
         linkedUseCaseIds: resolvedUseCaseIds,
         linkedBusinessRuleIds: resolvedBusinessRuleIds,
+        linkedSagaIds: resolvedSagaIds,
       );
       nextDoc = nextDoc.withDetails(call.id, nextDetail);
     }
@@ -798,6 +809,8 @@ class _PatchOutboundCall {
     this.linkedUseCaseRefs = const <String>[],
     this.hasLinkedBusinessRules = false,
     this.linkedBusinessRuleRefs = const <String>[],
+    this.hasLinkedSagas = false,
+    this.linkedSagaRefs = const <String>[],
   });
 
   final String group;
@@ -832,6 +845,8 @@ class _PatchOutboundCall {
   final List<String> linkedUseCaseRefs;
   final bool hasLinkedBusinessRules;
   final List<String> linkedBusinessRuleRefs;
+  final bool hasLinkedSagas;
+  final List<String> linkedSagaRefs;
 
   factory _PatchOutboundCall.fromJson(
     Map<String, Object?> raw, {
@@ -918,6 +933,12 @@ class _PatchOutboundCall {
       ..._parseStringRefList(raw['linkedBusinessRuleIds']),
       ..._parseStringRefList(raw['linkedBusinessRuleCodes']),
     ];
+    final hasLinkedSagas =
+        raw.containsKey('linkedSagaIds') || raw.containsKey('linkedSagaCodes');
+    final linkedSagaRefs = <String>[
+      ..._parseStringRefList(raw['linkedSagaIds']),
+      ..._parseStringRefList(raw['linkedSagaCodes']),
+    ];
 
     return _PatchOutboundCall(
       group: '${raw['group'] ?? (isAsync ? 'events' : (isGraphQl ? 'graphql' : 'external'))}'.trim(),
@@ -997,12 +1018,17 @@ class _PatchOutboundCall {
             ]
           : const [],
       resilience: raw['resilience'] is Map
-          ? OutboundResiliencePolicy.fromJson(raw['resilience'])
+          ? OutboundResiliencePolicy.fromJson(<String, Object?>{
+              if (DomainOutboundMappings.isWriteMethod(method)) 'maxRetries': 0,
+              ...Map<String, Object?>.from(raw['resilience'] as Map),
+            })
           : null,
       hasLinkedUseCases: hasLinkedUseCases,
       linkedUseCaseRefs: linkedUseCaseRefs,
       hasLinkedBusinessRules: hasLinkedBusinessRules,
       linkedBusinessRuleRefs: linkedBusinessRuleRefs,
+      hasLinkedSagas: hasLinkedSagas,
+      linkedSagaRefs: linkedSagaRefs,
     );
   }
 

@@ -283,8 +283,10 @@ void main() {
 
       // Coche Vehicule et valide l'import.
       await tester.tap(
-        find.byKey(const ValueKey('import-sync-check-obj_vehicule')),
+        find.byKey(const ValueKey('import-sync-row-obj_vehicule')),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('import-sync-next-btn')));
       await tester.pumpAndSettle();
       expect(find.text('Synchroniser (1)'), findsOneWidget);
 
@@ -458,17 +460,21 @@ void main() {
 
       // Bascule sur « Remplacer par la source » -> signale l'impact local sur RG-020 (gpsId retiré) puis réaligne FEAT-02 sur FEAT-01.
       await tester.tap(
-        find.byKey(const ValueKey('import-sync-resolution-obj_vehicule')),
+        find.descendant(
+          of: find.byKey(const ValueKey('import-sync-resolution-obj_vehicule')),
+          matching: find.text('Remplacer'),
+        ),
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Remplacer par la source').last);
       await tester.pumpAndSettle();
 
       expect(
         find.byKey(const ValueKey('import-sync-impact-pill-obj_vehicule')),
         findsOneWidget,
       );
-      expect(find.text('⚠ 1 impact(s) local(aux) RG/UX/QA'), findsOneWidget);
+      expect(
+        find.text('1 impact sur vos règles, écrans ou tests'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const ValueKey('import-sync-submit-btn')));
       await tester.pumpAndSettle();
@@ -576,8 +582,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Bascule sur le mode « Depuis un Domaine Design ».
-      await tester.tap(find.byKey(const ValueKey('import-sync-mode-design')));
+      // Une feature et un domaine sont possibles : on choisit le domaine.
+      await tester.tap(
+        find.byKey(const ValueKey('import-sync-source-dom_billing')),
+      );
       await tester.pumpAndSettle();
 
       expect(
@@ -585,7 +593,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('FactureLocation'), findsWidgets);
-      // Le DTO est masqué tant que l'option « Inclure DTOs & Messages » est décochée.
+      // Le DTO est masqué tant que l'option « Avec les DTO et messages » est décochée.
       expect(find.text('CreateFactureDto'), findsNothing);
 
       await tester.tap(
@@ -601,8 +609,10 @@ void main() {
       expect(find.text('CreateFactureDto'), findsNothing);
 
       await tester.tap(
-        find.byKey(ValueKey('import-sync-check-${factureEntry.id}')),
+        find.byKey(ValueKey('import-sync-row-${factureEntry.id}')),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('import-sync-next-btn')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('import-sync-submit-btn')));
@@ -720,7 +730,8 @@ void main() {
         findsNothing,
       );
       expect(find.text('Partagé · FEAT-01'), findsOneWidget);
-      final updatedVeh = controller.project!.activeFeature.businessObjects.single;
+      final updatedVeh =
+          controller.project!.activeFeature.businessObjects.single;
       expect(
         updatedVeh.attributes
             .firstWhere((a) => a.name == 'immatriculation')
@@ -800,4 +811,159 @@ void main() {
       );
     },
   );
+
+  group('Parcours en trois étapes', () {
+    BusinessObjectSpec object(String id, String name) => BusinessObjectSpec(
+      id: id,
+      name: name,
+      technicalName: name.replaceAll(' ', ''),
+      description: 'Utilisé par le parc.',
+      attributes: [
+        BusinessAttribute(
+          id: '${id}_id',
+          name: 'id',
+          type: BusinessAttributeType.uuid,
+          required: true,
+        ),
+      ],
+    );
+
+    Future<SpecForgeController> open(
+      WidgetTester tester, {
+      Size size = const Size(1300, 900),
+    }) async {
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // Le véhicule est déjà dans FEAT-02, puis évolue des deux côtés.
+      final synced = FeatureObjectSyncEngine.executeSync(
+        project: _buildFleetProject(
+          feat1Objects: [_buildVehicule(), object('obj_contrat', 'Contrat')],
+        ),
+        choices: const [
+          FeatureObjectSyncChoice(
+            sourceObjectKey: 'obj_vehicule',
+            sourceKind: ObjectSyncSourceKind.feature,
+            sourceFeatureId: 'feat_01',
+          ),
+        ],
+      ).updatedProject;
+      final local = synced.activeFeature.businessObjects.single;
+      final controller = await _initController(
+        project: synced.copyWith(
+          businessObjects: [
+            local.copyWith(
+              attributes: [
+                ...local.attributes,
+                BusinessAttribute(
+                  id: 'attr_local_req',
+                  name: 'codeInterne',
+                  type: BusinessAttributeType.string,
+                  required: true,
+                ),
+              ],
+            ),
+          ],
+        ),
+        catalog: DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'dom_vide', domainCode: 'vide', name: 'Vide'),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => ImportSyncBusinessObjectsDialog.show(
+                  context,
+                  controller: controller,
+                ),
+                child: const Text('ouvrir'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('ouvrir'));
+      await tester.pumpAndSettle();
+      return controller;
+    }
+
+    Finder key(String value) => find.byKey(ValueKey(value));
+    Future<void> tap(WidgetTester tester, String value) async {
+      await tester.ensureVisible(key(value));
+      await tester.tap(key(value));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('une source vide ne s’ouvre pas', (tester) async {
+      await open(tester);
+      // Une seule source utilisable : on arrive directement sur ses objets.
+      expect(key('import-sync-row-obj_contrat'), findsOneWidget);
+      await tap(tester, 'import-sync-change-source-btn');
+      await tap(tester, 'import-sync-source-dom_vide');
+      expect(key('import-sync-row-obj_contrat'), findsNothing);
+      await tap(tester, 'import-sync-source-feat_01');
+      expect(key('import-sync-row-obj_contrat'), findsOneWidget);
+    });
+
+    testWidgets('le bilan compte, et rien n’est écrit avant la fin', (
+      tester,
+    ) async {
+      final controller = await open(tester);
+      final before = controller.project;
+      expect(
+        tester.widget<ButtonStyleButton>(key('import-sync-next-btn')).onPressed,
+        isNull,
+      );
+      await tap(tester, 'import-sync-select-all-btn');
+      await tap(tester, 'import-sync-next-btn');
+      expect(find.text('à ajouter'), findsOneWidget);
+      expect(find.text('divergence cassante'), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(
+          of: key('import-sync-resolution-obj_vehicule'),
+          matching: find.text('Ignorer'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('divergence cassante'), findsNothing);
+      expect(identical(controller.project, before), isTrue);
+
+      await tap(tester, 'import-sync-submit-btn');
+      final objects = controller.project!.activeFeature.businessObjects;
+      expect(objects.map((o) => o.id), ['obj_vehicule', 'obj_contrat']);
+      // Ignoré : l'ajout local est intact.
+      expect(
+        objects.first.attributes.any((a) => a.name == 'codeInterne'),
+        isTrue,
+      );
+    });
+
+    testWidgets('retirer le dernier objet empêche de continuer', (
+      tester,
+    ) async {
+      await open(tester);
+      await tap(tester, 'import-sync-row-obj_contrat');
+      await tap(tester, 'import-sync-remove-obj_contrat');
+      expect(
+        tester.widget<ButtonStyleButton>(key('import-sync-next-btn')).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('tient sur une fenêtre étroite', (tester) async {
+      await open(tester, size: const Size(480, 800));
+      await tap(tester, 'import-sync-select-all-btn');
+      await tap(tester, 'import-sync-next-btn');
+      expect(tester.takeException(), isNull);
+      await tap(tester, 'import-sync-step-source');
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

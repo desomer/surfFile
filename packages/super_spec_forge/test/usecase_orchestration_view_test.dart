@@ -247,6 +247,149 @@ class _FakeUseCaseAiService implements SpecAiService {
 
 void main() {
   testWidgets(
+    'Concevoir › Cas d’usage : Entrées & sorties liées explicitement par Use Case et Saga, avec liens',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 1400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      var inbound = DomainInboundEndpoints.parse(
+        'orders:\n  POST /orders:\n  GET /orders:\n',
+      );
+      final postOrders = inbound.endpoints.firstWhere(
+        (e) => DomainInboundEndpoints.methodOf(e) == 'POST',
+      );
+      inbound = inbound.withDetails(
+        postOrders.id,
+        inbound
+            .detailsFor(postOrders.id)
+            .copyWith(linkedUseCaseIds: ['uc_1'], linkedSagaIds: ['saga_1']),
+      );
+      var outbound = DomainOutboundMappings.parse(
+        'stock_api:\n  GET /stock/{sku}:\n',
+      );
+      final getStock = outbound.calls.single;
+      outbound = outbound.withDetails(
+        getStock.id,
+        outbound.detailsFor(getStock.id).copyWith(linkedUseCaseIds: ['uc_1']),
+      );
+
+      final catalog = DomainCatalog(
+        domains: [
+          FunctionalDomain(
+            id: 'dom_orders',
+            domainCode: 'orders',
+            name: 'Commandes',
+            inboundEndpoints: inbound,
+            outboundMappings: outbound,
+            useCaseOrchestration: UseCaseOrchestrationSpec(
+              useCases: [
+                ApplicationUseCaseSpec(
+                  id: 'uc_1',
+                  code: 'UC-001',
+                  name: 'PlaceOrder',
+                  title: 'Passer commande',
+                ),
+                ApplicationUseCaseSpec(
+                  id: 'uc_2',
+                  code: 'UC-002',
+                  name: 'ListOrders',
+                  title: 'Lister les commandes',
+                ),
+              ],
+              sagas: [
+                OrchestrationSagaSpec(
+                  id: 'saga_1',
+                  code: 'SAGA-001',
+                  name: 'OrderSaga',
+                  title: 'Saga commande',
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        adrCatalogStore: _MemoryAdrCatalogStore(),
+        runCatalogStore: _MemoryRunCatalogStore(),
+        aiService: _FakeUseCaseAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+
+      final openedInbound = <String>[];
+      final openedOutbound = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UseCaseOrchestrationView(
+              controller: controller,
+              onBack: () {},
+              onManageDomains: () {},
+              onOpenInboundEndpoint: (domainId, id) =>
+                  openedInbound.add('$domainId/$id'),
+              onOpenOutboundCall: (domainId, id) =>
+                  openedOutbound.add('$domainId/$id'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('usecase-tab-useCases')));
+      await tester.pumpAndSettle();
+
+      final ucInbound = find.byKey(
+        ValueKey('usecase-io-uc_1-inbound-${postOrders.id}'),
+      );
+      final ucOutbound = find.byKey(
+        ValueKey('usecase-io-uc_1-outbound-${getStock.id}'),
+      );
+      expect(ucInbound, findsOneWidget);
+      expect(ucOutbound, findsOneWidget);
+      // GET /orders n'est lié à rien : aucune déduction automatique.
+      expect(find.textContaining('Entrées & sorties associées (1 · 1)'),
+          findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('usecase-io-uc_2-inbound-empty')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('usecase-io-uc_2-outbound-empty')),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(ucInbound);
+      await tester.tap(ucInbound);
+      await tester.ensureVisible(ucOutbound);
+      await tester.tap(ucOutbound);
+      await tester.pumpAndSettle();
+      expect(openedInbound, ['dom_orders/${postOrders.id}']);
+      expect(openedOutbound, ['dom_orders/${getStock.id}']);
+
+      await tester.tap(find.byKey(const ValueKey('usecase-tab-sagas')));
+      await tester.pumpAndSettle();
+      final sagaInbound = find.byKey(
+        ValueKey('saga-io-saga_1-inbound-${postOrders.id}'),
+      );
+      expect(sagaInbound, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('saga-io-saga_1-outbound-empty')),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(sagaInbound);
+      await tester.tap(sagaInbound);
+      await tester.pumpAndSettle();
+      expect(openedInbound.last, 'dom_orders/${postOrders.id}');
+    },
+  );
+
+  testWidgets(
     'Concevoir › Cas d’usage : état vide sans domaine, redirection Gestion des domaines et retour AppBar',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));

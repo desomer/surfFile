@@ -500,8 +500,8 @@ enum OutboundTimeoutIssue {
   blindRetry(
     'Relance automatique sans clé d’idempotence',
     'Le partenaire a peut-être déjà exécuté l’appel : chaque relance peut '
-        'répéter l’effet. Une fiche prévoit 2 relances par défaut ; ce choix '
-        'n’a peut-être jamais été discuté.',
+        'répéter l’effet. Les anciennes fiches prévoyaient 2 relances par '
+        'défaut ; ce choix n’a peut-être jamais été discuté.',
   ),
 
   /// Attente sans limite.

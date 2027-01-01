@@ -188,6 +188,12 @@ enum SpecForgeNavSection {
     pages: <SpecForgeNavPage>[
       SpecForgeNavPage(
         SpecForgeNavArea.spec,
+        'project_changes',
+        'Ce que ce projet change',
+        expertTerm: 'Avant / après, delta avec l’existant',
+      ),
+      SpecForgeNavPage(
+        SpecForgeNavArea.spec,
         'project_audit',
         'Cohérence et décision',
         expertTerm: 'Audit 360°',

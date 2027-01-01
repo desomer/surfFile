@@ -90,6 +90,7 @@ RÈGLES DE CONCEPTION API OBLIGATOIRES :
 6. **Regroupement & Documentation** :
    - Regroupe les routes par ressource/contrôleur (`group`, ex. `products`, `graphql`, `events`).
    - Renseigne `title`, `operationId`, `description` (lien vers `UC-xxx` / `SAGA-xxx`), `security` (`bearerAuth`, `apiKey`, `oauth2`, `basicAuth` ou `public`) et `requestPropertyMeta` / `responsePropertyMeta`.
+   - Lie explicitement chaque point d’entrée aux Use Cases qu’il expose via `linkedUseCaseCodes` (codes `UC-xxx`) et aux Sagas qu’il déclenche ou alimente via `linkedSagaCodes` (codes `SAGA-xxx` listés dans « Sagas orchestrées »). N’utilise que des codes existants ; une clé fournie remplace la liste complète, une clé absente conserve les liens existants.
 
 Réponds EXCLUSIVEMENT en français pour les textes métier (`message`, `askUser`, `title`, `description`, métadonnées) et utilise des identifiants techniques anglais propres pour les routes, opérations GraphQL, canaux, `group`, `operationId`, `messageName` et champs.
 Renvoie UNIQUEMENT un objet JSON valide (aucun Markdown, aucun texte hors JSON) en plaçant la clé `"message"` EN PREMIER :
@@ -131,6 +132,7 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3, 
       "security": "bearerAuth|apiKey|oauth2|basicAuth|public|",
       "tags": ["pricing", "products"],
       "linkedUseCaseCodes": ["UC-001"],
+      "linkedSagaCodes": ["SAGA-001"],
       "linkedBusinessRuleCodes": ["RG-001"],
       "version": "0.1.0",
       "deprecated": false,
@@ -610,6 +612,13 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3, 
               keepUnresolved: domain == null,
             )
           : existing.linkedBusinessRuleIds;
+      final resolvedSagaIds = item.hasLinkedSagas
+          ? EndpointUseCaseLinksResolver.resolveSagaIds(
+              item.linkedSagaRefs,
+              domain: domain,
+              keepUnresolved: domain == null,
+            )
+          : existing.linkedSagaIds;
 
       final nextDetail = existing.copyWith(
         title: item.title ?? existing.title,
@@ -637,6 +646,7 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3, 
         responsePropertyMeta: mergedResMeta,
         linkedUseCaseIds: resolvedUseCaseIds,
         linkedBusinessRuleIds: resolvedBusinessRuleIds,
+        linkedSagaIds: resolvedSagaIds,
       );
       nextDoc = nextDoc.withDetails(ep.id, nextDetail);
     }
@@ -719,6 +729,8 @@ class _PatchEndpoint {
     this.linkedUseCaseRefs = const <String>[],
     this.hasLinkedBusinessRules = false,
     this.linkedBusinessRuleRefs = const <String>[],
+    this.hasLinkedSagas = false,
+    this.linkedSagaRefs = const <String>[],
   });
 
   final String group;
@@ -744,6 +756,8 @@ class _PatchEndpoint {
   final List<String> linkedUseCaseRefs;
   final bool hasLinkedBusinessRules;
   final List<String> linkedBusinessRuleRefs;
+  final bool hasLinkedSagas;
+  final List<String> linkedSagaRefs;
 
   factory _PatchEndpoint.fromJson(
     Map<String, Object?> raw, {
@@ -833,6 +847,12 @@ class _PatchEndpoint {
       ..._parseStringRefList(raw['linkedBusinessRuleIds']),
       ..._parseStringRefList(raw['linkedBusinessRuleCodes']),
     ];
+    final hasLinkedSagas =
+        raw.containsKey('linkedSagaIds') || raw.containsKey('linkedSagaCodes');
+    final linkedSagaRefs = <String>[
+      ..._parseStringRefList(raw['linkedSagaIds']),
+      ..._parseStringRefList(raw['linkedSagaCodes']),
+    ];
 
     return _PatchEndpoint(
       group: '${raw['group'] ?? (isAsync ? 'events' : (isGraphQl ? 'graphql' : 'rest'))}'.trim(),
@@ -870,6 +890,8 @@ class _PatchEndpoint {
       linkedUseCaseRefs: linkedUseCaseRefs,
       hasLinkedBusinessRules: hasLinkedBusinessRules,
       linkedBusinessRuleRefs: linkedBusinessRuleRefs,
+      hasLinkedSagas: hasLinkedSagas,
+      linkedSagaRefs: linkedSagaRefs,
     );
   }
 

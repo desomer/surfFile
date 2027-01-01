@@ -377,7 +377,7 @@ mixin _SpecForgeGlossaryMixin
     _glossaryChatMessages = const <SpecChatMessage>[];
     _lastSentAiContexts.remove(_glossaryContextKey);
     notifyListeners();
-    await _glossaryStore.saveChatMessages(_glossaryChatMessages);
+    await _saveGlossaryChat();
   }
 
   // ---------------------------------------------------------------------------
@@ -1007,9 +1007,7 @@ mixin _SpecForgeGlossaryMixin
     _glossaryGovernanceChatMessages = const <SpecChatMessage>[];
     _lastSentAiContexts.remove(_glossaryGovernanceContextKey);
     notifyListeners();
-    await _glossaryGovernanceStore.saveChatMessages(
-      _glossaryGovernanceChatMessages,
-    );
+    await _saveGlossaryGovernanceChat();
   }
 
   Future<void> _runGlossaryGovernanceTurn({
@@ -1133,9 +1131,7 @@ mixin _SpecForgeGlossaryMixin
                   ..._glossaryGovernanceChatMessages,
                   stoppedMsg,
                 ]);
-            await _glossaryGovernanceStore.saveChatMessages(
-              _glossaryGovernanceChatMessages,
-            );
+            await _saveGlossaryGovernanceChat();
             return;
           }
 
@@ -1166,9 +1162,7 @@ mixin _SpecForgeGlossaryMixin
             ..._glossaryGovernanceChatMessages,
             assistantMsg,
           ]);
-          await _glossaryGovernanceStore.saveChatMessages(
-            _glossaryGovernanceChatMessages,
-          );
+          await _saveGlossaryGovernanceChat();
           return;
         } catch (error, stack) {
           final cause = _describeErrorCause(error);
@@ -1196,9 +1190,7 @@ mixin _SpecForgeGlossaryMixin
             errMsg,
           ]);
           _lastError = cause;
-          await _glossaryGovernanceStore.saveChatMessages(
-            _glossaryGovernanceChatMessages,
-          );
+          await _saveGlossaryGovernanceChat();
           return;
         } finally {
           _activeStreamSubscription = null;
@@ -1320,7 +1312,7 @@ mixin _SpecForgeGlossaryMixin
               ..._glossaryChatMessages,
               stoppedMsg,
             ]);
-            await _glossaryStore.saveChatMessages(_glossaryChatMessages);
+            await _saveGlossaryChat();
             return;
           }
 
@@ -1351,7 +1343,7 @@ mixin _SpecForgeGlossaryMixin
             ..._glossaryChatMessages,
             assistantMsg,
           ]);
-          await _glossaryStore.saveChatMessages(_glossaryChatMessages);
+          await _saveGlossaryChat();
           return;
         } catch (error, stack) {
           final cause = _describeErrorCause(error);
@@ -1379,7 +1371,7 @@ mixin _SpecForgeGlossaryMixin
             errMsg,
           ]);
           _lastError = cause;
-          await _glossaryStore.saveChatMessages(_glossaryChatMessages);
+          await _saveGlossaryChat();
           return;
         } finally {
           _activeStreamSubscription = null;
@@ -1409,12 +1401,31 @@ mixin _SpecForgeGlossaryMixin
     _glossaryRedoStack.clear();
   }
 
+  Future<void> _saveGlossaryChat() => _trackSave(
+    'glossary:chat',
+    'Conversation du glossaire',
+    () => _glossaryStore.saveChatMessages(_glossaryChatMessages),
+  );
+
+  Future<void> _saveGlossaryGovernanceChat() => _trackSave(
+    'glossary_governance:chat',
+    'Conversation de la gouvernance du glossaire',
+    () => _glossaryGovernanceStore.saveChatMessages(
+      _glossaryGovernanceChatMessages,
+    ),
+  );
+
   Future<void> _persistGlossary(CompanyGlossary glossary) async {
     final gen = ++_saveGeneration;
     _isSaving = true;
     notifyListeners();
     try {
-      await _glossaryStore.saveGlossary(glossary);
+      await _trackSave(
+        'glossary',
+        'Glossaire d’entreprise',
+        () => _glossaryStore.saveGlossary(glossary),
+        retry: () => _persistGlossary(_companyGlossary),
+      );
       _scheduleSearchIndexGlossarySync(glossary);
     } finally {
       if (gen == _saveGeneration) {
@@ -1439,7 +1450,12 @@ mixin _SpecForgeGlossaryMixin
     _isSaving = true;
     notifyListeners();
     try {
-      await _glossaryGovernanceStore.saveCatalog(catalog);
+      await _trackSave(
+        'glossary_governance',
+        'Gouvernance du glossaire',
+        () => _glossaryGovernanceStore.saveCatalog(catalog),
+        retry: () => _persistGlossaryGovernance(_glossaryGovernance),
+      );
     } finally {
       if (gen == _saveGeneration) {
         _isSaving = false;

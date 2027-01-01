@@ -10,9 +10,11 @@ import '../models/implementation_state.dart';
 import '../models/spec_forge_project.dart';
 import '../services/delivered_feature_importer.dart';
 import '../services/domain_project_builder.dart';
+import '../services/domain_selection_impact.dart';
 import '../services/spec_forge_controller.dart';
 import 'feature_closure_view.dart' show formatClosureDate;
 import 'wizard_dialog_widgets.dart';
+import 'workflow_page_widgets.dart' show workflowPendingColor;
 
 /// Ouvre le parcours. Retourne `true` si le projet a été créé.
 Future<bool> showProjectFromDomainsDialog(
@@ -132,6 +134,12 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
   /// Ce que chaque feature disponible apporte à la sélection.
   Map<DeliveredFeatureKey, DeliveredContentCounts> _contents = const {};
   bool _loading = false;
+
+  /// Ce qui dépend de la sélection, calculé à la vérification.
+  DomainSelectionImpact? _impact;
+
+  /// Features en cours sur les mêmes objets, ou `null` pendant leur recherche.
+  List<ConcurrentFeature>? _concurrent;
 
   _Step _step = _Step.heritage;
 
@@ -264,7 +272,27 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
         _preview = null;
         _error = error.message;
       }
+      _impact = DomainSelectionImpact.of(_catalog, _selected);
+      _concurrent = null;
     });
+    if (step == _Step.review) await _findConcurrent();
+  }
+
+  /// Cherche les autres projets sans bloquer la création : c'est un avis.
+  Future<void> _findConcurrent() async {
+    final selected = _selected;
+    List<ConcurrentFeature> found;
+    try {
+      found = DomainSelectionImpact.concurrentFeatures(
+        _catalog,
+        selected,
+        await widget.controller.loadAllWorkspaceProjects(),
+      );
+    } on Object {
+      found = const [];
+    }
+    if (!mounted || !identical(selected, _selected)) return;
+    setState(() => _concurrent = found);
   }
 
   void _applyStarter(String text) {
@@ -479,7 +507,7 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(child: browser),
-        SizedBox(width: 300, child: _basket(context)),
+        _basket(context),
       ],
     );
   }
@@ -653,65 +681,37 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
 
   /// Sélection en cours, visible pendant tout le choix.
   Widget _basket(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final chosen = [
       for (final s in _sources)
         if (_selected.contains(s.key)) s,
     ];
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(left: BorderSide(color: colors.outlineVariant)),
-      ),
-      child: chosen.isEmpty
-          ? const WizardEmptyState(
-              icon: Icons.touch_app_outlined,
-              title: 'Votre sélection',
-              message:
-                  'Touchez les objets à faire évoluer. Ceux dont ils dépendent '
-                  'suivent automatiquement.',
-            )
-          : ListView(
-              padding: const EdgeInsets.all(18),
-              children: [
-                Text(
-                  'Votre sélection',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: WizardMetric(
-                        value: chosen.where((s) => s.isExisting).length,
-                        label: 'en place',
-                        color: colors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: WizardMetric(
-                        value: chosen.where((s) => !s.isExisting).length,
-                        label: 'à créer',
-                        color: colors.tertiary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                for (final source in chosen)
-                  _BasketRow(
-                    source: source,
-                    requiredBy: _requiredBy[source.key],
-                    onRemove: _picked.contains(source.key)
-                        ? () => _toggle([source.key], false)
-                        : null,
-                  ),
-              ],
-            ),
+    return WizardSelectionPanel(
+      emptyMessage:
+          'Touchez les objets à faire évoluer. Ceux dont ils dépendent '
+          'suivent automatiquement.',
+      metrics: [
+        WizardMetric(
+          value: chosen.where((s) => s.isExisting).length,
+          label: 'en place',
+          color: colors.primary,
+        ),
+        WizardMetric(
+          value: chosen.where((s) => !s.isExisting).length,
+          label: 'à créer',
+          color: colors.tertiary,
+        ),
+      ],
+      children: [
+        for (final source in chosen)
+          _BasketRow(
+            source: source,
+            requiredBy: _requiredBy[source.key],
+            onRemove: _picked.contains(source.key)
+                ? () => _toggle([source.key], false)
+                : null,
+          ),
+      ],
     );
   }
 
@@ -839,6 +839,63 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
   // ---------------------------------------------------------------------------
   // 4. Vérifier
   // ---------------------------------------------------------------------------
+
+  /// Autres projets sur les mêmes objets, puis ce qui dépend d'eux.
+  List<Widget> _impactPanels(BuildContext context) {
+    final impact = _impact;
+    final concurrent = _concurrent;
+    return [
+      if (concurrent == null)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 12),
+          child: LinearProgressIndicator(
+            semanticsLabel: 'Recherche des projets en cours',
+          ),
+        )
+      else if (concurrent.isNotEmpty)
+        _ImpactPanel(
+          key: const ValueKey('project-from-domains-concurrent'),
+          icon: Icons.warning_amber_rounded,
+          color: workflowPendingColor(context),
+          title: concurrent.length == 1
+              ? 'Une autre feature en cours touche ces objets'
+              : '${concurrent.length} autres features en cours touchent ces '
+                    'objets',
+          message: 'Coordonnez-vous : vos changements se rencontreront dans le domaine.',
+          items: [
+            for (final f in concurrent)
+              (
+                name: '${f.projectName} · ${f.featureLabel}',
+                objectNames: f.objectNames,
+              ),
+          ],
+        ),
+      if (impact != null && !impact.isEmpty)
+        _ImpactPanel(
+          key: const ValueKey('project-from-domains-dependents'),
+          icon: Icons.account_tree_outlined,
+          color: Theme.of(context).colorScheme.primary,
+          title: 'Ce qui dépend de ces objets',
+          message: [
+            if (impact.useCases.isNotEmpty)
+              _count(impact.useCases.length, 'cas d’usage', 'cas d’usage'),
+            if (impact.endpoints.isNotEmpty)
+              _count(
+                impact.endpoints.length,
+                'point d’entrée',
+                'points d’entrée',
+              ),
+            if (impact.objects.isNotEmpty)
+              _count(
+                impact.objects.length,
+                'objet non repris',
+                'objets non repris',
+              ),
+          ].join(', '),
+          items: [...impact.useCases, ...impact.endpoints, ...impact.objects],
+        ),
+    ];
+  }
 
   Widget _reviewStep(BuildContext context) {
     final preview = _preview;
@@ -973,6 +1030,7 @@ class _ProjectFromDomainsDialogState extends State<_ProjectFromDomainsDialog> {
             ),
             const SizedBox(height: 16),
           ],
+        ..._impactPanels(context),
         const SizedBox(height: 4),
         const WizardAssurance(
           icon: Icons.shield_outlined,
@@ -1275,6 +1333,98 @@ class _FeatureCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Avertissement ou information sur l'entourage des objets choisis.
+class _ImpactPanel extends StatefulWidget {
+  const _ImpactPanel({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.message,
+    required this.items,
+    super.key,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String message;
+  final List<DependentItem> items;
+
+  @override
+  State<_ImpactPanel> createState() => _ImpactPanelState();
+}
+
+class _ImpactPanelState extends State<_ImpactPanel> {
+  static const _preview = 4;
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final items = _all ? widget.items : widget.items.take(_preview);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: widget.color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(widget.icon, color: widget.color),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(widget.message, style: muted),
+                const SizedBox(height: 8),
+                for (final item in items)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text.rich(
+                      TextSpan(
+                        text: item.name,
+                        style: theme.textTheme.bodyMedium,
+                        children: [
+                          TextSpan(
+                            text: '  ${item.objectNames.join(', ')}',
+                            style: muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (widget.items.length > _preview)
+                  TextButton(
+                    onPressed: () => setState(() => _all = !_all),
+                    child: Text(
+                      _all
+                          ? 'Réduire'
+                          : 'Voir les ${widget.items.length - _preview} autres',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

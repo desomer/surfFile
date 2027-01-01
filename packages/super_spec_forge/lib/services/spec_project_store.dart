@@ -876,8 +876,8 @@ class SpecProjectStore {
               project.activeFeature.reverseSpecModeration ||
           !mapEquals(prev.implementationStates, project.implementationStates) ||
           !mapEquals(
-            prev.activeFeature.existingFingerprints,
-            project.activeFeature.existingFingerprints,
+            prev.activeFeature.existingOriginals,
+            project.activeFeature.existingOriginals,
           ) ||
           prev.reverseSpecAuditReport != project.reverseSpecAuditReport ||
           prev.projectAudit != project.projectAudit;
@@ -2966,8 +2966,8 @@ class SpecProjectStore {
       reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
         rawModeration,
       ),
-      existingFingerprints: SpecFeatureSpec.parseExistingFingerprints(
-        metadata['existingFingerprints'],
+      existingOriginals: SpecFeatureSpec.parseExistingOriginals(
+        metadata['existingOriginals'],
       ),
       closures: FeatureClosureRecord.parseList(metadata['closures']),
     );
@@ -4160,8 +4160,8 @@ class SpecProjectStore {
             entry.key: entry.value.name,
         },
       if (project.hasSingleDefaultFeature &&
-          project.activeFeature.existingFingerprints.isNotEmpty)
-        'existingFingerprints': project.activeFeature.existingFingerprints,
+          project.activeFeature.existingOriginals.isNotEmpty)
+        'existingOriginals': project.activeFeature.existingOriginals,
       if (!project.hasSingleDefaultFeature) ...<String, Object?>{
         'activeFeatureId': project.activeFeatureId,
         'activeFeatureName': project.activeFeature.name,

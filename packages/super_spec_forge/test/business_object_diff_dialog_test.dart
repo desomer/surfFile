@@ -716,14 +716,11 @@ void main() {
           find.byKey(const ValueKey('import-sync-business-objects-dialog')),
           findsOneWidget,
         );
-        final featModeChip = tester.widget<ChoiceChip>(
-          find.byKey(const ValueKey('import-sync-mode-feature')),
+        // L'objet demandé mène droit au bilan.
+        expect(
+          find.byKey(const ValueKey('import-sync-review-obj_vehicule')),
+          findsOneWidget,
         );
-        expect(featModeChip.selected, isTrue);
-        final precheckedFeatBox = tester.widget<Checkbox>(
-          find.byKey(const ValueKey('import-sync-check-obj_vehicule')),
-        );
-        expect(precheckedFeatBox.value, isTrue);
         await tester.tap(find.byKey(const ValueKey('import-sync-cancel-btn')));
         await tester.pumpAndSettle();
 
@@ -752,10 +749,10 @@ void main() {
           find.byKey(const ValueKey('import-sync-business-objects-dialog')),
           findsOneWidget,
         );
-        final designModeChip = tester.widget<ChoiceChip>(
-          find.byKey(const ValueKey('import-sync-mode-design')),
+        expect(
+          find.byKey(ValueKey('import-sync-review-${vehiculeEntry.id}')),
+          findsOneWidget,
         );
-        expect(designModeChip.selected, isTrue);
         expect(find.text('Synchroniser (1)'), findsOneWidget);
 
         // Exécute la synchronisation 3-voies depuis la modale et vérifie la mise à jour en direct !

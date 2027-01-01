@@ -11,6 +11,7 @@ import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/reverse_spec_project_importer.dart';
 import '../spec_wizard_stepper.dart' show WizardStepBadge;
+import '../wizard_dialog_widgets.dart';
 
 /// Étapes ordonnées du wizard de reverse engineering.
 enum ReverseEngineeringWizardStep {
@@ -193,9 +194,7 @@ class _ReverseStepTile extends StatelessWidget {
                     ? Icon(
                         Icons.check_rounded,
                         size: 14,
-                        color: isActive
-                            ? colors.onPrimary
-                            : colors.onSecondary,
+                        color: isActive ? colors.onPrimary : colors.onSecondary,
                       )
                     : Text(
                         '${step.stepNumber}',
@@ -305,12 +304,13 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
       children: [
-        const Text(
-          'Chargez le dossier généré par l’IA (contenant index.json, '
-          'bounded-contexts/*.json et bdd/*.json) ou sélectionnez directement '
-          'vos fichiers JSON, puis choisissez les Bounded Contexts à importer '
-          'dans SuperSpecForge.',
-        ),
+        if (bundle == null)
+          const Text(
+            'Chargez le dossier généré par l’IA (contenant index.json, '
+            'bounded-contexts/*.json et bdd/*.json) ou sélectionnez directement '
+            'vos fichiers JSON, puis choisissez les Bounded Contexts à importer '
+            'dans SuperSpecForge.',
+          ),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -322,8 +322,7 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
                 decoration: const InputDecoration(
                   labelText: 'Dossier d’audit ou fichier index.json',
                   hintText: r'Ex. C:\dev\mon-projet\reverse-spec',
-                  helperText:
-                      'Charge automatiquement index.json, bounded-contexts/*.json et bdd/*.json.',
+                  helperText: 'Charge automatiquement index.json, bounded-contexts/*.json et bdd/*.json.',
                 ),
                 onSubmitted: (_) => onLoadFromPath(),
               ),
@@ -377,7 +376,10 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(Icons.error_outline_rounded, color: colors.onErrorContainer),
+                Icon(
+                  Icons.error_outline_rounded,
+                  color: colors.onErrorContainer,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -392,12 +394,6 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
           ),
         if (bundle != null) ...[
           _buildAuditSummaryCard(context, bundle!),
-          if (bundle!.coverage.isNotEmpty || bundle!.audit.nextSteps.isNotEmpty)
-            _buildCoverageExpansion(context, bundle!),
-          if (bundle!.boundedContexts.any((bc) => bc.exposedApis.isNotEmpty))
-            _buildExposedApisExpansion(context, bundle!),
-          if (bundle!.crossContextFlows.isNotEmpty)
-            _buildCrossContextFlowsExpansion(context, bundle!),
           if (bundle!.missingNeighborBcIdsFor(selectedBcIds).isNotEmpty)
             _buildMissingNeighborsAlert(context, bundle!),
           if (bundle!.warnings.isNotEmpty)
@@ -445,8 +441,19 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
               ),
             ],
           ),
-          for (final bc in bundle!.boundedContexts)
-            _buildBoundedContextCard(context, bundle!, bc),
+          WizardCardGrid(
+            minCardWidth: 400,
+            children: [
+              for (final bc in bundle!.boundedContexts)
+                _buildBoundedContextCard(context, bundle!, bc),
+            ],
+          ),
+          if (bundle!.coverage.isNotEmpty || bundle!.audit.nextSteps.isNotEmpty)
+            _buildCoverageExpansion(context, bundle!),
+          if (bundle!.boundedContexts.any((bc) => bc.exposedApis.isNotEmpty))
+            _buildExposedApisExpansion(context, bundle!),
+          if (bundle!.crossContextFlows.isNotEmpty)
+            _buildCrossContextFlowsExpansion(context, bundle!),
         ],
       ],
     );
@@ -747,30 +754,24 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
     final bddFile = b.bddFilesByBcId[bc.id];
     final domainName = b.primaryDomainNameFor(bc);
 
-    return InkWell(
-      key: ValueKey('reverse-engineering-bc-tile-${bc.id}'),
-      onTap: () => onToggleBc(bc.id),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: selected
-              ? colors.primaryContainer.withValues(alpha: 0.35)
-              : colors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? colors.primary : colors.outlineVariant,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: WizardCard(
+        key: ValueKey('reverse-engineering-bc-tile-${bc.id}'),
+        isSelected: selected,
+        onTap: () => onToggleBc(bc.id),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Checkbox(
-              value: selected,
-              onChanged: (_) => onToggleBc(bc.id),
+            WizardIconBadge(
+              icon: selected ? Icons.check_rounded : Icons.hexagon_outlined,
+              background: selected ? colors.primary : colors.secondaryContainer,
+              foreground: selected
+                  ? colors.onPrimary
+                  : colors.onSecondaryContainer,
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -809,45 +810,53 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
                     ],
                   ),
                   if (bc.description.isNotEmpty)
-                    Text(bc.description, style: theme.textTheme.bodySmall),
+                    Text(
+                      bc.description,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      _miniStatChip(
-                        context,
-                        '${ctxFile?.features.length ?? 0} feature(s)',
-                      ),
-                      _miniStatChip(
-                        context,
-                        '${ctxFile?.businessObjects.length ?? 0} objet(s)',
-                      ),
-                      _miniStatChip(
-                        context,
-                        '${ctxFile?.businessRules.length ?? 0} RG',
-                      ),
-                      _miniStatChip(
-                        context,
-                        '${ctxFile?.eventStormFlows.length ?? 0} flux ES',
-                      ),
-                      _miniStatChip(
-                        context,
-                        '${bddFile?.requirementsCount ?? 0} exigence(s) BDD',
-                      ),
-                      _miniStatChip(
-                        context,
-                        '${bddFile?.scenariosCount ?? 0} scénario(s) BDD',
-                      ),
+                      if ((ctxFile?.features.length ?? 0) > 0)
+                        _miniStatChip(
+                          context,
+                          '${ctxFile?.features.length ?? 0} feature(s)',
+                        ),
+                      if ((ctxFile?.businessObjects.length ?? 0) > 0)
+                        _miniStatChip(
+                          context,
+                          '${ctxFile?.businessObjects.length ?? 0} objet(s)',
+                        ),
+                      if ((ctxFile?.businessRules.length ?? 0) > 0)
+                        _miniStatChip(
+                          context,
+                          '${ctxFile?.businessRules.length ?? 0} RG',
+                        ),
+                      if ((ctxFile?.eventStormFlows.length ?? 0) > 0)
+                        _miniStatChip(
+                          context,
+                          '${ctxFile?.eventStormFlows.length ?? 0} flux ES',
+                        ),
+                      if ((bddFile?.requirementsCount ?? 0) > 0)
+                        _miniStatChip(
+                          context,
+                          '${bddFile?.requirementsCount ?? 0} exigence(s) BDD',
+                        ),
+                      if ((bddFile?.scenariosCount ?? 0) > 0)
+                        _miniStatChip(
+                          context,
+                          '${bddFile?.scenariosCount ?? 0} scénario(s) BDD',
+                        ),
                       if (bddFile != null && bddFile.tddCasesCount > 0)
                         _miniStatChip(
                           context,
                           '${bddFile.tddCasesCount} cas TDD',
                         ),
                       if (bc.exposedApis.isNotEmpty)
-                        _miniStatChip(
-                          context,
-                          '${bc.exposedApis.length} API',
-                        ),
+                        _miniStatChip(context, '${bc.exposedApis.length} API'),
                       if (bc.publishedEventIds.isNotEmpty)
                         _miniStatChip(
                           context,
@@ -877,10 +886,91 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
         color: colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall,
+      child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+    );
+  }
+}
+
+/// Bilan chiffré de ce que l'import va créer.
+class ReverseEngineeringImportSummary extends StatelessWidget {
+  /// Crée le bilan de [plan].
+  const ReverseEngineeringImportSummary({
+    required this.bundle,
+    required this.plan,
+    required this.options,
+    this.blockingErrorsCount = 0,
+    super.key,
+  });
+
+  /// Audit chargé.
+  final ReverseSpecBundle bundle;
+
+  /// Plan à importer.
+  final ReverseSpecImportPlan plan;
+
+  /// Ateliers à remplir : ce qui n'est pas repris n'est pas compté.
+  final ReverseSpecImportOptions options;
+
+  /// Erreurs relevées par le contrôle avant import.
+  final int blockingErrorsCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    var objects = 0;
+    var rules = 0;
+    for (final id in plan.selectedBoundedContextIds) {
+      final file = bundle.contextFilesByBcId[id];
+      if (options.importBusinessObjects) {
+        objects += file?.businessObjects.length ?? 0;
+      }
+      if (options.importBusinessRules) {
+        rules += file?.businessRules.length ?? 0;
+      }
+    }
+    final metrics = [
+      (plan.initiatives.length, 'initiative', 'initiatives', colors.primary),
+      (plan.totalFeaturesCount, 'feature', 'features', colors.primary),
+      (objects, 'objet métier', 'objets métier', colors.tertiary),
+      (rules, 'règle de gestion', 'règles de gestion', colors.secondary),
+      (
+        blockingErrorsCount,
+        'erreur bloquante',
+        'erreurs bloquantes',
+        colors.error,
       ),
+    ];
+    return Column(
+      key: const ValueKey('reverse-engineering-import-summary'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 10,
+      children: [
+        Text(
+          options.createNewProject
+              ? 'Ce qui sera créé'
+              : 'Ce qui sera ajouté au projet',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final (value, one, many, color) in metrics)
+              if (value > 0)
+                SizedBox(
+                  width: 166,
+                  child: WizardMetric(
+                    value: value,
+                    label: value == 1 ? one : many,
+                    color: color,
+                  ),
+                ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -1084,38 +1174,44 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
                 FilterChip(
                   label: const Text('3. Cahier des charges'),
                   selected: options.importSpecifications,
-                  onSelected: (v) =>
-                      onOptionsChanged(options.copyWith(importSpecifications: v)),
+                  onSelected: (v) => onOptionsChanged(
+                    options.copyWith(importSpecifications: v),
+                  ),
                 ),
                 FilterChip(
                   label: const Text('4. Event Storming'),
                   selected: options.importEventStorming,
-                  onSelected: (v) =>
-                      onOptionsChanged(options.copyWith(importEventStorming: v)),
+                  onSelected: (v) => onOptionsChanged(
+                    options.copyWith(importEventStorming: v),
+                  ),
                 ),
                 FilterChip(
                   label: const Text('5. Analyse d’impact'),
                   selected: options.importImpactAnalysis,
-                  onSelected: (v) =>
-                      onOptionsChanged(options.copyWith(importImpactAnalysis: v)),
+                  onSelected: (v) => onOptionsChanged(
+                    options.copyWith(importImpactAnalysis: v),
+                  ),
                 ),
                 FilterChip(
                   label: const Text('6. Objets métier'),
                   selected: options.importBusinessObjects,
-                  onSelected: (v) =>
-                      onOptionsChanged(options.copyWith(importBusinessObjects: v)),
+                  onSelected: (v) => onOptionsChanged(
+                    options.copyWith(importBusinessObjects: v),
+                  ),
                 ),
                 FilterChip(
                   label: const Text('7. Example Mapping (Règles & Questions)'),
                   selected: options.importOpenQuestions,
-                  onSelected: (v) =>
-                      onOptionsChanged(options.copyWith(importOpenQuestions: v)),
+                  onSelected: (v) => onOptionsChanged(
+                    options.copyWith(importOpenQuestions: v),
+                  ),
                 ),
                 FilterChip(
                   label: const Text('8. Règles de gestion'),
                   selected: options.importBusinessRules,
-                  onSelected: (v) =>
-                      onOptionsChanged(options.copyWith(importBusinessRules: v)),
+                  onSelected: (v) => onOptionsChanged(
+                    options.copyWith(importBusinessRules: v),
+                  ),
                 ),
                 FilterChip(
                   label: const Text('QA · Fixtures (FIX)'),
@@ -1145,8 +1241,9 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
                   onSelected: (v) => onOptionsChanged(
                     options.copyWith(
                       importDesignCatalog: v,
-                      importInboundEndpoints:
-                          v ? options.importInboundEndpoints : false,
+                      importInboundEndpoints: v
+                          ? options.importInboundEndpoints
+                          : false,
                     ),
                   ),
                 ),
@@ -1154,8 +1251,7 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
                   key: const ValueKey(
                     'reverse-engineering-opt-inbound-endpoints',
                   ),
-                  tooltip:
-                      'Pré-remplit l’éditeur Endpoints entrants avec les routes REST détectées dans exposedApis (sans écraser les routes existantes).',
+                  tooltip: 'Pré-remplit l’éditeur Endpoints entrants avec les routes REST détectées dans exposedApis (sans écraser les routes existantes).',
                   label: const Text(
                     'Design · Endpoints entrants (routes REST)',
                   ),
@@ -1187,7 +1283,11 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.auto_awesome_rounded, color: colors.primary, size: 20),
+                  Icon(
+                    Icons.auto_awesome_rounded,
+                    color: colors.primary,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1216,8 +1316,7 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
                       maxLines: 3,
                       decoration: const InputDecoration(
                         labelText: 'Consigne pour l’IA (optionnel)',
-                        hintText:
-                            'Ex. Découper en MVP vs Lot 2, regrouper par parcours client…',
+                        hintText: 'Ex. Découper en MVP vs Lot 2, regrouper par parcours client…',
                       ),
                     ),
                   ),
@@ -1286,7 +1385,8 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
                   : () {
                       final nextNum = plan.initiatives.length + 1;
                       final nextFeatNum = plan.totalFeaturesCount + 1;
-                      final defaultBcs = plan.selectedBoundedContextIds.toList();
+                      final defaultBcs = plan.selectedBoundedContextIds
+                          .toList();
                       final created = ReverseSpecInitiativePlan(
                         id: 'plan_init_custom_$nextNum',
                         code: 'INIT-${nextNum.toString().padLeft(2, '0')}',
@@ -1295,7 +1395,8 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
                         features: <ReverseSpecFeaturePlan>[
                           ReverseSpecFeaturePlan(
                             id: 'plan_feat_custom_$nextFeatNum',
-                            code: 'FEAT-${nextFeatNum.toString().padLeft(2, '0')}',
+                            code:
+                                'FEAT-${nextFeatNum.toString().padLeft(2, '0')}',
                             name: 'Nouvelle feature $nextFeatNum',
                             boundedContextIds: defaultBcs,
                           ),
@@ -1450,7 +1551,8 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
                         id: 'plan_feat_${initiative.id}_$nextFeatNum',
                         code: 'FEAT-${nextFeatNum.toString().padLeft(2, '0')}',
                         name: 'Nouvelle feature $nextFeatNum',
-                        boundedContextIds: initiative.boundedContextIds.isNotEmpty
+                        boundedContextIds:
+                            initiative.boundedContextIds.isNotEmpty
                             ? initiative.boundedContextIds
                             : plan.selectedBoundedContextIds.toList(),
                       );

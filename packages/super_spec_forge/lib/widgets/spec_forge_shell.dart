@@ -35,6 +35,7 @@ import '../models/ux/ux_forge_spec.dart';
 import '../models/ux/ux_screen_spec.dart';
 import '../models/architecture_plan_graph.dart';
 import '../models/value_object_spec.dart';
+import '../services/project_change_analyzer.dart';
 import '../services/ai_provider_settings_controller.dart';
 import '../services/cost_project_aggregator.dart';
 import '../services/gemini_fallback_api_key_controller.dart';
@@ -93,6 +94,7 @@ import 'landing/super_spec_forge_landing_view.dart';
 import 'portfolio/project_initiatives_view.dart';
 import 'project_documentation_view.dart';
 import 'project_search_view.dart';
+import 'project_changes_view.dart';
 import 'project_si_impact_view.dart';
 import 'security_by_design_view.dart';
 import 'qa_stage_ai_chat_pane.dart';
@@ -846,6 +848,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               _activeSpecLinkId == 'project_lexicon' ||
               _activeSpecLinkId == 'project_audit' ||
               _activeSpecLinkId == 'si_impact' ||
+              _activeSpecLinkId == 'project_changes' ||
               _activeSpecLinkId == 'security_by_design' ||
               _activeSpecLinkId == 'project_documentation' ||
               _activeSpecLinkId == 'feature_closure' ||

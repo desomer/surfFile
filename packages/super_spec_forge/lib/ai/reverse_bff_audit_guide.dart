@@ -29,7 +29,7 @@ Le code audité est un **BFF** (Backend For Frontend) : il prépare des réponse
 **Points d'entrée (`inbound-endpoints.json`)**
 - Écris la route complète telle que le front l'appelle, préfixe global compris (`/bff/home`, `/api/home`) : c'est elle qui relie les écrans au BFF.
 - `security` reflète la protection réelle. Décris le cookie de session dans la section `cookie:` de `requestSource`, et la protection CSRF ou la limitation de débit dans `description`.
-- Relie chaque endpoint à son cas d'usage par `linkedUseCaseCodes`.
+- Relie chaque endpoint à son cas d'usage par `linkedUseCaseCodes`, et à une Saga par `linkedSagaCodes` seulement si elle existe.
 
 **Appels vers les microservices (`outbound-mapping.json`)**
 - Une entrée par route appelée. `targetService` reprend le `serviceCode` exact de `existingSystems`. Si le microservice n'y figure pas, garde son nom réel et ajoute une question ouverte « Microservice à importer : … ».
@@ -41,7 +41,7 @@ Le code audité est un **BFF** (Backend For Frontend) : il prépare des réponse
 
 **Agrégation (`usecases-orchestration.json`)**
 - Un cas d'usage par endpoint, même pour un simple relais ; `query` pour une lecture, `command` pour une modification. `targetAggregate` reste vide.
-- `outboundPorts` liste les ports appelés ; `linkedUseCaseCodes` relie aussi chaque appel sortant au cas d'usage.
+- `outboundPorts` liste les ports appelés ; `linkedUseCaseCodes` relie aussi chaque appel sortant au cas d'usage (et `linkedSagaCodes` à la Saga dont il est une étape).
 - `detailedProcess` décrit l'enchaînement prouvé par le code : appels **en parallèle** (`Promise.all`, `forkJoin`, `Future.wait`…), appels **en séquence** avec la donnée dont dépend le suivant, puis assemblage du ViewModel.
 - Précise ce qui se passe si un service échoue : erreur globale, réponse partielle ou valeur de secours. `Promise.all` échoue en entier ; `Promise.allSettled` permet une réponse partielle. Ajoute un scénario d'échec si le code le traite.
 - Le cache (clé, durée, invalidation) se décrit dans `detailedProcess`. N'invente aucune durée.

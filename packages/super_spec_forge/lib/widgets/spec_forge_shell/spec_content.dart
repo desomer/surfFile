@@ -10,6 +10,13 @@ extension _ShellSpecContent on _SpecForgeShellState {
     if (_activeSpecLinkId == 'remaining_work' && project != null) {
       return _buildRemainingWork(project);
     }
+    if (_activeSpecLinkId == 'project_changes' && project != null) {
+      return ProjectChangesView(
+        key: ValueKey('project-changes-${project.id}'),
+        project: project,
+        onOpen: widget.controller.isSending ? null : _openProjectChange,
+      );
+    }
     if (_activeSpecLinkId == 'feature_closure' && project != null) {
       return FeatureClosureView(
         // La saisie est propre à une feature et survit dans `_closureDrafts`.
@@ -499,6 +506,7 @@ extension _ShellSpecContent on _SpecForgeShellState {
             item.id == 'qa_wizard' ||
             item.id == 'project_audit' ||
             item.id == 'si_impact' ||
+            item.id == 'project_changes' ||
             item.id == 'security_by_design' ||
             item.id == 'cost_wizard') {
           if (project != null) {
@@ -524,6 +532,33 @@ extension _ShellSpecContent on _SpecForgeShellState {
         }
       },
     );
+  }
+
+  /// Ouvre l'élément de [change] dans son atelier, avec retour à la page.
+  Future<void> _openProjectChange(ProjectChange change) async {
+    _pushCurrentSpecBackTarget(
+      tooltip: 'Retour à « ${SpecLinksView.projectChangesLabel} »',
+    );
+    final isScreen = change.kind == ClosureArtifactKind.screen;
+    await _handleProjectAuditJump(
+      featureId: change.featureId,
+      targetWizard: isScreen ? 'ux' : 'spec',
+      targetStageName: switch (change.kind) {
+        ClosureArtifactKind.screen => UxForgeStage.screenBlueprints.name,
+        ClosureArtifactKind.businessObject =>
+          SpecForgeStage.businessObjects.name,
+        ClosureArtifactKind.businessRule => SpecForgeStage.businessRules.name,
+        ClosureArtifactKind.requirement => SpecForgeStage.specifications.name,
+      },
+      focusObjectId: change.kind == ClosureArtifactKind.businessObject
+          ? change.id
+          : null,
+    );
+    if (!mounted) return;
+    if (isScreen) widget.controller.focusUxItem(screenId: change.id);
+    if (change.kind == ClosureArtifactKind.businessRule) {
+      widget.controller.focusBusinessRule(change.id);
+    }
   }
 
   Future<void> _handleProjectAuditJump({

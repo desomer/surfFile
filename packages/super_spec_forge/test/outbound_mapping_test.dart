@@ -82,6 +82,53 @@ class _FakeOutboundAiService implements SpecAiService {
 }
 
 void main() {
+  test('une écriture sortante ne prévoit aucune relance par défaut', () {
+    var mappings = DomainOutboundMappings.parse(
+      'partenaire:\n'
+      '  GET /stock/{sku}:\n'
+      '  POST /reservations:\n'
+      '  PUT /stock/{sku}:\n'
+      '  MUTATION reserver:\n'
+      '  QUERY stock:\n'
+      '  PUBLISH stock.reserve:\n',
+    );
+    Map<String, int> retries() => {
+      for (final call in mappings.calls)
+        DomainOutboundMappings.methodOf(call): mappings
+            .detailsFor(call.id)
+            .resilience
+            .maxRetries,
+    };
+    expect(retries(), {
+      'GET': 2,
+      'POST': 0,
+      'PUT': 0,
+      'MUTATION': 0,
+      'QUERY': 2,
+      'PUBLISH': 2,
+    });
+
+    // Un réglage enregistré survit à la relecture et aux modifications du DSL.
+    final post = mappings.calls.firstWhere(
+      (c) => DomainOutboundMappings.methodOf(c) == 'POST',
+    );
+    mappings = mappings.withDetails(
+      post.id,
+      mappings
+          .detailsFor(post.id)
+          .copyWith(resilience: OutboundResiliencePolicy.defaults),
+    );
+    mappings = mappings.patch('${mappings.source}  DELETE /reservations/{id}:\n');
+    expect(retries()['POST'], 2);
+    expect(retries()['DELETE'], 0);
+    expect(
+      OutboundCallDetails.fromJson(
+        mappings.detailsFor(post.id).toJson(),
+      ).resilience.maxRetries,
+      2,
+    );
+  });
+
   group('DomainOutboundMappings — modèle, auto-mapping, ACL & prompts Build', () {
     test(
       'accepte REST + PUBLISH/SEND, rejette SUBSCRIBE/RECEIVE, persiste en JSON et auto-mappe camelCase ↔ snake_case',
@@ -926,6 +973,14 @@ external:
           contracts: contracts,
           useCaseOrchestration: UseCaseOrchestrationSpec(
             useCases: [uc1, uc2],
+            sagas: [
+              OrchestrationSagaSpec(
+                id: 'saga_sale',
+                code: 'SAGA-001',
+                name: 'SaleSaga',
+                title: 'Saga vente',
+              ),
+            ],
           ),
           outboundMappings: outboundDoc,
         );
@@ -976,17 +1031,24 @@ external:
         expect(savedDetails.linkedUseCaseIds, equals(['uc_067']));
 
         // Bascule en mode « Gérer les liens » et coche UC-051 + RG-002
-        await tester.tap(find.textContaining('Gérer les liens'));
+        await tester.tap(find.textContaining('Gérer les liens ('));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('outbound-links-uc-checkbox-uc_051')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('outbound-links-rg-checkbox-rg_sale_002')));
+        await tester.pumpAndSettle();
+        final sagaCheckbox = find.byKey(
+          const ValueKey('outbound-links-saga-checkbox-saga_sale'),
+        );
+        await tester.ensureVisible(sagaCheckbox);
+        await tester.tap(sagaCheckbox);
         await tester.pumpAndSettle();
 
         savedDetails = controller.domainCatalog.domains.single.outboundMappings!
             .detailsFor(call.id);
         expect(savedDetails.linkedUseCaseIds, containsAll(['uc_067', 'uc_051']));
         expect(savedDetails.linkedBusinessRuleIds, equals(['rg_sale_002']));
+        expect(savedDetails.linkedSagaIds, equals(['saga_sale']));
 
         // Round-trip JSON des liens persistés
         final restored = DomainOutboundMappings.fromJson(
@@ -1004,6 +1066,7 @@ external:
           restored.detailsFor(call.id).linkedBusinessRuleIds,
           equals(['rg_sale_002']),
         );
+        expect(restored.detailsFor(call.id).linkedSagaIds, equals(['saga_sale']));
 
         // Saut vers Use Case et RG
         await tester.tap(find.byKey(const ValueKey('outbound-links-jump-uc-uc_067')));

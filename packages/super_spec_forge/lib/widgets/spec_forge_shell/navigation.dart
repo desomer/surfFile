@@ -18,6 +18,7 @@ const Set<String> _projectOnlySpecLinks = <String>{
   'qa_wizard',
   'project_audit',
   'si_impact',
+  'project_changes',
   'security_by_design',
   'cost_wizard',
   'promote_to_design',
@@ -78,9 +79,14 @@ extension _ShellNavigation on _SpecForgeShellState {
         adrId: currentLinkId == 'architecture_decisions' ? _initialAdrId : null,
         serviceId: serviceId,
         contextMapStage: contextMapStage,
-        entryId: currentLinkId == 'models_contracts'
-            ? _designDetail?.entryId
-            : null,
+        entryId: switch (currentLinkId) {
+          'models_contracts' => _designDetail?.entryId,
+          'inbound_entry_points' when _inboundNavController.level >= 1 =>
+            _designDetail?.entryId,
+          'outbound_mapping' when _outboundNavController.level >= 1 =>
+            _designDetail?.entryId,
+          _ => null,
+        },
         showEntryUsages: showEntryUsages,
       ),
     );
@@ -133,6 +139,7 @@ extension _ShellNavigation on _SpecForgeShellState {
     bool pushCurrentToBackStack = false,
     bool returnToEntryUsages = false,
     ResolvedValueObject? initialValueObject,
+    String? initialEntryId,
   }) => _update(() {
     if (pushCurrentToBackStack && id != null && _activeDesignLinkId != null) {
       _pushCurrentDesignBackTarget(showEntryUsages: returnToEntryUsages);
@@ -143,7 +150,7 @@ extension _ShellNavigation on _SpecForgeShellState {
     _activeDesignLinkId = id;
     _showDeliveredFeatures = false;
     _initialModelsDomainId = initialDomainId;
-    _initialModelsEntryId = null;
+    _initialModelsEntryId = initialEntryId;
     _initialModelsShowUsages = false;
     _initialValueObject = initialValueObject;
     _initialAdrId = initialAdrId;
@@ -198,6 +205,36 @@ extension _ShellNavigation on _SpecForgeShellState {
         pushCurrentToBackStack: true,
       );
     }
+  }
+
+  /// Ouvre la fiche [entryId] d'une page Design (Entrées / Sorties) depuis un
+  /// Use Case ou une Saga, en conservant la page courante dans la pile de retour.
+  void _openDesignEntryFromOrchestration(
+    String designLinkId,
+    String domainId,
+    String entryId,
+  ) {
+    _selectDesignPage(
+      designLinkId,
+      initialDomainId: domainId,
+      initialEntryId: entryId,
+      pushCurrentToBackStack: true,
+    );
+    _selectDesignDetail(domainId, entryId);
+  }
+
+  /// Ouvre l'onglet Sagas et met en évidence la Saga [sagaId].
+  void _jumpToSaga(String domainId, String sagaId) {
+    widget.controller.setUseCaseOrchestrationActiveTab(
+      domainId,
+      UseCaseOrchestrationTab.sagas,
+    );
+    widget.controller.triggerFocusHighlight('saga:$sagaId');
+    _selectDesignPage(
+      'usecase_orchestration',
+      initialDomainId: domainId,
+      pushCurrentToBackStack: true,
+    );
   }
 
   void _selectDesignDetail(String? domainId, String? entryId) => _update(() {

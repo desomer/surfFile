@@ -78,6 +78,7 @@ class SpecLinksView {
   static const uxWizardLabel = 'Wizard UX & Parcours';
   static const qaWizardLabel = 'Wizard BDD / Gherkin & TDD';
   static const projectAuditLabel = 'Revue & Audit projet / évolution';
+  static const projectChangesLabel = 'Ce que ce projet change';
   static const siImpactLabel = 'Impact sur le SI';
   static const securityByDesignLabel = 'Sécurité by design';
   static const costWizardLabel = 'Estimation de coût IT';
@@ -473,6 +474,15 @@ class SpecLinksView {
             ),
             tooltip: project != null
                 ? 'Auditer la cohérence 360° (Spec, UX, BDD/TDD, inter-features, dérive Design) et statuer Go/No-Go avant chiffrage sur « ${project.name} »'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
+          ),
+          DesignLinkItem(
+            id: 'project_changes',
+            label: projectChangesLabel,
+            icon: Icons.difference_outlined,
+            subtitle: 'Ajouté, modifié, inchangé : avant et après',
+            tooltip: project != null
+                ? 'Comparer « ${project.name} » à l’existant : ajouts, modifications et éléments inchangés'
                 : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
           ),
           DesignLinkItem(

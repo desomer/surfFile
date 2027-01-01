@@ -1646,7 +1646,12 @@ mixin _SpecForgeProjectMixin
     _isSaving = true;
     notifyListeners();
     try {
-      await _modelDictionaryStore.save(prefs);
+      await _trackSave(
+        'model_dictionary',
+        'Conventions techniques',
+        () => _modelDictionaryStore.save(prefs),
+        retry: () => _persistModelPreferences(_modelPreferences),
+      );
     } finally {
       if (gen == _saveGeneration) {
         _isSaving = false;
@@ -1707,7 +1712,12 @@ mixin _SpecForgeProjectMixin
     _isSaving = true;
     notifyListeners();
     try {
-      await _enterpriseRateCardStore.save(card);
+      await _trackSave(
+        'rate_card',
+        'Grille tarifaire',
+        () => _enterpriseRateCardStore.save(card),
+        retry: () => _persistEnterpriseRateCard(_enterpriseRateCard),
+      );
     } finally {
       if (gen == _saveGeneration) {
         _isSaving = false;

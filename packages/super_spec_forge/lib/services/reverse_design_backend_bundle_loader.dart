@@ -1340,6 +1340,14 @@ abstract final class ReverseDesignBackendBundleLoader {
       }
       copy['resilience'] = res;
     }
+    // Un audit muet sur les relances ne doit pas en inventer pour une écriture.
+    if (DomainOutboundMappings.isWriteMethod(callLabel.split(' ').first)) {
+      final res = copy['resilience'];
+      copy['resilience'] = <String, Object?>{
+        'maxRetries': 0,
+        if (res is Map) ...Map<String, Object?>.from(res),
+      };
+    }
 
     // Filtrer et normaliser les règles de mapping au lieu de faire échouer l'appel entier.
     for (final key in const <String>['requestMappings', 'responseMappings']) {
@@ -1978,6 +1986,8 @@ abstract final class ReverseDesignBackendBundleLoader {
     'responseDomainModel',
     'linkedUseCaseCodes',
     'linkedUseCaseIds',
+    'linkedSagaCodes',
+    'linkedSagaIds',
     'linkedBusinessRuleCodes',
     'linkedBusinessRuleIds',
     'asyncProtocol',
@@ -2084,6 +2094,8 @@ abstract final class ReverseDesignBackendBundleLoader {
     'tags',
     'linkedUseCaseCodes',
     'linkedUseCaseIds',
+    'linkedSagaCodes',
+    'linkedSagaIds',
     'linkedBusinessRuleCodes',
     'linkedBusinessRuleIds',
     'asyncProtocol',
@@ -2275,6 +2287,13 @@ abstract final class ReverseDesignBackendBundleLoader {
     final sagaCodesLower = <String>{
       for (final s in orchestration.sagas)
         if (s.code.trim().isNotEmpty) s.code.trim().toLowerCase(),
+    };
+    final sagaRefsLower = <String>{
+      ...sagaCodesLower,
+      for (final s in orchestration.sagas) ...<String>[
+        s.id.trim().toLowerCase(),
+        s.name.trim().toLowerCase(),
+      ],
     };
 
     // 3. Value Objects : clés inconnues, doublons, références internes.
@@ -2779,6 +2798,24 @@ abstract final class ReverseDesignBackendBundleLoader {
               );
             }
           }
+          for (final sagaRef in <String>[
+            ..._stringList(rawCall['linkedSagaCodes']),
+            ..._stringList(rawCall['linkedSagaIds']),
+          ]) {
+            if (sagaRefsLower.isNotEmpty &&
+                !sagaRefsLower.contains(sagaRef.toLowerCase())) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.warning,
+                  category: ReverseDesignValidationCategory.reference,
+                  path: '$cPath/linkedSagaCodes',
+                  message: 'Saga référencée introuvable « $sagaRef ».',
+                  unresolvedTargetName: sagaRef,
+                  referenceKind: 'saga',
+                ),
+              );
+            }
+          }
         }
       }
     }
@@ -3018,6 +3055,24 @@ abstract final class ReverseDesignBackendBundleLoader {
                   message: 'Use Case référencé introuvable « $ucRef ».',
                   unresolvedTargetName: ucRef,
                   referenceKind: 'useCase',
+                ),
+              );
+            }
+          }
+          for (final sagaRef in <String>[
+            ..._stringList(item['linkedSagaCodes']),
+            ..._stringList(item['linkedSagaIds']),
+          ]) {
+            if (sagaRefsLower.isNotEmpty &&
+                !sagaRefsLower.contains(sagaRef.toLowerCase())) {
+              issues.add(
+                ReverseDesignValidationIssue(
+                  severity: ReverseDesignValidationSeverity.warning,
+                  category: ReverseDesignValidationCategory.reference,
+                  path: '$ePath/linkedSagaCodes',
+                  message: 'Saga référencée introuvable « $sagaRef ».',
+                  unresolvedTargetName: sagaRef,
+                  referenceKind: 'saga',
                 ),
               );
             }

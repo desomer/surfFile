@@ -404,7 +404,7 @@ abstract final class SpecStorageIo {
     }
     final tmp = File('${target.path}.tmp.${nextTmpId()}');
     await tmp.writeAsString(content, flush: flush);
-    await tmp.rename(target.path);
+    await replaceFile(tmp, target);
     return true;
   }
 
@@ -440,30 +440,44 @@ abstract final class SpecStorageIo {
     }
     final tmp = File('${target.path}.tmp.${nextTmpId()}');
     await tmp.writeAsBytes(bytes, flush: flush);
-    await tmp.rename(target.path);
+    await replaceFile(tmp, target);
   }
 
-  static const List<Duration> _deleteRetryDelays = <Duration>[
+  static const List<Duration> _busyRetryDelays = <Duration>[
     Duration(milliseconds: 50),
     Duration(milliseconds: 200),
   ];
 
-  /// Supprime [entity] (un dossier avec son contenu) s'il existe.
-  ///
-  /// Un antivirus ou Git peut tenir un fichier un court instant : la suppression
-  /// est retentée, puis son échec est levé. L'ignorer ferait réapparaître au
-  /// prochain chargement un contenu supprimé.
-  static Future<void> deleteIfExists(FileSystemEntity entity) async {
+  /// Exécute [action], retentée si un antivirus ou Git tient le fichier un
+  /// court instant ; un échec durable est levé.
+  static Future<void> _retryWhileBusy(Future<void> Function() action) async {
     for (var attempt = 0; ; attempt++) {
       try {
-        await entity.delete(recursive: entity is Directory);
-        return;
+        return await action();
       } on PathNotFoundException {
-        return;
+        rethrow;
       } on FileSystemException {
-        if (attempt == _deleteRetryDelays.length) rethrow;
-        await Future<void>.delayed(_deleteRetryDelays[attempt]);
+        if (attempt == _busyRetryDelays.length) rethrow;
+        await Future<void>.delayed(_busyRetryDelays[attempt]);
       }
+    }
+  }
+
+  /// Remplace [target] par [tmp], entièrement écrit.
+  static Future<void> replaceFile(File tmp, File target) =>
+      _retryWhileBusy(() => tmp.rename(target.path));
+
+  /// Supprime [entity] (un dossier avec son contenu) s'il existe.
+  ///
+  /// Un échec durable est levé : l'ignorer ferait réapparaître au prochain
+  /// chargement un contenu supprimé.
+  static Future<void> deleteIfExists(FileSystemEntity entity) async {
+    try {
+      await _retryWhileBusy(
+        () => entity.delete(recursive: entity is Directory),
+      );
+    } on PathNotFoundException {
+      // Déjà absent.
     }
   }
 

@@ -353,6 +353,39 @@ abstract final class EndpointUseCaseLinksResolver {
     return out;
   }
 
+  /// Résout une liste brute de références Sagas (`id`, `code`, `name` ou
+  /// `title`) vers leurs identifiants canoniques [OrchestrationSagaSpec.id].
+  static List<String> resolveSagaIds(
+    Iterable<String> rawRefs, {
+    required FunctionalDomain? domain,
+    bool keepUnresolved = false,
+  }) {
+    final sagas =
+        domain?.useCaseOrchestration?.sagas ?? const <OrchestrationSagaSpec>[];
+    final out = <String>[];
+    final seen = <String>{};
+    for (final raw in rawRefs) {
+      final token = raw.trim();
+      if (token.isEmpty) continue;
+      final lower = token.toLowerCase();
+      final match = sagas
+          .where(
+            (saga) =>
+                saga.id.toLowerCase() == lower ||
+                saga.code.trim().toLowerCase() == lower ||
+                saga.name.trim().toLowerCase() == lower ||
+                saga.title.trim().toLowerCase() == lower,
+          )
+          .firstOrNull;
+      if (match != null) {
+        if (seen.add(match.id)) out.add(match.id);
+      } else if (keepUnresolved && seen.add(token)) {
+        out.add(token);
+      }
+    }
+    return out;
+  }
+
   /// Résout une liste brute de références Règles de gestion (`id`, `code` ou
   /// `title`) vers leurs identifiants canoniques [BusinessRuleSpec.id] à partir
   /// du catalogue Design et des projets Spec optionnels.

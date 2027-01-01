@@ -291,7 +291,7 @@ abstract final class DesignBackendCrudToolExecutor {
           },
           'endpoint': <String, Object?>{
             'type': 'object',
-            'description': 'Objet endpoint (group, method, path, title, operationId, security, requestSource, responsesSource, linkedUseCaseCodes...).',
+            'description': 'Objet endpoint (group, method, path, title, operationId, security, requestSource, responsesSource, linkedUseCaseCodes, linkedSagaCodes...).',
           },
           'signatureOrId': <String, Object?>{
             'type': 'string',
@@ -321,7 +321,7 @@ abstract final class DesignBackendCrudToolExecutor {
           },
           'call': <String, Object?>{
             'type': 'object',
-            'description': 'Objet appel sortant (group, method, path, targetService, outboundPortName, outboundPortMethod, requestSource, responsesSource, requestMappings, responseMappings, errorMappings, resilience...).',
+            'description': 'Objet appel sortant (group, method, path, targetService, outboundPortName, outboundPortMethod, requestSource, responsesSource, requestMappings, responseMappings, errorMappings, resilience, linkedUseCaseCodes, linkedSagaCodes...).',
           },
           'signatureOrId': <String, Object?>{
             'type': 'string',

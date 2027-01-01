@@ -184,6 +184,10 @@ abstract final class ReverseDesignBackendExporter {
     final ucCodeById = <String, String>{
       for (final uc in orch.useCases) uc.id: uc.code.isNotEmpty ? uc.code : uc.name,
     };
+    final sagaCodeById = <String, String>{
+      for (final saga in orch.sagas)
+        saga.id: saga.code.isNotEmpty ? saga.code : saga.name,
+    };
     final ruleCodeById = <String, String>{};
     for (final entry in contractsDoc.businessRules.entries) {
       for (final r in entry.value) {
@@ -365,8 +369,7 @@ abstract final class ReverseDesignBackendExporter {
           ? <JsonNode>[root]
           : [for (final c in root.children) if (DomainOutboundMappings.isCall(c)) c];
       for (final node in callNodes) {
-        final detail =
-            outboundDoc.details[node.id] ?? OutboundCallDetails.defaults;
+        final detail = outboundDoc.detailsFor(node.id);
         if (!detail.matchesService(serviceIdFilter)) continue;
         final method = DomainOutboundMappings.methodOf(node);
         final path = DomainOutboundMappings.pathOf(node);
@@ -410,6 +413,10 @@ abstract final class ReverseDesignBackendExporter {
           if (detail.linkedUseCaseIds.isNotEmpty)
             'linkedUseCaseCodes': [
               for (final id in detail.linkedUseCaseIds) ucCodeById[id] ?? id,
+            ],
+          if (detail.linkedSagaIds.isNotEmpty)
+            'linkedSagaCodes': [
+              for (final id in detail.linkedSagaIds) sagaCodeById[id] ?? id,
             ],
           if (detail.linkedBusinessRuleIds.isNotEmpty)
             'linkedBusinessRuleCodes': [
@@ -589,6 +596,10 @@ abstract final class ReverseDesignBackendExporter {
           if (detail.linkedUseCaseIds.isNotEmpty)
             'linkedUseCaseCodes': [
               for (final id in detail.linkedUseCaseIds) ucCodeById[id] ?? id,
+            ],
+          if (detail.linkedSagaIds.isNotEmpty)
+            'linkedSagaCodes': [
+              for (final id in detail.linkedSagaIds) sagaCodeById[id] ?? id,
             ],
           if (detail.linkedBusinessRuleIds.isNotEmpty)
             'linkedBusinessRuleCodes': [

@@ -42,8 +42,8 @@ mixin _SpecForgeRunRequestsMixin
     _buildBacklogStore.ensureWritable();
     final active = activeBacklogFor(RequestsBacklogScope.build);
     _buildBacklogCatalogsById[active.id] = updated;
-    await _buildBacklogStore.saveCatalogForBacklog(active, updated);
     _syncActiveBacklogCache(RequestsBacklogScope.build);
+    await _saveBacklog(RequestsBacklogScope.build, active);
     notifyListeners();
   }
 
@@ -579,7 +579,7 @@ mixin _SpecForgeRunRequestsMixin
     final nextRegistry = registry.withActive(target.id);
     _setRegistryFor(scope, nextRegistry);
     _syncActiveBacklogCache(scope);
-    await _storeFor(scope).saveBacklogRegistry(nextRegistry);
+    await _saveBacklogRegistry(scope);
     notifyListeners();
   }
 
@@ -619,15 +619,14 @@ mixin _SpecForgeRunRequestsMixin
       descriptor,
       nextActiveId: select ? descriptor.id : registry.activeBacklogId,
     );
-    _catalogMapFor(scope)[descriptor.id] = RunCatalog.empty;
+    _catalogMapFor(scope)[descriptor.id] = RunCatalog(updatedAt: now);
     _chatMapFor(scope)[descriptor.id] = const <SpecChatMessage>[];
     _uiStateMapFor(scope)[descriptor.id] = RunRequestsUiState.initial;
     _setRegistryFor(scope, nextRegistry);
     _syncActiveBacklogCache(scope);
 
-    final store = _storeFor(scope);
-    await store.saveBacklogRegistry(nextRegistry);
-    await store.saveCatalogForBacklog(descriptor, RunCatalog(updatedAt: now));
+    await _saveBacklogRegistry(scope);
+    await _saveBacklog(scope, descriptor);
     notifyListeners();
     return descriptor;
   }
@@ -656,7 +655,7 @@ mixin _SpecForgeRunRequestsMixin
     updated.validate();
     final nextRegistry = registry.upsert(updated);
     _setRegistryFor(scope, nextRegistry);
-    await _storeFor(scope).saveBacklogRegistry(nextRegistry);
+    await _saveBacklogRegistry(scope);
     notifyListeners();
     return updated;
   }
@@ -681,7 +680,7 @@ mixin _SpecForgeRunRequestsMixin
     final nextRegistry = registry.upsert(archived, nextActiveId: nextActiveId);
     _setRegistryFor(scope, nextRegistry);
     _syncActiveBacklogCache(scope);
-    await _storeFor(scope).saveBacklogRegistry(nextRegistry);
+    await _saveBacklogRegistry(scope);
     notifyListeners();
     return archived;
   }
@@ -707,7 +706,7 @@ mixin _SpecForgeRunRequestsMixin
     );
     _setRegistryFor(scope, nextRegistry);
     _syncActiveBacklogCache(scope);
-    await _storeFor(scope).saveBacklogRegistry(nextRegistry);
+    await _saveBacklogRegistry(scope);
     notifyListeners();
     return restored;
   }
@@ -731,10 +730,12 @@ mixin _SpecForgeRunRequestsMixin
     _setRegistryFor(scope, nextRegistry);
     _syncActiveBacklogCache(scope);
 
-    final store = _storeFor(scope);
+    _saveFailures
+      ..remove('${scope.name}:catalog:$backlogId')
+      ..remove('${scope.name}:chat:$backlogId');
     // Le registre d'abord : un dossier non supprimé reste alors sans effet.
-    await store.saveBacklogRegistry(nextRegistry);
-    await store.deleteBacklogStorage(target);
+    await _saveBacklogRegistry(scope);
+    await _storeFor(scope).deleteBacklogStorage(target);
     notifyListeners();
     return true;
   }
@@ -798,35 +799,11 @@ mixin _SpecForgeRunRequestsMixin
     _catalogMapFor(scope)[source.id] = nextSourceCat;
     _catalogMapFor(scope)[target.id] = nextTargetCat;
 
-    final store = _storeFor(scope);
-    if (scope == RequestsBacklogScope.run && source.usesRootStorage) {
-      await store.saveCatalog(
-        RunCatalog(
-          tasks: _runRecurringTasks,
-          requests: nextSourceCat.requests,
-          kanbanWipLimits: nextSourceCat.kanbanWipLimits,
-          savedViews: nextSourceCat.savedViews,
-          updatedAt: now,
-        ),
-      );
-    } else {
-      await store.saveCatalogForBacklog(source, nextSourceCat);
-    }
-    if (scope == RequestsBacklogScope.run && target.usesRootStorage) {
-      await store.saveCatalog(
-        RunCatalog(
-          tasks: _runRecurringTasks,
-          requests: nextTargetCat.requests,
-          kanbanWipLimits: nextTargetCat.kanbanWipLimits,
-          savedViews: nextTargetCat.savedViews,
-          updatedAt: now,
-        ),
-      );
-    } else {
-      await store.saveCatalogForBacklog(target, nextTargetCat);
-    }
-
     _syncActiveBacklogCache(scope);
+    // La cible d'abord : un échec laisse alors le ticket dans un des backlogs.
+    await _saveBacklog(scope, target);
+    await _saveBacklog(scope, source);
+
     notifyListeners();
     return moved;
   }

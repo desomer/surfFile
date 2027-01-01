@@ -392,6 +392,10 @@ class OutboundResiliencePolicy {
   /// Politique standard par défaut.
   static final defaults = OutboundResiliencePolicy();
 
+  /// Politique par défaut d'une écriture : aucune relance, car le système
+  /// externe a pu exécuter l'appel resté sans réponse.
+  static final writeDefaults = OutboundResiliencePolicy(maxRetries: 0);
+
   /// Schémas d'authentification cliente supportés.
   static const List<String> supportedAuthSchemes = <String>[
     'none',
@@ -647,6 +651,16 @@ class OutboundCallDetails {
     contentType: 'application/json',
     requestSource: EndpointDetails.defaultGraphQlRequestSource,
     responsesSource: EndpointDetails.defaultGraphQlResponsesSource,
+  );
+
+  /// Valeurs par défaut d'une écriture REST sortante, sans relance.
+  static final writeDefaults = defaults.copyWith(
+    resilience: OutboundResiliencePolicy.writeDefaults,
+  );
+
+  /// Valeurs par défaut d'une mutation GraphQL sortante, sans relance.
+  static final graphqlWriteDefaults = graphqlDefaults.copyWith(
+    resilience: OutboundResiliencePolicy.writeDefaults,
   );
 
   /// Résumé court de l'appel externe.
@@ -1274,11 +1288,35 @@ class DomainOutboundMappings {
     final stored = details[id];
     if (stored != null) return stored;
     final node = callById(id);
-    if (node != null) {
-      if (isAsyncCall(node)) return OutboundCallDetails.asyncDefaults;
-      if (isGraphQlCall(node)) return OutboundCallDetails.graphqlDefaults;
+    return node == null ? OutboundCallDetails.defaults : defaultDetailsOf(node);
+  }
+
+  static const Set<String> _readMethods = <String>{
+    'GET',
+    'HEAD',
+    'OPTIONS',
+    'QUERY',
+    'SUBSCRIPTION',
+  };
+
+  /// Vrai si l'opération REST ou GraphQL [method] peut produire un effet.
+  static bool isWriteMethod(String method) {
+    final name = method.trim().toUpperCase();
+    return !asyncMethods.contains(name) && !_readMethods.contains(name);
+  }
+
+  /// Fiche par défaut de [node], avant toute saisie.
+  static OutboundCallDetails defaultDetailsOf(JsonNode node) {
+    if (isAsyncCall(node)) return OutboundCallDetails.asyncDefaults;
+    final isWrite = isWriteMethod(methodOf(node));
+    if (isGraphQlCall(node)) {
+      return isWrite
+          ? OutboundCallDetails.graphqlWriteDefaults
+          : OutboundCallDetails.graphqlDefaults;
     }
-    return OutboundCallDetails.defaults;
+    return isWrite
+        ? OutboundCallDetails.writeDefaults
+        : OutboundCallDetails.defaults;
   }
 
   /// Parse une nouvelle source YAML.
@@ -1323,12 +1361,9 @@ class DomainOutboundMappings {
           if (isCall(call) &&
               !previousPathsById.containsKey(call.id) &&
               !enriched.containsKey(call.id)) {
-            final base = isAsyncCall(call)
-                ? OutboundCallDetails.asyncDefaults
-                : (isGraphQlCall(call)
-                      ? OutboundCallDetails.graphqlDefaults
-                      : OutboundCallDetails.defaults);
-            enriched[call.id] = base.copyWith(serviceId: trimmedService);
+            enriched[call.id] = defaultDetailsOf(
+              call,
+            ).copyWith(serviceId: trimmedService);
           }
         }
       }
@@ -1486,7 +1521,7 @@ class DomainOutboundMappings {
       final isGraphQl = isGraphQlCall(node);
       final existing = nextDetails[node.id];
       if (isGraphQl) {
-        final base = existing ?? OutboundCallDetails.graphqlDefaults;
+        final base = existing ?? defaultDetailsOf(node);
         final nextOp = parsedGraphQlOperationOf(node);
         final prevOp = previousGraphQlOpsById[node.id];
         var syncedRequest = base.requestSource;
@@ -1515,11 +1550,7 @@ class DomainOutboundMappings {
       }
       final rawUrl = pathOf(node);
       final prevRawUrl = previousPathsById[node.id];
-      final base =
-          existing ??
-          (isAsync
-              ? OutboundCallDetails.asyncDefaults
-              : OutboundCallDetails.defaults);
+      final base = existing ?? defaultDetailsOf(node);
       final syncedRequest = DomainInboundEndpoints.syncRequestSourceWithUrl(
         base.requestSource,
         rawUrl,

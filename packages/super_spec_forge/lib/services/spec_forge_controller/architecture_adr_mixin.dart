@@ -28,7 +28,13 @@ mixin _SpecForgeArchitectureAdrMixin
     _requireEditablePage();
     updated.validate();
     if (_adrCatalog == updated) return;
-    await _adrStore.saveCatalog(updated);
+    await _trackSave(
+      'adrs',
+      'Décisions d’architecture',
+      () => _adrStore.saveCatalog(updated),
+      retry: () => updateAdrCatalog(updated),
+      ioOnly: true,
+    );
     _adrCatalog = updated;
     _scheduleSearchIndexAdrCatalogSync(updated);
     notifyListeners();
@@ -137,7 +143,11 @@ mixin _SpecForgeArchitectureAdrMixin
 
   Future<void> _setAdrChatMessages(List<SpecChatMessage> next) async {
     _adrChatMessages = List<SpecChatMessage>.unmodifiable(next);
-    await _adrStore.saveChatMessages(_adrChatMessages);
+    await _trackSave(
+      'adrs:chat',
+      'Conversation des décisions d’architecture',
+      () => _adrStore.saveChatMessages(_adrChatMessages),
+    );
     notifyListeners();
   }
 

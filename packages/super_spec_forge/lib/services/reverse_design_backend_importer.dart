@@ -1742,6 +1742,15 @@ abstract final class ReverseDesignBackendImporter {
               ? knownOrch.useCases[useCasePlan.indexes[i]].id
               : bundle.orchestration.useCases[i].name,
     };
+    final sagaRefs = <String, String>{
+      for (var i = 0; i < bundle.orchestration.sagas.length; i++)
+        if (sagaPlan.codes[i].toLowerCase() !=
+            bundle.orchestration.sagas[i].code.toLowerCase())
+          bundle.orchestration.sagas[i].code.toLowerCase():
+              sagaPlan.indexes[i] >= 0
+              ? knownOrch.sagas[sagaPlan.indexes[i]].id
+              : bundle.orchestration.sagas[i].name,
+    };
     final renumberedRules = <String, ({String id, String code})>{
       for (final MapEntry(key: auditCode, value: saved) in auditRules.entries)
         if (saved.any((r) => r.code.toLowerCase() != auditCode) &&
@@ -2195,7 +2204,7 @@ abstract final class ReverseDesignBackendImporter {
             outboundDoc,
             <String, Object?>{
               'calls': <Object?>[
-                _remapLinks(call.rawPatchItem, useCaseRefs, ruleRefs),
+                _remapLinks(call.rawPatchItem, useCaseRefs, ruleRefs, sagaRefs),
               ],
             },
             domain: targetDomain,
@@ -2457,7 +2466,7 @@ abstract final class ReverseDesignBackendImporter {
             inboundDoc,
             <String, Object?>{
               'endpoints': <Object?>[
-                _remapLinks(ep.rawPatchItem, useCaseRefs, ruleRefs),
+                _remapLinks(ep.rawPatchItem, useCaseRefs, ruleRefs, sagaRefs),
               ],
             },
             domain: targetDomain,
@@ -3523,6 +3532,7 @@ abstract final class ReverseDesignBackendImporter {
     Map<String, Object?> item,
     Map<String, String> useCaseRefs,
     Map<String, String> ruleRefs,
+    Map<String, String> sagaRefs,
   ) {
     Object? remap(Object? raw, Map<String, String> refs) => switch (raw) {
       final String ref => refs[ref.trim().toLowerCase()] ?? ref,
@@ -3536,6 +3546,8 @@ abstract final class ReverseDesignBackendImporter {
           'linkedUseCaseIds' => remap(e.value, useCaseRefs),
           'linkedBusinessRuleCodes' ||
           'linkedBusinessRuleIds' => remap(e.value, ruleRefs),
+          'linkedSagaCodes' ||
+          'linkedSagaIds' => remap(e.value, sagaRefs),
           _ => e.value,
         },
     };
@@ -3683,7 +3695,9 @@ abstract final class ReverseDesignBackendImporter {
         previous.responsePropertyMeta,
         updated.responsePropertyMeta,
       ),
-      resilience: previous.resilience == OutboundResiliencePolicy.defaults
+      resilience:
+          previous.resilience == OutboundResiliencePolicy.defaults ||
+              previous.resilience == OutboundResiliencePolicy.writeDefaults
           ? updated.resilience
           : previous.resilience,
       serviceId: previous.serviceId ?? updated.serviceId,
@@ -3708,6 +3722,10 @@ abstract final class ReverseDesignBackendImporter {
       linkedBusinessRuleIds: _mergeUniqueStrings(
         previous.linkedBusinessRuleIds,
         updated.linkedBusinessRuleIds,
+      ),
+      linkedSagaIds: _mergeUniqueStrings(
+        previous.linkedSagaIds,
+        updated.linkedSagaIds,
       ),
     );
   }
@@ -3765,6 +3783,10 @@ abstract final class ReverseDesignBackendImporter {
     linkedBusinessRuleIds: _mergeUniqueStrings(
       previous.linkedBusinessRuleIds,
       updated.linkedBusinessRuleIds,
+    ),
+    linkedSagaIds: _mergeUniqueStrings(
+      previous.linkedSagaIds,
+      updated.linkedSagaIds,
     ),
   );
 }

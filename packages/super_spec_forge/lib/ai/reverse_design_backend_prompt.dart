@@ -604,6 +604,7 @@ Règles strictes pour `models-contracts.json` (pièges fréquents à éviter) :
       "requestDomainModel": "Order",
       "responseDomainModel": "Payment",
       "linkedUseCaseCodes": ["UC-001"],
+      "linkedSagaCodes": [],
       "linkedBusinessRuleCodes": ["RG-001"],
       "asyncProtocol": "",
       "messageName": "",
@@ -665,6 +666,7 @@ Règles pour `outbound-mapping.json` :
 - `resilience.failureThreshold` : `0` si `circuitBreakerEnabled == false`, sinon un entier entre `1` et `1000`.
 - `errorMappings` : renseigne `domainErrorName` ou `fallbackStrategy` (si le code externe est absorbé par un repli idempotent).
 - `linkedUseCaseCodes` / `linkedBusinessRuleCodes` (optionnels mais recommandés) : liste les codes exacts des Use Cases (`UC-xxx` présents dans `usecases-orchestration.json`) et des règles de gestion (`RG-xxx` présentes dans `models-contracts.json` ou `specBusinessRules`) qui invoquent ou contraignent cet appel sortant.
+- `linkedSagaCodes` (optionnel) : codes exacts des Sagas (`SAGA-xxx` présentes dans `usecases-orchestration.json`) dont cet appel sortant est une étape ou une compensation. Laisse `[]` si aucune Saga n'est prouvée par le code.
 - Le DSL Mapping sortant n'autorise qu'une entrée par couple `(method, path)` : si plusieurs méthodes de port appellent exactement la même route externe, consolide leurs champs et règles ACL dans une unique entrée ou documente les variantes dans `description` et `requestMappings`.
 
 ### 5. `$normalizedOutputDir/usecases-orchestration.json`
@@ -794,6 +796,7 @@ Règles pour `outbound-mapping.json` :
       "security": "public|bearerAuth|apiKey|oauth2|basicAuth",
       "tags": ["orders"],
       "linkedUseCaseCodes": ["UC-001"],
+      "linkedSagaCodes": [],
       "linkedBusinessRuleCodes": ["RG-001"],
       "asyncProtocol": "",
       "messageName": "",
@@ -829,6 +832,7 @@ Règles strictes pour `usecases-orchestration.json` et `inbound-endpoints.json` 
   - Utilise `"title"` et `"description"` (pas `"name"` ni `"summary"`).
   - `"security"` DOIT être une **CHAÎNE simple** parmi `"public"`, `"bearerAuth"`, `"apiKey"`, `"oauth2"`, `"basicAuth"` (**JAMAIS** un objet `{ "type": ... }`).
   - `linkedUseCaseCodes` / `linkedBusinessRuleCodes` (optionnels mais recommandés) : liste les codes exacts des Use Cases (`UC-xxx`) déclenchés par cet endpoint et des règles de gestion (`RG-xxx`) associées.
+  - `linkedSagaCodes` (optionnel) : codes exacts des Sagas (`SAGA-xxx`) que cet endpoint déclenche (commande initiale ou événement consommé). Laisse `[]` si aucune Saga n'est concernée.
 
 Commence l'investigation du dépôt en lecture seule, écris les 6 fichiers JSON dans `$normalizedOutputDir/`, vérifie leur cohérence croisée (y compris que chaque `domainLayer.*`, `businessRules`, `requestMappings`, `responseMappings`, `errorMappings`, `triggerInputs`, `outputs` et `security` respecte exactement les types et noms de clés ci-dessus), puis rends un compte-rendu synthétique (fichiers créés, compteurs par assistant, points d'attention et questions ouvertes).
 ''';

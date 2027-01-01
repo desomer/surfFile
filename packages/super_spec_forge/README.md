@@ -32,7 +32,7 @@ Le menu propose :
 - **Cadrer › Brief et découpage** : une étape 3 « Partages » réunit les objets métiers communs à plusieurs features. Chaque feature indique si elle a des écrans ; sans choix, elle suit le projet.
 - **Spécifier › Avancement du projet** : carte des features par étape (validé, en cours, décision attendue, à faire) ; un clic ouvre l'étape ou les décisions de la feature.
 - **Spécifier › Reste à faire** : questions ouvertes et impacts forts regroupés entre features, constats d'audit à compléter ou à ignorer un par un, remarques à ignorer en lot, et déclaration d'un projet sans écran. La page suit la présentation de **Clôturer** : avancement du projet, trois étapes (**Décider**, **Compléter**, **Nettoyer**) en accès libre et groupes repliables. Elle s'ouvre sur la première étape non réglée, se filtre par feature ou sur les seules erreurs, et garde son état quand on part corriger un constat.
-- **Évaluer › Sécurité by design** : 12 contrôles, rangés en cinq thèmes repliables et filtrables par état, cherchés dans les exigences et les règles de toutes les features (authentification, habilitations, RGPD, chiffrement, traçabilité…), données sensibles reconnues dans les objets métier et points d'entrée sans protection déclarée. L'onglet Points d'entrée liste aussi, sans IA, les écritures REST et GraphQL dont l'idempotence n'est décrite ni sur la fiche ni dans un cas d'usage lié ; PUT et DELETE n'y figurent que s'ils sont déclarés non idempotents. L'onglet Appels partenaires liste les écritures vers une application externe (ou une cible non précisée) dont le timeout n'est pas traité : relance sans clé d'idempotence, aucun délai maximal, ou suite non décrite. Il rappelle aussi quand relancer. Un contrôle absent s'ajoute au cahier des charges en un clic, ou s'écarte pour tout le projet avec une justification datée, enregistrée dans `project.json` et reprise dans l'export Markdown. Une négation courante (« pas de MFA prévu ») n'est pas comptée et reste signalée ; une exigence formulée par la négative (« aucun accès sans MFA ») l'est. Chaque contrôle mentionné liste les features concernées qui n'en parlent pas. Le relevé est automatique et ne remplace pas une revue de sécurité. Le chat **Architecte sécurité IA** (`SecurityDesignAiAgent`) cherche des failles de conception en neuf familles (surconsommation d'API, c'est-à-dire un appel critique non idempotent exécutable x fois, partenaire sans réponse après un timeout, détournement d'une fonction, accès, exposition de données, intégrité, disponibilité, dépendances externes, détection). Chaque faille porte un scénario, un indice et une exigence proposée, que l'équipe ajoute au cahier des charges ou écarte avec un motif ; l'IA ne peut pas modifier une faille déjà traitée. Failles et conversation sont enregistrées dans `project.json`.
+- **Évaluer › Sécurité by design** : 12 contrôles, rangés en cinq thèmes repliables et filtrables par état, cherchés dans les exigences et les règles de toutes les features (authentification, habilitations, RGPD, chiffrement, traçabilité…), données sensibles reconnues dans les objets métier et points d'entrée sans protection déclarée. L'onglet Points d'entrée liste aussi, sans IA, les écritures REST et GraphQL dont l'idempotence n'est décrite ni sur la fiche ni dans un cas d'usage lié ; PUT et DELETE n'y figurent que s'ils sont déclarés non idempotents. L'onglet Appels partenaires liste les écritures vers une application externe (ou une cible non précisée) dont le timeout n'est pas traité : relance sans clé d'idempotence, aucun délai maximal, ou suite non décrite. Il rappelle aussi quand relancer. Une nouvelle fiche d'appel sortant qui écrit (REST ou GraphQL) prévoit 0 relance par défaut ; les fiches déjà enregistrées gardent leur réglage. Un contrôle absent s'ajoute au cahier des charges en un clic, ou s'écarte pour tout le projet avec une justification datée, enregistrée dans `project.json` et reprise dans l'export Markdown. Une négation courante (« pas de MFA prévu ») n'est pas comptée et reste signalée ; une exigence formulée par la négative (« aucun accès sans MFA ») l'est. Chaque contrôle mentionné liste les features concernées qui n'en parlent pas. Le relevé est automatique et ne remplace pas une revue de sécurité. Le chat **Architecte sécurité IA** (`SecurityDesignAiAgent`) cherche des failles de conception en neuf familles (surconsommation d'API, c'est-à-dire un appel critique non idempotent exécutable x fois, partenaire sans réponse après un timeout, détournement d'une fonction, accès, exposition de données, intégrité, disponibilité, dépendances externes, détection). Chaque faille porte un scénario, un indice et une exigence proposée, que l'équipe ajoute au cahier des charges ou écarte avec un motif ; l'IA ne peut pas modifier une faille déjà traitée. Failles et conversation sont enregistrées dans `project.json`.
 - **Concevoir** : **API** regroupe la reprise des objets métier, les modèles et contrats, les Value Objects, les cas d’usage, les entrées et les sorties. **Front** regroupe les écrans et formulaires, la navigation et les accès, et le design system.
 - **Assistant** : chat de la page s'il existe, sinon questions transverses à droite.
 - **Affichage** : réglages du prisme, taille de l'interface et visibilité de la page.
@@ -296,6 +296,12 @@ et les contrats/couches Domain du domaine) avec un atelier à 3 onglets à droit
 **Cartographie** (par Bounded Context), **Use Cases** (10 sections, ports,
 événements et scénarios `Given / When / Then`) et **Sagas & Compensations**
 (diagrammes Mermaid, matrice de rollback à 8 colonnes et aperçu Markdown/Mermaid).
+Chaque carte Use Case et Saga affiche une section **Entrées & sorties associées** :
+les points d’entrée et appels sortants liés explicitement (`linkedUseCaseIds` /
+`linkedSagaIds`, sans déduction automatique) sous forme de puces cliquables qui ouvrent
+la fiche Entrée ou Sortie (retour AppBar vers l’orchestration). Ces liens se gèrent dans
+l’onglet **Use Cases & RG** des fiches Entrée/Sortie (volet **Sagas liées**), et l’IA
+comme le reverse backend les alimentent via `linkedUseCaseCodes` / `linkedSagaCodes`.
 
 ## Reverse engineering métier d’un dépôt
 
@@ -546,8 +552,10 @@ La carte **Faire évoluer l’existant** de la page **Nouveau projet / évolutio
   - Seul ce que le constat de clôture déclare **livré** est repris, marqué **Existant**. Ce qui ne concerne que des objets non choisis est laissé de côté.
   - À nom égal, la feature la plus récente l’emporte. Un code déjà pris est renuméroté, y compris dans les textes.
   - Résultats de tests, conversations IA, coûts et contraintes du projet d’origine ne sont pas repris. Une feature rouverte ou dont le projet a disparu est signalée indisponible.
+- L’étape **Vérifier** signale les autres features en cours qui créent ou modifient les mêmes objets, puis les cas d’usage, points d’entrée et objets non repris qui en dépendent (`DomainSelectionImpact`). C’est un avis : la création reste possible.
 - Les domaines ne sont pas modifiés. Un objet repris et inchangé n’apparaît pas dans les **Objets métier non dispatchés** ; une fois modifié, promouvez-le : il met à jour son contrat d’origine.
 - Dès qu’un objet, une règle, une exigence ou un écran **Existant** change, il passe à **À modifier** et compte dans le chiffrage ; s’il retrouve son contenu d’origine, il redevient **Existant** (`ExistingChangeTracker`). Changer son code ne compte pas. L’état choisi à la main l’emporte : remis à **Existant**, l’élément est suivi à partir de son contenu du moment. Cela vaut aussi pour l’existant issu d’un reverse.
+- La page **Évaluer › Ce que ce projet change** (`ProjectChangesView`) liste ce que le projet ajoute, modifie ou laisse inchangé, avec l’avant et l’après de chaque propriété. Le résumé se copie en Markdown pour une revue. Un élément déclaré **À modifier** à la main y figure sans détail : son contenu d’origine n’est pas connu.
 
 ## Party Mode & Advanced Elicitation transverses (tous ateliers)
 
@@ -568,9 +576,19 @@ Depuis la barre compacte au-dessus du champ de saisie de **tous les chats IA** (
 cd packages\super_spec_forge
 flutter pub get
 flutter analyze
-flutter test
 flutter run -d windows
 ```
+
+Pendant le développement, lancez seulement les tests liés à la modification ; gardez la suite complète pour la fin, avant le commit :
+
+```powershell
+.\tool\test.ps1                            # tests modifiés ou du même nom que les fichiers modifiés (git)
+.\tool\test.ps1 existing_change_tracker    # un ou plusieurs tests, séparés par des virgules
+.\tool\test.ps1 -Zone ux,qa                # tous les tests commençant par ux ou qa
+.\tool\test.ps1 -All                       # suite complète
+```
+
+Ajoutez `-List` pour voir la sélection sans rien lancer. Le script attend la fin des autres tests Flutter en cours avant de démarrer : plusieurs exécutions simultanées saturent la machine.
 
 Les tests Reverse Design Backend utilisent des données de test autonomes. Pour
 inclure aussi le test d'intégration historique, définir `SPECFORGE_OMS_BUNDLE`

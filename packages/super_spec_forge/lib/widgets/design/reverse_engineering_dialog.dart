@@ -13,10 +13,7 @@ import 'dart:isolate';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart'
-    show
-        ApplicationSelectorDialog,
-        DirectoryPickerCallback,
-        VibeChatAttachment;
+    show ApplicationSelectorDialog, DirectoryPickerCallback, VibeChatAttachment;
 
 import '../../ai/reverse_engineering_prompt.dart';
 import '../../models/company_glossary.dart';
@@ -30,6 +27,7 @@ import '../../services/reverse_spec_project_importer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_mcp_server.dart';
 import '../spec_forge_prism_scope.dart';
+import '../wizard_dialog_widgets.dart';
 import 'reverse_engineering_import_steps.dart';
 import 'reverse_mcp_prompt_dialog.dart';
 import 'reverse_mcp_workspace_panel.dart';
@@ -120,7 +118,9 @@ ReverseEngineeringPromptContext collectReverseEngineeringPromptContext({
               : '$codeKey|$titleKey';
           if (!seenRules.add(dedupKey)) continue;
           if (hasCodeCollision && featTag.isNotEmpty) {
-            existingBusinessRules.add('[$featTag] ${rule.code} : ${rule.title}');
+            existingBusinessRules.add(
+              '[$featTag] ${rule.code} : ${rule.title}',
+            );
           } else {
             existingBusinessRules.add('${rule.code} : ${rule.title}');
           }
@@ -173,20 +173,18 @@ const String _reverseEngineeringMcpTitle = 'Reverse spec · Pilotage MCP';
 
 /// Signature de callback invoquée lorsqu'un projet a été créé ou enrichi par
 /// l'étape d'import du wizard Reverse Engineering.
-typedef ReverseEngineeringImportCallback =
-    void Function(
-      ReverseSpecImportResult result, {
-      required bool openInitiatives,
-    });
+typedef ReverseEngineeringImportCallback = void Function(
+  ReverseSpecImportResult result, {
+  required bool openInitiatives,
+});
 
 /// Paramètres de pré-remplissage transmis par la passerelle Reverse Spec →
 /// Reverse Design Backend.
-typedef ReverseDesignBackendBridgeCallback =
-    void Function({
-      String? domainId,
-      String? includedPaths,
-      String? reverseSpecDirectory,
-    });
+typedef ReverseDesignBackendBridgeCallback = void Function({
+  String? domainId,
+  String? includedPaths,
+  String? reverseSpecDirectory,
+});
 
 /// Ouvre le wizard Reverse Engineering dans un dialogue modal.
 Future<void> showReverseEngineeringDialog(
@@ -280,14 +278,22 @@ class ReverseEngineeringView extends StatelessWidget {
           (
             context,
             workflowMode,
-            topBar,
+            modeBar,
+            steps,
             stepContent,
             feedback,
             footerActions,
           ) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              topBar,
+              modeBar,
+              if (steps != null)
+                ReverseEngineeringWizardStepper(
+                  currentStep: steps.current,
+                  onSelectStep: steps.onSelect,
+                  itemCountForStep: steps.itemCount,
+                  disabled: steps.isBusy,
+                ),
               Expanded(
                 child: Align(
                   alignment: Alignment.topCenter,
@@ -359,7 +365,7 @@ class ReverseEngineeringView extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   stepContent,
-                                  if (feedback != null ||
+                                  if (feedback.text != null ||
                                       footerActions.isNotEmpty) ...[
                                     const SizedBox(height: 20),
                                     Wrap(
@@ -368,7 +374,21 @@ class ReverseEngineeringView extends StatelessWidget {
                                           WrapCrossAlignment.center,
                                       spacing: 12,
                                       runSpacing: 8,
-                                      children: [?feedback, ...footerActions],
+                                      children: [
+                                        if (feedback.text case final text?)
+                                          Text(
+                                            text,
+                                            key: const ValueKey(
+                                              'reverse-engineering-feedback',
+                                            ),
+                                            style: TextStyle(
+                                              color: feedback.isError
+                                                  ? colors.error
+                                                  : null,
+                                            ),
+                                          ),
+                                        ...footerActions,
+                                      ],
                                     ),
                                   ],
                                 ],
@@ -437,40 +457,84 @@ class _ReverseEngineeringDialog extends StatelessWidget {
         (
           context,
           workflowMode,
-          topBar,
+          modeBar,
+          steps,
           stepContent,
           feedback,
           footerActions,
-        ) => AlertDialog(
-          key: const ValueKey('reverse-engineering-dialog'),
-          title: Text(
-            workflowMode == ReverseWorkflowMode.mcp
+        ) {
+          final isMcp = workflowMode == ReverseWorkflowMode.mcp;
+          final message =
+              feedback.text ??
+              (isMcp
+                  ? 'L’IA lit votre dépôt sans le modifier.'
+                  : 'Étape ${steps!.current.stepNumber} sur '
+                        '${ReverseEngineeringWizardStep.values.length}');
+          return WizardDialog(
+            key: const ValueKey('reverse-engineering-dialog'),
+            icon: isMcp ? Icons.hub_rounded : Icons.manage_search_rounded,
+            title: switch (steps?.current) {
+              null ||
+              ReverseEngineeringWizardStep.prompt => 'Que faut-il auditer ?',
+              ReverseEngineeringWizardStep.importSelection =>
+                'Que reprenez-vous ?',
+              ReverseEngineeringWizardStep.projectMapping =>
+                'Prêt à importer ?',
+            },
+            subtitle: isMcp
                 ? _reverseEngineeringMcpTitle
                 : _reverseEngineeringTitle,
-          ),
-          content: SizedBox(
-            width: 960,
-            height: 660,
-            child: Column(
+            onClose: steps?.isBusy ?? false
+                ? null
+                : () => Navigator.of(context).pop(),
+            steps: [
+              if (steps != null)
+                for (final step in ReverseEngineeringWizardStep.values)
+                  WizardStepTab(
+                    key: ValueKey('reverse-engineering-step-tile-${step.name}'),
+                    number: step.stepNumber,
+                    label: switch (step) {
+                      ReverseEngineeringWizardStep.prompt => 'Audit',
+                      ReverseEngineeringWizardStep.importSelection =>
+                        'Contextes',
+                      ReverseEngineeringWizardStep.projectMapping => 'Projet',
+                    },
+                    isCurrent: step == steps.current,
+                    isDone: step.stepNumber < steps.current.stepNumber,
+                    onTap: steps.isBusy ? null : () => steps.onSelect(step),
+                  ),
+            ],
+            bodyBuilder: (context, _) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                topBar,
-                const SizedBox(height: 12),
-                Expanded(child: SingleChildScrollView(child: stepContent)),
+                modeBar,
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: stepContent,
+                  ),
+                ),
               ],
             ),
-          ),
-          actions: [
-            ?feedback,
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Fermer'),
+            footer: WizardFooter(
+              messageKey: const ValueKey('reverse-engineering-feedback'),
+              errorKey: const ValueKey('reverse-engineering-feedback'),
+              message: message,
+              error: feedback.isError ? feedback.text : null,
+              actions: footerActions,
             ),
-            ...footerActions,
-          ],
-        ),
+          );
+        },
   );
 }
+
+/// Étapes du mode manuel, affichées dans la page ou dans le bandeau.
+typedef _ManualSteps = ({
+  ReverseEngineeringWizardStep current,
+  bool isBusy,
+  ValueChanged<ReverseEngineeringWizardStep> onSelect,
+  int Function(ReverseEngineeringWizardStep step) itemCount,
+});
 
 class _ReverseEngineeringWizardHost extends StatefulWidget {
   const _ReverseEngineeringWizardHost({
@@ -499,9 +563,10 @@ class _ReverseEngineeringWizardHost extends StatefulWidget {
   final Widget Function(
     BuildContext context,
     ReverseWorkflowMode workflowMode,
-    Widget topBar,
+    Widget modeBar,
+    _ManualSteps? steps,
     Widget stepContent,
-    Widget? feedback,
+    ({String? text, bool isError}) feedback,
     List<Widget> footerActions,
   )
   builder;
@@ -524,8 +589,7 @@ class _ReverseEngineeringWizardHostState
   );
   final _includedPaths = TextEditingController();
   final _excludedPaths = TextEditingController(
-    text:
-        '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool\nreverse-design-backend',
+    text: '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool\nreverse-design-backend',
   );
   final _instructions = TextEditingController();
   bool _includeExistingCatalogContext = true;
@@ -637,8 +701,7 @@ class _ReverseEngineeringWizardHostState
       instructions: _instructions.text,
       existingDomains: ctx?.existingDomains ?? const <String>[],
       existingCapabilities: ctx?.existingCapabilities ?? const <String>[],
-      existingBoundedContexts:
-          ctx?.existingBoundedContexts ?? const <String>[],
+      existingBoundedContexts: ctx?.existingBoundedContexts ?? const <String>[],
       existingSystems: ctx?.existingSystems ?? const <String>[],
       existingInitiatives: ctx?.existingInitiatives ?? const <String>[],
       existingFeatures: ctx?.existingFeatures ?? const <String>[],
@@ -721,8 +784,7 @@ class _ReverseEngineeringWizardHostState
       if (_bundle == null || _selectedBcIds.isEmpty) {
         setState(() {
           _feedbackIsError = true;
-          _feedback =
-              'Chargez un audit et sélectionnez au moins un Bounded Context avant l’étape 3.';
+          _feedback = 'Chargez un audit et sélectionnez au moins un Bounded Context avant l’étape 3.';
         });
         return;
       }
@@ -842,7 +904,8 @@ class _ReverseEngineeringWizardHostState
       }
       final loaded = ReverseSpecBundleLoader.loadFromInMemoryFiles(
         filesByRelPath,
-        sourceLocation: '${filesByRelPath.length} fichier(s) JSON sélectionné(s)',
+        sourceLocation:
+            '${filesByRelPath.length} fichier(s) JSON sélectionné(s)',
       );
       if (!mounted) return;
       setState(() {
@@ -927,7 +990,9 @@ class _ReverseEngineeringWizardHostState
 
     final stopwatch = Stopwatch()..start();
     void updateImportPhase(String label) {
-      debugPrint('[ReverseSpecImport] $label (+${stopwatch.elapsedMilliseconds} ms)');
+      debugPrint(
+        '[ReverseSpecImport] $label (+${stopwatch.elapsedMilliseconds} ms)',
+      );
       if (mounted) {
         setState(() {
           _importPhaseLabel = label;
@@ -940,7 +1005,8 @@ class _ReverseEngineeringWizardHostState
     setState(() {
       _importing = true;
       _importPhaseLabel = 'Construction du projet…';
-      _feedback = 'Construction du projet (${currentPlan.totalFeaturesCount} feature(s))…';
+      _feedback =
+          'Construction du projet (${currentPlan.totalFeaturesCount} feature(s))…';
       _feedbackIsError = false;
     });
     debugPrint(
@@ -1139,8 +1205,7 @@ class _ReverseEngineeringWizardHostState
                   validator: _validateOutputDirectory,
                   decoration: const InputDecoration(
                     labelText: 'Dossier de sortie des JSON',
-                    helperText:
-                        'Chemin relatif créé par l’IA (défaut : reverse-spec). Le reste du dépôt reste en lecture seule.',
+                    helperText: 'Chemin relatif créé par l’IA (défaut : reverse-spec). Le reste du dépôt reste en lecture seule.',
                   ),
                 ),
                 TextFormField(
@@ -1231,20 +1296,13 @@ class _ReverseEngineeringWizardHostState
       onOpenMcpSettings: widget.onOpenMcpSettings,
     );
 
-    final Widget topBar = _workflowMode == ReverseWorkflowMode.mcp
-        ? modeBar
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              modeBar,
-              ReverseEngineeringWizardStepper(
-                currentStep: _currentStep,
-                onSelectStep: _selectStep,
-                itemCountForStep: _itemCountForStep,
-                disabled: _loadingBundle || _runningAi || _importing,
-              ),
-            ],
+    final _ManualSteps? steps = _workflowMode == ReverseWorkflowMode.mcp
+        ? null
+        : (
+            current: _currentStep,
+            isBusy: _loadingBundle || _runningAi || _importing,
+            onSelect: _selectStep,
+            itemCount: _itemCountForStep,
           );
 
     final Widget stepContent = _workflowMode == ReverseWorkflowMode.mcp
@@ -1295,7 +1353,8 @@ class _ReverseEngineeringWizardHostState
                           options: _options,
                           activeProject: widget.controller?.project,
                           canUseAi: widget.controller != null,
-                          canPersistImport: widget.controller != null &&
+                          canPersistImport:
+                              widget.controller != null &&
                               SpecForgePrismScope.of(context).canEdit,
                           aiGuidanceController: _aiGuidanceController,
                           runningAi: _runningAi,
@@ -1314,6 +1373,12 @@ class _ReverseEngineeringWizardHostState
                           onOpenInitiativesChanged: (v) =>
                               setState(() => _openInitiativesAfterImport = v),
                         ),
+                        ReverseEngineeringImportSummary(
+                          bundle: _bundle!,
+                          plan: _plan!,
+                          options: _options,
+                          blockingErrorsCount: _blockingErrorsCount,
+                        ),
                         ReverseSpecImportReportPanel(
                           bundle: _bundle!,
                           plan: _plan!,
@@ -1322,7 +1387,8 @@ class _ReverseEngineeringWizardHostState
                               ? null
                               : widget.controller?.project,
                           pickDirectory: widget.pickDirectory,
-                          onOptionsChanged: (next) => setState(() => _options = next),
+                          onOptionsChanged: (next) =>
+                              setState(() => _options = next),
                           onErrorsCountChanged: (count) =>
                               setState(() => _blockingErrorsCount = count),
                         ),
@@ -1333,25 +1399,13 @@ class _ReverseEngineeringWizardHostState
                     ),
           };
 
-    final feedback = _feedback == null
-        ? null
-        : Text(
-            _feedback!,
-            key: const ValueKey('reverse-engineering-feedback'),
-            style: TextStyle(color: _feedbackIsError ? colors.error : null),
-          );
-
     final footerActions = _workflowMode == ReverseWorkflowMode.mcp
         ? const <Widget>[]
         : _buildFooterActions();
-    return widget.builder(
-      context,
-      _workflowMode,
-      topBar,
-      stepContent,
-      feedback,
-      footerActions,
-    );
+    return widget.builder(context, _workflowMode, modeBar, steps, stepContent, (
+      text: _feedback,
+      isError: _feedbackIsError,
+    ), footerActions);
   }
 
   Widget _buildPromptStep(ThemeData theme, ColorScheme colors) {
@@ -1439,8 +1493,7 @@ class _ReverseEngineeringWizardHostState
             validator: _validateOutputDirectory,
             decoration: const InputDecoration(
               labelText: 'Dossier de sortie des JSON',
-              helperText:
-                  'Chemin relatif créé par l’IA (défaut : reverse-spec). Le reste du dépôt reste en lecture seule.',
+              helperText: 'Chemin relatif créé par l’IA (défaut : reverse-spec). Le reste du dépôt reste en lecture seule.',
             ),
           ),
           TextFormField(
@@ -1642,4 +1695,3 @@ class _ReverseEngineeringWizardHostState
   static bool _setEquals(Set<String> a, Set<String> b) =>
       a.length == b.length && a.containsAll(b);
 }
-

@@ -62,6 +62,14 @@ Avant toute modification, consultez les guides spécialisés du dépôt :
   ```powershell
   cd packages/super_container_layout ; flutter test test/<nom_du_test>.dart
   ```
+- **Tests de `super_spec_forge`** (toujours via le script, jamais `flutter test` directement) :
+  ```powershell
+  cd packages/super_spec_forge ; .\tool\test.ps1 <nom_du_test>,<autre_test>
+  ```
+  - Pendant le développement, ne lancer que les tests liés à la modification (1 à 5 fichiers), par nom ou par préfixe (`-Zone ux,qa`). `-List` affiche la sélection sans rien lancer.
+  - Lancer la suite complète (`.\tool\test.ps1 -All`) **une seule fois**, à la fin du travail, avant le commit.
+  - Ne jamais découper la suite en shards ou en lots parallèles : chaque lot relance un compilateur de plus de 1 Go et sature la machine.
+  - Le script attend la fin des autres tests Flutter (30 min au plus, `-WaitMinutes` pour changer). Le lancer en arrière-plan si l'outil limite la durée des commandes ; ne pas contourner l'attente.
 - **Analyse statique de l'application complète** :
   ```powershell
   flutter analyze

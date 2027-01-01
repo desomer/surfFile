@@ -320,8 +320,15 @@ mixin _SpecForgeRunRequestsAiMixin
     final frozen = List<SpecChatMessage>.unmodifiable(next);
     final active = activeBacklogFor(scope);
     _chatMapFor(scope)[active.id] = frozen;
-    await _storeFor(scope).saveRequestsChatMessagesForBacklog(active, frozen);
     _syncActiveBacklogCache(scope);
+    await _trackSave(
+      '${scope.name}:chat:${active.id}',
+      '${_SpecForgeControllerBase._backlogScopeLabel(scope)}, conversation « ${active.name} »',
+      () => _storeFor(scope).saveRequestsChatMessagesForBacklog(
+        active,
+        _chatMapFor(scope)[active.id] ?? frozen,
+      ),
+    );
     notifyListeners();
   }
 

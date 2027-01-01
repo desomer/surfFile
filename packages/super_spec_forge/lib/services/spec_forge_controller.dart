@@ -1156,11 +1156,14 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   ///
   /// [key] identifie le contenu : une sauvegarde réussie efface l'échec
   /// précédent. [retry] remplace [save] si le contenu a pu changer depuis.
+  /// [ioOnly] laisse à l'appelant les refus de contenu, quand la modification
+  /// n'est appliquée qu'après sa sauvegarde.
   Future<T> _trackSave<T>(
     String key,
     String label,
     Future<T> Function() save, {
     Future<void> Function()? retry,
+    bool ioOnly = false,
   }) async {
     try {
       final result = await save();
@@ -1170,6 +1173,11 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
       // Déjà signalé par [storageLoadFailures].
       rethrow;
     } catch (error) {
+      if (ioOnly &&
+          error is! FileSystemException &&
+          error is! SpecStorageReadException) {
+        rethrow;
+      }
       final reason = switch (error) {
         FileSystemException(:final message, :final osError) =>
           osError?.message ?? message,
@@ -1184,6 +1192,44 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
       rethrow;
     }
   }
+
+  static String _backlogScopeLabel(RequestsBacklogScope scope) =>
+      switch (scope) {
+        RequestsBacklogScope.run => 'Exploitation',
+        RequestsBacklogScope.build => 'Backlog de build',
+      };
+
+  /// Enregistre la liste des backlogs affichée.
+  Future<void> _saveBacklogRegistry(RequestsBacklogScope scope) => _trackSave(
+    '${scope.name}:registry',
+    '${_backlogScopeLabel(scope)}, liste des backlogs',
+    () => _storeFor(scope).saveBacklogRegistry(backlogRegistryFor(scope)),
+  );
+
+  /// Enregistre le contenu affiché de [backlog].
+  Future<void> _saveBacklog(
+    RequestsBacklogScope scope,
+    RequestsBacklogDescriptor backlog,
+  ) => _trackSave(
+    '${scope.name}:catalog:${backlog.id}',
+    '${_backlogScopeLabel(scope)} « ${backlog.name} »',
+    () {
+      final catalog = _catalogMapFor(scope)[backlog.id] ?? RunCatalog.empty;
+      final store = _storeFor(scope);
+      return scope == RequestsBacklogScope.run && backlog.usesRootStorage
+          ? store.saveCatalog(_withRunTasks(catalog))
+          : store.saveCatalogForBacklog(backlog, catalog);
+    },
+  );
+
+  /// Les tâches récurrentes sont communes aux backlogs Run et tenues à part.
+  RunCatalog _withRunTasks(RunCatalog catalog) => RunCatalog(
+    tasks: _runRecurringTasks,
+    requests: catalog.requests,
+    kanbanWipLimits: catalog.kanbanWipLimits,
+    savedViews: catalog.savedViews,
+    updatedAt: catalog.updatedAt,
+  );
 
   /// Vrai lorsqu'une sauvegarde disque est en cours.
   bool get isSaving => _isSavingNotifier.value;
@@ -1231,7 +1277,13 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
       }
     }
     final previous = _domainCatalog;
-    await _domainCatalogStore.save(updated);
+    await _trackSave(
+      'domains',
+      'Domaines applicatifs',
+      () => _domainCatalogStore.save(updated),
+      retry: () => updateDomainCatalog(updated, recordUndo: recordUndo),
+      ioOnly: true,
+    );
     if (recordUndo &&
         _domainCatalogUndoBatchDepth == 0 &&
         _hasDomainCatalogStructuralChanges(previous, updated)) {
@@ -1263,7 +1315,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     }
     _scheduleSearchIndexDomainCatalogSync(restored);
     notifyListeners();
-    await _domainCatalogStore.save(restored);
+    await _saveDomainCatalog();
   }
 
   /// Rétablit la dernière modification annulée du catalogue Design / Urbanisme.
@@ -1283,8 +1335,14 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     }
     _scheduleSearchIndexDomainCatalogSync(restored);
     notifyListeners();
-    await _domainCatalogStore.save(restored);
+    await _saveDomainCatalog();
   }
+
+  Future<void> _saveDomainCatalog() => _trackSave(
+    'domains',
+    'Domaines applicatifs',
+    () => _domainCatalogStore.save(_domainCatalog),
+  );
 
   void _pushDomainCatalogUndo(DomainCatalog snapshot) {
     _domainCatalogUndoStack.add(snapshot);

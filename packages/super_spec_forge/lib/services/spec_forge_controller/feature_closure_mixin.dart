@@ -350,13 +350,4 @@ mixin _SpecForgeFeatureClosureMixin
     _catalogMapFor(scope)[backlog.id] = updated;
     notifyListeners();
   }
-
-  /// Les tâches récurrentes sont communes aux backlogs Run et tenues à part.
-  RunCatalog _withRunTasks(RunCatalog catalog) => RunCatalog(
-    tasks: _runRecurringTasks,
-    requests: catalog.requests,
-    kanbanWipLimits: catalog.kanbanWipLimits,
-    savedViews: catalog.savedViews,
-    updatedAt: catalog.updatedAt,
-  );
 }

@@ -183,6 +183,24 @@ class WizardFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final status = error != null
+        ? Row(
+            key: errorKey,
+            spacing: 8,
+            children: [
+              Icon(Icons.error_outline_rounded, size: 18, color: colors.error),
+              Expanded(
+                child: Text(error!, style: TextStyle(color: colors.error)),
+              ),
+            ],
+          )
+        : Text(
+            message,
+            key: messageKey,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
@@ -190,38 +208,41 @@ class WizardFooter extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-        child: Row(
-          spacing: 8,
-          children: [
-            Expanded(
-              child: error != null
-                  ? Row(
-                      key: errorKey,
+        child: LayoutBuilder(
+          builder: (context, constraints) =>
+              constraints.maxWidth < (actions.length > 2 ? 860 : 520)
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [
+                    status,
+                    Wrap(
+                      alignment: WrapAlignment.end,
                       spacing: 8,
-                      children: [
-                        Icon(
-                          Icons.error_outline_rounded,
-                          size: 18,
-                          color: colors.error,
-                        ),
-                        Expanded(
-                          child: Text(
-                            error!,
-                            style: TextStyle(color: colors.error),
-                          ),
-                        ),
-                      ],
-                    )
-                  : Text(
-                      message,
-                      key: messageKey,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
+                      runSpacing: 8,
+                      children: actions,
                     ),
-            ),
-            ...actions,
-          ],
+                  ],
+                )
+              : Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(child: status),
+                    // Au-delà de deux, les boutons passent à la ligne au besoin.
+                    if (actions.length > 2)
+                      Expanded(
+                        flex: 3,
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: actions,
+                        ),
+                      )
+                    else
+                      ...actions,
+                  ],
+                ),
         ),
       ),
     );
@@ -591,6 +612,65 @@ class WizardCard extends StatelessWidget {
         onTap: onTap,
         child: Padding(padding: const EdgeInsets.all(14), child: child),
       ),
+    );
+  }
+}
+
+/// Panneau latéral « Votre sélection » : chiffres clés, puis éléments choisis.
+class WizardSelectionPanel extends StatelessWidget {
+  /// Crée le panneau ; il est vide tant que [children] l'est.
+  const WizardSelectionPanel({
+    required this.emptyMessage,
+    required this.metrics,
+    required this.children,
+    super.key,
+  });
+
+  /// Comment commencer la sélection.
+  final String emptyMessage;
+
+  /// Chiffres clés, côte à côte.
+  final List<Widget> metrics;
+
+  /// Éléments choisis.
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      width: 300,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(left: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: children.isEmpty
+          ? WizardEmptyState(
+              icon: Icons.touch_app_outlined,
+              title: 'Votre sélection',
+              message: emptyMessage,
+            )
+          : ListView(
+              padding: const EdgeInsets.all(18),
+              children: [
+                Text(
+                  'Votre sélection',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  spacing: 10,
+                  children: [
+                    for (final metric in metrics) Expanded(child: metric),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                ...children,
+              ],
+            ),
     );
   }
 }

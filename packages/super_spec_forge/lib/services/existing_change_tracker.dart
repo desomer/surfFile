@@ -12,12 +12,12 @@ import '../models/spec_initiative.dart';
 
 /// Compare deux versions d'un projet et en déduit les états de réalisation.
 ///
-/// Le contenu d'origine est retenu sous forme d'empreinte
-/// ([SpecFeatureSpec.existingFingerprints]) à la première modification. Un état
-/// choisi par l'utilisateur ou par l'IA l'emporte toujours : l'empreinte est
-/// alors remise au contenu du moment, ou vidée si l'élément n'est plus suivi.
+/// Le contenu d'origine est retenu ([SpecFeatureSpec.existingOriginals]) à la
+/// première modification. Un état choisi par l'utilisateur ou par l'IA l'emporte
+/// toujours : l'original devient alors le contenu du moment, ou il est vidé si
+/// l'élément n'est plus suivi.
 abstract final class ExistingChangeTracker {
-  /// Empreinte d'un élément dont l'état a été fixé à la main.
+  /// Contenu d'un élément dont l'état a été fixé à la main.
   static const _untracked = '';
 
   /// Retourne [after] avec ses états à jour, compte tenu de [before].
@@ -63,15 +63,15 @@ abstract final class ExistingChangeTracker {
     SpecFeatureSpec after,
   ) {
     final states = {...after.implementationStates};
-    final prints = {...after.existingFingerprints};
+    final prints = {...after.existingOriginals};
     final oldItems = _itemsOf(before);
     for (final MapEntry(key: id, value: item) in _itemsOf(after).entries) {
       final oldItem = oldItems[id];
       if (oldItem == null) continue;
       final oldState = before.implementationStateOf(id);
       final state = after.implementationStateOf(id);
-      final oldPrint = before.existingFingerprints[id];
-      final print = after.existingFingerprints[id];
+      final oldPrint = before.existingOriginals[id];
+      final print = after.existingOriginals[id];
       if (oldPrint == null &&
           print == null &&
           oldState != ImplementationState.existing) {
@@ -79,9 +79,9 @@ abstract final class ExistingChangeTracker {
       }
 
       final isSame = identical(oldItem, item) || oldItem == item;
-      final content = isSame ? '' : _fingerprint(item);
-      final isSameContent = isSame || content == _fingerprint(oldItem);
-      String current() => content.isEmpty ? _fingerprint(item) : content;
+      final content = isSame ? '' : contentOf(item);
+      final isSameContent = isSame || content == contentOf(oldItem);
+      String current() => content.isEmpty ? contentOf(item) : content;
 
       // Repris à nouveau du domaine : sa version fait foi.
       final baseline = after.objectSyncBaselines[id];
@@ -94,7 +94,7 @@ abstract final class ExistingChangeTracker {
           states,
           prints,
           id,
-          _fingerprint(baseline.baseObject),
+          contentOf(baseline.baseObject),
           current(),
         );
         continue;
@@ -104,10 +104,10 @@ abstract final class ExistingChangeTracker {
         if (oldPrint == null) {
           // Première modification d'un élément existant.
           if (!isSameContent && state != ImplementationState.toCreate) {
-            _evaluate(states, prints, id, _fingerprint(oldItem), current());
+            _evaluate(states, prints, id, contentOf(oldItem), current());
           }
         } else if (oldPrint.isNotEmpty && state == ImplementationState.existing) {
-          // Version préparée avant que l'empreinte ne soit retenue.
+          // Version préparée avant que l'original ne soit retenu.
           _evaluate(states, prints, id, oldPrint, current());
         }
         continue;
@@ -132,12 +132,12 @@ abstract final class ExistingChangeTracker {
       }
     }
     if (_sameMap(states, after.implementationStates) &&
-        _sameMap(prints, after.existingFingerprints)) {
+        _sameMap(prints, after.existingOriginals)) {
       return after;
     }
     return after.copyWith(
       implementationStates: states,
-      existingFingerprints: prints,
+      existingOriginals: prints,
     );
   }
 
@@ -163,20 +163,14 @@ abstract final class ExistingChangeTracker {
     for (final o in feature.businessObjects) o.id: o,
   };
 
-  /// Empreinte du contenu, sans ce qui ne demande aucune réalisation :
-  /// identifiant, code et échanges IA.
-  static String _fingerprint(Object item) {
+  /// Contenu comparable d'un élément, en JSON, sans ce qui ne demande aucune
+  /// réalisation : identifiant, code et échanges IA.
+  static String contentOf(Object item) {
     final json = (item as dynamic).toJson() as Map<String, Object?>;
-    final text = jsonEncode({
+    return jsonEncode({
       for (final entry in json.entries)
         if (!_ignored.contains(entry.key)) entry.key: entry.value,
     });
-    var hash = 0xcbf29ce484222325;
-    for (final unit in text.codeUnits) {
-      hash = (hash ^ unit) * 0x100000001b3;
-    }
-    return '${text.length.toRadixString(16)}-'
-        '${hash.toUnsigned(64).toRadixString(16)}';
   }
 
   static const _ignored = {

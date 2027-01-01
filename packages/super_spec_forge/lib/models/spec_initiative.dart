@@ -136,7 +136,7 @@ class SpecFeatureSpec {
     ReverseSpecModerationRegistry? reverseSpecModeration,
     Map<String, ImplementationState> implementationStates =
         const <String, ImplementationState>{},
-    Map<String, String> existingFingerprints = const <String, String>{},
+    Map<String, String> existingOriginals = const <String, String>{},
     List<FeatureClosureRecord> closures = const <FeatureClosureRecord>[],
   }) : disabledSpecStages = _normalizeDisabledSpecStages(disabledSpecStages),
        currentStage = _normalizeCurrentStage(
@@ -164,8 +164,8 @@ class SpecFeatureSpec {
        reverseSpecModeration =
            reverseSpecModeration ?? ReverseSpecModerationRegistry.empty,
        closures = List<FeatureClosureRecord>.unmodifiable(closures),
-       existingFingerprints = Map<String, String>.unmodifiable(
-         existingFingerprints,
+       existingOriginals = Map<String, String>.unmodifiable(
+         existingOriginals,
        ),
        implementationStates = Map<String, ImplementationState>.unmodifiable(
          implementationStates,
@@ -402,9 +402,9 @@ class SpecFeatureSpec {
   /// identifiant d'artefact (absent = [ImplementationState.toCreate]).
   final Map<String, ImplementationState> implementationStates;
 
-  /// Empreinte du contenu d'origine des éléments existants déjà modifiés, tenue
+  /// Contenu d'origine (JSON) des éléments existants déjà modifiés, tenu
   /// par `ExistingChangeTracker` (vide = état fixé à la main).
-  final Map<String, String> existingFingerprints;
+  final Map<String, String> existingOriginals;
 
   /// Constats de clôture, du plus ancien au plus récent.
   final List<FeatureClosureRecord> closures;
@@ -724,7 +724,7 @@ class SpecFeatureSpec {
     CostForgeSpec? costSpec,
     ReverseSpecModerationRegistry? reverseSpecModeration,
     Map<String, ImplementationState>? implementationStates,
-    Map<String, String>? existingFingerprints,
+    Map<String, String>? existingOriginals,
     List<FeatureClosureRecord>? closures,
   }) => SpecFeatureSpec(
     id: id ?? this.id,
@@ -754,7 +754,7 @@ class SpecFeatureSpec {
     reverseSpecModeration:
         reverseSpecModeration ?? this.reverseSpecModeration,
     implementationStates: implementationStates ?? this.implementationStates,
-    existingFingerprints: existingFingerprints ?? this.existingFingerprints,
+    existingOriginals: existingOriginals ?? this.existingOriginals,
     closures: closures ?? this.closures,
   );
 
@@ -780,8 +780,8 @@ class SpecFeatureSpec {
         for (final entry in implementationStates.entries)
           entry.key: entry.value.name,
       },
-    if (existingFingerprints.isNotEmpty)
-      'existingFingerprints': existingFingerprints,
+    if (existingOriginals.isNotEmpty)
+      'existingOriginals': existingOriginals,
     if (closures.isNotEmpty)
       'closures': [for (final c in closures) c.toJson()],
   };
@@ -877,8 +877,8 @@ class SpecFeatureSpec {
       reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
         raw['reverseSpecModeration'],
       ),
-      existingFingerprints: parseExistingFingerprints(
-        raw['existingFingerprints'],
+      existingOriginals: parseExistingOriginals(
+        raw['existingOriginals'],
       ),
       closures: FeatureClosureRecord.parseList(raw['closures']),
     );
@@ -889,8 +889,8 @@ class SpecFeatureSpec {
         : feature.copyWith(implementationStates: states);
   }
 
-  /// Lit la table des empreintes d'éléments existants.
-  static Map<String, String> parseExistingFingerprints(Object? raw) => {
+  /// Lit les contenus d'origine des éléments existants.
+  static Map<String, String> parseExistingOriginals(Object? raw) => {
     if (raw is Map)
       for (final entry in raw.entries)
         if (entry.value case final String value) '${entry.key}': value,
@@ -983,7 +983,7 @@ class SpecFeatureSpec {
       setEquals(disabledSpecStages, other.disabledSpecStages) &&
       reverseSpecModeration == other.reverseSpecModeration &&
       mapEquals(implementationStates, other.implementationStates) &&
-      mapEquals(existingFingerprints, other.existingFingerprints) &&
+      mapEquals(existingOriginals, other.existingOriginals) &&
       listEquals(closures, other.closures);
 
   @override

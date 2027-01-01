@@ -18,8 +18,9 @@ mixin _SpecForgeRunTasksMixin
     final tasksChanged = !listEquals(_runRecurringTasks, updated.tasks);
     _runRecurringTasks = updated.tasks;
     _runBacklogCatalogsById[active.id] = updated;
+    _syncActiveBacklogCache(RequestsBacklogScope.run);
     if (active.usesRootStorage) {
-      await _runCatalogStore.saveCatalog(updated);
+      await _saveBacklog(RequestsBacklogScope.run, active);
     } else {
       if (tasksChanged) {
         final rootBacklog = _runBacklogRegistry.backlogs
@@ -37,12 +38,17 @@ mixin _SpecForgeRunTasksMixin
         );
         if (rootBacklog != null) {
           _runBacklogCatalogsById[rootBacklog.id] = rootWithTasks;
+          await _saveBacklog(RequestsBacklogScope.run, rootBacklog);
+        } else {
+          await _trackSave(
+            'run:tasks',
+            'Tâches d’exploitation',
+            () => _runCatalogStore.saveCatalog(_withRunTasks(rootWithTasks)),
+          );
         }
-        await _runCatalogStore.saveCatalog(rootWithTasks);
       }
-      await _runCatalogStore.saveCatalogForBacklog(active, updated);
+      await _saveBacklog(RequestsBacklogScope.run, active);
     }
-    _syncActiveBacklogCache(RequestsBacklogScope.run);
     _scheduleSearchIndexRunCatalogSync(_runCatalog);
     notifyListeners();
   }
@@ -348,7 +354,11 @@ mixin _SpecForgeRunTasksMixin
 
   Future<void> _setRunChatMessages(List<SpecChatMessage> next) async {
     _runChatMessages = List<SpecChatMessage>.unmodifiable(next);
-    await _runCatalogStore.saveChatMessages(_runChatMessages);
+    await _trackSave(
+      'run:tasks_chat',
+      'Conversation des tâches d’exploitation',
+      () => _runCatalogStore.saveChatMessages(_runChatMessages),
+    );
     notifyListeners();
   }
 

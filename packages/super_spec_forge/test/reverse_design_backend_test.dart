@@ -3809,6 +3809,7 @@ void main() {
         final prompt = buildReverseDesignBackendPrompt();
         expect(prompt, contains('"linkedUseCaseCodes"'));
         expect(prompt, contains('"linkedBusinessRuleCodes"'));
+        expect(prompt, contains('"linkedSagaCodes"'));
 
         final files = <String, String>{
           'index.json': jsonEncode(<String, Object?>{
@@ -3861,6 +3862,13 @@ void main() {
                 'outboundPorts': <String>['PaymentGatewayPort'],
               },
             ],
+            'sagas': <Object?>[
+              <String, Object?>{
+                'code': 'SAGA-001',
+                'name': 'OrderPaymentSaga',
+                'title': 'Paiement de commande',
+              },
+            ],
           }),
           'outbound-mapping.json': jsonEncode(<String, Object?>{
             'format': 'super_spec_forge.reverse_design_backend.outbound_mapping',
@@ -3874,6 +3882,7 @@ void main() {
                 'outboundPortName': 'PaymentGatewayPort',
                 'linkedUseCaseCodes': <String>['UC-001'],
                 'linkedBusinessRuleCodes': <String>['RG-001'],
+                'linkedSagaCodes': <String>['SAGA-001'],
               },
             ],
           }),
@@ -3891,6 +3900,7 @@ void main() {
                 'security': 'bearerAuth',
                 'linkedUseCaseCodes': <String>['UC-001'],
                 'linkedBusinessRuleCodes': <String>['RG-001'],
+                'linkedSagaCodes': <String>['SAGA-001'],
               },
             ],
           }),
@@ -3913,16 +3923,30 @@ void main() {
             .expand((g) => g.children)
             .firstWhere((n) => DomainContracts.technicalNameOf(n) == 'Order');
         final rgId = dom.contracts!.businessRulesFor(orderNode).single.id;
+        final sagaId = dom.useCaseOrchestration!.sagas.single.id;
 
         final outCall = dom.outboundMappings!.calls.single;
         final outDetail = dom.outboundMappings!.detailsFor(outCall.id);
         expect(outDetail.linkedUseCaseIds, equals(<String>[ucId]));
         expect(outDetail.linkedBusinessRuleIds, equals(<String>[rgId]));
+        expect(outDetail.linkedSagaIds, equals(<String>[sagaId]));
 
         final inEp = dom.inboundEndpoints!.endpoints.single;
         final inDetail = dom.inboundEndpoints!.detailsFor(inEp.id);
         expect(inDetail.linkedUseCaseIds, equals(<String>[ucId]));
         expect(inDetail.linkedBusinessRuleIds, equals(<String>[rgId]));
+        expect(inDetail.linkedSagaIds, equals(<String>[sagaId]));
+
+        final exported = ReverseDesignBackendExporter.buildFiles(
+          catalog: first.catalog,
+          domain: dom,
+        );
+        final exportedJson = jsonEncode(exported);
+        expect(
+          RegExp('"linkedSagaCodes":\\["SAGA-001"\\]')
+              .allMatches(exportedJson),
+          hasLength(2),
+        );
 
         // Ajout d'un lien manuel supplémentaire puis réimport en smartMerge -> préservé !
         final customizedCatalog = first.catalog.copyWith(
@@ -3940,6 +3964,10 @@ void main() {
                   linkedBusinessRuleIds: <String>[
                     ...inDetail.linkedBusinessRuleIds,
                     'rg_manual',
+                  ],
+                  linkedSagaIds: <String>[
+                    ...inDetail.linkedSagaIds,
+                    'saga_manual',
                   ],
                 ),
               ),
@@ -3963,6 +3991,10 @@ void main() {
         expect(
           mergedDom.inboundEndpoints!.detailsFor(inEp.id).linkedBusinessRuleIds,
           containsAll(<String>[rgId, 'rg_manual']),
+        );
+        expect(
+          mergedDom.inboundEndpoints!.detailsFor(inEp.id).linkedSagaIds,
+          containsAll(<String>[sagaId, 'saga_manual']),
         );
       },
     );
