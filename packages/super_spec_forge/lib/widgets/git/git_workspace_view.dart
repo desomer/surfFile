@@ -20,7 +20,7 @@ import 'git_dialogs.dart';
 /// Onglet actif dans le panneau de détail droit de [GitWorkspaceView].
 enum _GitDetailTab { diff, history, branches }
 
-/// Atelier Git intégré au `NavigationRail` de `super_spec_forge`.
+/// Atelier Git de `super_spec_forge` (Outils › Versions).
 class GitWorkspaceView extends StatefulWidget {
   /// Crée la vue Git connectée au [controller] et au [gitService].
   const GitWorkspaceView({

@@ -300,8 +300,8 @@ et les contrats/couches Domain du domaine) avec un atelier à 3 onglets à droit
 ## Reverse engineering métier d’un dépôt
 
 Dans **Architecture du SI › Applications**, le bouton **Reverse engineering**, à côté
-de **Découvrir via l’IA**, et la page dédiée **Spec → Promouvoir vers Design →
-Reverse spec** ouvrent un **wizard guidé en 3 étapes (Stepper)** :
+de **Découvrir via l’IA**, et la page **Outils › Importer le métier
+existant** ouvrent un **wizard guidé en 3 étapes (Stepper)** :
 1. **Prompt d’audit IA** : configuration du dossier de sortie des JSON
    (`reverse-spec` par défaut), chemins inclus/exclus, consignes métier, aperçu
    de l’arborescence cible et du prompt complet, et copie dans le presse-papiers.
@@ -395,7 +395,7 @@ permet de formaliser le *« pourquoi »* des choix structurants au format MADR
 
 ## Conception Frontend (Design System, Écrans, Maquettes & Figma MCP)
 
-Sous **Concevoir › Front**, trois ateliers interactifs structurent le pont technique entre **Spec › Wizard UX & Parcours** (`UxForgeSpec`) et la génération **Build** des applications Web et Mobiles (`FrontendDesignSpec`) :
+Sous **Concevoir › Front**, trois ateliers interactifs structurent le pont technique entre **Spécifier › Parcours et écrans** (`UxForgeSpec`) et la génération **Build** des applications Web et Mobiles (`FrontendDesignSpec`) :
 - **Portée Domaine applicatif & Applicatif Front** (`FrontendApplicationScopeSelector`) : chaque artefact peut être partagé à tous les fronts du domaine applicatif ou rattaché à un applicatif précis (`Front Web` / `App Mobile`) recensé dans **Applicatifs**.
 - **Promotion 1-clic non destructive `Spec UX → Design`** (`FrontendDesignPromoter`) : importe la graine visuelle (`UxVisualThemeSeed`), fusionne les écrans (`UxScreenSpec`) et promeut la navigation (`UxNavigationSpec` → shell principal, routes typées avec extraction des `:pathParams`, liaisons écrans et guards initiaux Auth/RBAC) sans écraser les enrichissements techniques existants (jalons `ContractStage`, liens Figma, captures, `props`, `testKey`, guards et notes).
 - **Design System & Composants UI** (`DesignSystemComponentsView`) : définition des tokens (`primaryHex`, `secondaryHex`, `neutralHex`, typographie, unité d’espacement, densité, cible WCAG `AA`/`AAA`), lien vers la librairie Figma et catalogue d’atomes/molécules/organismes/templates typés (`props`, `variants`, `emittedEvents`, `testKeyPattern`).
@@ -437,7 +437,7 @@ Un BFF s'importe avec le Reverse API Backend, par le scénario MCP **Audit BFF**
 ## Suivi Build par domaine
 
 La rubrique **Construire** s'ouvre sur une page d'actions dédiée
-(`BuildLinksView`), à l'image de **Spec** et **Design**, proposant deux entrées :
+proposant notamment deux entrées :
 - **Gestion des Stack technique** (`BuildTechStacksView`) : éditeur complet des profils de stacks techniques, arborescences cibles, règles Markdown (avec bascule **Aperçu** / **Édition**) et **Documentation IA** ;
 - **Génération des prompts agentiques** (`BuildDesignItemsView`) : affiche, pour le
 domaine sélectionné dans le fil d'Ariane (`DesignDomainBreadcrumbBar`, synchronisé

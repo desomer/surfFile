@@ -1979,7 +1979,7 @@ void main() {
 
         final md = RunRequestExporter.toMarkdown(req);
         expect(md, contains('**Wizards & pages SpecForge**'));
-        expect(md, contains('Concevoir › Modèles et contrats DDD'));
+        expect(md, contains('Design › Modèles & Contrats DDD'));
       },
     );
 
