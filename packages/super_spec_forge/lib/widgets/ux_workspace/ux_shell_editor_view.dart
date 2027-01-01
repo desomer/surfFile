@@ -17,6 +17,7 @@ import '../spec_forge_prism_scope.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import 'ux_super_designer_preview_dialog.dart';
 
 /// Vue d'édition des cadres applicatifs partagés ([UxShellSpec]), compatible
@@ -464,10 +465,6 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
 
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -491,11 +488,7 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
             if (nav.shells.isEmpty)
               Container(
                 padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
+                decoration: SpecForgeGlass.panel(colors),
                 child: Column(
                   children: [
                     Icon(
@@ -737,10 +730,6 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
     return Card(
       key: ValueKey('ux-shell-inspector-${shell.id}'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -1283,11 +1272,7 @@ class _ShellWireframePreview extends StatelessWidget {
     return Container(
       height: 170,
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

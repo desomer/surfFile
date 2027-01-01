@@ -21,6 +21,7 @@ import '../../services/exporters/openspec_sdd_exporter.dart';
 import '../../services/exporters/technical_dossier_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'api_contract_native_viewer.dart';
@@ -807,13 +808,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
         children: [
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: colors.outlineVariant.withValues(alpha: 0.7),
-              ),
-            ),
+            decoration: SpecForgeGlass.panel(colors),
             child: Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -837,13 +832,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
           ),
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: colors.outlineVariant.withValues(alpha: 0.7),
-              ),
-            ),
+            decoration: SpecForgeGlass.panel(colors),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 4,
@@ -897,13 +886,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
           ),
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: colors.outlineVariant.withValues(alpha: 0.7),
-              ),
-            ),
+            decoration: SpecForgeGlass.panel(colors),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 10,
@@ -1105,13 +1088,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
             child: _showRawDossierMarkdown
                 ? Container(
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: colors.outlineVariant.withValues(alpha: 0.75),
-                      ),
-                    ),
+                    decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                     child: SingleChildScrollView(
                       child: SelectableText(
                         markdown,
@@ -1223,10 +1200,6 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
               const SizedBox(height: 24),
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Form(
@@ -1519,13 +1492,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
         children: [
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: colors.outlineVariant.withValues(alpha: 0.7),
-              ),
-            ),
+            decoration: SpecForgeGlass.panel(colors),
             child: Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -1602,11 +1569,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
 
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.7)),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 2,
@@ -1722,11 +1685,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
   ) {
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.7)),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
@@ -1920,13 +1879,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
             child: _showRawMarkdown
                 ? Container(
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: colors.outlineVariant.withValues(alpha: 0.75),
-                      ),
-                    ),
+                    decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                     child: SingleChildScrollView(
                       child: SelectableText(
                         entry.content,

@@ -465,10 +465,6 @@ class _ReverseDesignFrontViewState extends State<ReverseDesignFrontView> {
                       Card(
                         margin: EdgeInsets.zero,
                         elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: BorderSide(color: colors.outlineVariant),
-                        ),
                         child: Padding(
                           padding: const EdgeInsets.all(24),
                           child: Column(

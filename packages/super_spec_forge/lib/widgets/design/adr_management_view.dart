@@ -22,6 +22,7 @@ import '../../services/spec_forge_controller.dart';
 import '../workspace/hybrid_similarity_widgets.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
@@ -1226,9 +1227,9 @@ class _AdrManagementViewState extends State<AdrManagementView> {
           ? colors.secondaryContainer.withValues(alpha: 0.65)
           : colors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: isSelected ? colors.primary : colors.outlineVariant,
+          color: isSelected ? colors.primary : SpecForgeGlass.border(colors),
           width: isSelected ? 1.4 : 1,
         ),
       ),
@@ -1708,11 +1709,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
               if (adr.mermaidDiagram.isNotEmpty)
                 Container(
                   padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 6,
@@ -2179,10 +2176,6 @@ class _AdrManagementViewState extends State<AdrManagementView> {
     final colors = theme.colorScheme;
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -3354,11 +3347,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
     return Container(
       key: const ValueKey('adr-kind-section'),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,

@@ -32,6 +32,7 @@ import '../../models/reverse_spec_moderation.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_forge_glass.dart';
 import 'ux_screen_repositories_tab.dart';
 import 'ux_super_designer_preview_dialog.dart';
 
@@ -919,13 +920,13 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
               modStyle.cardBg ??
               (isSelected
                   ? colors.primaryContainer.withValues(alpha: 0.45)
-                  : colors.surfaceContainerLow),
+                  : SpecForgeGlass.fill(colors)),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color:
                   modStyle.cardBorder ??
-                  (isSelected ? colors.primary : colors.outlineVariant),
+                  (isSelected ? colors.primary : SpecForgeGlass.border(colors)),
               width: modStyle.cardBorder != null
                   ? modStyle.borderWidth
                   : (isSelected ? 1.5 : 1.0),
@@ -1650,11 +1651,7 @@ class _ZonesBlueprintTab extends StatelessWidget {
           key: const ValueKey('ux-screen-zone-blueprint'),
           height: 232,
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: colors.outlineVariant),
-          ),
+          decoration: SpecForgeGlass.panel(colors),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -2188,10 +2185,6 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
 
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -2420,11 +2413,7 @@ class _ZoneSlotTile extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2682,10 +2671,6 @@ class _ScreenActionsTab extends StatelessWidget {
         if (screen.actions.isEmpty)
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
@@ -2777,10 +2762,6 @@ class _ActionCard extends StatelessWidget {
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -3050,11 +3031,7 @@ class _ActionEventStormBridgeBox extends StatelessWidget {
       key: ValueKey('ux-action-event-storm-box-$actionId'),
       width: double.infinity,
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -3423,10 +3400,6 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
       children: [
         Card(
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -3542,11 +3515,7 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                     key: const ValueKey('ux-readonly-rules-empty-box'),
                     width: double.infinity,
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.outlineVariant),
-                    ),
+                    decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                     child: Text(
                       widget.project.businessRules.isEmpty
                           ? 'Aucune règle de gestion définie dans le projet / évolution. Utilisez « Règles RG ↗ » dans la barre supérieure pour gérer les règles métier.'

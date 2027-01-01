@@ -10,6 +10,7 @@ import '../models/spec_forge_page_visibility.dart';
 import '../models/spec_forge_prism.dart';
 import '../services/spec_forge_page_visibility_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
+import 'spec_forge_glass.dart';
 
 /// Contenu de l'onglet « Configuration Page en cours » dans [SpecForgeSettingsDialog].
 class SpecForgePageVisibilityTab extends StatefulWidget {
@@ -89,11 +90,7 @@ class _SpecForgePageVisibilityTabState
           children: [
             Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -305,10 +302,6 @@ class _SpecForgePageVisibilityTabState
     return Card(
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
         child: Column(

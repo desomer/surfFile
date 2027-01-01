@@ -18,6 +18,7 @@ import '../../models/system_capability.dart';
 import '../../services/capability_links_resolver.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'capability_ai_proposal_dialog.dart';
@@ -1316,9 +1317,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
           key: ValueKey('system-capability-card-${cap.id}'),
           elevation: 0,
           margin: EdgeInsets.zero,
-          color: colors.surfaceContainerLow,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color: isLocalExpert
                   ? colors.primary.withValues(alpha: 0.65)

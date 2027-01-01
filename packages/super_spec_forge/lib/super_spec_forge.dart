@@ -469,6 +469,7 @@ export 'widgets/spec_focus_highlight.dart';
 export 'widgets/spec_forge_page_visibility_tab.dart';
 export 'widgets/spec_forge_command_palette.dart';
 export 'widgets/spec_forge_feature_selector.dart';
+export 'widgets/spec_forge_glass.dart';
 export 'widgets/spec_forge_home_view.dart';
 export 'widgets/spec_forge_lifecycle_menu.dart';
 export 'widgets/spec_forge_progress_mark.dart';

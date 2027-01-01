@@ -20,6 +20,7 @@ import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/spec_coherence_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'json_schema_viewer_dialog.dart';
 import 'markdown_viewer_dialog.dart';
@@ -661,11 +662,7 @@ class _CoherenceTab extends StatelessWidget {
             key: const ValueKey('spec-review-hidden-issues-banner'),
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: colors.outlineVariant),
-            ),
+            decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
             child: Row(
               children: [
                 Icon(
@@ -777,7 +774,7 @@ class _CoherenceTab extends StatelessWidget {
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 10),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: SpecForgeGlass.borderRadius,
                 side: BorderSide(
                   color: isLocalExpert
                       ? cardColors.primary.withValues(alpha: 0.65)

@@ -7,6 +7,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../spec_forge_glass.dart';
+
 /// Étape QA ayant ouvert la modale d'aide afin de mettre en évidence la
 /// philosophie correspondante tout en présentant la comparaison complète.
 enum QaBddTddHelpFocus {
@@ -312,11 +314,7 @@ class QaBddTddPhilosophyHelpDialog extends StatelessWidget {
                     // 2. La Double Boucle (Outside-In)
                     Container(
                       padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: colors.outlineVariant),
-                      ),
+                      decoration: SpecForgeGlass.panel(colors),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         spacing: 10,

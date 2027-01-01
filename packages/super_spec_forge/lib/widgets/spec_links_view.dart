@@ -295,9 +295,102 @@ class SpecLinksView {
     return '$buildDays · Build $buildCost';
   }
 
+  static (DesignLinkMetric, DesignLinkStatus)? _auditSummary(
+    SpecForgeProject? project, {
+    CompanyGlossary? companyGlossary,
+    BusinessObjectModelPreferences? modelPreferences,
+    DomainCatalog? domainCatalog,
+  }) {
+    if (project == null) return null;
+    final report = _resolveAuditReport(
+      project,
+      companyGlossary: companyGlossary,
+      modelPreferences: modelPreferences,
+      domainCatalog: domainCatalog,
+    );
+    final errors = report.errorsCount;
+    final warnings = report.warningsCount;
+    final decision = project.projectAudit.decision;
+    return (
+      DesignLinkMetric(
+        '${report.readinessScore}',
+        '/ 100',
+        detail: errors + warnings == 0
+            ? 'Aucune anomalie'
+            : '$errors erreur${errors > 1 ? 's' : ''} · '
+                  '$warnings avertissement${warnings > 1 ? 's' : ''}',
+      ),
+      switch (decision) {
+        ProjectAuditDecision.go => DesignLinkStatus(
+          decision.shortLabel,
+          DesignLinkTone.success,
+        ),
+        ProjectAuditDecision.goWithReserves => DesignLinkStatus(
+          decision.shortLabel,
+          DesignLinkTone.warning,
+        ),
+        ProjectAuditDecision.noGo => DesignLinkStatus(
+          decision.shortLabel,
+          DesignLinkTone.danger,
+        ),
+        ProjectAuditDecision.pending =>
+          errors > 0 || report.readinessScore < 50
+              ? const DesignLinkStatus('À traiter', DesignLinkTone.danger)
+              : warnings > 0
+              ? const DesignLinkStatus('À examiner', DesignLinkTone.warning)
+              : const DesignLinkStatus('Prêt', DesignLinkTone.success),
+      },
+    );
+  }
+
+  static DesignLinkStatus? _siImpactStatus(SpecForgeProject? project) {
+    if (project == null) return null;
+    final report = ProjectSiImpactAggregator.build(project);
+    if (report.proposedFindingsCount > 0) {
+      return const DesignLinkStatus('À examiner', DesignLinkTone.warning);
+    }
+    return report.totalFindingsCount > 0
+        ? const DesignLinkStatus('Examiné', DesignLinkTone.success)
+        : null;
+  }
+
+  static (DesignLinkMetric, DesignLinkStatus)? _securitySummary(
+    SpecForgeProject? project,
+  ) {
+    if (project == null) return null;
+    final report = SecurityByDesignAnalyzer.build(project);
+    final missing = report.countOf(SecurityControlStatus.missing);
+    if (missing == 0) return null;
+    return (
+      DesignLinkMetric(
+        '$missing',
+        '/ ${report.applicableCount}',
+        detail: missing > 1
+            ? 'Contrôles restant à préciser'
+            : 'Contrôle restant à préciser',
+      ),
+      const DesignLinkStatus('À préciser', DesignLinkTone.warning),
+    );
+  }
+
+  static DesignLinkStatus? _costStatus(SpecForgeProject? project) {
+    if (project == null) return null;
+    final spec = project.costSpec;
+    return spec.wbsItems.isEmpty && spec.runItems.isEmpty
+        ? const DesignLinkStatus('À chiffrer', DesignLinkTone.neutral)
+        : const DesignLinkStatus('Chiffré', DesignLinkTone.success);
+  }
+
   /// Construit les sections de cartes à jour.
   List<DesignLinkSection> buildSections() {
     final project = activeProject;
+    final audit = _auditSummary(
+      project,
+      companyGlossary: companyGlossary,
+      modelPreferences: modelPreferences,
+      domainCatalog: domainCatalog,
+    );
+    final security = _securitySummary(project);
     return <DesignLinkSection>[
       DesignLinkSection(
         id: 'enterprise',
@@ -466,6 +559,8 @@ class SpecLinksView {
             id: 'project_audit',
             label: projectAuditLabel,
             icon: Icons.fact_check_rounded,
+            metric: audit?.$1,
+            status: audit?.$2,
             subtitle: _buildProjectAuditSubtitle(
               project,
               companyGlossary: companyGlossary,
@@ -507,6 +602,7 @@ class SpecLinksView {
             id: 'cost_wizard',
             label: costWizardLabel,
             icon: Icons.calculate_rounded,
+            status: _costStatus(project),
             subtitle: _buildCostSubtitle(project),
             tooltip: project != null
                 ? 'Chiffrer les charges PERT (j/h), les coûts Build/Run, l’impact IA et le TCO du projet / évolution « ${project.name} »'

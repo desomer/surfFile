@@ -11,6 +11,7 @@ import '../../models/business_rule_spec.dart';
 import '../../models/usecase_orchestration_spec.dart';
 import '../../services/capability_links_resolver.dart';
 import '../../services/endpoint_usecase_links_resolver.dart';
+import '../spec_forge_glass.dart';
 import 'capability_links_dialog.dart';
 
 /// Mode d'affichage de l'onglet « Use Cases & RG ».
@@ -501,11 +502,11 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: item.isExplicit
               ? colors.primary.withValues(alpha: 0.55)
-              : colors.outlineVariant,
+              : SpecForgeGlass.border(colors),
         ),
       ),
       child: Padding(
@@ -889,11 +890,11 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: isExplicit
               ? colors.tertiary.withValues(alpha: 0.6)
-              : colors.outlineVariant,
+              : SpecForgeGlass.border(colors),
         ),
       ),
       child: Padding(
@@ -994,11 +995,11 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: item.isExplicit
               ? colors.secondary.withValues(alpha: 0.6)
-              : colors.outlineVariant,
+              : SpecForgeGlass.border(colors),
         ),
       ),
       child: Padding(
@@ -1131,11 +1132,7 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
         : inline.useCaseName;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.7)),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,

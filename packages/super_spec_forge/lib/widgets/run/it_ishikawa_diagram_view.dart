@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/run/run_recurring_task.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 
 /// Couleur sémantique associée à chaque branche IT d'Ishikawa.
@@ -311,11 +312,7 @@ class _ItIshikawaDiagramViewState extends State<ItIshikawaDiagramView> {
 
     return Container(
       key: const ValueKey('ishikawa-fishbone-canvas'),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Scrollbar(
         controller: _verticalCtrl,
         thumbVisibility: true,
@@ -637,11 +634,7 @@ class _ItIshikawaDiagramViewState extends State<ItIshikawaDiagramView> {
     return Container(
       key: ValueKey('ishikawa-inspector-${node.id}'),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

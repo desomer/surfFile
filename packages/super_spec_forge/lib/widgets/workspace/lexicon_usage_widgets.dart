@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/company_glossary.dart';
 import '../../services/lexicon_usage_analyzer.dart';
+import '../spec_forge_glass.dart';
 
 /// Carte synthétique et dépliable listant les projets, features et règles de
 /// gestion (`RG`) qui utilisent le lexique courant.
@@ -63,11 +64,6 @@ class _LexiconUsageSummaryCardState extends State<LexiconUsageSummaryCard> {
       key: ValueKey('${widget.keyPrefix}-usage-summary'),
       elevation: 0,
       margin: EdgeInsets.zero,
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -236,12 +232,9 @@ class _LexiconTermUsageSectionState extends State<LexiconTermUsageSection> {
       key: ValueKey('${widget.keyPrefix}-usage-${usage.termId}'),
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.75),
-        ),
+      decoration: SpecForgeGlass.panel(
+        colors,
+        radius: SpecForgeGlass.innerRadius,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

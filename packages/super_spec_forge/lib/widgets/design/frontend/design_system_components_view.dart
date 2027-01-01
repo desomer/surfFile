@@ -22,6 +22,7 @@ import '../../../services/spec_forge_controller.dart';
 import '../../build/build_application_selector.dart'
     show iconForDomainSystemKind;
 import '../../spec_chat_focus.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_split_handle.dart';
 import '../contract_entry_view.dart' show ContractPhaseStatusStrip;
 import '../design_domain_breadcrumb.dart';
@@ -1680,10 +1681,6 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
           Card(
             key: const ValueKey('front-ds-design-md-card'),
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -1827,10 +1824,6 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
           Card(
             key: const ValueKey('front-ds-tokens-json-card'),
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -2640,11 +2633,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
                 for (final item in entries)
                   Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.outlineVariant),
-                    ),
+                    decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 4,
@@ -3032,10 +3021,6 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
         children: [
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -3213,10 +3198,6 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
           ),
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(

@@ -9,6 +9,7 @@ import '../models/spec_forge_journey.dart';
 import '../models/spec_forge_navigation_catalog.dart';
 import '../models/spec_forge_prism.dart';
 import '../services/spec_project_store.dart';
+import 'spec_forge_glass.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_progress_mark.dart';
 
@@ -466,10 +467,10 @@ class _RelayTile extends StatelessWidget {
       width: 176,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isCurrent ? colors.primary : colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
+        color: isCurrent ? colors.primary : SpecForgeGlass.fill(colors),
+        borderRadius: SpecForgeGlass.borderRadius,
         border: Border.all(
-          color: isCurrent ? colors.primary : colors.outlineVariant,
+          color: isCurrent ? colors.primary : SpecForgeGlass.border(colors),
         ),
       ),
       child: Column(
@@ -634,17 +635,17 @@ class _ProgressTile extends StatelessWidget {
     return Material(
       color: isCurrent
           ? Color.alphaBlend(accent.withValues(alpha: 0.12), colors.surface)
-          : colors.surfaceContainerLow,
+          : SpecForgeGlass.fill(colors),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: isCurrent
             ? BorderSide(color: accent, width: 2)
-            : BorderSide(color: colors.outlineVariant),
+            : BorderSide(color: SpecForgeGlass.border(colors)),
       ),
       child: InkWell(
         key: ValueKey('home-progress-${section.name}'),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         onTap: onTap,
         child: SizedBox(
           width: 184,

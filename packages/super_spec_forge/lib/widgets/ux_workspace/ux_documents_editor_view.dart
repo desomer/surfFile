@@ -24,6 +24,7 @@ import '../../services/project_wizard_moderation_tracker.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
 import 'ux_stage_close_button.dart';
@@ -745,13 +746,13 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
               modStyle.cardBg ??
               (isSelected
                   ? colors.primaryContainer.withValues(alpha: 0.45)
-                  : colors.surfaceContainerLow),
+                  : SpecForgeGlass.fill(colors)),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color:
                   modStyle.cardBorder ??
-                  (isSelected ? colors.primary : colors.outlineVariant),
+                  (isSelected ? colors.primary : SpecForgeGlass.border(colors)),
               width: modStyle.cardBorder != null
                   ? modStyle.borderWidth
                   : (isSelected ? 1.5 : 1.0),
@@ -1064,10 +1065,6 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
         // Réglages rapides de la feuille A4
         Card(
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Wrap(
@@ -1132,10 +1129,6 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
         Card(
           elevation: 0,
           color: colors.surfaceContainerLowest,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -1192,10 +1185,6 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
         if (regionSections.isEmpty)
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Text(
@@ -1211,10 +1200,6 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
             Card(
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: ListTile(
                 dense: true,
                 title: Text(

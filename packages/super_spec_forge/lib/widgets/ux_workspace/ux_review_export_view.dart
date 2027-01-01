@@ -539,10 +539,6 @@ class _UxCoherenceTab extends StatelessWidget {
           key: ValueKey('ux-coherence-issue-${issue.id}'),
           elevation: 0,
           margin: const EdgeInsets.only(bottom: 10),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
           child: ListTile(
             leading: Icon(icon, color: tint),
             title: Text(
@@ -820,10 +816,6 @@ class _SuperDesignerPageCard extends StatelessWidget {
       key: ValueKey('ux-super-designer-page-card-${page.id}'),
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(

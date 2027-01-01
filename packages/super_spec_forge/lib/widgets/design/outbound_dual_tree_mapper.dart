@@ -1117,10 +1117,6 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                       key: ValueKey('mapping-rule-card-${rule.id}'),
                       elevation: 0,
                       margin: EdgeInsets.zero,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        side: BorderSide(color: colors.outlineVariant),
-                      ),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(8),
                         onTap: () => _openFieldRuleDialog(existing: rule),

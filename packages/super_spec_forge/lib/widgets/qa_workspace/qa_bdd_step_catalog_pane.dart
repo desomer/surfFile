@@ -12,6 +12,7 @@ import '../../models/qa/qa_forge_spec.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 
 /// Barre synthétique affichant la couverture `spec-practice` d'une feature
@@ -100,11 +101,7 @@ class BddCoverageSummaryBar extends StatelessWidget {
     return Container(
       key: ValueKey('qa-bdd-coverage-bar-${feature.id}'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
@@ -540,11 +537,7 @@ class _QaBddStepCatalogPaneState extends State<QaBddStepCatalogPane> {
         if (filtered.isEmpty)
           Container(
             padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.outlineVariant),
-            ),
+            decoration: SpecForgeGlass.panel(colors),
             child: Text(
               qa.stepCatalog.isEmpty
                   ? 'Aucune étape dans le catalogue. Cliquez sur « Extraire depuis les scénarios » ou « Nouvelle étape ».'
@@ -561,10 +554,6 @@ class _QaBddStepCatalogPaneState extends State<QaBddStepCatalogPane> {
               key: ValueKey('qa-step-catalog-card-${entry.id}'),
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(

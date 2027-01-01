@@ -1440,10 +1440,6 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
     final policyOverviewCard = Card(
       key: const ValueKey('domain-layer-persistence-summary-card'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -1724,10 +1720,6 @@ class _SectionCard extends StatelessWidget {
     return Card(
       key: ValueKey('domain-layer-card-$itemId'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
         child: Column(

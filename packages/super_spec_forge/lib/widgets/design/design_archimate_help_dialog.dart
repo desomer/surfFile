@@ -5,6 +5,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../spec_forge_glass.dart';
+
 /// Ouvre la modale d'aide « Correspondance Urbanisme / DDD / ArchiMate 3.2 »
 /// depuis la barre supérieure de l'espace Design.
 Future<void> showDesignArchiMateHelpDialog(BuildContext context) {
@@ -178,11 +180,7 @@ class DesignArchiMateHelpDialog extends StatelessWidget {
             children: [
               // Tableau de correspondance par couche
               Container(
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
+                decoration: SpecForgeGlass.panel(colors),
                 clipBehavior: Clip.antiAlias,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -282,11 +280,7 @@ class DesignArchiMateHelpDialog extends StatelessWidget {
               // Chaîne de traçabilité
               Container(
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
+                decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 6,

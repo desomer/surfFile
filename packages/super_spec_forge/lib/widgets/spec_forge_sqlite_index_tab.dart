@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/hybrid_search_models.dart';
 import '../services/spec_forge_controller.dart';
+import 'spec_forge_glass.dart';
 import 'spec_workspace_selector_dialog.dart' show DirectoryExplorerLauncher;
 
 /// Contenu de l'onglet « Index SQLite » (statistiques, maintenance et test
@@ -208,11 +209,7 @@ class _SpecForgeSqliteIndexTabState extends State<SpecForgeSqliteIndexTab> {
             // 1. En-tête base SQLite & fichier
             Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: scheme.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(scheme, radius: SpecForgeGlass.innerRadius),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -356,11 +353,7 @@ class _SpecForgeSqliteIndexTabState extends State<SpecForgeSqliteIndexTab> {
             // 3. Actions courantes & maintenance SQLite
             Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: scheme.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(scheme, radius: SpecForgeGlass.innerRadius),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -631,11 +624,7 @@ class _SpecForgeSqliteIndexTabState extends State<SpecForgeSqliteIndexTab> {
             // 4. Répartition par type d'artefact et par projet
             Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: scheme.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(scheme, radius: SpecForgeGlass.innerRadius),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -725,11 +714,7 @@ class _SpecForgeSqliteIndexTabState extends State<SpecForgeSqliteIndexTab> {
             // 5. Banc de test de recherche hybride en direct
             Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: scheme.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(scheme, radius: SpecForgeGlass.innerRadius),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

@@ -21,6 +21,7 @@ import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import '../workspace/lexicon_usage_widgets.dart';
@@ -713,10 +714,6 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
             sliver: SliverToBoxAdapter(
               child: Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Text(
@@ -1215,13 +1212,7 @@ class _EditGlossaryTermDialogState extends State<_EditGlossaryTermDialog> {
                     horizontal: 12,
                     vertical: 8,
                   ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                  ),
+                  decoration: SpecForgeGlass.panel(Theme.of(context).colorScheme, radius: SpecForgeGlass.innerRadius),
                   child: Wrap(
                     spacing: 16,
                     runSpacing: 4,
@@ -1339,11 +1330,11 @@ class _CompanyGlossaryTermCard extends StatelessWidget {
           elevation: 0,
           margin: const EdgeInsets.only(bottom: 10),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color: isLocalExpert
                   ? colors.primary.withValues(alpha: 0.65)
-                  : colors.outlineVariant,
+                  : SpecForgeGlass.border(colors),
             ),
           ),
           child: Padding(
@@ -1587,10 +1578,6 @@ class _StringListCard extends StatelessWidget {
     final colors = theme.colorScheme;
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(

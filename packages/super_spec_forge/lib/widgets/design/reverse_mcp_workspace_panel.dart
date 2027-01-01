@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/reverse_import_history_store.dart';
 import '../../services/spec_mcp_server.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'reverse_mcp_prompt_dialog.dart';
 
@@ -986,11 +987,7 @@ class _ReverseMcpWorkspacePanelState extends State<ReverseMcpWorkspacePanel> {
           Container(
             key: const ValueKey('reverse-mcp-saved-history-strip'),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: colors.outlineVariant),
-            ),
+            decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,

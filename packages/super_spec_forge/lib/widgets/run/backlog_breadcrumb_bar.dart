@@ -12,6 +12,7 @@ import '../../models/run/requests_backlog.dart';
 import '../../models/run/run_request.dart';
 import '../../models/run/run_requests_ui_state.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 
 /// Barre de fil d'Ariane horizontale permettant de choisir le backlog actif
 /// (Build ou Run) via un menu déroulant, d'afficher le contexte courant (vue,
@@ -816,13 +817,13 @@ class _BacklogManagementDialogState extends State<_BacklogManagementDialog> {
                                   ? colors.primaryContainer.withValues(
                                       alpha: 0.28,
                                     )
-                                  : colors.surfaceContainerLow,
+                                  : SpecForgeGlass.fill(colors),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: SpecForgeGlass.borderRadius,
                                 side: BorderSide(
                                   color: isCurrent
                                       ? colors.primary
-                                      : colors.outlineVariant,
+                                      : SpecForgeGlass.border(colors),
                                 ),
                               ),
                               child: Padding(

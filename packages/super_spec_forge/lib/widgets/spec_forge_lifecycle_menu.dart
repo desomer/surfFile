@@ -1027,6 +1027,8 @@ class SpecForgeLifecycleSectionView extends StatelessWidget {
                       ? remainingWorkSummary
                       : null) ??
                   page.description,
+              metric: card?.metric,
+              status: card?.status,
               highlightSubtitle: card?.highlightSubtitle ?? false,
               tooltip: card?.tooltip ?? page.description,
               cornerAction: card?.cornerAction,
@@ -1115,6 +1117,7 @@ class SpecForgeLifecycleSectionView extends StatelessWidget {
             key: ValueKey('nav-cards-${section.name}-$showRoadmap'),
             keyPrefix: 'nav',
             showDefaultHeader: false,
+            accent: section.accentFor(theme.brightness),
             sections: showRoadmap ? _buildRoadmap() : _buildPages(),
             footer: progress == null
                 ? null

@@ -17,6 +17,7 @@ import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 
@@ -723,13 +724,13 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
               modStyle.cardBg ??
               (isSelected
                   ? colors.primaryContainer.withValues(alpha: 0.55)
-                  : colors.surfaceContainerLow),
+                  : SpecForgeGlass.fill(colors)),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color:
                   modStyle.cardBorder ??
-                  (isSelected ? colors.primary : colors.outlineVariant),
+                  (isSelected ? colors.primary : SpecForgeGlass.border(colors)),
               width: modStyle.cardBorder != null
                   ? modStyle.borderWidth
                   : (isSelected ? 1.5 : 1),
@@ -1571,11 +1572,7 @@ class _UseCaseCard extends StatelessWidget {
                 if (!hasVisibleBody)
                   Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.outlineVariant),
-                    ),
+                    decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                     child: Row(
                       children: [
                         Icon(
@@ -2194,11 +2191,7 @@ Future<void> showUseCaseVsEventStormingHelpDialog(BuildContext context) async {
                 // Bandeau de synthèse
                 Container(
                   padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 6,
@@ -2304,11 +2297,7 @@ Future<void> showUseCaseVsEventStormingHelpDialog(BuildContext context) async {
                 // Articulation dans SuperSpecForge
                 Container(
                   padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 10,

@@ -29,6 +29,7 @@ import '../spec_chat_focus.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_focus_highlight.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'contract_entry_view.dart'
@@ -871,10 +872,6 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     return Card(
                       key: ValueKey('usecase-carto-card-${item.id}'),
                       elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: colors.outlineVariant),
-                      ),
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Column(
@@ -2838,9 +2835,9 @@ class _UseCaseCard extends StatelessWidget {
       elevation: 0,
       color: modStyle.cardBg,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: modStyle.cardBorder ?? colors.outlineVariant,
+          color: modStyle.cardBorder ?? SpecForgeGlass.border(colors),
           width: modStyle.borderWidth,
         ),
       ),
@@ -3477,9 +3474,9 @@ class _SagaCard extends StatelessWidget {
       elevation: 0,
       color: modStyle.cardBg,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: modStyle.cardBorder ?? colors.outlineVariant,
+          color: modStyle.cardBorder ?? SpecForgeGlass.border(colors),
           width: modStyle.borderWidth,
         ),
       ),
@@ -3761,13 +3758,7 @@ class _SagaCard extends StatelessWidget {
                               child: Container(
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: colors.surfaceContainerLow,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: colors.outlineVariant,
-                                  ),
-                                ),
+                                decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                                 child: SelectableText(
                                   saga.mermaidDiagram,
                                   style: const TextStyle(

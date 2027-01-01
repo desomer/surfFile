@@ -1056,10 +1056,6 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
             children: [
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -1154,10 +1150,6 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
               ),
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -1309,10 +1301,6 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
             flex: 3,
             child: Card(
               elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -1525,11 +1513,6 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
             flex: 2,
             child: Card(
               elevation: 0,
-              color: colors.surfaceContainerLow,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
                 child: Column(

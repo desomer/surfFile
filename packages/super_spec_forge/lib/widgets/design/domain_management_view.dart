@@ -927,10 +927,6 @@ class _DomainManagementViewState extends State<DomainManagementView> {
       key: ValueKey('domain-environment-${environment.id}'),
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -1292,10 +1288,6 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         if (services.isEmpty)
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
@@ -1624,10 +1616,6 @@ class _DomainManagementViewState extends State<DomainManagementView> {
               key: ValueKey('domain-adr-card-${adr.id}'),
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: ListTile(
                 leading: CircleAvatar(
                   radius: 16,
@@ -1725,7 +1713,6 @@ class _DomainManagementViewState extends State<DomainManagementView> {
           for (final adr in pagedWorkspaceAdrs)
             Card(
               elevation: 0,
-              color: colors.surfaceContainerLow,
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 dense: true,

@@ -15,6 +15,7 @@ import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_focus_highlight.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'business_rule_detail_dialog.dart';
 import 'spec_forge_notions_help_dialog.dart';
@@ -299,9 +300,9 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                           alpha: 0.22,
                                         )
                                       : (modStyle.cardBg ??
-                                            colors.surfaceContainerLow),
+                                            SpecForgeGlass.fill(colors)),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                                    borderRadius: SpecForgeGlass.borderRadius,
                                     side: BorderSide(
                                       color: isFocused
                                           ? colors.primary
@@ -310,7 +311,7 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                                     ? colors.primary.withValues(
                                                         alpha: 0.65,
                                                       )
-                                                    : colors.outlineVariant)),
+                                                    : SpecForgeGlass.border(colors))),
                                       width: isFocused
                                           ? 1.6
                                           : (modStyle.cardBorder != null

@@ -23,6 +23,7 @@ import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'qa_bdd_step_catalog_pane.dart';
 import 'qa_bdd_tdd_help_dialog.dart';
@@ -830,11 +831,6 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
           constraints: const BoxConstraints(maxWidth: 520),
           child: Card(
             elevation: 0,
-            color: colors.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -1257,11 +1253,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
         if (feature.scenarios.isEmpty)
           Container(
             padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.outlineVariant),
-            ),
+            decoration: SpecForgeGlass.panel(colors),
             child: Column(
               children: [
                 Icon(
@@ -1346,13 +1338,12 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
         return Card(
           elevation: 0,
           margin: EdgeInsets.zero,
-          color: colors.surfaceContainerLow,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color: isLocalExpert
                   ? colors.primary.withValues(alpha: 0.65)
-                  : colors.outlineVariant,
+                  : SpecForgeGlass.border(colors),
             ),
           ),
           child: Padding(
@@ -1638,9 +1629,9 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
               scenarioModStyle.cardBg ??
               (isFocused
                   ? colors.primaryContainer.withValues(alpha: 0.16)
-                  : colors.surfaceContainerLow),
+                  : SpecForgeGlass.fill(colors)),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color:
                   scenarioModStyle.cardBorder ??
@@ -1648,7 +1639,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                       ? colors.primary
                       : (isLocalExpert
                             ? colors.primary.withValues(alpha: 0.65)
-                            : colors.outlineVariant)),
+                            : SpecForgeGlass.border(colors))),
               width: scenarioModStyle.cardBorder != null
                   ? scenarioModStyle.borderWidth
                   : (isFocused ? 1.5 : 1),
@@ -2702,11 +2693,7 @@ class _FeatureCodePreviewPane extends StatelessWidget {
             child: Container(
               width: double.infinity,
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors),
               child: SelectableText(
                 content,
                 style: const TextStyle(

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/spec_forge_stage.dart';
 import '../landing/spec_forge_domain_behavior_view.dart';
 import '../landing/spec_forge_solution_nodes.dart';
+import '../spec_forge_glass.dart';
 
 /// Bouton « Aide » réutilisable dans l'en-tête des ateliers du wizard SpecForge.
 ///
@@ -260,11 +261,7 @@ class _SpecForgeNotionsHelpDialogState
   Widget _buildCompactSelector(BuildContext context, ColorScheme colors) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: DropdownButton<Object?>(
         value: _showDomainBehavior ? _domainBehaviorPage : _selectedStage,
         isExpanded: true,
@@ -297,11 +294,7 @@ class _SpecForgeNotionsHelpDialogState
   Widget _buildSideNavigation(BuildContext context, ColorScheme colors) {
     final theme = Theme.of(context);
     return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: ListView(
         padding: const EdgeInsets.all(8),
         children: [
@@ -521,11 +514,7 @@ class _SpecForgeNotionsHelpDialogState
         for (final phase in phases)
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: colors.outlineVariant),
-            ),
+            decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 6,
@@ -607,11 +596,7 @@ class _SpecForgeNotionsHelpDialogState
                 constraints: const BoxConstraints(minWidth: 240, maxWidth: 360),
                 child: Container(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 5,
@@ -983,11 +968,7 @@ class _NotionCard extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,

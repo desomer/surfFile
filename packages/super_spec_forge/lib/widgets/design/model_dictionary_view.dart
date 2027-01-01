@@ -13,6 +13,7 @@ import '../../models/business_object_model_preferences.dart';
 import '../../models/technical_modeling_rule.dart';
 import '../../services/exporters/model_dictionary_codec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 
 enum _DictionarySection {
   naming(
@@ -1219,10 +1220,6 @@ class _ModelDictionaryViewState extends State<ModelDictionaryView> {
         if (filtered.isEmpty)
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: const Padding(
               padding: EdgeInsets.all(20),
               child: Text(
@@ -1237,10 +1234,10 @@ class _ModelDictionaryViewState extends State<ModelDictionaryView> {
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 10),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: SpecForgeGlass.borderRadius,
                 side: BorderSide(
                   color: rule.enabled
-                      ? colors.outlineVariant
+                      ? SpecForgeGlass.border(colors)
                       : colors.outlineVariant.withValues(alpha: 0.4),
                 ),
               ),
@@ -1709,13 +1706,8 @@ class _PreferenceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -1763,10 +1755,6 @@ class _IdentifierDecisionCard extends StatelessWidget {
       width: 286,
       child: Card(
         elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: colors.outlineVariant),
-        ),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(

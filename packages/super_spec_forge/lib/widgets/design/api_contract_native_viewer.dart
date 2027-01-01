@@ -16,6 +16,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:yaml/yaml.dart';
 
+import '../spec_forge_glass.dart';
 import 'domain_inbound_endpoints_editor.dart'
     show HttpMethodBadge, httpMethodColor, httpStatusCodeColor;
 
@@ -294,11 +295,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
       children: [
         Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: colors.outlineVariant),
-          ),
+          decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 8,
@@ -438,11 +435,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
               padding: const EdgeInsets.only(bottom: 8),
               child: Container(
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
+                decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                 child: SelectableText(
                   'union ${u.name} = ${u.members}',
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -457,11 +450,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
               padding: const EdgeInsets.only(bottom: 8),
               child: Container(
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
+                decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                 child: SelectableText(
                   '${decl.header} {\n${decl.body}\n}',
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -482,11 +471,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
     return Container(
       key: const ValueKey('api-contract-fallback-viewer'),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: SingleChildScrollView(
         child: SelectableText(
           widget.yamlSource,
@@ -1672,13 +1657,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
     final desc = _asString(schema['description']);
 
     return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.7),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1754,13 +1733,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
   }) {
     return Container(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.65),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
@@ -2027,13 +2000,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
   }) {
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.75),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
@@ -2181,13 +2148,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
   Widget _buildEmptyBanner(ThemeData theme, ColorScheme colors, String text) {
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.7),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Text(
         text,
         style: theme.textTheme.bodySmall?.copyWith(

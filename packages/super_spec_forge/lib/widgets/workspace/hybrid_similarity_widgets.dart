@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/hybrid_search_models.dart';
 import '../../services/search/workspace_similarity_analyzer.dart';
+import '../spec_forge_glass.dart';
 
 /// Bandeau compact non intrusif affichant les artefacts similaires (quasi-doublons
 /// potentiels) détectés par [loader]. Ne rend rien tant qu'aucun résultat n'existe.
@@ -87,7 +88,7 @@ class _SimilarWorkspaceItemsBannerState
       margin: const EdgeInsets.only(bottom: 10),
       color: colors.tertiaryContainer.withValues(alpha: 0.32),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(color: colors.tertiary.withValues(alpha: 0.45)),
       ),
       child: Column(
@@ -268,11 +269,6 @@ class _HiddenSynonymCandidatesCardState
       key: const ValueKey('glossary-hidden-synonyms-card'),
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 12),
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(

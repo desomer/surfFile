@@ -200,10 +200,6 @@ class _PortfolioSharingViewState extends State<PortfolioSharingView> {
       key: ValueKey('shared-object-${group.key}'),
       margin: const EdgeInsets.only(bottom: 10),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () => setState(() {

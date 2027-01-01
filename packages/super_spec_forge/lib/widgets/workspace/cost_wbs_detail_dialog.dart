@@ -35,6 +35,7 @@ import '../../services/cost_impact_links.dart';
 import '../../services/cost_project_aggregator.dart';
 import '../../services/project_si_impact_aggregator.dart';
 import '../../services/spec_storage_slug.dart';
+import '../spec_forge_glass.dart';
 
 /// Ouvre la boîte de dialogue de détail, d'explication du chiffrage et de traçabilité
 /// complète pour le lot WBS [item].
@@ -267,11 +268,7 @@ class CostWbsDetailDialog extends StatelessWidget {
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: colors.outlineVariant),
-                        ),
+                        decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -1639,11 +1636,7 @@ class _SectionCard extends StatelessWidget {
     final theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1834,11 +1827,7 @@ class _ArtifactRow extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.7)),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -4910,13 +4899,7 @@ class _WbsSiImpactSection extends StatelessWidget {
                   horizontal: 10,
                   vertical: 8,
                 ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: colors.outlineVariant.withValues(alpha: 0.7),
-                  ),
-                ),
+                decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -4984,13 +4967,7 @@ class _WbsSiImpactSection extends StatelessWidget {
                     horizontal: 10,
                     vertical: 7,
                   ),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: colors.outlineVariant.withValues(alpha: 0.7),
-                    ),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

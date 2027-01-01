@@ -13,6 +13,7 @@ import '../../models/spec_forge_project.dart';
 import '../../services/business_object_diff_analyzer.dart';
 import '../../services/feature_object_sync_engine.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import 'import_sync_business_objects_dialog.dart';
 
 typedef _DiffPalette = ({Color bg, Color fg, Color border});
@@ -774,11 +775,7 @@ class _BusinessObjectDiffDialogState extends State<BusinessObjectDiffDialog> {
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Wrap(
         spacing: 8,
         runSpacing: 6,
@@ -899,11 +896,7 @@ class _BusinessObjectDiffDialogState extends State<BusinessObjectDiffDialog> {
     return Container(
       key: const ValueKey('bobj-diff-summary-strip'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Wrap(
         spacing: 8,
         runSpacing: 6,
@@ -1111,11 +1104,7 @@ class _BusinessObjectDiffDialogState extends State<BusinessObjectDiffDialog> {
       sections.add(
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: colors.outlineVariant),
-          ),
+          decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
           child: Text(
             _differencesOnly
                 ? 'Aucune différence détectée avec « ${report.target.label} ». '
@@ -1367,11 +1356,7 @@ class _SectionCard extends StatelessWidget {
     final colors = theme.colorScheme;
 
     return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

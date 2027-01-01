@@ -15,6 +15,7 @@ import '../../models/domain_catalog.dart';
 import '../../models/run/codebase_source_root.dart';
 import '../../models/run/run_request.dart';
 import '../../services/local_codebase_links_store.dart';
+import '../spec_forge_glass.dart';
 
 /// Panneau de gestion des dossiers de code source locaux consultables en
 /// lecture seule par les agents techniques Three Amigos.
@@ -163,13 +164,7 @@ class CodebaseFoldersPicker extends StatelessWidget {
         // Résumé sécurité & stockage local
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: colors.outlineVariant.withValues(alpha: 0.7),
-            ),
-          ),
+          decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 8,

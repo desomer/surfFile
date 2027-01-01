@@ -16,6 +16,7 @@ import '../spec_chat_focus.dart';
 import '../implementation_state_widgets.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'spec_forge_notions_help_dialog.dart';
 
@@ -960,11 +961,7 @@ class _MetricChip extends StatelessWidget {
     final colors = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1033,7 +1030,7 @@ class _ImpactFindingCard extends StatelessWidget {
             elevation: 0,
             color: modStyle.cardBg,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: SpecForgeGlass.borderRadius,
               side: BorderSide(
                 color:
                     modStyle.cardBorder ??
@@ -1041,7 +1038,7 @@ class _ImpactFindingCard extends StatelessWidget {
                         ? colors.primary
                         : (finding.status == ImpactDecisionStatus.accepted
                               ? Colors.green.shade600
-                              : colors.outlineVariant)),
+                              : SpecForgeGlass.border(colors))),
                 width: modStyle.cardBorder != null
                     ? modStyle.borderWidth
                     : ((isLocalExpert ||
@@ -1288,7 +1285,7 @@ class _ArchitectureSimilarityCard extends StatelessWidget {
             elevation: 0,
             color: modStyle.cardBg,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: SpecForgeGlass.borderRadius,
               side: BorderSide(
                 color:
                     modStyle.cardBorder ??
@@ -1296,7 +1293,7 @@ class _ArchitectureSimilarityCard extends StatelessWidget {
                         ? colors.primary
                         : (similarity.status == ImpactDecisionStatus.accepted
                               ? Colors.green.shade600
-                              : colors.outlineVariant)),
+                              : SpecForgeGlass.border(colors))),
                 width: modStyle.cardBorder != null
                     ? modStyle.borderWidth
                     : ((isLocalExpert ||

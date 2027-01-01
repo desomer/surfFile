@@ -23,6 +23,7 @@ import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'qa_master_detail_split.dart';
 
@@ -529,11 +530,6 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
           constraints: const BoxConstraints(maxWidth: 500),
           child: Card(
             elevation: 0,
-            color: colors.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -841,11 +837,6 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                 Card(
                   key: const ValueKey('qa-fixture-payload-hidden-card'),
                   elevation: 0,
-                  color: colors.surfaceContainerLow,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: colors.outlineVariant),
-                  ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -910,11 +901,11 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: isLocalExpert
               ? colors.primary.withValues(alpha: 0.65)
-              : colors.outlineVariant,
+              : SpecForgeGlass.border(colors),
         ),
       ),
       child: Padding(
@@ -1325,10 +1316,6 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
     return Card(
       key: const ValueKey('qa-fixture-payload-card'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -1396,11 +1383,7 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
               child: SelectableText(
                 formattedJson,
                 style: theme.textTheme.bodySmall?.copyWith(

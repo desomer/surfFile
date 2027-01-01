@@ -13,6 +13,7 @@ import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
 import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
 import 'context_map_filter_bar.dart';
@@ -352,12 +353,12 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                               ? colors.primaryContainer.withValues(alpha: 0.22)
                               : fnStyle.cardBg,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: SpecForgeGlass.borderRadius,
                             side: BorderSide(
                               color: isFnFocused
                                   ? colors.primary
                                   : (fnStyle.cardBorder ??
-                                        colors.outlineVariant),
+                                        SpecForgeGlass.border(colors)),
                               width: isFnFocused ? 1.8 : fnStyle.borderWidth,
                             ),
                           ),
@@ -554,7 +555,7 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                               ? colors.primaryContainer.withValues(alpha: 0.22)
                               : prodStyle.cardBg,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: SpecForgeGlass.borderRadius,
                             side: BorderSide(
                               color: isProdFocused
                                   ? colors.primary
@@ -1012,12 +1013,12 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                               ? colors.primaryContainer.withValues(alpha: 0.22)
                               : vsStyle.cardBg,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: SpecForgeGlass.borderRadius,
                             side: BorderSide(
                               color: isVsFocused
                                   ? colors.primary
                                   : (vsStyle.cardBorder ??
-                                        colors.outlineVariant),
+                                        SpecForgeGlass.border(colors)),
                               width: isVsFocused ? 1.8 : vsStyle.borderWidth,
                             ),
                           ),
@@ -1306,12 +1307,12 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                               ? colors.primaryContainer.withValues(alpha: 0.22)
                               : procStyle.cardBg,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: SpecForgeGlass.borderRadius,
                             side: BorderSide(
                               color: isProcFocused
                                   ? colors.primary
                                   : (procStyle.cardBorder ??
-                                        colors.outlineVariant),
+                                        SpecForgeGlass.border(colors)),
                               width: isProcFocused
                                   ? 1.8
                                   : procStyle.borderWidth,

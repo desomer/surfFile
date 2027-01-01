@@ -23,6 +23,7 @@ import '../../../services/business_object_examples_builder.dart';
 import '../../../services/business_object_operations.dart';
 import '../../../services/spec_forge_controller.dart';
 import '../../../services/spec_schema_dsl_bridge.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../../spec_split_handle.dart';
 import 'business_object_inspector_panes.dart';
@@ -941,11 +942,7 @@ class BusinessObjectReadOnlyExamplesView extends StatelessWidget {
         if (rows.isNotEmpty && columns.isNotEmpty) ...[
           const SizedBox(height: 12),
           Container(
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: colors.outlineVariant),
-            ),
+            decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
             clipBehavior: Clip.antiAlias,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -993,11 +990,7 @@ class BusinessObjectReadOnlyExamplesView extends StatelessWidget {
         const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: colors.outlineVariant),
-          ),
+          decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
           child: SelectableText(
             prettyJson,
             style: theme.textTheme.bodySmall?.copyWith(

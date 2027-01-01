@@ -16,6 +16,7 @@ import '../../models/value_object_spec.dart';
 import '../../services/business_object_examples_builder.dart';
 import '../../services/json_schema_seed_fixer.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 
 /// Panneau affichant pour chaque objet métier une collection de plusieurs
@@ -393,11 +394,11 @@ class _BusinessObjectsJsonExamplesViewState
       margin: const EdgeInsets.only(bottom: 6),
       color: isSelected
           ? colors.primaryContainer.withValues(alpha: 0.6)
-          : colors.surfaceContainerLow,
+          : SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: isSelected ? colors.primary : colors.outlineVariant,
+          color: isSelected ? colors.primary : SpecForgeGlass.border(colors),
         ),
       ),
       child: InkWell(
@@ -761,11 +762,7 @@ class _ExamplesQuickTablePreview extends StatelessWidget {
     return Container(
       key: const ValueKey('spec-examples-table-preview'),
       constraints: const BoxConstraints(maxHeight: 220),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: SingleChildScrollView(

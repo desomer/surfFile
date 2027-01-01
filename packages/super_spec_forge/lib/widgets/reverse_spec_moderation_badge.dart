@@ -7,6 +7,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/reverse_spec_moderation.dart';
+import 'spec_forge_glass.dart';
 
 /// Signature de callback appelée lorsqu'un utilisateur modère un artefact.
 typedef ReverseSpecModerateCallback =
@@ -919,11 +920,7 @@ class _ReverseSpecAuditReportDialogState
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                   child: Text(report.summary, style: theme.textTheme.bodyMedium),
                 ),
               if (report.nextSteps.isNotEmpty) ...[

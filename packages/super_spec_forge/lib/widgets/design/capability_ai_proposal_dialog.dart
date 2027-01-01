@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/system_capability.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 
 /// Retourne une couleur sémantique adaptée au type stratégique DDD.
 Color capabilityStrategicColor(
@@ -404,13 +405,7 @@ class _CapabilityAiProposalDialogState
                   horizontal: 12,
                   vertical: 8,
                 ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: colors.outlineVariant.withValues(alpha: 0.6),
-                  ),
-                ),
+                decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                 child: Row(
                   spacing: 8,
                   children: [
@@ -488,9 +483,8 @@ class _CapabilityAiProposalDialogState
       key: ValueKey('capability-ai-proposal-card-${cap.code}'),
       elevation: 0,
       margin: EdgeInsets.zero,
-      color: colors.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: isParentChecked
               ? colors.primary.withValues(alpha: 0.65)

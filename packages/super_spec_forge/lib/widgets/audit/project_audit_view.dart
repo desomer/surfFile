@@ -21,6 +21,7 @@ import '../../services/identity_memo.dart';
 import '../../services/project_audit_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
@@ -711,10 +712,6 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
         Card(
           key: const ValueKey('project-audit-gate-card'),
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
@@ -1119,10 +1116,6 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
         if (sharedFeatures.isEmpty)
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Row(
@@ -1147,10 +1140,6 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
             Card(
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -1384,11 +1373,11 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
           elevation: 0,
           margin: const EdgeInsets.only(bottom: 12),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color: dReport.hasAnyDrift
                   ? colors.error.withValues(alpha: 0.45)
-                  : colors.outlineVariant,
+                  : SpecForgeGlass.border(colors),
             ),
           ),
           child: Padding(
@@ -1671,10 +1660,6 @@ class _AuditKpiCard extends StatelessWidget {
       child: Card(
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: colors.outlineVariant),
-        ),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -1744,10 +1729,6 @@ class _FeatureReadinessCard extends StatelessWidget {
       key: ValueKey('project-audit-feature-card-${summary.featureId}'),
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -1996,10 +1977,10 @@ class _AuditFindingCard extends StatelessWidget {
         elevation: 0,
         margin: const EdgeInsets.only(bottom: 10),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: SpecForgeGlass.borderRadius,
           side: BorderSide(
             color: finding.acknowledged
-                ? colors.outlineVariant
+                ? SpecForgeGlass.border(colors)
                 : accent.withValues(alpha: 0.4),
           ),
         ),

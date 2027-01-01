@@ -10,6 +10,7 @@ import '../../models/domain_catalog.dart';
 import '../../services/event_storming_operations.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../workspace/event_storming/event_storming_step_column.dart'
     show EventStormPostItColors;
 
@@ -264,18 +265,18 @@ class ApplicatifCard extends StatelessWidget {
           ? colors.primaryContainer.withValues(alpha: 0.24)
           : (isDetailed
                 ? (service.isActive
-                      ? colors.surfaceContainerLow
+                      ? SpecForgeGlass.fill(colors)
                       : colors.surfaceContainerLowest)
-                : colors.surfaceContainerLow),
+                : SpecForgeGlass.fill(colors)),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: isSelected
               ? colors.primary
               : (service.kind.isOffTheShelf
                     ? extPalette.border.withValues(alpha: 0.75)
                     : (isDetailed
-                          ? colors.outlineVariant
+                          ? SpecForgeGlass.border(colors)
                           : colors.outlineVariant.withValues(alpha: 0.75))),
           width: isSelected ? 1.8 : 1.0,
         ),
@@ -876,11 +877,11 @@ Future<void> showApplicatifAdrImpactsDialog(
             return Card(
               elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: SpecForgeGlass.borderRadius,
                 side: BorderSide(
                   color: impact?.breakingChange == true
                       ? colors.error.withValues(alpha: 0.7)
-                      : colors.outlineVariant,
+                      : SpecForgeGlass.border(colors),
                 ),
               ),
               child: Padding(

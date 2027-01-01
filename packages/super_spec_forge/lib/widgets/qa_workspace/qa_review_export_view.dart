@@ -25,6 +25,7 @@ import '../../services/qa_coherence_analyzer.dart';
 import '../../services/qa_test_report_importer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'qa_agent_prompt_dialog.dart';
@@ -629,11 +630,7 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
             key: const ValueKey('qa-review-hidden-issues-banner'),
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: colors.outlineVariant),
-            ),
+            decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
             child: Row(
               children: [
                 Icon(
@@ -671,10 +668,6 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
         Card(
           key: const ValueKey('qa-coverage-summary-card'),
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -809,10 +802,6 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
         if (issues.isEmpty)
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -962,11 +951,7 @@ class _QaCoverageMetricBadge extends StatelessWidget {
     final theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1039,11 +1024,11 @@ class _QaCoherenceIssueCard extends StatelessWidget {
           elevation: 0,
           margin: const EdgeInsets.only(bottom: 10),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color: isLocalExpert
                   ? colors.primary.withValues(alpha: 0.65)
-                  : colors.outlineVariant,
+                  : SpecForgeGlass.border(colors),
             ),
           ),
           child: Padding(

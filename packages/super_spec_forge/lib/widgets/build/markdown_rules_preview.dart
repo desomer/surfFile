@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/run/user_story_wizard_models.dart';
+import '../spec_forge_glass.dart';
 
 /// Résolveur optionnel transformant une référence relative Markdown (ex.
 /// `attachments/capture-a1b2c3.png`) en [File] local affichable.
@@ -306,11 +307,7 @@ Widget _buildMarkdownBlockWidget(
       _MdCodeBlock(:final language, :final code) => Container(
         margin: const EdgeInsets.symmetric(vertical: 6),
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: colors.outlineVariant),
-        ),
+        decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -525,11 +522,7 @@ class _MdImageView extends StatelessWidget {
     return Container(
       key: ValueKey('md-image-$href'),
       margin: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -668,13 +661,7 @@ class _MdTableViewState extends State<_MdTableView> {
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.75),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(
         builder: (context, constraints) {

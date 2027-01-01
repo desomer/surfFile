@@ -12,6 +12,7 @@ import '../../../models/domain_catalog.dart';
 import '../../../models/event_storming_spec.dart';
 import '../../../services/event_storming_operations.dart';
 import '../../../services/exporters/event_storming_dsl_codec.dart';
+import '../../spec_forge_glass.dart';
 import 'event_storming_step_column.dart';
 
 /// Candidat issu du référentiel « Systèmes & Services » proposable comme
@@ -1173,7 +1174,6 @@ Future<EventStormStep?> showEventStormStepDialog(
                   for (var i = 0; i < outcomeDrafts.length; i++)
                     Card(
                       elevation: 0,
-                      color: Theme.of(ctx).colorScheme.surfaceContainerLow,
                       child: Padding(
                         padding: const EdgeInsets.all(8),
                         child: Column(
@@ -1306,7 +1306,6 @@ Future<EventStormStep?> showEventStormStepDialog(
                 for (var i = 0; i < hotspotDrafts.length; i++)
                   Card(
                     elevation: 0,
-                    color: Theme.of(ctx).colorScheme.surfaceContainerLow,
                     child: Padding(
                       padding: const EdgeInsets.all(8),
                       child: Column(
@@ -1728,11 +1727,7 @@ Future<void> showEventStormSchemaDialog(BuildContext context) async {
         height: 480,
         child: Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Theme.of(ctx).colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
-          ),
+          decoration: SpecForgeGlass.panel(Theme.of(ctx).colorScheme, radius: SpecForgeGlass.innerRadius),
           child: SingleChildScrollView(
             child: SelectableText(
               schemaJson,
@@ -1906,11 +1901,7 @@ Future<void> showEventStormCardsHelpDialog(BuildContext context) async {
               children: [
                 Container(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 6,
@@ -1935,11 +1926,7 @@ Future<void> showEventStormCardsHelpDialog(BuildContext context) async {
                   _EventStormCardHelpTile(info: card),
                 Container(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 6,

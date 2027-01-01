@@ -25,6 +25,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yaml/yaml.dart';
 
+import '../spec_forge_glass.dart';
+
 /// Filtre rapide applicable aux propriétés racines d'un JSON Schema.
 enum _SchemaPropertyFilter { all, requiredOnly, optionalOnly, valueObjects, complex }
 
@@ -724,11 +726,7 @@ class _JsonSchemaNativeViewerState extends State<JsonSchemaNativeViewer> {
     return Container(
       key: const ValueKey('json-schema-fallback-viewer'),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: SingleChildScrollView(
         child: SelectableText(
           widget.yamlSource,
@@ -757,13 +755,7 @@ class _JsonSchemaNativeViewerState extends State<JsonSchemaNativeViewer> {
     final typeColor = _typeAccentColor(rootPrimaryType, brightness);
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.75),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
@@ -829,13 +821,7 @@ class _JsonSchemaNativeViewerState extends State<JsonSchemaNativeViewer> {
   }) {
     return Container(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.65),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 4,
@@ -991,13 +977,7 @@ class _JsonSchemaNativeViewerState extends State<JsonSchemaNativeViewer> {
         if (filteredProps.isEmpty)
           Container(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: colors.outlineVariant.withValues(alpha: 0.7),
-              ),
-            ),
+            decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
             child: Text(
               'Aucune propriété ne correspond au filtre ou à la recherche.',
               style: theme.textTheme.bodySmall?.copyWith(
@@ -1711,13 +1691,7 @@ class _JsonSchemaNativeViewerState extends State<JsonSchemaNativeViewer> {
 
     return Container(
       key: ValueKey('json-schema-def-$name'),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.72),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1804,13 +1778,7 @@ class _JsonSchemaNativeViewerState extends State<JsonSchemaNativeViewer> {
 
     return Container(
       key: const ValueKey('json-schema-example-section'),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.72),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

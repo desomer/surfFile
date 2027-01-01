@@ -17,6 +17,7 @@ import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
 import '../../../services/context_map_moderation_tracker.dart';
 import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../applicatif_card.dart' show ApplicatifCapabilitiesChip;
 import '../system_service_edit_dialog.dart';
@@ -469,12 +470,12 @@ class _ApplicationsMappingTabState extends State<ApplicationsMappingTab> {
                               ? colors.primaryContainer.withValues(alpha: 0.22)
                               : svcModStyle.cardBg,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: SpecForgeGlass.borderRadius,
                             side: BorderSide(
                               color: isSvcFocused
                                   ? colors.primary
                                   : (svcModStyle.cardBorder ??
-                                        colors.outlineVariant),
+                                        SpecForgeGlass.border(colors)),
                               width: isSvcFocused
                                   ? 1.8
                                   : svcModStyle.borderWidth,

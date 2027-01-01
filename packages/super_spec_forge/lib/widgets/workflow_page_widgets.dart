@@ -4,6 +4,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'spec_forge_glass.dart';
+
 /// Ce qui attend une décision, en ambre comme ailleurs dans l'application.
 Color workflowPendingColor(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
@@ -68,10 +70,7 @@ class WorkflowGroup extends StatelessWidget {
     return SliverPadding(
       padding: const EdgeInsets.only(bottom: 12),
       sliver: DecoratedSliver(
-        decoration: BoxDecoration(
-          border: Border.all(color: colors.outlineVariant),
-          borderRadius: BorderRadius.circular(10),
-        ),
+        decoration: SpecForgeGlass.panel(colors),
         sliver: SliverMainAxisGroup(
           slivers: [
             SliverToBoxAdapter(

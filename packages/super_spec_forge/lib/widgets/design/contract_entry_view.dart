@@ -28,6 +28,7 @@ import '../../services/spec_forge_controller.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../../services/value_object_primitive_detector.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import '../workspace/attribute_constraints_editor.dart';
@@ -1843,7 +1844,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
               elevation: 0,
               color: colors.errorContainer.withValues(alpha: 0.35),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: SpecForgeGlass.borderRadius,
                 side: BorderSide(color: colors.error.withValues(alpha: 0.45)),
               ),
               child: Padding(
@@ -2157,7 +2158,6 @@ class _ModelInspector extends StatelessWidget {
           Card(
             elevation: 0,
             margin: const EdgeInsets.only(bottom: 6),
-            color: colors.surfaceContainerLow,
             child: ListTile(
               dense: true,
               title: Wrap(
@@ -2220,7 +2220,7 @@ class _ModelInspector extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: 6),
               color: colors.surfaceContainerLowest,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: SpecForgeGlass.borderRadius,
                 side: BorderSide(
                   color: colors.outlineVariant.withValues(alpha: 0.6),
                 ),

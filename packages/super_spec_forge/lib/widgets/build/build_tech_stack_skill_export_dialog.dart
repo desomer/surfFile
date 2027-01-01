@@ -12,6 +12,7 @@ import 'package:super_container_layout/super_container_layout.dart'
 
 import '../../models/build_tech_stack_profile.dart';
 import '../../services/exporters/build_tech_stack_claude_skill_exporter.dart';
+import '../spec_forge_glass.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 
 /// Ouvre la boîte de dialogue d'export des skills Claude pour [profile].
@@ -299,11 +300,7 @@ class _BuildTechStackSkillExportDialogState
               const SizedBox(height: 8),
               Container(
                 height: listHeight,
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
+                decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                 clipBehavior: Clip.antiAlias,
                 child: ListView.separated(
                   key: const ValueKey('tech-stack-skill-export-preview-list'),

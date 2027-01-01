@@ -19,6 +19,7 @@ import '../../services/front_nocode_bridge_resolver.dart';
 import '../../services/frontend_mockup_store.dart';
 import '../../services/spec_forge_controller.dart';
 import '../design/design_domain_breadcrumb.dart';
+import '../spec_forge_glass.dart';
 import '../workspace/json_schema_viewer_dialog.dart';
 
 /// Vue principale de **Construire › Application no code** connectée au [SpecForgeController].
@@ -474,11 +475,7 @@ class _BuildFrontNoCodeViewState extends State<BuildFrontNoCodeView> {
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1262,11 +1259,7 @@ class _BuildFrontNoCodeViewState extends State<BuildFrontNoCodeView> {
       padding: const EdgeInsets.all(16),
       child: Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: colors.outlineVariant),
-        ),
+        decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
         child: SingleChildScrollView(
           child: SelectableText(
             markdown,

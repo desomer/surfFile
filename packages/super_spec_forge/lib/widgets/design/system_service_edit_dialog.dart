@@ -14,6 +14,7 @@ import '../../ai/systems_services_ai.dart';
 import '../../models/context_map_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/system_capability.dart';
+import '../spec_forge_glass.dart';
 import 'applicatif_card.dart';
 import 'context_map/capability_map_tab.dart' show strategicTypeColor;
 
@@ -1297,13 +1298,7 @@ class _SystemServiceEditDialogState extends State<SystemServiceEditDialog>
                           horizontal: 12,
                           vertical: 10,
                         ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: colors.outlineVariant.withValues(alpha: 0.7),
-                          ),
-                          color: colors.surfaceContainerLow,
-                        ),
+                        decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                         child: Row(
                           children: [
                             Icon(

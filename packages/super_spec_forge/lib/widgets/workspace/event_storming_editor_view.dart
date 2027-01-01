@@ -23,6 +23,7 @@ import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_focus_highlight.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'event_storming/event_storming_dialogs.dart';
 import 'event_storming/event_storming_step_column.dart';
@@ -688,13 +689,13 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
               modStyle.cardBg ??
               (isSelected
                   ? colors.primaryContainer.withValues(alpha: 0.55)
-                  : colors.surfaceContainerLow),
+                  : SpecForgeGlass.fill(colors)),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color:
                   modStyle.cardBorder ??
-                  (isSelected ? colors.primary : colors.outlineVariant),
+                  (isSelected ? colors.primary : SpecForgeGlass.border(colors)),
               width: modStyle.cardBorder != null
                   ? modStyle.borderWidth
                   : (isSelected ? 1.5 : 1),
@@ -1044,9 +1045,8 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     }) {
       return Card(
         elevation: 0,
-        color: colors.surfaceContainerLow,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: SpecForgeGlass.borderRadius,
           side: BorderSide(color: palette.border.withValues(alpha: 0.65)),
         ),
         child: Padding(
@@ -1319,11 +1319,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
             Container(
               constraints: const BoxConstraints(maxHeight: 130),
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
               child: ListView.builder(
                 shrinkWrap: true,
                 itemCount: diagnostics.length,
@@ -1346,11 +1342,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
           Expanded(
             child: Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
               child: SingleChildScrollView(
                 child: SelectableText(
                   key: const ValueKey('spec-es-yaml-preview'),

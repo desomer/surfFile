@@ -439,6 +439,7 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
       useMaterial3: true,
       colorScheme: colorScheme,
       appBarTheme: const AppBarTheme(toolbarHeight: 40),
+      cardTheme: SpecForgeGlass.cardTheme(colorScheme),
       dialogTheme: const DialogThemeData(
         insetPadding: EdgeInsets.all(20),
         constraints: BoxConstraints(maxWidth: 1440),

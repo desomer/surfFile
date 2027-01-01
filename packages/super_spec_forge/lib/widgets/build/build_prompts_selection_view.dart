@@ -23,6 +23,7 @@ import '../design/contract_entry_view.dart'
     show ContractPhaseStatusStrip, contractTypeColor;
 import '../design/iteration_snapshot_dialogs.dart'
     show ArtifactEvolutionDiffDialog, EvolutionDriftBadge;
+import '../spec_forge_glass.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'build_application_selector.dart';
 import 'build_tech_stacks_dialog.dart';
@@ -943,11 +944,7 @@ class _ExportPromptsFolderDialogState
               const SizedBox(height: 6),
             Container(
               height: listHeight,
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
               clipBehavior: Clip.antiAlias,
               child: Material(
                 type: MaterialType.transparency,
@@ -1303,11 +1300,7 @@ class _BuildPromptGroupCard extends StatelessWidget {
 
     return Container(
       key: ValueKey('build-prompt-group-$keySlug'),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1740,11 +1733,7 @@ class _BuildPromptTile extends StatelessWidget {
               width: double.infinity,
               margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
               child: SelectableText(
                 prompt.promptMarkdown,
                 style: const TextStyle(

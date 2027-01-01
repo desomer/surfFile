@@ -31,6 +31,7 @@ import '../../services/spec_forge_controller.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import '../workspace/hybrid_similarity_widgets.dart';
 import 'glossary_governance_guard_banner.dart';
@@ -1012,10 +1013,6 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
                         : catalog.findRuleById(ex.ruleId);
                     return Card(
                       elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: colors.outlineVariant),
-                      ),
                       child: ListTile(
                         leading: CircleAvatar(
                           backgroundColor: colors.primaryContainer,
@@ -1161,7 +1158,7 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
         Card(
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(color: colors.primary.withValues(alpha: 0.4)),
           ),
           child: Padding(
@@ -1327,10 +1324,6 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
         // 2. Politique d'application & périmètres
         Card(
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -1415,11 +1408,7 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
                   Container(
                     margin: const EdgeInsets.only(top: 6, bottom: 8),
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.outlineVariant),
-                    ),
+                    decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1530,10 +1519,6 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
         // 3. Moteur d'analyse morphologique
         Card(
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -2087,7 +2072,7 @@ class _ViolationCard extends StatelessWidget {
       key: ValueKey('glossary-violation-${violation.id}'),
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(color: accent.withValues(alpha: 0.45)),
       ),
       child: Padding(
@@ -2259,10 +2244,10 @@ class _RuleCard extends StatelessWidget {
       key: ValueKey('glossary-rule-card-${rule.id}'),
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: rule.enabled
-              ? colors.outlineVariant
+              ? SpecForgeGlass.border(colors)
               : colors.outlineVariant.withValues(alpha: 0.45),
         ),
       ),

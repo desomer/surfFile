@@ -16,6 +16,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/value_object_primitive_detector.dart';
+import '../spec_forge_glass.dart';
 import '../workspace/attribute_constraints_editor.dart';
 import 'contract_entry_view.dart' show ContractPhaseStatusStrip;
 import 'glossary_governance_guard_banner.dart';
@@ -709,13 +710,7 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
-              ),
-            ),
+            decoration: SpecForgeGlass.panel(Theme.of(context).colorScheme, radius: SpecForgeGlass.innerRadius),
             child: Wrap(
               spacing: 10,
               runSpacing: 6,
@@ -940,7 +935,6 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
                     final f = _fields[index];
                     return Card(
                       elevation: 0,
-                      color: colors.surfaceContainerLow,
                       margin: const EdgeInsets.only(bottom: 6),
                       child: ListTile(
                         dense: true,
@@ -1024,7 +1018,7 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
                     return Card(
                       elevation: 0,
                       color: ex.isValid
-                          ? colors.surfaceContainerLow
+                          ? SpecForgeGlass.fill(colors)
                           : colors.errorContainer.withValues(alpha: 0.35),
                       margin: const EdgeInsets.only(bottom: 6),
                       child: ListTile(

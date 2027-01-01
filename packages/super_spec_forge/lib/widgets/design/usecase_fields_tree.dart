@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/usecase_orchestration_spec.dart';
+import '../spec_forge_glass.dart';
 import '../workspace/business_objects/business_object_tree_models.dart';
 
 /// Affiche une liste de [UseCaseFieldSpec] avec le même rendu arbre
@@ -288,11 +289,7 @@ class _UseCaseFieldsObjectTreeState extends State<UseCaseFieldsObjectTree> {
         : _targets[_selectedNodePath!];
 
     return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

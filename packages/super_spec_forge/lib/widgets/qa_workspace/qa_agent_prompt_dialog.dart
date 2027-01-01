@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/spec_forge_project.dart';
 import '../../services/exporters/qa_agent_prompt_builder.dart';
+import '../spec_forge_glass.dart';
 
 /// Affiche le prompt de [project]. Retourne `true` si l'utilisateur demande
 /// plutôt l'export des fichiers.
@@ -79,10 +80,9 @@ class _QaAgentPromptDialogState extends State<_QaAgentPromptDialog> {
               Text(_mode.description, style: note),
               Container(
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: colors.outlineVariant),
+                decoration: SpecForgeGlass.panel(
+                  colors,
+                  radius: SpecForgeGlass.innerRadius,
                 ),
                 child: SelectableText(
                   prompt,

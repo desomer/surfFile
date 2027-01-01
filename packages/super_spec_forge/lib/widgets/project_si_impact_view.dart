@@ -12,6 +12,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../services/project_si_impact_aggregator.dart';
 import '../services/spec_forge_controller.dart';
+import 'spec_forge_glass.dart';
 import 'spec_forge_prism_scope.dart';
 
 /// Callback permettant d'ouvrir directement l'étape 5 (Recherche d'impact) d'une FEAT donnée.
@@ -740,10 +741,6 @@ class _ProjectSiImpactViewState extends State<ProjectSiImpactView> {
             Card(
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: ListTile(
                 dense: true,
                 leading: Icon(
@@ -813,10 +810,6 @@ class _ProjectSiImpactViewState extends State<ProjectSiImpactView> {
             Card(
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
@@ -973,11 +966,7 @@ class _KpiBadge extends StatelessWidget {
     final colors = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1095,11 +1084,11 @@ class _ProjectImpactFindingCard extends StatelessWidget {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: SpecForgeGlass.borderRadius,
           side: BorderSide(
             color: finding.status == ImpactDecisionStatus.accepted
                 ? Colors.green.shade600
-                : colors.outlineVariant,
+                : SpecForgeGlass.border(colors),
             width: finding.status == ImpactDecisionStatus.accepted ? 1.4 : 1.0,
           ),
         ),
@@ -1313,10 +1302,6 @@ class _GroupedSiAssetCard extends StatelessWidget {
         key: ValueKey('si-impact-asset-${asset.assetKey}'),
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: colors.outlineVariant),
-        ),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -1439,11 +1424,7 @@ class _AssetFeatureContributionRow extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.7)),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1544,10 +1525,6 @@ class _ProjectSimilarityCard extends StatelessWidget {
       child: Card(
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: colors.outlineVariant),
-        ),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(

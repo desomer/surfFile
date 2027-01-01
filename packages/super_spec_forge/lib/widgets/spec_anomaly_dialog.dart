@@ -6,6 +6,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_coherence_issue.dart';
+import 'spec_forge_glass.dart';
 
 /// Élément décrivant la cause précise d'une anomalie affichée dans [SpecAnomalyDialog].
 @immutable
@@ -187,10 +188,9 @@ class SpecAnomalyDialog extends StatelessWidget {
                 if (summary != null && summary!.trim().isNotEmpty) ...[
                   Container(
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.outlineVariant),
+                    decoration: SpecForgeGlass.panel(
+                      colors,
+                      radius: SpecForgeGlass.innerRadius,
                     ),
                     child: SelectableText(
                       summary!.trim(),

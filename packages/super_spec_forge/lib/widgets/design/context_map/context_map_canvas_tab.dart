@@ -18,6 +18,7 @@ import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
 import '../../../services/context_map_auto_layout.dart';
 import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
 import 'context_map_filter_bar.dart';
@@ -996,7 +997,7 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
         Positioned(
           left: 12,
           bottom: 12,
-          child: Card(
+          child: Card(color: colors.surfaceContainerLow,
             elevation: 1,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -2862,9 +2863,9 @@ class _ContextMapLinkCard extends StatelessWidget {
       margin: EdgeInsets.zero,
       color: isFocused
           ? colors.primaryContainer.withValues(alpha: 0.22)
-          : (cardBg ?? colors.surfaceContainerLow),
+          : (cardBg ?? SpecForgeGlass.fill(colors)),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: isFocused
               ? colors.primary

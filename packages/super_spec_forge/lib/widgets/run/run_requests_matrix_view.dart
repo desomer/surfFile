@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/run/run_request.dart';
 import '../../models/run/run_requests_ui_state.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 
 export '../../models/run/run_requests_ui_state.dart'
     show RunRequestMatrixHorizontalAxis, RunRequestMatrixImpactAxis;
@@ -210,10 +211,6 @@ class _RunRequestsMatrixViewState extends State<RunRequestsMatrixView> {
           // Répartition par les 7 typologies
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -563,11 +560,7 @@ class _KpiTile extends StatelessWidget {
     return Container(
       width: 200,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Row(
         spacing: 12,
         children: [

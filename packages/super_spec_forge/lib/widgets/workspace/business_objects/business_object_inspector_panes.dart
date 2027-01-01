@@ -16,6 +16,7 @@ import '../../../services/business_object_operations.dart';
 import '../../../services/exporters/spec_super_designer_exporter.dart';
 import '../../../services/feature_object_sync_engine.dart';
 import '../../../services/spec_forge_controller.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../attribute_constraints_editor.dart';
 import '../business_object_diff_dialog.dart';
@@ -373,7 +374,6 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                 return Card(
                   elevation: 0,
                   margin: const EdgeInsets.only(bottom: 6),
-                  color: colors.surfaceContainerLow,
                   child: ListTile(
                     dense: true,
                     onTap: onSelectAttribute != null
@@ -1313,7 +1313,6 @@ class AttributeInspectorPane extends StatelessWidget {
                           : '$childName · ${_formatBusinessAttributeTypeLabel(project, child, availableValueObjects: availableValueObjects)}';
                       return Card(
                         elevation: 0,
-                        color: colors.surfaceContainerLow,
                         margin: const EdgeInsets.only(bottom: 6),
                         child: ListTile(
                           dense: true,
@@ -1666,11 +1665,7 @@ class EnumValuesTable extends StatelessWidget {
     final colors = theme.colorScheme;
 
     return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       clipBehavior: Clip.antiAlias,
       child: Table(
         columnWidths: showTechnicalDetails

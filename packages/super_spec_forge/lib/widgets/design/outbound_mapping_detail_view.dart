@@ -887,10 +887,6 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
           constraints: const BoxConstraints(maxWidth: 720),
           child: Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Wrap(
@@ -1000,10 +996,6 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
             children: [
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -1112,10 +1104,6 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
               ),
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(

@@ -20,6 +20,7 @@ import '../../services/spec_design_merge_engine.dart';
 import '../../services/spec_design_promoter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../design/contract_entry_view.dart' show contractTypeColor;
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'business_object_diff_dialog.dart';
@@ -2379,11 +2380,7 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
     return Container(
       key: ValueKey('promote-rg-section-${object.id}'),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
@@ -3329,11 +3326,7 @@ class _MergePreviewDialog extends StatelessWidget {
               if (mergeResult.decisions.isEmpty)
                 Container(
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                   child: Text(
                     'Aucune différence d’attribut détectée : le contrat Design est aligné avec la Spec.',
                     style: theme.textTheme.bodyMedium?.copyWith(
@@ -3343,11 +3336,7 @@ class _MergePreviewDialog extends StatelessWidget {
                 )
               else
                 Container(
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

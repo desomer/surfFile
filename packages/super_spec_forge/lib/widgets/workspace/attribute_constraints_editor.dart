@@ -17,6 +17,7 @@ import '../../models/value_object_spec.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../design/glossary_governance_guard_banner.dart';
+import '../spec_forge_glass.dart';
 
 /// Ouvre la boîte de dialogue multi-onglets d'édition d'un [BusinessAttribute]
 /// incluant toutes les contraintes du standard JSON Schema.
@@ -110,11 +111,6 @@ class _AttributeSchemaPreviewCardState
 
     return Card(
       elevation: 0,
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: LayoutBuilder(
@@ -1025,11 +1021,7 @@ class _BusinessAttributeEditorDialogState
 
     return Container(
       key: const ValueKey('spec-attr-enum-table'),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

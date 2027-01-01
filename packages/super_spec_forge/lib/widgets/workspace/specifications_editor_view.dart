@@ -17,6 +17,7 @@ import '../spec_chat_focus.dart';
 import '../implementation_state_widgets.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'spec_forge_notions_help_dialog.dart';
 import 'specifications_use_cases_tab.dart';
@@ -1173,13 +1174,13 @@ class _RequirementsTab extends StatelessWidget {
                           margin: const EdgeInsets.only(bottom: 10),
                           color: modStyle.cardBg,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: SpecForgeGlass.borderRadius,
                             side: BorderSide(
                               color:
                                   modStyle.cardBorder ??
                                   (isLocalExpert
                                       ? colors.primary.withValues(alpha: 0.65)
-                                      : colors.outlineVariant),
+                                      : SpecForgeGlass.border(colors)),
                               width: modStyle.cardBorder != null
                                   ? modStyle.borderWidth
                                   : 1.0,
@@ -1585,11 +1586,11 @@ class _ModulesTab extends StatelessWidget {
                           elevation: 0,
                           margin: const EdgeInsets.only(bottom: 10),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: SpecForgeGlass.borderRadius,
                             side: BorderSide(
                               color: isLocalExpert || isHighlighted
                                   ? colors.primary.withValues(alpha: 0.75)
-                                  : colors.outlineVariant,
+                                  : SpecForgeGlass.border(colors),
                               width: isHighlighted ? 1.6 : 1,
                             ),
                           ),
@@ -1979,11 +1980,11 @@ class _ActorsTab extends StatelessWidget {
                             elevation: 0,
                             margin: const EdgeInsets.only(bottom: 10),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: SpecForgeGlass.borderRadius,
                               side: BorderSide(
                                 color: isLocalExpert || isHighlighted
                                     ? colors.primary.withValues(alpha: 0.75)
-                                    : colors.outlineVariant,
+                                    : SpecForgeGlass.border(colors),
                                 width: isHighlighted ? 1.6 : 1,
                               ),
                             ),
@@ -2086,13 +2087,6 @@ class _ActorsTab extends StatelessWidget {
                       Card(
                         key: const ValueKey('spec-actors-uncatalogued-banner'),
                         elevation: 0,
-                        color: Theme.of(context).colorScheme.surfaceContainerLow,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(
-                            color: Theme.of(context).colorScheme.outlineVariant,
-                          ),
-                        ),
                         child: Padding(
                           padding: const EdgeInsets.all(12),
                           child: Wrap(
@@ -2244,13 +2238,13 @@ class _NfrTab extends StatelessWidget {
                           margin: const EdgeInsets.only(bottom: 10),
                           color: modStyle.cardBg,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: SpecForgeGlass.borderRadius,
                             side: BorderSide(
                               color:
                                   modStyle.cardBorder ??
                                   (isLocalExpert
                                       ? colors.primary.withValues(alpha: 0.65)
-                                      : colors.outlineVariant),
+                                      : SpecForgeGlass.border(colors)),
                               width: modStyle.cardBorder != null
                                   ? modStyle.borderWidth
                                   : 1.0,

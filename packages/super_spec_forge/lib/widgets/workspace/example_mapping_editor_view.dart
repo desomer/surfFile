@@ -22,6 +22,7 @@ import '../../services/spec_forge_controller.dart';
 import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'example_injection_dialog.dart';
@@ -526,13 +527,13 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
               margin: const EdgeInsets.only(bottom: 8),
               color: isSelected
                   ? colors.primaryContainer.withValues(alpha: 0.45)
-                  : colors.surfaceContainerLow,
+                  : SpecForgeGlass.fill(colors),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: SpecForgeGlass.borderRadius,
                 side: BorderSide(
                   color: (isSelected || isLocalExpert)
                       ? colors.primary
-                      : colors.outlineVariant,
+                      : SpecForgeGlass.border(colors),
                   width: (isSelected || isLocalExpert) ? 1.5 : 1.0,
                 ),
               ),
@@ -963,11 +964,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
           if (story.rules.isEmpty)
             Container(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors),
               child: const Text(
                 'Aucune carte bleue pour l’instant. Ajoutez une règle métier puis illustrez-la avec des exemples verts.',
               ),
@@ -976,11 +973,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
             Container(
               key: const ValueKey('spec-em-rules-filtered-empty'),
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors),
               child: Row(
                 children: [
                   const Expanded(
@@ -1030,11 +1023,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
           if (filteredQuestions.isEmpty)
             Container(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors),
               child: Text(
                 story.questions.isEmpty
                     ? 'Aucune zone d’ombre recensée sur ce périmètre.'

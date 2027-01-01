@@ -20,8 +20,10 @@ import '../services/context_map_moderation_tracker.dart';
 import '../services/glossary_governance_analyzer.dart';
 import 'design/design_domain_breadcrumb.dart';
 import 'quote_illustrations.dart';
+import 'spec_forge_glass.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_tooltip.dart';
+import 'workflow_page_widgets.dart';
 
 /// Libellé du badge de consultation affiché quand le rôle ne permet pas l'édition.
 const specForgeRoleReadOnlyLabel = 'Lecture seule pour ce rôle';
@@ -63,6 +65,70 @@ class DesignLinkCornerAction {
   final VoidCallback? onTap;
 }
 
+/// Ce que demande une carte [DesignLinkItem], du plus calme au plus urgent.
+enum DesignLinkTone {
+  /// Rien n'est encore fait.
+  neutral,
+
+  /// Terminé, rien à faire.
+  success,
+
+  /// Une décision ou un complément est attendu.
+  warning,
+
+  /// À traiter en premier.
+  danger,
+}
+
+/// État affiché en pastille sur une carte [DesignLinkItem].
+@immutable
+class DesignLinkStatus {
+  /// Crée l'état [label], à la couleur de [tone].
+  const DesignLinkStatus(this.label, this.tone);
+
+  /// Libellé court : la couleur ne porte jamais seule l'information.
+  final String label;
+
+  /// Urgence de l'état.
+  final DesignLinkTone tone;
+}
+
+/// Chiffre clé d'une carte [DesignLinkItem].
+@immutable
+class DesignLinkMetric {
+  /// Crée un chiffre clé.
+  const DesignLinkMetric(this.value, this.unit, {this.detail});
+
+  /// Extrait le chiffre qui commence [subtitle] (« 12 terme(s) · Partagé »),
+  /// ou `null` si le texte n'est qu'une description.
+  static DesignLinkMetric? parse(String? subtitle) {
+    final match = _pattern.firstMatch(_agree(subtitle ?? ''));
+    if (match == null) return null;
+    return DesignLinkMetric(match[1]!, match[2]!, detail: match[3]);
+  }
+
+  static final RegExp _pattern = RegExp(r'^(\d+)\s+(.+?)(?:\s+·\s+(.+))?$');
+
+  static final RegExp _counted = RegExp(r'(\d+)([^\d·]*)');
+
+  /// Accorde chaque « terme(s) » avec le nombre qui le précède.
+  static String _agree(String text) => text.replaceAllMapped(
+    _counted,
+    (match) =>
+        '${match[1]}'
+        '${match[2]!.replaceAll('(s)', int.parse(match[1]!) > 1 ? 's' : '')}',
+  );
+
+  /// Chiffre mis en avant.
+  final String value;
+
+  /// Ce qui est compté.
+  final String unit;
+
+  /// Précision affichée sous le chiffre.
+  final String? detail;
+}
+
 /// Élément de lien affiché sous forme de carte arrondie dans [DesignLinksView].
 @immutable
 class DesignLinkItem {
@@ -72,6 +138,8 @@ class DesignLinkItem {
     required this.label,
     required this.icon,
     this.subtitle,
+    this.metric,
+    this.status,
     this.highlightSubtitle = false,
     this.tooltip,
     this.cornerAction,
@@ -95,6 +163,12 @@ class DesignLinkItem {
 
   /// Sous-titre optionnel affiché sous [label].
   final String? subtitle;
+
+  /// Chiffre clé ; déduit de [subtitle] s'il est absent.
+  final DesignLinkMetric? metric;
+
+  /// État optionnel, affiché en pastille.
+  final DesignLinkStatus? status;
 
   /// Met en valeur [subtitle] avec la couleur principale (`colorScheme.primary`,
   /// dérivée de la couleur seed active) lorsqu'il affiche le projet / la feature.
@@ -261,8 +335,12 @@ class DesignLinksView extends StatefulWidget {
     this.header,
     this.showDefaultHeader = true,
     this.footer,
+    this.accent,
     super.key,
   });
+
+  /// Teinte des pictogrammes et du survol ; celle du thème si elle est absente.
+  final Color? accent;
 
   /// Contenu affiché sous les cartes, dans la même zone défilante.
   final Widget? footer;
@@ -1671,26 +1749,62 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 16,
-                          runSpacing: 14,
-                          children: [
-                            for (final item in otherSections[i].items)
-                              _DesignLinkPillCard(
-                                item: item,
-                                sectionRoles: otherSections[i].roles,
-                                infoLevel: prism.infoLevel,
-                                keyPrefix: widget.keyPrefix,
-                                onTap: () => _handleItemTap(context, item),
-                              ),
-                          ],
-                        ),
+                        _buildCards(context, otherSections[i], prism),
                       ],
                     ],
                   ),
                 ),
         ),
       ],
+    );
+  }
+
+  /// Cartes de [section], de même taille, qui se partagent la largeur.
+  Widget _buildCards(
+    BuildContext context,
+    DesignLinkSection section,
+    SpecForgePrism prism,
+  ) {
+    const gap = 14.0;
+    final hasMetric = section.items.any(
+      (item) => (item.metric ?? DesignLinkMetric.parse(item.subtitle)) != null,
+    );
+    final height = MediaQuery.textScalerOf(context).scale(
+      (prism.infoLevel.isLight
+              ? 60
+              : hasMetric
+              ? 142
+              : 100) +
+          (prism.infoLevel.isExpert ? 16 : 0),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = ((constraints.maxWidth + gap) / (270 + gap))
+            .floor()
+            .clamp(1, 4);
+        final width = ((constraints.maxWidth - gap * (columns - 1)) / columns)
+            .floorToDouble()
+            .clamp(0.0, 380.0);
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final item in section.items)
+              SizedBox(
+                width: width,
+                height: height,
+                child: _DesignLinkCard(
+                  item: item,
+                  sectionRoles: section.roles,
+                  infoLevel: prism.infoLevel,
+                  keyPrefix: widget.keyPrefix,
+                  accent: widget.accent,
+                  onTap: () => _handleItemTap(context, item),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -1882,20 +1996,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
               ? const SizedBox.shrink()
               : Padding(
                   padding: const EdgeInsets.only(top: 14),
-                  child: Wrap(
-                    spacing: 16,
-                    runSpacing: 14,
-                    children: [
-                      for (final item in section.items)
-                        _DesignLinkPillCard(
-                          item: item,
-                          sectionRoles: section.roles,
-                          infoLevel: prism.infoLevel,
-                          keyPrefix: widget.keyPrefix,
-                          onTap: () => _handleItemTap(context, item),
-                        ),
-                    ],
-                  ),
+                  child: _buildCards(context, section, prism),
                 ),
         ),
       ],
@@ -1905,288 +2006,300 @@ class _DesignLinksViewState extends State<DesignLinksView> {
       return sectionContent;
     }
 
-    final isDark = theme.brightness == Brightness.dark;
     return Container(
       key: ValueKey('${widget.keyPrefix}-section-frame-${section.id}'),
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest.withValues(
-          alpha: isDark ? 0.22 : 0.28,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(
-            alpha: isDark ? 0.55 : 0.65,
-          ),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: sectionContent,
     );
   }
 }
 
-class _DesignLinkPillCard extends StatefulWidget {
-  const _DesignLinkPillCard({
+class _DesignLinkCard extends StatefulWidget {
+  const _DesignLinkCard({
     required this.item,
     required this.sectionRoles,
     required this.infoLevel,
     required this.keyPrefix,
     required this.onTap,
+    this.accent,
   });
 
   final DesignLinkItem item;
   final Set<SpecForgeRole> sectionRoles;
   final SpecForgeInfoLevel infoLevel;
   final String keyPrefix;
+  final Color? accent;
   final VoidCallback onTap;
 
   @override
-  State<_DesignLinkPillCard> createState() => _DesignLinkPillCardState();
+  State<_DesignLinkCard> createState() => _DesignLinkCardState();
 }
 
-class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
+class _DesignLinkCardState extends State<_DesignLinkCard> {
   bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final item = widget.item;
+    final isMuted = item.isComingSoon || item.isDisabled;
+    final isActive = !isMuted && (_hovered || _focused);
+    final accent = widget.accent ?? colors.primary;
+    final showDetails = !widget.infoLevel.isLight;
+    final cornerAction = item.isReadOnly && !isMuted ? null : item.cornerAction;
+
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: showDetails
+          ? MainAxisAlignment.start
+          : MainAxisAlignment.center,
+      children: [
+        Row(
+          children: [
+            Icon(
+              item.icon,
+              size: 22,
+              color: isMuted ? colors.onSurface.withValues(alpha: 0.38) : accent,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                item.label,
+                maxLines: showDetails ? 1 : 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  height: 1.25,
+                  color: isMuted
+                      ? colors.onSurface.withValues(alpha: 0.45)
+                      : colors.onSurface,
+                ),
+              ),
+            ),
+            if (item.isReadOnly && !isMuted) ...[
+              const SizedBox(width: 8),
+              Tooltip(
+                message: specForgeRoleReadOnlyLabel,
+                child: Icon(
+                  Icons.visibility_outlined,
+                  key: ValueKey('${widget.keyPrefix}-read-only-${item.id}'),
+                  size: 16,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (cornerAction != null) ...[
+              const SizedBox(width: 8),
+              _DesignLinkCornerActionPill(action: cornerAction),
+            ],
+            const SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: isMuted
+                  ? colors.onSurface.withValues(alpha: 0.28)
+                  : isActive
+                  ? accent
+                  : colors.onSurfaceVariant,
+            ),
+          ],
+        ),
+        if (showDetails)
+          Expanded(
+            // La hauteur est fixe : un texte agrandi est coupé, sans erreur.
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.bottomLeft,
+                minHeight: 0,
+                maxHeight: double.infinity,
+                child: _buildDetails(theme, colors, isMuted),
+              ),
+            ),
+          ),
+      ],
+    );
+
+    final card = Semantics(
+      button: true,
+      enabled: !item.isDisabled,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        decoration: BoxDecoration(
+          borderRadius: SpecForgeGlass.borderRadius,
+          color: isMuted
+              ? SpecForgeGlass.fill(colors).withValues(
+                  alpha: SpecForgeGlass.fill(colors).a * 0.5,
+                )
+              : SpecForgeGlass.fill(colors, hovered: isActive),
+          border: Border.all(
+            color: isActive ? accent : SpecForgeGlass.border(colors),
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: ValueKey('${widget.keyPrefix}-link-${item.id}'),
+            borderRadius: SpecForgeGlass.borderRadius,
+            hoverColor: Colors.transparent,
+            mouseCursor: isMuted
+                ? SystemMouseCursors.basic
+                : SystemMouseCursors.click,
+            onHover: (value) => setState(() => _hovered = value),
+            onFocusChange: (value) => setState(() => _focused = value),
+            onTap: item.isDisabled ? null : widget.onTap,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                showDetails ? 14 : 8,
+                12,
+                showDetails ? 14 : 8,
+              ),
+              child: content,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final tooltip = item.tooltip;
+    if (tooltip == null || tooltip.isEmpty) return card;
+    return SpecForgeTooltip(
+      title: item.label,
+      message: tooltip,
+      icon: item.icon,
+      tone: item.isComingSoon
+          ? SpecForgeTooltipTone.neutral
+          : SpecForgeTooltipTone.accent,
+      child: card,
+    );
+  }
+
+  /// Chiffre clé, état et précision, ou simple description.
+  Widget _buildDetails(ThemeData theme, ColorScheme colors, bool isMuted) {
+    final item = widget.item;
+    final metric = item.metric ?? DesignLinkMetric.parse(item.subtitle);
+    final status = item.status;
+    final detail = metric == null ? item.subtitle : metric.detail;
+    final muted = isMuted
+        ? colors.onSurfaceVariant.withValues(alpha: 0.5)
+        : colors.onSurfaceVariant;
+    final roles = item.roles.isNotEmpty ? item.roles : widget.sectionRoles;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (metric != null || status != null)
+          Row(
+            children: [
+              Expanded(
+                child: metric == null
+                    ? const SizedBox.shrink()
+                    : Text.rich(
+                        TextSpan(
+                          text: metric.value,
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            height: 1.15,
+                            color: isMuted ? muted : colors.onSurface,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: ' ${metric.unit}',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+              ),
+              if (status != null) _DesignLinkStatusPill(status: status),
+            ],
+          ),
+        if (detail != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            detail,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              height: 1.3,
+              fontWeight: item.highlightSubtitle ? FontWeight.w600 : null,
+              color: item.highlightSubtitle && !isMuted
+                  ? colors.primary
+                  : muted,
+            ),
+          ),
+        ],
+        if (widget.infoLevel.isExpert) ...[
+          const SizedBox(height: 2),
+          Text(
+            roles.isEmpty
+                ? '${item.id} · Tous rôles'
+                : '${item.id} · ${roles.map((r) => r.shortLabel).join('/')}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontFamily: 'monospace',
+              fontSize: 10,
+              color: muted,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _DesignLinkStatusPill extends StatelessWidget {
+  const _DesignLinkStatusPill({required this.status});
+
+  final DesignLinkStatus status;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final isComingSoon = widget.item.isComingSoon;
-    final isDisabled = widget.item.isDisabled;
-    final isMuted = isComingSoon || isDisabled;
-
-    final topColor = isMuted
-        ? (isDark
-              ? colors.surfaceContainer.withValues(alpha: _hovered ? 0.56 : 0.48)
-              : colors.surfaceContainerLow.withValues(
-                  alpha: _hovered ? 0.88 : 0.78,
-                ))
-        : (isDark
-              ? Color.lerp(
-                  colors.surfaceContainerHighest,
-                  colors.onSurface,
-                  _hovered ? 0.16 : 0.10,
-                )!
-              : Color.lerp(
-                  colors.surfaceContainerLowest,
-                  colors.primary,
-                  _hovered ? 0.07 : 0.02,
-                )!);
-    final bottomColor = isMuted
-        ? (isDark
-              ? colors.surfaceContainerLow.withValues(
-                  alpha: _hovered ? 0.62 : 0.54,
-                )
-              : colors.surfaceContainer.withValues(
-                  alpha: _hovered ? 0.88 : 0.78,
-                ))
-        : (isDark
-              ? Color.lerp(
-                  colors.surfaceContainerHigh,
-                  colors.surfaceContainer,
-                  _hovered ? 0.10 : 0.45,
-                )!
-              : Color.lerp(
-                  colors.surfaceContainerHigh,
-                  colors.surfaceContainer,
-                  _hovered ? 0.25 : 0.55,
-                )!);
-    final borderColor = isMuted
-        ? colors.outlineVariant.withValues(alpha: isDark ? 0.42 : 0.55)
-        : (isDark
-              ? colors.outline.withValues(alpha: _hovered ? 0.85 : 0.55)
-              : (_hovered
-                    ? colors.primary.withValues(alpha: 0.55)
-                    : colors.outlineVariant));
-    final iconColor = isMuted
-        ? colors.onSurface.withValues(alpha: 0.38)
-        : colors.onSurface;
-    final labelColor = isMuted
-        ? colors.onSurface.withValues(alpha: 0.45)
-        : colors.onSurface;
-    final subtitleColor = isMuted
-        ? colors.onSurfaceVariant.withValues(alpha: 0.48)
-        : (widget.item.highlightSubtitle
-              ? colors.primary
-              : colors.onSurfaceVariant);
-    final chevronColor = isMuted
-        ? colors.onSurface.withValues(alpha: 0.28)
-        : colors.onSurface.withValues(alpha: 0.85);
-
-    final isLight = widget.infoLevel.isLight;
-    final isExpert = widget.infoLevel.isExpert;
-    final showSubtitle = !isLight && widget.item.subtitle != null;
-    final effectiveRoles = widget.item.roles.isNotEmpty
-        ? widget.item.roles
-        : widget.sectionRoles;
-    final expertMeta = effectiveRoles.isEmpty
-        ? '${widget.item.id} · Tous rôles'
-        : '${widget.item.id} · ${effectiveRoles.map((r) => r.shortLabel).join('/')}';
-
-    final isReadOnly = widget.item.isReadOnly && !isMuted;
-    final cornerAction = isReadOnly ? null : widget.item.cornerAction;
-
-    final cardContent = Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        key: ValueKey('${widget.keyPrefix}-link-${widget.item.id}'),
-        borderRadius: BorderRadius.circular(18),
-        onTap: isDisabled ? null : widget.onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: [
-              Icon(widget.item.icon, size: 24, color: iconColor),
-              const SizedBox(width: 12),
-              Expanded(
-                child: !showSubtitle && !isExpert
-                    ? Text(
-                        widget.item.label,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13.5,
-                          height: 1.25,
-                          color: labelColor,
-                        ),
-                      )
-                    : SingleChildScrollView(
-                        physics: const NeverScrollableScrollPhysics(),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.item.label,
-                              maxLines: isExpert ? 1 : 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13.5,
-                                height: 1.25,
-                                color: labelColor,
-                              ),
-                            ),
-                            if (showSubtitle) ...[
-                              const SizedBox(height: 3),
-                              Text(
-                                widget.item.subtitle!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontSize: 11.5,
-                                  height: 1.25,
-                                  fontWeight: widget.item.highlightSubtitle
-                                      ? FontWeight.w600
-                                      : null,
-                                  color: subtitleColor,
-                                ),
-                              ),
-                            ],
-                            if (isExpert) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                expertMeta,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontFamily: 'monospace',
-                                  fontSize: 10,
-                                  color: colors.onSurfaceVariant.withValues(
-                                    alpha: 0.8,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-              ),
-              const SizedBox(width: 8),
-              if (isReadOnly)
-                Tooltip(
-                  message: specForgeRoleReadOnlyLabel,
-                  child: Icon(
-                    Icons.visibility_outlined,
-                    key: ValueKey('${widget.keyPrefix}-read-only-${widget.item.id}'),
-                    size: 16,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              Padding(
-                padding: EdgeInsets.only(top: cornerAction != null ? 14 : 0),
-                child: Icon(
-                  Icons.chevron_right_rounded,
-                  size: 22,
-                  color: chevronColor,
-                ),
-              ),
-            ],
+    final (icon, color) = switch (status.tone) {
+      DesignLinkTone.neutral => (
+        Icons.radio_button_unchecked_rounded,
+        colors.onSurfaceVariant,
+      ),
+      DesignLinkTone.success => (
+        Icons.check_circle_outline_rounded,
+        isDark ? Colors.green.shade300 : Colors.green.shade800,
+      ),
+      DesignLinkTone.warning => (
+        Icons.pending_outlined,
+        workflowPendingColor(context),
+      ),
+      DesignLinkTone.danger => (Icons.error_outline_rounded, colors.error),
+    };
+    return Container(
+      margin: const EdgeInsets.only(left: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 5,
+        children: [
+          Icon(icon, size: 14, color: color),
+          Text(
+            status.label,
+            style: theme.textTheme.labelMedium?.copyWith(color: color),
           ),
-        ),
+        ],
       ),
     );
-
-    final card = MouseRegion(
-      cursor: isMuted
-          ? SystemMouseCursors.basic
-          : SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        constraints: BoxConstraints.tightFor(
-          width: 276,
-          height: isLight ? 60 : (isExpert ? 92 : 82),
-        ),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [topColor, bottomColor],
-          ),
-          border: Border.all(color: borderColor, width: 1.15),
-          boxShadow: isMuted
-              ? const <BoxShadow>[]
-              : [
-                  BoxShadow(
-                    color: colors.shadow.withValues(alpha: isDark ? 0.22 : 0.06),
-                    blurRadius: _hovered ? 10 : 4,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-        ),
-        child: cornerAction == null
-            ? cardContent
-            : Stack(
-                children: [
-                  Positioned.fill(child: cardContent),
-                  Positioned(
-                    top: 5,
-                    right: 7,
-                    child: _DesignLinkCornerActionPill(action: cornerAction),
-                  ),
-                ],
-              ),
-      ),
-    );
-
-    final tooltip = widget.item.tooltip;
-    if (tooltip != null && tooltip.isNotEmpty) {
-      return SpecForgeTooltip(
-        title: widget.item.label,
-        message: tooltip,
-        icon: widget.item.icon,
-        tone: widget.item.isComingSoon
-            ? SpecForgeTooltipTone.neutral
-            : SpecForgeTooltipTone.accent,
-        child: card,
-      );
-    }
-    return card;
   }
 }
 
@@ -2349,13 +2462,7 @@ class DesignQuoteBanner extends StatelessWidget {
     return Container(
       constraints: BoxConstraints(maxWidth: hasIllustration ? 880 : 780),
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.7),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -21,6 +21,7 @@ import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import 'lexicon_usage_widgets.dart';
 import 'spec_forge_notions_help_dialog.dart';
 
@@ -611,14 +612,14 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
               margin: const EdgeInsets.only(bottom: 10),
               color: aiPalette?.cardBg ?? modStyle.cardBg,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: SpecForgeGlass.borderRadius,
                 side: BorderSide(
                   color:
                       aiPalette?.cardBorder ??
                       modStyle.cardBorder ??
                       (isLocalExpert
                           ? colors.primary.withValues(alpha: 0.65)
-                          : colors.outlineVariant),
+                          : SpecForgeGlass.border(colors)),
                   width: aiPalette != null
                       ? 1.6
                       : (modStyle.cardBorder != null
@@ -929,10 +930,6 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
               if (filteredTerms.isEmpty)
                 Card(
                   elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: colors.outlineVariant),
-                  ),
                   child: Padding(
                     padding: const EdgeInsets.all(20),
                     child: Column(
@@ -1574,9 +1571,9 @@ class _StringListCard extends StatelessWidget {
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: hasHighlights ? addedPalette.cardBorder : colors.outlineVariant,
+          color: hasHighlights ? addedPalette.cardBorder : SpecForgeGlass.border(colors),
           width: hasHighlights ? 1.4 : 1.0,
         ),
       ),

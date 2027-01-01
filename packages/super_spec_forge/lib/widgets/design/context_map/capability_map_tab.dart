@@ -14,6 +14,7 @@ import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
 import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import 'business_architecture_subviews.dart';
 import 'context_map_filter_bar.dart';
@@ -579,11 +580,11 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
               ? colors.primaryContainer.withValues(alpha: 0.22)
               : modStyle.cardBg,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color: isFocused
                   ? colors.primary
-                  : (modStyle.cardBorder ?? colors.outlineVariant),
+                  : (modStyle.cardBorder ?? SpecForgeGlass.border(colors)),
               width: isFocused ? 1.8 : modStyle.borderWidth,
             ),
           ),

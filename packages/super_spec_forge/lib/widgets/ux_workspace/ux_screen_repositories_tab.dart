@@ -12,6 +12,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../workspace/json_schema_viewer_dialog.dart';
 
 /// Utilisation d'un repository au sein d'un bloc fonctionnel d'une zone d'écran.
@@ -424,10 +425,6 @@ class UxScreenRepositoriesTab extends StatelessWidget {
           Card(
             key: const ValueKey('ux-screen-repos-empty-card'),
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
@@ -638,11 +635,11 @@ class _ScreenRepositoryCard extends StatelessWidget {
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 12),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: entry.isPrimary
               ? colors.primary.withValues(alpha: 0.55)
-              : colors.outlineVariant,
+              : SpecForgeGlass.border(colors),
           width: entry.isPrimary ? 1.4 : 1.0,
         ),
       ),

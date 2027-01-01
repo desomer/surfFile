@@ -10,6 +10,7 @@ import '../../models/reverse_spec_bundle.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/reverse_spec_project_importer.dart';
+import '../spec_forge_glass.dart';
 import '../spec_wizard_stepper.dart' show WizardStepBadge;
 import '../wizard_dialog_widgets.dart';
 
@@ -1464,11 +1465,7 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
     return Container(
       key: ValueKey('reverse-engineering-init-card-${initiative.id}'),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,

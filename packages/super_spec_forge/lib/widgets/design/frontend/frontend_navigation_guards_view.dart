@@ -3530,7 +3530,6 @@ class _FrontendNavigationGuardsViewState
           ),
           Card(
             margin: EdgeInsets.zero,
-            color: colors.surfaceContainerLow,
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(

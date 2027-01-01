@@ -22,6 +22,7 @@ import '../../services/exporters/spec_markdown_html_builder.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/json_schema_seed_fixer.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'markdown_viewer_dialog.dart';
 
@@ -909,11 +910,11 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
       margin: const EdgeInsets.only(bottom: 6),
       color: isSelected
           ? colors.primaryContainer.withValues(alpha: 0.6)
-          : colors.surfaceContainerLow,
+          : SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: isSelected ? colors.primary : colors.outlineVariant,
+          color: isSelected ? colors.primary : SpecForgeGlass.border(colors),
         ),
       ),
       child: InkWell(
@@ -1503,12 +1504,8 @@ class _SchemaTreeNodeCardState extends State<_SchemaTreeNodeCard> {
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 8),
       color: widget.depth.isEven
-          ? colors.surfaceContainerLow
+          ? SpecForgeGlass.fill(colors)
           : colors.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1796,11 +1793,7 @@ class _SeedQuickTablePreview extends StatelessWidget {
 
     return Container(
       constraints: const BoxConstraints(maxHeight: 110),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: SingleChildScrollView(

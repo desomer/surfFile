@@ -29,6 +29,7 @@ import '../build/markdown_rules_preview.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'three_amigos_view.dart';
 
@@ -1795,10 +1796,6 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
             children: [
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -2203,10 +2200,6 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
 
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -2618,9 +2611,9 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
           ? colors.primaryContainer.withValues(alpha: 0.45)
           : colors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: isSelected ? colors.primary : colors.outlineVariant,
+          color: isSelected ? colors.primary : SpecForgeGlass.border(colors),
           width: isSelected ? 1.5 : 1,
         ),
       ),
@@ -3497,7 +3490,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                   key: const ValueKey('us-wizard-orphans-card'),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: SpecForgeGlass.borderRadius,
                     side: BorderSide(
                       color: Colors.amber.shade800.withValues(alpha: 0.45),
                     ),
@@ -3648,10 +3641,6 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
               // Audit INVEST
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -3794,10 +3783,6 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
             children: [
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -3865,10 +3850,6 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
 
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -4094,7 +4075,7 @@ class _ReadinessPillarCard extends StatelessWidget {
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(color: statusColor.withValues(alpha: 0.4)),
       ),
       child: Padding(
@@ -4197,10 +4178,6 @@ class _CoverageKpiCard extends StatelessWidget {
     final colors = theme.colorScheme;
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(

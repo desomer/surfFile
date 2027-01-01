@@ -13,6 +13,7 @@ import '../../models/domain_iteration_snapshot.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import '../wizard_dialog_widgets.dart';
 
 const String _kMenuActionDisableBaseline = '_disable_baseline_';
@@ -1572,10 +1573,9 @@ class ArtifactEvolutionDiffDialog extends StatelessWidget {
                 ),
                 for (final group in groupedChanges.entries)
                   Container(
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.outlineVariant),
+                    decoration: SpecForgeGlass.panel(
+                      colors,
+                      radius: SpecForgeGlass.innerRadius,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1622,10 +1622,9 @@ class ArtifactEvolutionDiffDialog extends StatelessWidget {
                 Container(
                   key: const ValueKey('artifact-diff-impacted-section'),
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.outlineVariant),
+                  decoration: SpecForgeGlass.panel(
+                    colors,
+                    radius: SpecForgeGlass.innerRadius,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1673,10 +1672,9 @@ class ArtifactEvolutionDiffDialog extends StatelessWidget {
               if (groupedChanges.isEmpty && report.impactedBy.isEmpty)
                 Container(
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.outlineVariant),
+                  decoration: SpecForgeGlass.panel(
+                    colors,
+                    radius: SpecForgeGlass.innerRadius,
                   ),
                   child: Text(
                     switch (report.state) {

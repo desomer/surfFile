@@ -4,6 +4,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'spec_forge_glass.dart';
+
 /// Fenêtre guidée : bandeau en dégradé, contenu, puis [footer].
 class WizardDialog extends StatelessWidget {
   /// Crée la fenêtre.
@@ -605,12 +607,12 @@ class WizardCard extends StatelessWidget {
     return Material(
       color: isSelected
           ? colors.primaryContainer.withValues(alpha: 0.35)
-          : colors.surfaceContainerLowest,
+          : SpecForgeGlass.fill(colors),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: isSelected ? colors.primary : colors.outlineVariant,
+          color: isSelected ? colors.primary : SpecForgeGlass.border(colors),
           width: isSelected ? 1.5 : 1,
         ),
       ),

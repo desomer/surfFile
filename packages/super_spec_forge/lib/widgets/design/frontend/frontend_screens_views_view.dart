@@ -2105,10 +2105,6 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
 
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(
@@ -2277,10 +2273,6 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
             for (final (index, field) in screen.formFields.indexed)
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(
@@ -2418,10 +2410,6 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
       padding: const EdgeInsets.all(16),
       child: Card(
         elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: colors.outlineVariant),
-        ),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(

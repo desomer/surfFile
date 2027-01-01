@@ -355,10 +355,6 @@ class ReverseEngineeringView extends StatelessWidget {
                           const SizedBox(height: 20),
                           Card(
                             elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              side: BorderSide(color: colors.outlineVariant),
-                            ),
                             child: Padding(
                               padding: const EdgeInsets.all(24),
                               child: Column(

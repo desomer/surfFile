@@ -11,6 +11,7 @@ import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/brief_document_structure_extractor.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 
 /// Étapes du wizard de la page `Spec › Initiatives & Features`.
@@ -637,11 +638,6 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
           Card(
             margin: EdgeInsets.zero,
             elevation: 0,
-            color: colors.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -1075,11 +1071,6 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
           Card(
             margin: EdgeInsets.zero,
             elevation: 0,
-            color: colors.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -1136,7 +1127,7 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
               elevation: 0,
               color: colors.primaryContainer.withValues(alpha: 0.35),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: SpecForgeGlass.borderRadius,
                 side: BorderSide(
                   color: colors.primary.withValues(alpha: 0.35),
                 ),

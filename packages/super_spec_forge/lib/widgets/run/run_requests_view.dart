@@ -22,6 +22,7 @@ import '../../services/search/workspace_similarity_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import '../workspace/hybrid_similarity_widgets.dart';
 import 'backlog_breadcrumb_bar.dart';
@@ -2102,10 +2103,6 @@ class _RunRequestsViewState extends State<RunRequestsView> {
               request.tags.isNotEmpty)
             Card(
               elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -2281,10 +2278,6 @@ class _RunRequestsViewState extends State<RunRequestsView> {
           // Aperçu YAML dépliable
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: ExpansionTile(
               key: const ValueKey('run-request-yaml-preview-tile'),
               title: const Text('Aperçu YAML de la demande'),
@@ -2342,10 +2335,6 @@ class _RunRequestsViewState extends State<RunRequestsView> {
 
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -2403,10 +2392,6 @@ class _RunRequestsViewState extends State<RunRequestsView> {
 
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -2739,11 +2724,11 @@ class _RequestMasterTile extends StatelessWidget {
       margin: EdgeInsets.zero,
       color: selected
           ? colors.primaryContainer.withValues(alpha: 0.45)
-          : colors.surfaceContainerLow,
+          : SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: selected ? colors.primary : colors.outlineVariant,
+          color: selected ? colors.primary : SpecForgeGlass.border(colors),
           width: selected ? 1.5 : 1,
         ),
       ),
@@ -3587,11 +3572,7 @@ class _RunRequestEditDialogState extends State<_RunRequestEditDialog> {
     return Container(
       key: ValueKey('run-request-ctx-section-${_type.name}'),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 10,
@@ -3759,11 +3740,7 @@ class _RunRequestEditDialogState extends State<_RunRequestEditDialog> {
                 // Qualification Impact (business/technical), Complexity, Risk
                 Container(
                   padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
+                  decoration: SpecForgeGlass.panel(colors),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 12,

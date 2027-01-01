@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/usecase_orchestration_spec.dart';
+import '../spec_forge_glass.dart';
 
 /// Affiche les 8 colonnes de la matrice de compensation d'une Saga via
 /// [SuperTable] avec colonne `Étape` figée à gauche, badges visuels de
@@ -173,11 +174,7 @@ class _SagaCompensationSuperTableState
 
     return Container(
       key: ValueKey('usecase-saga-supertable-${widget.sagaId}'),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       clipBehavior: Clip.antiAlias,
       child: JsonRepositoryScope(
         store: _store,

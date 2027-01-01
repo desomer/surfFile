@@ -11,6 +11,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../ai/spec_ai_service.dart';
 import '../models/spec_forge_stage.dart';
+import 'spec_forge_glass.dart';
 
 /// Ouvre la boîte de dialogue d'explication et d'analyse d'impacts pour
 /// [question].
@@ -474,11 +475,7 @@ class _SpecAskUserExplainDialogState extends State<SpecAskUserExplainDialog> {
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerLowest,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: colors.outlineVariant),
-                        ),
+                        decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                         child: SelectionArea(
                           child: mdw.MarkdownBlock(
                             key: const ValueKey('spec-ask-user-explain-body'),

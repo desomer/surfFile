@@ -19,6 +19,7 @@ import '../services/spec_forge_controller.dart';
 import '../services/spec_project_store.dart';
 import 'project_search_chat_pane.dart';
 import 'rename_project_dialog.dart';
+import 'spec_forge_glass.dart';
 import 'spec_split_handle.dart';
 
 export '../models/project_search_filters.dart';
@@ -1132,13 +1133,13 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
       margin: const EdgeInsets.only(bottom: 12),
       color: isActive
           ? colors.primaryContainer.withValues(alpha: 0.28)
-          : colors.surfaceContainerLow,
+          : SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: isActive
               ? colors.primary.withValues(alpha: 0.55)
-              : colors.outlineVariant,
+              : SpecForgeGlass.border(colors),
         ),
       ),
       child: InkWell(

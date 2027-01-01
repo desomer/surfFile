@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/run/run_recurring_task.dart';
 import '../../models/run/run_request.dart';
+import '../spec_forge_glass.dart';
 import 'run_requests_view.dart';
 
 /// Carte de suivi SLA, Cycle Time / MTTR et champs contextuels propres au type.
@@ -36,9 +37,9 @@ class RunRequestSlaAndContextCard extends StatelessWidget {
       key: const ValueKey('run-request-sla-context-card'),
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: breached ? colors.error : colors.outlineVariant,
+          color: breached ? colors.error : SpecForgeGlass.border(colors),
         ),
       ),
       child: Padding(
@@ -202,10 +203,6 @@ class _RunRequestSubtasksCardState extends State<RunRequestSubtasksCard> {
     return Card(
       key: const ValueKey('run-request-subtasks-card'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -424,9 +421,9 @@ class _RunRequestRelationsCardState extends State<RunRequestRelationsCard> {
       key: const ValueKey('run-request-relations-card'),
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: isBlocked ? Colors.deepOrange.shade600 : colors.outlineVariant,
+          color: isBlocked ? Colors.deepOrange.shade600 : SpecForgeGlass.border(colors),
         ),
       ),
       child: Padding(
@@ -650,10 +647,6 @@ class _RunRequestActivityCardState extends State<RunRequestActivityCard> {
     return Card(
       key: const ValueKey('run-request-activity-card'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

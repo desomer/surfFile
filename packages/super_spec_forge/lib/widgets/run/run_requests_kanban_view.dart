@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/run/run_recurring_task.dart';
 import '../../models/run/run_request.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 
 /// Tableau Kanban interactif par statut de cycle de vie.
 class RunRequestsKanbanView extends StatefulWidget {
@@ -361,11 +362,11 @@ class _RunRequestsKanbanViewState extends State<RunRequestsKanbanView> {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: isSlaBreached
               ? colors.error
-              : (isBlocked ? Colors.deepOrange.shade600 : colors.outlineVariant),
+              : (isBlocked ? Colors.deepOrange.shade600 : SpecForgeGlass.border(colors)),
           width: isSlaBreached || isBlocked ? 1.3 : 1,
         ),
       ),

@@ -21,6 +21,7 @@ import '../../services/spec_forge_controller.dart';
 import '../../services/value_object_primitive_detector.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import '../workspace/attribute_constraints_editor.dart';
 import '../workspace/business_objects/business_object_inspector_panes.dart'
@@ -1002,9 +1003,9 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
                   margin: const EdgeInsets.only(bottom: 6),
                   color: isSelected
                       ? colors.primaryContainer.withValues(alpha: 0.55)
-                      : (modStyle.cardBg ?? colors.surfaceContainerLow),
+                      : (modStyle.cardBg ?? SpecForgeGlass.fill(colors)),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: SpecForgeGlass.borderRadius,
                     side: BorderSide(
                       color: isSelected
                           ? colors.primary
@@ -1367,7 +1368,6 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
         const SizedBox(height: 16),
         Card(
           elevation: 0,
-          color: colors.surfaceContainerLow,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -1477,7 +1477,6 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
         const SizedBox(height: 14),
         Card(
           elevation: 0,
-          color: colors.surfaceContainerLow,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -1544,7 +1543,6 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
         const SizedBox(height: 14),
         Card(
           elevation: 0,
-          color: colors.surfaceContainerLow,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(

@@ -642,15 +642,10 @@ class _ContractRuleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     return Card(
       key: ValueKey('contract-model-rg-card-${rule.id}'),
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Opacity(
         opacity: rule.active ? 1.0 : 0.65,
         child: Padding(

@@ -30,6 +30,7 @@ import '../spec_chat_focus.dart';
 import '../spec_split_handle.dart';
 import '../rename_project_dialog.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_forge_glass.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'portfolio_ai_chat_pane.dart';
 import 'portfolio_brief_view.dart';
@@ -1283,13 +1284,13 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   color: isDark ? colors.surfaceContainerLowest : colors.surface,
                   margin: const EdgeInsets.only(bottom: 14),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: SpecForgeGlass.borderRadius,
                     side: BorderSide(
                       color: isInitValidated
                           ? validatedGreen
                           : (isInitiativeHighlighted
                                 ? colors.primary
-                                : colors.outlineVariant),
+                                : SpecForgeGlass.border(colors)),
                       width: isInitValidated
                           ? (isInitiativeHighlighted ? 1.8 : 1.5)
                           : (isInitiativeHighlighted ? 1.5 : 1),
@@ -1566,13 +1567,13 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
               return Card(
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: SpecForgeGlass.borderRadius,
                   side: BorderSide(
                     color: isLocalExpert
                         ? colors.primary.withValues(alpha: 0.7)
                         : (isInitValidated
                               ? validatedGreen
-                              : colors.outlineVariant),
+                              : SpecForgeGlass.border(colors)),
                     width: isInitValidated || isLocalExpert ? 1.5 : 1,
                   ),
                 ),
@@ -1801,12 +1802,12 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   elevation: 0,
                   margin: const EdgeInsets.only(bottom: 10),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: SpecForgeGlass.borderRadius,
                     side: BorderSide(
                       color:
                           feat.effectiveStatus.isSettled
                           ? validatedGreen
-                          : colors.outlineVariant,
+                          : SpecForgeGlass.border(colors),
                       width:
                           feat.effectiveStatus.isSettled
                           ? 1.5
@@ -1937,13 +1938,13 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                 key: const ValueKey('portfolio-feature-header-card'),
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: SpecForgeGlass.borderRadius,
                   side: BorderSide(
                     color: isLocalExpert
                         ? colors.primary.withValues(alpha: 0.7)
                         : (isFeatureValidated
                               ? validatedGreen
-                              : colors.outlineVariant),
+                              : SpecForgeGlass.border(colors)),
                     width: isFeatureValidated || isLocalExpert ? 1.5 : 1,
                   ),
                 ),
@@ -2704,10 +2705,6 @@ class _FeatureScreensCard extends StatelessWidget {
     return Card(
       key: const ValueKey('portfolio-feature-screens-card'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Wrap(
@@ -2877,10 +2874,6 @@ class _FeatureSpecStagesCard extends StatelessWidget {
     return Card(
       key: const ValueKey('portfolio-feature-spec-stages-card'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -3076,13 +3069,13 @@ class _WizardLaunchCard extends StatelessWidget {
       key: cardKey,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: isValidated
               ? validatedGreen
               : (isPrimary
                     ? colors.primary.withValues(alpha: 0.6)
-                    : colors.outlineVariant),
+                    : SpecForgeGlass.border(colors)),
           width: isValidated ? 1.6 : (isPrimary ? 1.4 : 1),
         ),
       ),

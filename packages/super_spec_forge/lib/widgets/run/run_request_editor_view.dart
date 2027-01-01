@@ -23,6 +23,7 @@ import '../../services/run_catalog_store.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/user_story_slicing_engine.dart';
 import '../build/markdown_rules_preview.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'codebase_folders_picker.dart';
 import 'run_requests_view.dart';
@@ -1622,10 +1623,6 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
             // Carte 5 : Périmètre SI (repliable)
             Card(
               elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: ExpansionTile(
                 initiallyExpanded: _domainIds.isNotEmpty ||
                     _environmentIds.isNotEmpty ||
@@ -1771,10 +1768,6 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
                   return Card(
                     key: const ValueKey('request-editor-codebase-card'),
                     elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: colors.outlineVariant),
-                    ),
                     child: ExpansionTile(
                       initiallyExpanded:
                           resolvedRoots.isNotEmpty || _serviceIds.isNotEmpty,
@@ -1838,10 +1831,6 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
             if (tasks.isNotEmpty || adrs.isNotEmpty)
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: ExpansionTile(
                   initiallyExpanded:
                       _runTaskIds.isNotEmpty || _adrIds.isNotEmpty,
@@ -1941,10 +1930,6 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
     return Card(
       key: const ValueKey('request-editor-feature-traceability-card'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: ExpansionTile(
         initiallyExpanded: _linkedFeatureId != null || totalArtifacts > 0,
         leading: Icon(
@@ -2181,10 +2166,6 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
     return Card(
       key: const ValueKey('request-editor-subtasks-card'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: ExpansionTile(
         initiallyExpanded: true,
         leading: Icon(
@@ -2212,13 +2193,7 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
                     return Container(
                       key: ValueKey('request-editor-subtask-${sub.id}'),
                       padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: colors.outlineVariant.withValues(alpha: 0.7),
-                        ),
-                      ),
+                      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         spacing: 6,
@@ -2329,10 +2304,6 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
     return Card(
       key: const ValueKey('request-editor-wizards-card'),
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -2647,10 +2618,6 @@ class _SidebarSectionCard extends StatelessWidget {
     final colors = theme.colorScheme;
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(

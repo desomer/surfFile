@@ -6,6 +6,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/business_object_model_preferences.dart';
+import '../spec_forge_glass.dart';
 
 /// Résultat renvoyé lors de la validation du dialogue « Préférences du modèle ».
 typedef ModelPreferencesDialogResult = ({
@@ -731,11 +732,7 @@ class _ModelPreferencesDialogState extends State<_ModelPreferencesDialog> {
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: colors.outlineVariant),
-          ),
+          decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
           child: Text(
             'Note : les règles strictes de dimensionnement restent toujours actives '
             '(max 200 attributs/objet, max 200 lignes/tableau imbriqué, objet dédié au-delà). '
@@ -843,11 +840,7 @@ class _ModelPreferencesDialogState extends State<_ModelPreferencesDialog> {
         Container(
           key: const ValueKey('spec-objects-prefs-prompt-preview'),
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: colors.outlineVariant),
-          ),
+          decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
           child: SelectableText(
             candidate.toPromptDirective(),
             style: theme.textTheme.bodySmall?.copyWith(

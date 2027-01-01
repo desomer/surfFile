@@ -8,6 +8,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/cost/cost_forge_stage.dart';
+import '../spec_forge_glass.dart';
 
 /// Bouton « Aide » réutilisable dans l'en-tête de chacune des 4 étapes du
 /// wizard Coûts IT.
@@ -231,11 +232,7 @@ class _CostCalculationHelpDialogState extends State<CostCalculationHelpDialog> {
   Widget _buildCompactSelector(ColorScheme colors) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: DropdownButton<CostForgeStage?>(
         value: _selectedStage,
         isExpanded: true,
@@ -259,11 +256,7 @@ class _CostCalculationHelpDialogState extends State<CostCalculationHelpDialog> {
   Widget _buildSideNavigation(BuildContext context, ColorScheme colors) {
     final theme = Theme.of(context);
     return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: ListView(
         padding: const EdgeInsets.all(8),
         children: [
@@ -407,11 +400,7 @@ class _CostCalculationHelpDialogState extends State<CostCalculationHelpDialog> {
             onTap: () => _selectStage(item.stage),
             child: Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 6,
@@ -707,11 +696,7 @@ class _CostHelpTopicCard extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,

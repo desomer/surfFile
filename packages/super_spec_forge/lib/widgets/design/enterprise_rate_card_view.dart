@@ -12,6 +12,7 @@ import '../../models/enterprise_rate_card.dart';
 import '../../services/enterprise_rate_card_store.dart';
 import '../../services/spec_forge_controller.dart';
 import '../commit_on_release_slider.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 
 /// Vue dédiée au paramétrage global de la **Grille TJM & Abaques IT d'entreprise**
@@ -793,10 +794,6 @@ class _EnterpriseSectionCard extends StatelessWidget {
     final colors = theme.colorScheme;
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -1152,11 +1149,7 @@ class _TShirtPresetRow extends StatelessWidget {
     return Container(
       key: ValueKey('enterprise-tshirt-card-$sizeKey'),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Wrap(
         spacing: 14,
         runSpacing: 10,

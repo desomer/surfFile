@@ -13,6 +13,7 @@ import '../../../models/domain_catalog.dart';
 import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
 import 'context_map_filter_bar.dart';
@@ -584,10 +585,6 @@ class _C4ModelTabState extends State<C4ModelTab> {
                     key: const ValueKey('c4-relations-card'),
                     elevation: 0,
                     margin: EdgeInsets.zero,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: colors.outlineVariant),
-                    ),
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(
@@ -896,11 +893,7 @@ class _C4ModelTabState extends State<C4ModelTab> {
     return Container(
       key: const ValueKey('c4-system-context-board'),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 10,
@@ -946,7 +939,7 @@ class _C4ModelTabState extends State<C4ModelTab> {
                           margin: EdgeInsets.zero,
                           color: bcStyle.cardBg,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: SpecForgeGlass.borderRadius,
                             side: BorderSide(
                               color:
                                   bcStyle.cardBorder ??
@@ -1051,11 +1044,7 @@ class _C4ModelTabState extends State<C4ModelTab> {
       return Container(
         key: const ValueKey('c4-container-board'),
         padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.outlineVariant),
-        ),
+        decoration: SpecForgeGlass.panel(colors),
         child: Text(
           'Aucun conteneur C4 interne défini. Cliquez sur « + Conteneur » ou « Synchroniser » '
           'pour projeter automatiquement vos applicatifs (Fronts, BFF, Microservices, Tools OSS).',
@@ -1156,11 +1145,11 @@ class _C4ModelTabState extends State<C4ModelTab> {
                             ? colors.primaryContainer.withValues(alpha: 0.22)
                             : cStyle.cardBg,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: SpecForgeGlass.borderRadius,
                           side: BorderSide(
                             color: isCFocused
                                 ? colors.primary
-                                : (cStyle.cardBorder ?? colors.outlineVariant),
+                                : (cStyle.cardBorder ?? SpecForgeGlass.border(colors)),
                             width: isCFocused ? 1.8 : cStyle.borderWidth,
                           ),
                         ),
@@ -1297,11 +1286,7 @@ class _C4ModelTabState extends State<C4ModelTab> {
       return Container(
         key: const ValueKey('c4-component-board'),
         padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.outlineVariant),
-        ),
+        decoration: SpecForgeGlass.panel(colors),
         child: Text(
           'Ajoutez d’abord des conteneurs C4 (L2) pour modéliser leurs composants internes (L3).',
           style: theme.textTheme.bodySmall?.copyWith(
@@ -1405,11 +1390,11 @@ class _C4ModelTabState extends State<C4ModelTab> {
                                   margin: EdgeInsets.zero,
                                   color: compStyle.cardBg,
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: SpecForgeGlass.borderRadius,
                                     side: BorderSide(
                                       color:
                                           compStyle.cardBorder ??
-                                          colors.outlineVariant,
+                                          SpecForgeGlass.border(colors),
                                       width: compStyle.borderWidth,
                                     ),
                                   ),

@@ -15,6 +15,7 @@ import '../../services/feature_object_sync_engine.dart';
 import '../../services/spec_design_merge_engine.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../wizard_dialog_widgets.dart';
 
 /// Cible de synchronisation inter-features sélectionnée depuis [CrossFeatureImpactDetailsDialog].
@@ -2244,10 +2245,9 @@ class _ImportSyncMergePreviewDialog extends StatelessWidget {
               if (decisions.isEmpty)
                 Container(
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.outlineVariant),
+                  decoration: SpecForgeGlass.panel(
+                    colors,
+                    radius: SpecForgeGlass.innerRadius,
                   ),
                   child: Text(
                     'Aucune différence d’attribut détectée entre la source et la Feature active.',
@@ -2258,10 +2258,9 @@ class _ImportSyncMergePreviewDialog extends StatelessWidget {
                 )
               else
                 Container(
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.outlineVariant),
+                  decoration: SpecForgeGlass.panel(
+                    colors,
+                    radius: SpecForgeGlass.innerRadius,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,

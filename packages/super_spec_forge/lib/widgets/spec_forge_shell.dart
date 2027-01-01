@@ -113,6 +113,7 @@ import 'qa_workspace/qa_bdd_tdd_help_dialog.dart';
 import 'workspace/cost_calculation_help_dialog.dart';
 import 'spec_forge_command_palette.dart';
 import 'spec_forge_feature_selector.dart';
+import 'spec_forge_glass.dart';
 import 'spec_forge_home_view.dart';
 import 'spec_forge_lifecycle_menu.dart';
 import 'spec_forge_page_visibility_tab.dart';
@@ -930,318 +931,322 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               controller: _effectivePageVisibilityController,
               child: Theme(
                 data: effectiveTheme,
-                child: Scaffold(
-                  appBar: AppBar(
-                    // Filet de l'étape, visible même menu réduit.
-                    shape: stageAccent == null
-                        ? null
-                        : Border(
-                            bottom: BorderSide(color: stageAccent, width: 3),
-                          ),
-                    toolbarHeight:
-                        Theme.of(context).appBarTheme.toolbarHeight ?? 40,
-                    automaticallyImplyLeading: false,
-                    leadingWidth: backAction == null ? null : 44,
-                    leading: backAction != null
-                        ? Padding(
-                            padding: const EdgeInsets.only(left: 4),
-                            child: IconButton(
-                              key: const ValueKey('spec-forge-appbar-back-btn'),
-                              tooltip: backAction.tooltip,
-                              style: IconButton.styleFrom(
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                              iconSize: 20,
-                              icon: const Icon(Icons.arrow_back_rounded),
-                              onPressed: backAction.onBack,
+                child: SpecForgeGlassBackdrop(
+                  accent: stageAccent,
+                  child: Scaffold(
+                    backgroundColor: Colors.transparent,
+                    appBar: AppBar(
+                      // Filet de l'étape, visible même menu réduit.
+                      shape: stageAccent == null
+                          ? null
+                          : Border(
+                              bottom: BorderSide(color: stageAccent, width: 3),
                             ),
-                          )
-                        : null,
-                    title: Row(
-                      children: [
-                        const Icon(Icons.auto_awesome_rounded, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: SpecForgeBreadcrumb(
-                            crumbs: _buildLifecycleCrumbs(
-                              lifecycle,
-                              project,
-                              withFeature: !showsFeatureSwitcher,
-                            ),
-                            selector: showsFeatureSwitcher
-                                ? (context, maxLabelWidth) =>
-                                      _buildAppBarFeatureSwitcher(
-                                        project,
-                                        maxLabelWidth: maxLabelWidth,
-                                      )
-                                : null,
-                          ),
-                        ),
-                        ValueListenableBuilder<bool>(
-                          valueListenable: widget.controller.isSavingListenable,
-                          builder: (_, isSaving, _) => isSaving
-                              ? const Padding(
-                                  padding: EdgeInsets.only(left: 12),
-                                  child: SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ),
-                    actions: [
-                      SpecForgeSearchButton(onPressed: _openCommandPalette),
-                      const SizedBox(width: 6),
-                      if (_selectedRailIndex == _railSpec &&
-                          project != null &&
-                          _isWizardSpecLink(_activeSpecLinkId)) ...[
-                        if ((_activeSpecLinkId != 'wizard' ||
-                                _isSpecWizardNotionVisible(
-                                  SpecWizardNotions.appbarLexicon,
-                                  prism,
-                                )) &&
-                            (_activeSpecLinkId != 'qa_wizard' ||
-                                _isQaWizardNotionVisible(
-                                  QaWizardNotions.appbarLexicon,
-                                  prism,
-                                ))) ...[
-                          Tooltip(
-                            message: 'Ouvrir le référentiel transverse « Lexique du projet / évolution » (sans changer l’étape active)',
-                            child: TextButton.icon(
-                              key: const ValueKey(
-                                'spec-appbar-project-lexicon-btn',
-                              ),
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              onPressed: widget.controller.isSending
-                                  ? null
-                                  : () => _openProjectLexicon(
-                                      returnToLinkId: _activeSpecLinkId,
-                                    ),
-                              icon: const Icon(
-                                Icons.menu_book_outlined,
-                                size: 16,
-                              ),
-                              label: Text(
-                                'Lexique (${project.lexicon.terms.length})',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                      ],
-                      if (_selectedRailIndex == _railDesign) ...[
-                        IconButton(
-                          key: const ValueKey('design-archimate-help-btn'),
-                          tooltip: 'Aide — Correspondance Urbanisme, DDD & ArchiMate 3.2',
-                          visualDensity: VisualDensity.compact,
-                          iconSize: 20,
-                          icon: const Icon(Icons.help_outline_rounded),
-                          onPressed: () =>
-                              showDesignArchiMateHelpDialog(context),
-                        ),
-                        const SizedBox(width: 2),
-                      ],
-                      _buildAssistantButton(lifecycle, prism),
-                      if (pageReadOnly && pageContext != null)
-                        const Tooltip(
-                          message: specForgeRoleReadOnlyLabel,
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 8),
-                            child: Icon(
-                              Icons.visibility_outlined,
-                              key: ValueKey('spec-forge-page-read-only'),
-                              size: 18,
-                            ),
-                          ),
-                        ),
-                      _AiSettingsAppBarButton(controller: widget.controller),
-                      if (undoRedoBinding != null) ...[
-                        const VerticalDivider(
-                          width: 12,
-                          indent: 10,
-                          endIndent: 10,
-                        ),
-                        IconButton(
-                          key: const ValueKey('spec-appbar-undo-btn'),
-                          tooltip: undoRedoBinding.undoTooltip,
-                          visualDensity: VisualDensity.compact,
-                          iconSize: 20,
-                          icon: const Icon(Icons.undo_rounded),
-                          onPressed:
-                              undoRedoBinding.canUndo &&
-                                  !widget.controller.isSending
-                              ? undoRedoBinding.onUndo
-                              : null,
-                        ),
-                        IconButton(
-                          key: const ValueKey('spec-appbar-redo-btn'),
-                          tooltip: undoRedoBinding.redoTooltip,
-                          visualDensity: VisualDensity.compact,
-                          iconSize: 20,
-                          icon: const Icon(Icons.redo_rounded),
-                          onPressed:
-                              undoRedoBinding.canRedo &&
-                                  !widget.controller.isSending
-                              ? undoRedoBinding.onRedo
-                              : null,
-                        ),
-                      ],
-                      const SizedBox(width: 4),
-                      SpecForgePrismAppBarButton(
-                        // Garde le panneau ouvert quand les actions voisines changent.
-                        key: const ValueKey('spec-forge-prism-appbar'),
-                        controller: _effectivePrismController,
-                        displayOptions: SpecForgeDisplayOptions(
-                          uiScaleController: widget.uiScaleController,
-                          onConfigurePage:
-                              switch (_resolveCurrentPageVisibilityDescriptor()) {
-                                final descriptor? => () => _openPageVisibility(
-                                  descriptor,
+                      toolbarHeight:
+                          Theme.of(context).appBarTheme.toolbarHeight ?? 40,
+                      automaticallyImplyLeading: false,
+                      leadingWidth: backAction == null ? null : 44,
+                      leading: backAction != null
+                          ? Padding(
+                              padding: const EdgeInsets.only(left: 4),
+                              child: IconButton(
+                                key: const ValueKey('spec-forge-appbar-back-btn'),
+                                tooltip: backAction.tooltip,
+                                style: IconButton.styleFrom(
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 ),
-                                null => null,
-                              },
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      IconButton(
-                        key: const ValueKey('spec-forge-settings-btn'),
-                        tooltip: 'Paramètres',
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 20,
-                        icon: const Icon(Icons.settings_outlined),
-                        onPressed: () => SpecForgeSettingsDialog.show(
-                          context,
-                          settingsListenable: widget.themeSettings,
-                          defaultSeedColor: widget.defaultSeedColor,
-                          onThemeSettingsChanged: widget.onThemeSettingsChanged,
-                          geminiApiKeyController:
-                              _effectiveGeminiApiKeyController,
-                          workspaceController: widget.controller,
-                          pickDirectory: widget.pickDirectory,
-                          openInFileExplorer: widget.openInFileExplorer,
-                          onWorkspaceChanged: _handleWorkspaceChanged,
-                          aiProviderController: _effectiveAiProviderController,
-                          claudeApiKeyController:
-                              _effectiveClaudeApiKeyController,
-                          openAiApiKeyController:
-                              _effectiveOpenAiApiKeyController,
-                          onAiProviderChanged: widget.controller.setAiProvider,
-                          pageVisibilityDescriptor:
-                              _resolveCurrentPageVisibilityDescriptor(),
-                          pageVisibilityController:
-                              _effectivePageVisibilityController,
-                          prismController: _effectivePrismController,
-                          claudeCliClient: widget.claudeCliClient,
-                          openAiClient: widget.openAiClient,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                  ),
-                  body: Row(
-                    children: [
-                      _buildLifecycleMenu(lifecycle, project, prism.role),
-                      const VerticalDivider(width: 1, thickness: 1),
-                      Expanded(
-                        child: _withStorageFailureBanner(
-                          SpecForgePrismScope.override(
-                            prism: pagePrism,
-                            child:
-                                lifecycle.showSection &&
-                                    lifecycle.section ==
-                                        SpecForgeNavSection.home
-                                ? _buildLifecycleHome(project)
-                                : lifecycle.showSection
-                                ? _buildLifecycleSection(
-                                    context,
-                                    lifecycle.section,
-                                    project,
-                                  )
-                                : _showLandingPage
-                                ? SuperSpecForgeLandingView(
-                                    key: const ValueKey(
-                                      'spec-forge-landing-view',
-                                    ),
-                                    hasActiveProject: project != null,
-                                    onStartProject: () => setState(() {
-                                      _showLandingPage = false;
-                                      _selectedRailIndex = _railSpec;
-                                      _activeSpecLinkId = project != null
-                                          ? 'wizard'
-                                          : 'projects';
-                                      _wizardOpenedFromInitiatives = false;
-                                      _lexiconReturnSpecLinkId = null;
-                                    }),
-                                    onOpenReverseEngineering: () =>
-                                        setState(() {
-                                          _showLandingPage = false;
-                                          _selectedRailIndex = _railSpec;
-                                          _activeSpecLinkId = 'reverse_spec';
-                                          _wizardOpenedFromInitiatives = false;
-                                          _lexiconReturnSpecLinkId = null;
-                                        }),
-                                    onOpenExecutiveOnePager:
-                                        _openExecutiveOnePagerCallback(context),
-                                    onOpenMarketingPlaybook:
-                                        _openMarketingPlaybookCallback(context),
-                                    onOpenSolutionDestination:
-                                        _openSolutionDestination,
-                                    onBack: () => setState(
-                                      () => _showLandingPage = false,
-                                    ),
-                                  )
-                                : switch (_selectedRailIndex) {
-                                    _railSpec => _withClosedFeatureBanner(
-                                      context,
-                                      project,
-                                      pagePrism,
-                                      _buildSpecContent(
-                                        context,
-                                        project,
-                                        colors,
+                                visualDensity: VisualDensity.compact,
+                                iconSize: 20,
+                                icon: const Icon(Icons.arrow_back_rounded),
+                                onPressed: backAction.onBack,
+                              ),
+                            )
+                          : null,
+                      title: Row(
+                        children: [
+                          const Icon(Icons.auto_awesome_rounded, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: SpecForgeBreadcrumb(
+                              crumbs: _buildLifecycleCrumbs(
+                                lifecycle,
+                                project,
+                                withFeature: !showsFeatureSwitcher,
+                              ),
+                              selector: showsFeatureSwitcher
+                                  ? (context, maxLabelWidth) =>
+                                        _buildAppBarFeatureSwitcher(
+                                          project,
+                                          maxLabelWidth: maxLabelWidth,
+                                        )
+                                  : null,
+                            ),
+                          ),
+                          ValueListenableBuilder<bool>(
+                            valueListenable: widget.controller.isSavingListenable,
+                            builder: (_, isSaving, _) => isSaving
+                                ? const Padding(
+                                    padding: EdgeInsets.only(left: 12),
+                                    child: SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
                                       ),
                                     ),
-                                    _railDesign => _buildDesignContent(context),
-                                    _railBuild => _buildBuildContent(context),
-                                    _railRun => _buildRunContent(context),
-                                    _railMcp => McpServerView(
-                                      controller: widget.controller,
-                                      mcpController:
-                                          _effectiveMcpServerController,
-                                    ),
-                                    _railGit => GitWorkspaceView(
-                                      key: ObjectKey(widget.controller.store),
-                                      controller: widget.controller,
-                                      gitService: _gitService,
-                                      onStatusChanged: _onGitStatusChanged,
-                                    ),
-                                    _ => _buildGlobalQuestionPane(),
-                                  },
+                                  )
+                                : const SizedBox.shrink(),
                           ),
-                        ),
+                        ],
                       ),
-                      if (_isAssistantOpen &&
-                          lifecycle.page?.area != SpecForgeNavArea.question &&
-                          !_hasPageChat(lifecycle, prism)) ...[
-                        const VerticalDivider(width: 1, thickness: 1),
-                        SizedBox(
-                          key: const ValueKey('spec-forge-assistant-panel'),
-                          width: (MediaQuery.sizeOf(context).width * 0.4).clamp(
-                            280,
-                            420,
+                      actions: [
+                        SpecForgeSearchButton(onPressed: _openCommandPalette),
+                        const SizedBox(width: 6),
+                        if (_selectedRailIndex == _railSpec &&
+                            project != null &&
+                            _isWizardSpecLink(_activeSpecLinkId)) ...[
+                          if ((_activeSpecLinkId != 'wizard' ||
+                                  _isSpecWizardNotionVisible(
+                                    SpecWizardNotions.appbarLexicon,
+                                    prism,
+                                  )) &&
+                              (_activeSpecLinkId != 'qa_wizard' ||
+                                  _isQaWizardNotionVisible(
+                                    QaWizardNotions.appbarLexicon,
+                                    prism,
+                                  ))) ...[
+                            Tooltip(
+                              message: 'Ouvrir le référentiel transverse « Lexique du projet / évolution » (sans changer l’étape active)',
+                              child: TextButton.icon(
+                                key: const ValueKey(
+                                  'spec-appbar-project-lexicon-btn',
+                                ),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: widget.controller.isSending
+                                    ? null
+                                    : () => _openProjectLexicon(
+                                        returnToLinkId: _activeSpecLinkId,
+                                      ),
+                                icon: const Icon(
+                                  Icons.menu_book_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  'Lexique (${project.lexicon.terms.length})',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                        ],
+                        if (_selectedRailIndex == _railDesign) ...[
+                          IconButton(
+                            key: const ValueKey('design-archimate-help-btn'),
+                            tooltip: 'Aide — Correspondance Urbanisme, DDD & ArchiMate 3.2',
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 20,
+                            icon: const Icon(Icons.help_outline_rounded),
+                            onPressed: () =>
+                                showDesignArchiMateHelpDialog(context),
                           ),
-                          child: _buildGlobalQuestionPane(),
+                          const SizedBox(width: 2),
+                        ],
+                        _buildAssistantButton(lifecycle, prism),
+                        if (pageReadOnly && pageContext != null)
+                          const Tooltip(
+                            message: specForgeRoleReadOnlyLabel,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 8),
+                              child: Icon(
+                                Icons.visibility_outlined,
+                                key: ValueKey('spec-forge-page-read-only'),
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                        _AiSettingsAppBarButton(controller: widget.controller),
+                        if (undoRedoBinding != null) ...[
+                          const VerticalDivider(
+                            width: 12,
+                            indent: 10,
+                            endIndent: 10,
+                          ),
+                          IconButton(
+                            key: const ValueKey('spec-appbar-undo-btn'),
+                            tooltip: undoRedoBinding.undoTooltip,
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 20,
+                            icon: const Icon(Icons.undo_rounded),
+                            onPressed:
+                                undoRedoBinding.canUndo &&
+                                    !widget.controller.isSending
+                                ? undoRedoBinding.onUndo
+                                : null,
+                          ),
+                          IconButton(
+                            key: const ValueKey('spec-appbar-redo-btn'),
+                            tooltip: undoRedoBinding.redoTooltip,
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 20,
+                            icon: const Icon(Icons.redo_rounded),
+                            onPressed:
+                                undoRedoBinding.canRedo &&
+                                    !widget.controller.isSending
+                                ? undoRedoBinding.onRedo
+                                : null,
+                          ),
+                        ],
+                        const SizedBox(width: 4),
+                        SpecForgePrismAppBarButton(
+                          // Garde le panneau ouvert quand les actions voisines changent.
+                          key: const ValueKey('spec-forge-prism-appbar'),
+                          controller: _effectivePrismController,
+                          displayOptions: SpecForgeDisplayOptions(
+                            uiScaleController: widget.uiScaleController,
+                            onConfigurePage:
+                                switch (_resolveCurrentPageVisibilityDescriptor()) {
+                                  final descriptor? => () => _openPageVisibility(
+                                    descriptor,
+                                  ),
+                                  null => null,
+                                },
+                          ),
                         ),
+                        const SizedBox(width: 2),
+                        IconButton(
+                          key: const ValueKey('spec-forge-settings-btn'),
+                          tooltip: 'Paramètres',
+                          visualDensity: VisualDensity.compact,
+                          iconSize: 20,
+                          icon: const Icon(Icons.settings_outlined),
+                          onPressed: () => SpecForgeSettingsDialog.show(
+                            context,
+                            settingsListenable: widget.themeSettings,
+                            defaultSeedColor: widget.defaultSeedColor,
+                            onThemeSettingsChanged: widget.onThemeSettingsChanged,
+                            geminiApiKeyController:
+                                _effectiveGeminiApiKeyController,
+                            workspaceController: widget.controller,
+                            pickDirectory: widget.pickDirectory,
+                            openInFileExplorer: widget.openInFileExplorer,
+                            onWorkspaceChanged: _handleWorkspaceChanged,
+                            aiProviderController: _effectiveAiProviderController,
+                            claudeApiKeyController:
+                                _effectiveClaudeApiKeyController,
+                            openAiApiKeyController:
+                                _effectiveOpenAiApiKeyController,
+                            onAiProviderChanged: widget.controller.setAiProvider,
+                            pageVisibilityDescriptor:
+                                _resolveCurrentPageVisibilityDescriptor(),
+                            pageVisibilityController:
+                                _effectivePageVisibilityController,
+                            prismController: _effectivePrismController,
+                            claudeCliClient: widget.claudeCliClient,
+                            openAiClient: widget.openAiClient,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
                       ],
-                    ],
+                    ),
+                    body: Row(
+                      children: [
+                        _buildLifecycleMenu(lifecycle, project, prism.role),
+                        const VerticalDivider(width: 1, thickness: 1),
+                        Expanded(
+                          child: _withStorageFailureBanner(
+                            SpecForgePrismScope.override(
+                              prism: pagePrism,
+                              child:
+                                  lifecycle.showSection &&
+                                      lifecycle.section ==
+                                          SpecForgeNavSection.home
+                                  ? _buildLifecycleHome(project)
+                                  : lifecycle.showSection
+                                  ? _buildLifecycleSection(
+                                      context,
+                                      lifecycle.section,
+                                      project,
+                                    )
+                                  : _showLandingPage
+                                  ? SuperSpecForgeLandingView(
+                                      key: const ValueKey(
+                                        'spec-forge-landing-view',
+                                      ),
+                                      hasActiveProject: project != null,
+                                      onStartProject: () => setState(() {
+                                        _showLandingPage = false;
+                                        _selectedRailIndex = _railSpec;
+                                        _activeSpecLinkId = project != null
+                                            ? 'wizard'
+                                            : 'projects';
+                                        _wizardOpenedFromInitiatives = false;
+                                        _lexiconReturnSpecLinkId = null;
+                                      }),
+                                      onOpenReverseEngineering: () =>
+                                          setState(() {
+                                            _showLandingPage = false;
+                                            _selectedRailIndex = _railSpec;
+                                            _activeSpecLinkId = 'reverse_spec';
+                                            _wizardOpenedFromInitiatives = false;
+                                            _lexiconReturnSpecLinkId = null;
+                                          }),
+                                      onOpenExecutiveOnePager:
+                                          _openExecutiveOnePagerCallback(context),
+                                      onOpenMarketingPlaybook:
+                                          _openMarketingPlaybookCallback(context),
+                                      onOpenSolutionDestination:
+                                          _openSolutionDestination,
+                                      onBack: () => setState(
+                                        () => _showLandingPage = false,
+                                      ),
+                                    )
+                                  : switch (_selectedRailIndex) {
+                                      _railSpec => _withClosedFeatureBanner(
+                                        context,
+                                        project,
+                                        pagePrism,
+                                        _buildSpecContent(
+                                          context,
+                                          project,
+                                          colors,
+                                        ),
+                                      ),
+                                      _railDesign => _buildDesignContent(context),
+                                      _railBuild => _buildBuildContent(context),
+                                      _railRun => _buildRunContent(context),
+                                      _railMcp => McpServerView(
+                                        controller: widget.controller,
+                                        mcpController:
+                                            _effectiveMcpServerController,
+                                      ),
+                                      _railGit => GitWorkspaceView(
+                                        key: ObjectKey(widget.controller.store),
+                                        controller: widget.controller,
+                                        gitService: _gitService,
+                                        onStatusChanged: _onGitStatusChanged,
+                                      ),
+                                      _ => _buildGlobalQuestionPane(),
+                                    },
+                            ),
+                          ),
+                        ),
+                        if (_isAssistantOpen &&
+                            lifecycle.page?.area != SpecForgeNavArea.question &&
+                            !_hasPageChat(lifecycle, prism)) ...[
+                          const VerticalDivider(width: 1, thickness: 1),
+                          SizedBox(
+                            key: const ValueKey('spec-forge-assistant-panel'),
+                            width: (MediaQuery.sizeOf(context).width * 0.4).clamp(
+                              280,
+                              420,
+                            ),
+                            child: _buildGlobalQuestionPane(),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),

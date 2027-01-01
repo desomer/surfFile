@@ -22,6 +22,7 @@ import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
 import '../spec_focus_highlight.dart';
+import '../spec_forge_glass.dart';
 import 'ux_feature_scope_widgets.dart';
 
 /// Vue d'édition de [UxNavigationSpec] dédiée au catalogue hiérarchique des
@@ -388,10 +389,6 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
 
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -448,11 +445,7 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
             if (orderedTree.isEmpty)
               Container(
                 padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
+                decoration: SpecForgeGlass.panel(colors),
                 child: Column(
                   children: [
                     Icon(

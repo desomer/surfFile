@@ -22,6 +22,7 @@ import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'cost_calculation_help_dialog.dart';
 import 'cost_scope_widgets.dart';
@@ -68,11 +69,7 @@ class _WbsBuildCharts extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border.all(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(8),
-      ),
+      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -773,7 +770,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
       color: modStyle.cardBg,
       shape: modStyle.cardBorder != null
           ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: SpecForgeGlass.borderRadius,
               side: BorderSide(
                 color: modStyle.cardBorder!,
                 width: modStyle.borderWidth,

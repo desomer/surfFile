@@ -21,6 +21,7 @@ import '../services/exporters/technical_dossier_exporter.dart';
 import '../services/project_documentation_builder.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_project_store.dart';
+import 'spec_forge_glass.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_split_handle.dart';
 import 'workspace/markdown_summary_config_dialog.dart';
@@ -558,13 +559,7 @@ class _ProjectDocumentationViewState extends State<ProjectDocumentationView> {
           padding: const EdgeInsets.all(24),
           child: Container(
             padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: colors.outlineVariant.withValues(alpha: 0.7),
-              ),
-            ),
+            decoration: SpecForgeGlass.panel(colors),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -988,13 +983,7 @@ class _ProjectDocumentationViewState extends State<ProjectDocumentationView> {
                     Container(
                       key: const ValueKey('doc-no-impacted-domains'),
                       padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: colors.outlineVariant.withValues(alpha: 0.65),
-                        ),
-                      ),
+                      decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                       child: Text(
                         catalog.impactedDomains.isEmpty
                             ? 'Aucun domaine applicatif n’est encore relié à ce projet (promotion vers Design, synchronisation d’objets, analyse d’impact ou Event Storming).'
@@ -1810,13 +1799,7 @@ class _NavSectionCard extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.7),
-        ),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,

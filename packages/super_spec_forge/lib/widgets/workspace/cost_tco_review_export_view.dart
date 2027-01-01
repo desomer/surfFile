@@ -25,6 +25,7 @@ import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'cost_calculation_help_dialog.dart';
 import 'markdown_viewer_dialog.dart';
@@ -545,7 +546,7 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
                     color: modStyle.cardBg,
                     shape: modStyle.cardBorder != null
                         ? RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: SpecForgeGlass.borderRadius,
                             side: BorderSide(
                               color: modStyle.cardBorder!,
                               width: modStyle.borderWidth,

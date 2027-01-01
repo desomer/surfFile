@@ -14,6 +14,7 @@ import '../../models/domain_catalog.dart';
 import '../../models/run/run_recurring_task.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'it_ishikawa_diagram_view.dart';
@@ -1301,11 +1302,7 @@ class _MetricCard extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minWidth: 200),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: SpecForgeGlass.panel(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

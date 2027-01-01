@@ -14,6 +14,7 @@ import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'spec_forge_notions_help_dialog.dart';
 
@@ -330,10 +331,10 @@ class _VisionEditorViewState extends State<VisionEditorView> {
                             elevation: 0,
                             margin: const EdgeInsets.only(bottom: 8),
                             color:
-                                modStyle.cardBg ?? colors.surfaceContainerLow,
+                                modStyle.cardBg ?? SpecForgeGlass.fill(colors),
                             shape: (modStyle.cardBorder != null || isLocalExpert)
                                 ? RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                                    borderRadius: SpecForgeGlass.borderRadius,
                                     side: BorderSide(
                                       color:
                                           modStyle.cardBorder ??
@@ -454,10 +455,6 @@ class _VisionEditorViewState extends State<VisionEditorView> {
             Card(
               key: const ValueKey('vision-light-details-collapsible'),
               elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: colors.outlineVariant),
-              ),
               child: ExpansionTile(
                 title: Text(
                   'Contraintes & Hors périmètre (${vision.constraints.length + vision.outOfScope.length})',
@@ -707,13 +704,8 @@ class _SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../spec_forge_glass.dart';
 import '../wizard_dialog_widgets.dart';
 
 /// Vue enregistrée, telle qu'elle est présentée à l'utilisateur.
@@ -1009,10 +1010,9 @@ class _SavedViewFormDialogState extends State<_SavedViewFormDialog> {
                   horizontal: 10,
                   vertical: 8,
                 ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colors.outlineVariant),
+                decoration: SpecForgeGlass.panel(
+                  colors,
+                  radius: SpecForgeGlass.innerRadius,
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

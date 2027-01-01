@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ai/markdown_summary_ai.dart';
 import '../../models/spec_forge_prism.dart';
+import '../spec_forge_glass.dart';
 
 /// Ouvre la boîte de dialogue de configuration du résumé pour [markdown].
 ///
@@ -424,11 +425,7 @@ class _MarkdownSummaryConfigDialogState
                     width: double.infinity,
                     constraints: const BoxConstraints(maxHeight: 220),
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: colors.outlineVariant),
-                    ),
+                    decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                     child: SingleChildScrollView(
                       child: SelectableText(
                         MarkdownSummaryAi.buildCopyablePrompt(

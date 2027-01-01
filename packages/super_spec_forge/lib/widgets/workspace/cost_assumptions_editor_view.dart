@@ -16,6 +16,7 @@ import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
 import '../commit_on_release_slider.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'cost_calculation_help_dialog.dart';
 
@@ -1029,11 +1030,7 @@ class _TShirtPresetEditDialogState extends State<_TShirtPresetEditDialog> {
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colors.outlineVariant),
-              ),
+              decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
               child: Text(
                 'Charge espérée PERT : ${CostCalculator.formatDays(preview.expectedDays)} '
                 '(O=${CostAssumptionsEditorView._formatPresetDays(preview.optimisticDays)}, '

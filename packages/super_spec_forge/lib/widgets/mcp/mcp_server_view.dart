@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_mcp_server.dart';
+import '../spec_forge_glass.dart';
 
 enum _McpRightTab { tools, logs }
 
@@ -1014,7 +1015,7 @@ class _McpServerViewState extends State<McpServerView> {
                     return Card(
                       margin: EdgeInsets.zero,
                       color: enabled
-                          ? colors.surfaceContainerLow
+                          ? SpecForgeGlass.fill(colors)
                           : colors.surfaceContainerLowest,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(

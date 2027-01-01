@@ -22,6 +22,7 @@ import '../../services/spec_forge_controller.dart';
 import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'qa_bdd_tdd_help_dialog.dart';
 import 'qa_fixture_line.dart';
@@ -615,11 +616,6 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
           constraints: const BoxConstraints(maxWidth: 520),
           child: Card(
             elevation: 0,
-            color: colors.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -914,11 +910,11 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
         return Card(
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color: isLocalExpert
                   ? colors.primary.withValues(alpha: 0.65)
-                  : colors.outlineVariant,
+                  : SpecForgeGlass.border(colors),
             ),
           ),
           child: Padding(
@@ -1120,11 +1116,6 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
         if (orderedCases.isEmpty)
           Card(
             elevation: 0,
-            color: colors.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
@@ -1180,11 +1171,11 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
           key: ValueKey('qa-tdd-case-card-${testCase.id}'),
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(
               color: isLocalExpert
                   ? colors.primary.withValues(alpha: 0.65)
-                  : colors.outlineVariant,
+                  : SpecForgeGlass.border(colors),
             ),
           ),
           child: Padding(

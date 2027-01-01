@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/example_mapping_operations.dart';
+import '../spec_forge_glass.dart';
 
 /// Résultat validé par l'utilisateur dans [ExampleInjectionDialog].
 typedef ExampleInjectionSelection = ({
@@ -271,11 +272,7 @@ class _ExampleInjectionDialogState extends State<ExampleInjectionDialog> {
                   if (widget.preview.attributeComparisons.isEmpty)
                     Container(
                       padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: colors.outlineVariant),
-                      ),
+                      decoration: SpecForgeGlass.panel(colors),
                       child: Column(
                         children: [
                           Icon(

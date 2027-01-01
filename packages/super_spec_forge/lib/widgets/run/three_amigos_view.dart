@@ -25,6 +25,7 @@ import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_ask_user_explain_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'codebase_folders_picker.dart';
 import 'run_requests_view.dart';
@@ -737,10 +738,6 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
               // Rappel du brief initial du ticket
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -891,10 +888,6 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
               // Options de session (nombre de tours + objectif libre)
               Card(
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -974,10 +967,6 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
               Card(
                 key: const ValueKey('three-amigos-codebase-setup-card'),
                 elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -1540,7 +1529,7 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
                     elevation: 0,
                     color: colors.primaryContainer.withValues(alpha: 0.25),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: SpecForgeGlass.borderRadius,
                       side: BorderSide(
                         color: colors.primary.withValues(alpha: 0.35),
                       ),
@@ -1575,10 +1564,6 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
                 if (proposal.openQuestions.isNotEmpty)
                   Card(
                     elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: colors.outlineVariant),
-                    ),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Column(
@@ -1723,9 +1708,9 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
       key: ValueKey('three-amigos-proposal-section-$sectionKey'),
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: checked ? colors.primary : colors.outlineVariant,
+          color: checked ? colors.primary : SpecForgeGlass.border(colors),
         ),
       ),
       child: Padding(
@@ -1792,7 +1777,7 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
       elevation: 0,
       color: colors.tertiaryContainer.withValues(alpha: 0.18),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: colors.tertiary.withValues(alpha: 0.55),
           width: 1.25,
@@ -1955,11 +1940,7 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
               Container(
                 key: const ValueKey('three-amigos-created-split-list'),
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
+                decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 6,
@@ -2022,9 +2003,9 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
       margin: EdgeInsets.zero,
       color: colors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: checked ? colors.tertiary : colors.outlineVariant,
+          color: checked ? colors.tertiary : SpecForgeGlass.border(colors),
         ),
       ),
       child: Padding(
@@ -2384,13 +2365,13 @@ class _ThreeAmigosTurnCard extends StatelessWidget {
           ? colors.primaryContainer.withValues(alpha: 0.22)
           : (turn.isHumanNote
                 ? colors.secondaryContainer.withValues(alpha: 0.25)
-                : colors.surfaceContainerLow),
+                : SpecForgeGlass.fill(colors)),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
           color: turn.isSynthesis || turn.isHumanNote
               ? accent.withValues(alpha: 0.5)
-              : colors.outlineVariant,
+              : SpecForgeGlass.border(colors),
         ),
       ),
       child: Padding(
@@ -2596,7 +2577,7 @@ class _LiveTurnStreamingCard extends StatelessWidget {
           elevation: 0,
           color: colors.primaryContainer.withValues(alpha: 0.16),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: SpecForgeGlass.borderRadius,
             side: BorderSide(color: colors.primary.withValues(alpha: 0.4)),
           ),
           child: Padding(
