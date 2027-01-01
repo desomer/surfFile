@@ -488,6 +488,7 @@ mixin _SpecForgeProjectMixin
   Future<void> openProject(String projectId) async {
     final loaded = await _store.loadProject(projectId);
     if (loaded == null) return;
+    _projectLoadFailure = null;
     _undoStack.clear();
     _redoStack.clear();
     _clearProjectFocusState();
@@ -1446,6 +1447,7 @@ mixin _SpecForgeProjectMixin
     _requireEditablePage();
     updated.validate();
     if (updated == _modelPreferences) return;
+    _modelDictionaryStore.ensureWritable();
     if (recordUndo) {
       _modelPrefsUndoStack.add(_modelPreferences);
       if (_modelPrefsUndoStack.length > 40) {
@@ -1610,6 +1612,7 @@ mixin _SpecForgeProjectMixin
     _requireEditablePage();
     updated.validate();
     if (updated == _enterpriseRateCard) return;
+    _enterpriseRateCardStore.ensureWritable();
     if (recordUndo) {
       _rateCardUndoStack.add(_enterpriseRateCard);
       if (_rateCardUndoStack.length > 40) {

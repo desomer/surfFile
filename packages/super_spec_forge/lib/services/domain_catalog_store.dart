@@ -45,10 +45,11 @@ import '../models/usecase_orchestration_spec.dart';
 import '../models/value_object_spec.dart';
 import 'spec_project_store.dart';
 import 'spec_storage_slug.dart';
+import 'spec_store_load_guard.dart';
 
 /// Magasin disque persistant le [DomainCatalog] en fichiers modulaires sous
 /// `<workspace>/domains/`.
-class DomainCatalogStore {
+class DomainCatalogStore with SpecStoreLoadGuard {
   /// Crée un store ancré sur [rootDirectory].
   DomainCatalogStore([Directory? rootDirectory])
     : rootDirectory = rootDirectory ?? SpecProjectStore.defaultRootDirectory();
@@ -76,7 +77,11 @@ class DomainCatalogStore {
   static const int storageVersion = 2;
 
   /// Dossier racine du workspace.
+  @override
   final Directory rootDirectory;
+
+  @override
+  String get storageLabel => 'Domaines applicatifs';
   Future<void> _opQueue = Future<void>.value();
   int _tmpCounter = 0;
 
@@ -129,8 +134,16 @@ class DomainCatalogStore {
     });
   }
 
+  Future<T> _enqueueLoad<T>(Future<T> Function() action) =>
+      _enqueue(() => guardLoad(action));
+
+  Future<T> _enqueueSave<T>(Future<T> Function() action) => _enqueue(() {
+    ensureWritable();
+    return action();
+  });
+
   /// Charge le catalogue depuis le format découpé (ou renvoie [DomainCatalog.empty] si absent).
-  Future<DomainCatalog> load() => _enqueue(() async {
+  Future<DomainCatalog> load() => _enqueueLoad(() async {
     final hasCatalog = await catalogFile.exists();
     final hasItems = await itemsDirectory.exists();
     final hasStacks = await techStacksDirectory.exists();
@@ -152,7 +165,7 @@ class DomainCatalogStore {
 
     DateTime? updatedAt;
     if (hasCatalog) {
-      final raw = jsonDecode(await catalogFile.readAsString());
+      final raw = await SpecStorageReader.readJson(catalogFile);
       if (raw is! Map) {
         throw const FormatException(
           'domains/catalog.json doit être un objet JSON.',
@@ -231,7 +244,7 @@ class DomainCatalogStore {
 
   /// Valide et sauvegarde atomiquement le catalogue découpé, sans permettre de
   /// réécrire ou de supprimer les événements déjà consignés dans le journal d'audit.
-  Future<void> save(DomainCatalog catalog) => _enqueue(() async {
+  Future<void> save(DomainCatalog catalog) => _enqueueSave(() async {
     catalog.validate();
     final previousAuditLog = await _loadAuditLog();
     if (catalog.auditLog.length < previousAuditLog.length) {
@@ -281,7 +294,7 @@ class DomainCatalogStore {
 
   Future<List<AuditLogEntry>> _loadAuditLog() async {
     if (!await auditLogFile.exists()) return const <AuditLogEntry>[];
-    final raw = jsonDecode(await auditLogFile.readAsString());
+    final raw = await SpecStorageReader.readJson(auditLogFile);
     if (raw is! Map) {
       throw const FormatException(
         'domains/audit_log.json doit être un objet JSON.',
@@ -314,7 +327,7 @@ class DomainCatalogStore {
     if (!await reverseSpecModerationFile.exists()) {
       return ReverseSpecModerationRegistry.empty;
     }
-    final raw = jsonDecode(await reverseSpecModerationFile.readAsString());
+    final raw = await SpecStorageReader.readJson(reverseSpecModerationFile);
     if (raw is! Map) {
       throw const FormatException(
         'domains/reverse_spec_moderation.json doit être un objet JSON.',
@@ -1527,11 +1540,11 @@ class DomainCatalogStore {
     if (files.isEmpty) return const [];
     final parsed = await Future.wait<T>(
       files.map((file) async {
-        final decoded = jsonDecode(await file.readAsString());
+        final decoded = await SpecStorageReader.readJson(file);
         final payload = (decoded is Map && decoded['data'] is Map)
             ? decoded['data']
             : decoded;
-        return parseItem(payload);
+        return SpecStorageReader.parse(file, () => parseItem(payload));
       }),
     );
     return _orderByOrderJson<T>(dir, parsed, idOf: idOf);
@@ -1546,7 +1559,7 @@ class DomainCatalogStore {
     final orderFile = File('${dir.path}${Platform.pathSeparator}_order.json');
     if (!await orderFile.exists()) return items;
     try {
-      final rawOrder = jsonDecode(await orderFile.readAsString());
+      final rawOrder = await SpecStorageReader.readJson(orderFile);
       final ids = rawOrder is Map ? rawOrder['ids'] : null;
       if (ids is! List) return items;
       final byId = <String, T>{for (final item in items) idOf(item): item};
@@ -1689,7 +1702,7 @@ class DomainCatalogStore {
 
   Future<Map<dynamic, dynamic>?> _readOptionalJsonMap(File file) async {
     if (!await file.exists()) return null;
-    final raw = jsonDecode(await file.readAsString());
+    final raw = await SpecStorageReader.readJson(file);
     return raw is Map ? raw : null;
   }
 

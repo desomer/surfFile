@@ -39,6 +39,7 @@ mixin _SpecForgeRunRequestsMixin
     _requireEditablePage();
     updated.validate();
     if (_buildBacklogCatalog == updated) return;
+    _buildBacklogStore.ensureWritable();
     final active = activeBacklogFor(RequestsBacklogScope.build);
     _buildBacklogCatalogsById[active.id] = updated;
     await _buildBacklogStore.saveCatalogForBacklog(active, updated);

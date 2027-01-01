@@ -680,23 +680,39 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     }
     await _loadWorkspaceState(restoreLastProject: false);
     if (previousProjectId != null) {
-      final reloaded = await _store.loadProject(previousProjectId);
-      if (reloaded != null) {
-        _replaceProject(reloaded);
+      final reloaded = await _loadProjectOrReport(previousProjectId);
+      if (reloaded != null) _replaceProject(reloaded);
+      if (reloaded != null || _projectLoadFailure != null) {
         notifyListeners();
         return;
       }
     }
     if (restoreLastProject) {
-      final lastId = await _store.getLastActiveProjectId();
-      if (lastId != null) {
-        final loaded = await _store.loadProject(lastId);
-        if (loaded != null) {
-          _replaceProject(loaded);
-          notifyListeners();
-        }
-      }
+      await _restoreLastActiveProject();
+      notifyListeners();
     }
+  }
+
+  /// Charge [projectId] ; un projet illisible est signalé dans
+  /// [storageLoadFailures] au lieu d'interrompre le chargement du workspace.
+  Future<SpecForgeProject?> _loadProjectOrReport(String projectId) async {
+    try {
+      return await _store.loadProject(projectId);
+    } catch (error) {
+      _projectLoadFailure = SpecStorageLoadFailure.fromError(
+        error,
+        label: 'Projet',
+        rootDirectory: _store.rootDirectory,
+      );
+      return null;
+    }
+  }
+
+  Future<void> _restoreLastActiveProject() async {
+    final lastId = await _store.getLastActiveProjectId();
+    if (lastId == null) return;
+    final loaded = await _loadProjectOrReport(lastId);
+    if (loaded != null) _replaceProject(loaded);
   }
 
   /// Génère une proposition de message de commit Git (format Conventional Commits)
@@ -942,20 +958,32 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
   }
 
   Future<void> _loadWorkspaceState({required bool restoreLastProject}) async {
+    _projectLoadFailure = null;
+    for (final store in _guardedStores) {
+      store.resetLoadFailure();
+    }
+    // Un échec ci-dessous verrouille le store concerné (voir
+    // [SpecStoreLoadGuard]) : le contenu vide affiché ne peut pas être enregistré.
     _recentProjects = await _store.listProjects();
     try {
       _companyGlossary = await _glossaryStore.loadGlossary();
-      _glossaryChatMessages = await _glossaryStore.loadChatMessages();
     } catch (_) {
       _companyGlossary = CompanyGlossary.empty;
+    }
+    try {
+      _glossaryChatMessages = await _glossaryStore.loadChatMessages();
+    } catch (_) {
       _glossaryChatMessages = const <SpecChatMessage>[];
     }
     try {
       _glossaryGovernance = await _glossaryGovernanceStore.loadCatalog();
+    } catch (_) {
+      _glossaryGovernance = GlossaryGovernanceCatalog.empty;
+    }
+    try {
       _glossaryGovernanceChatMessages = await _glossaryGovernanceStore
           .loadChatMessages();
     } catch (_) {
-      _glossaryGovernance = GlossaryGovernanceCatalog.empty;
       _glossaryGovernanceChatMessages = const <SpecChatMessage>[];
     }
     try {
@@ -968,26 +996,25 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     } catch (_) {
       _enterpriseRateCard = EnterpriseRateCard.defaults;
     }
-    _domainCatalog = await _domainCatalogStore.load();
-    if (restoreLastProject) {
-      final lastId = await _store.getLastActiveProjectId();
-      if (lastId != null) {
-        final loaded = await _store.loadProject(lastId);
-        if (loaded != null) {
-          _replaceProject(loaded);
-        }
-      }
+    try {
+      _domainCatalog = await _domainCatalogStore.load();
+    } catch (_) {
+      _domainCatalog = DomainCatalog.empty;
     }
+    if (restoreLastProject) await _restoreLastActiveProject();
     notifyListeners();
     try {
       _adrCatalog = await _adrStore.loadCatalog();
-      _adrChatMessages = await _adrStore.loadChatMessages();
-      if (!_adrCatalog.isEmpty || _adrChatMessages.isNotEmpty) {
-        notifyListeners();
-      }
     } catch (_) {
       _adrCatalog = AdrCatalog.empty;
+    }
+    try {
+      _adrChatMessages = await _adrStore.loadChatMessages();
+    } catch (_) {
       _adrChatMessages = const <SpecChatMessage>[];
+    }
+    if (!_adrCatalog.isEmpty || _adrChatMessages.isNotEmpty) {
+      notifyListeners();
     }
     try {
       final rootRunCatalog = await _runCatalogStore.loadCatalog();
@@ -1076,6 +1103,7 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     } catch (_) {
       _workshopCollabCustomPresets = WorkshopCollabCustomPresets.empty;
     }
+    if (storageLoadFailures.isNotEmpty) notifyListeners();
     _triggerInitialSearchIndexSync();
   }
 

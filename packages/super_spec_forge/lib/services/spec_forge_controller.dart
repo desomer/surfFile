@@ -158,6 +158,7 @@ import 'spec_design_drift_analyzer.dart';
 import 'spec_design_promoter.dart';
 import 'spec_project_store.dart';
 import 'spec_storage_slug.dart';
+import 'spec_store_load_guard.dart';
 import 'spec_workspace_store.dart';
 import 'ux_coherence_analyzer.dart';
 import 'ux_project_aggregator.dart';
@@ -631,6 +632,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
       const <SpecChatMessage>[];
   final Map<String, double> _panelWidths = <String, double>{};
   String? _lastError;
+  SpecStorageLoadFailure? _projectLoadFailure;
   final ValueNotifier<bool> _isSavingNotifier = ValueNotifier<bool>(false);
   bool get _isSaving => _isSavingNotifier.value;
   set _isSaving(bool value) => _isSavingNotifier.value = value;
@@ -957,6 +959,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     RequestsBacklogScope scope,
     RequestsBacklogRegistry registry,
   ) {
+    _storeFor(scope).ensureWritable();
     switch (scope) {
       case RequestsBacklogScope.run:
         _runBacklogRegistry = registry;
@@ -1095,6 +1098,25 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
 
   /// Dernière erreur rencontrée, le cas échéant.
   String? get lastError => _lastError;
+
+  List<SpecStoreLoadGuard> get _guardedStores => <SpecStoreLoadGuard>[
+    _glossaryStore,
+    _glossaryGovernanceStore,
+    _modelDictionaryStore,
+    _enterpriseRateCardStore,
+    _domainCatalogStore,
+    _adrStore,
+    _runCatalogStore,
+    _buildBacklogStore,
+  ];
+
+  /// Contenus du workspace illisibles au dernier chargement. Les catalogues
+  /// concernés refusent toute écriture jusqu'au prochain [reloadWorkspace].
+  List<SpecStorageLoadFailure> get storageLoadFailures =>
+      <SpecStorageLoadFailure>[
+        ?_projectLoadFailure,
+        for (final store in _guardedStores) ?store.loadFailure,
+      ];
 
   /// Vrai lorsqu'une sauvegarde disque est en cours.
   bool get isSaving => _isSavingNotifier.value;

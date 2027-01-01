@@ -86,7 +86,9 @@ mixin _SpecForgeSecurityDesignMixin
     final summary =
         '${dismissed ? 'Valeurs par défaut retenues' : 'Réponses'} :\n'
         '${askUser.formatDisplaySummary(values, usedDefaults: dismissed)}';
-    final prompt = dismissed ? summary : _buildAskUserPromptInput(summary, values);
+    final prompt = dismissed
+        ? summary
+        : _buildAskUserPromptInput(summary, values);
     await _runSecurityDesignTurn(
       userDisplayText: dismissed ? 'Valeurs par défaut appliquées.' : summary,
       promptInput: applyFocus?.call(prompt) ?? prompt,

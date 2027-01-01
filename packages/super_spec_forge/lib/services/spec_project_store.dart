@@ -84,6 +84,7 @@ import '../models/ux/ux_screen_spec.dart';
 import 'brief_document_structure_extractor.dart';
 import 'exporters/event_storming_dsl_codec.dart';
 import 'spec_storage_slug.dart';
+import 'spec_store_load_guard.dart';
 import 'spec_workspace_store.dart';
 
 /// Métadonnées légères d'un projet sauvegardé sur disque.
@@ -2568,7 +2569,7 @@ class SpecProjectStore {
       final manifestFile = _projectManifestFile(projectDir);
       if (!await manifestFile.exists()) return null;
 
-      final manifestRaw = jsonDecode(await manifestFile.readAsString());
+      final manifestRaw = await SpecStorageReader.readJson(manifestFile);
       if (manifestRaw is! Map) {
         throw const FormatException('project.json doit être un objet JSON.');
       }
@@ -3489,11 +3490,11 @@ class SpecProjectStore {
 
     final parsedByFile = await Future.wait<T>(
       files.map((file) async {
-        final decoded = jsonDecode(await file.readAsString());
+        final decoded = await SpecStorageReader.readJson(file);
         final payload = (decoded is Map && decoded['data'] is Map)
             ? decoded['data']
             : decoded;
-        return parseItem(payload);
+        return SpecStorageReader.parse(file, () => parseItem(payload));
       }),
     );
 

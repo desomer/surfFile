@@ -687,7 +687,10 @@ void main() {
     const focusHeading = 'PÉRIMÈTRE ACTUEL DU FOCUS IA';
     void expectFocus(String prompt) {
       expect(focusHeading.allMatches(prompt), hasLength(1));
-      expect(prompt, contains('Contrôle · Authentification (id: control-authentication)'));
+      expect(
+        prompt,
+        contains('Contrôle · Authentification (id: control-authentication)'),
+      );
       expect(prompt, contains('Faille · Export sans plafond'));
       expect(prompt, contains('Client › contact.dateNaissance'));
     }
@@ -695,8 +698,10 @@ void main() {
     const chat = 'security-design-chat';
     await tap(key('$chat-context-btn'));
     expectFocus(
-      tester.widget<SelectableText>(key('spec-ai-context-content'))
-          .textSpan!.toPlainText(),
+      tester
+          .widget<SelectableText>(key('spec-ai-context-content'))
+          .textSpan!
+          .toPlainText(),
     );
     await tap(key('spec-ai-context-close-btn'));
 
@@ -1115,15 +1120,16 @@ void main() {
             : SecurityControl.encryption;
         Finder action(String name) =>
             find.byKey(ValueKey('security-$name-${control.name}'));
+        final controlsScrollable = find
+            .descendant(
+              of: find.byKey(const ValueKey('security-controls-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
         await tester.scrollUntilVisible(
           action('waive'),
           200,
-          scrollable: find
-              .descendant(
-                of: find.byKey(const ValueKey('security-controls-list')),
-                matching: find.byType(Scrollable),
-              )
-              .first,
+          scrollable: controlsScrollable,
         );
         await tester.ensureVisible(action('waive'));
         await tester.pumpAndSettle();
@@ -1142,7 +1148,13 @@ void main() {
           controller.project!.projectAudit.securityWaivers[control.name]?.reason,
           'Risque accepté par la DSI',
         );
-        await tester.ensureVisible(action('remove-waiver'));
+        tester.state<ScrollableState>(controlsScrollable).position.jumpTo(0);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          action('remove-waiver'),
+          200,
+          scrollable: controlsScrollable,
+        );
         await tester.pumpAndSettle();
         expect(find.text('Risque accepté par la DSI'), findsOneWidget);
         await tester.tap(action('remove-waiver'));

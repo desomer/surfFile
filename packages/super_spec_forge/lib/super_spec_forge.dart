@@ -277,6 +277,7 @@ export 'services/spec_mcp_server.dart';
 export 'services/spec_project_store.dart';
 export 'services/spec_schema_dsl_bridge.dart';
 export 'services/spec_storage_slug.dart';
+export 'services/spec_store_load_guard.dart';
 export 'services/spec_workspace_store.dart';
 export 'services/ui_scale_controller.dart';
 export 'services/user_story_slicing_engine.dart';

@@ -8,16 +8,16 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import '../models/architecture_decision_record.dart';
 import '../models/spec_stage_chat.dart';
 import 'spec_project_store.dart';
 import 'spec_storage_slug.dart';
+import 'spec_store_load_guard.dart';
 
 /// Magasin disque persistant l'[AdrCatalog] et l'historique du chat IA ADR.
-class AdrCatalogStore {
+class AdrCatalogStore with SpecStoreLoadGuard {
   /// Crée un store ancré sur [rootDirectory] (ou `~/.super_spec_forge` par défaut).
   AdrCatalogStore([Directory? rootDirectory])
     : rootDirectory = rootDirectory ?? SpecProjectStore.defaultRootDirectory();
@@ -38,7 +38,11 @@ class AdrCatalogStore {
   static const int storageVersion = 1;
 
   /// Dossier racine du workspace.
+  @override
   final Directory rootDirectory;
+
+  @override
+  String get storageLabel => 'Décisions d’architecture';
 
   Future<void> _opQueue = Future<void>.value();
   int _tmpCounter = 0;
@@ -75,12 +79,20 @@ class AdrCatalogStore {
     });
   }
 
+  Future<T> _enqueueLoad<T>(Future<T> Function() action) =>
+      _enqueue(() => guardLoad(action));
+
+  Future<T> _enqueueSave<T>(Future<T> Function() action) => _enqueue(() {
+    ensureWritable();
+    return action();
+  });
+
   /// Charge le catalogue ADR depuis le disque (retourne [AdrCatalog.empty] si absent).
   Future<AdrCatalog> loadCatalog() {
     if (!adrsDirectory.existsSync()) {
       return Future<AdrCatalog>.value(AdrCatalog.empty);
     }
-    return _enqueue(() async {
+    return _enqueueLoad(() async {
     final hasMain = await catalogFile.exists();
     final hasRecordsDir = await recordsDirectory.exists();
     if (!hasMain && !hasRecordsDir) {
@@ -89,7 +101,7 @@ class AdrCatalogStore {
 
     DateTime? updatedAt;
     if (hasMain) {
-      final raw = jsonDecode(await catalogFile.readAsString());
+      final raw = await SpecStorageReader.readJson(catalogFile);
       if (raw is! Map) {
         throw const FormatException('adrs/catalog.json doit être un objet JSON.');
       }
@@ -128,17 +140,17 @@ class AdrCatalogStore {
 
     final parsed = await Future.wait<ArchitectureDecisionRecord>(
       files.map((file) async {
-        final decoded = jsonDecode(await file.readAsString());
+        final decoded = await SpecStorageReader.readJson(file);
         final payload = (decoded is Map && decoded['data'] is Map)
             ? decoded['data']
             : decoded;
-        return ArchitectureDecisionRecord.fromJson(payload);
+        return SpecStorageReader.parse(file, () => ArchitectureDecisionRecord.fromJson(payload));
       }),
     );
 
     if (!await recordsOrderFile.exists()) return parsed;
     try {
-      final rawOrder = jsonDecode(await recordsOrderFile.readAsString());
+      final rawOrder = await SpecStorageReader.readJson(recordsOrderFile);
       final ids = rawOrder is Map ? rawOrder['ids'] : null;
       if (ids is! List) return parsed;
       final byId = <String, ArchitectureDecisionRecord>{
@@ -167,7 +179,7 @@ class AdrCatalogStore {
   /// Sauvegarde incrémentalement et atomiquement [catalog] sur disque.
   Future<void> saveCatalog(AdrCatalog catalog) {
     catalog.validate();
-    return _enqueue(() async {
+    return _enqueueSave(() async {
       await SpecStorageIo.writeJsonAtomicallyIfChanged(
         catalogFile,
         <String, Object?>{
@@ -235,11 +247,11 @@ class AdrCatalogStore {
     if (!chatFile.existsSync()) {
       return Future<List<SpecChatMessage>>.value(const <SpecChatMessage>[]);
     }
-    return _enqueue(() async {
+    return _enqueueLoad(() async {
     if (!await chatFile.exists()) {
       return const <SpecChatMessage>[];
     }
-    final raw = jsonDecode(await chatFile.readAsString());
+    final raw = await SpecStorageReader.readJson(chatFile);
     if (raw is! Map) {
       return const <SpecChatMessage>[];
     }
@@ -254,7 +266,7 @@ class AdrCatalogStore {
   }
 
   /// Sauvegarde atomiquement l'historique [messages] du chat IA ADR.
-  Future<void> saveChatMessages(List<SpecChatMessage> messages) => _enqueue(
+  Future<void> saveChatMessages(List<SpecChatMessage> messages) => _enqueueSave(
     () async {
       await SpecStorageIo.writeJsonAtomicallyIfChanged(
         chatFile,

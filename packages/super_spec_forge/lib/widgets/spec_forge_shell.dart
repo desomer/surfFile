@@ -153,6 +153,7 @@ import 'workspace/review_export_view.dart';
 import 'workspace/specifications_editor_view.dart';
 import 'workspace/unpromoted_business_objects_view.dart';
 import 'workspace/vision_editor_view.dart';
+import 'storage_load_failure_banner.dart';
 
 /// Position courante dans le nouveau menu ; `showSection` indique qu'aucune page
 /// n'est ouverte et que la rubrique elle-même est affichée.
@@ -1394,6 +1395,24 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     'user_story_wizard',
     'promote_to_design',
   };
+
+  /// Signale au-dessus de [content] les fichiers illisibles du workspace.
+  Widget _withStorageFailureBanner(Widget content) {
+    final controller = widget.controller;
+    final failures = controller.storageLoadFailures;
+    return Column(
+      children: [
+        if (failures.isNotEmpty)
+          StorageLoadFailureBanner(
+            failures: failures,
+            onReload: controller.isSending || controller.isSaving
+                ? null
+                : () => unawaited(controller.reloadWorkspace()),
+          ),
+        Expanded(key: const ValueKey('spec-forge-page'), child: content),
+      ],
+    );
+  }
 
   /// Signale au-dessus de [content] que la feature active est close.
   Widget _withClosedFeatureBanner(
@@ -3504,7 +3523,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                         ),
                       const VerticalDivider(width: 1, thickness: 1),
                       Expanded(
-                        child: SpecForgePrismScope.override(
+                        child: _withStorageFailureBanner(
+                          SpecForgePrismScope.override(
                           prism: pagePrism,
                           child:
                             lifecycle != null &&
@@ -3569,6 +3589,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                                 ),
                                 _ => _buildGlobalQuestionPane(),
                               },
+                        ),
                         ),
                       ),
                       if (lifecycle != null &&

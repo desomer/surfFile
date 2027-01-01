@@ -186,10 +186,11 @@ class _SecurityDesignChatPaneState extends State<SecurityDesignChatPane> {
                             applyFocus: focus.addToPrompt,
                           );
                         },
-                        onSkipAskUser: () => _controller.skipSecurityDesignAskUser(
-                          message.id,
-                          applyFocus: focus.addToPrompt,
-                        ),
+                        onSkipAskUser: () =>
+                            _controller.skipSecurityDesignAskUser(
+                              message.id,
+                              applyFocus: focus.addToPrompt,
+                            ),
                         onRetry: _controller.retryLastSecurityDesignTurn,
                       );
                     },
@@ -205,10 +206,11 @@ class _SecurityDesignChatPaneState extends State<SecurityDesignChatPane> {
               title: 'Sécurité by design — ${project.name}',
               contextInspectionBuilder:
                   _controller.inspectSecurityDesignAiContext,
-              onApplyToNativeAgent: (text) => _controller.sendSecurityDesignMessage(
-                text,
-                applyFocus: focus.addToPrompt,
-              ),
+              onApplyToNativeAgent: (text) =>
+                  _controller.sendSecurityDesignMessage(
+                    text,
+                    applyFocus: focus.addToPrompt,
+                  ),
             ),
             sending: sending,
             hintText: 'Ex. : peut-on rembourser deux fois la même commande ?',

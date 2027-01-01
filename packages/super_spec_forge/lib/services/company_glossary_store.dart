@@ -7,16 +7,16 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import '../models/company_glossary.dart';
 import '../models/spec_stage_chat.dart';
 import 'spec_project_store.dart';
 import 'spec_storage_slug.dart';
+import 'spec_store_load_guard.dart';
 
 /// Magasin disque persistant le [CompanyGlossary] et son historique IA.
-class CompanyGlossaryStore {
+class CompanyGlossaryStore with SpecStoreLoadGuard {
   /// Crée un store ancré sur [rootDirectory] (ou `~/.super_spec_forge` par défaut).
   CompanyGlossaryStore([Directory? rootDirectory])
     : rootDirectory = rootDirectory ?? SpecProjectStore.defaultRootDirectory();
@@ -37,7 +37,11 @@ class CompanyGlossaryStore {
   static const int storageVersion = 3;
 
   /// Dossier racine du workspace.
+  @override
   final Directory rootDirectory;
+
+  @override
+  String get storageLabel => 'Glossaire d’entreprise';
 
   Future<void> _opQueue = Future<void>.value();
   int _tmpCounter = 0;
@@ -74,8 +78,16 @@ class CompanyGlossaryStore {
     });
   }
 
+  Future<T> _enqueueLoad<T>(Future<T> Function() action) =>
+      _enqueue(() => guardLoad(action));
+
+  Future<T> _enqueueSave<T>(Future<T> Function() action) => _enqueue(() {
+    ensureWritable();
+    return action();
+  });
+
   /// Charge le glossaire d'entreprise depuis le disque (retourne [CompanyGlossary.empty] si absent).
-  Future<CompanyGlossary> loadGlossary() => _enqueue(() async {
+  Future<CompanyGlossary> loadGlossary() => _enqueueLoad(() async {
     final hasMain = await glossaryFile.exists();
     final hasTermsDir = await termsDirectory.exists();
     if (!hasMain && !hasTermsDir) {
@@ -87,7 +99,7 @@ class CompanyGlossaryStore {
     DateTime? updatedAt;
 
     if (hasMain) {
-      final raw = jsonDecode(await glossaryFile.readAsString());
+      final raw = await SpecStorageReader.readJson(glossaryFile);
       if (raw is! Map) {
         throw const FormatException(
           'glossary/glossary.json doit être un objet JSON.',
@@ -140,17 +152,17 @@ class CompanyGlossaryStore {
 
     final parsed = await Future.wait<CompanyGlossaryTerm>(
       files.map((file) async {
-        final decoded = jsonDecode(await file.readAsString());
+        final decoded = await SpecStorageReader.readJson(file);
         final payload = (decoded is Map && decoded['data'] is Map)
             ? decoded['data']
             : decoded;
-        return CompanyGlossaryTerm.fromJson(payload);
+        return SpecStorageReader.parse(file, () => CompanyGlossaryTerm.fromJson(payload));
       }),
     );
 
     if (!await termsOrderFile.exists()) return parsed;
     try {
-      final rawOrder = jsonDecode(await termsOrderFile.readAsString());
+      final rawOrder = await SpecStorageReader.readJson(termsOrderFile);
       final ids = rawOrder is Map ? rawOrder['ids'] : null;
       if (ids is! List) return parsed;
       final byId = <String, CompanyGlossaryTerm>{
@@ -179,7 +191,7 @@ class CompanyGlossaryStore {
   /// Sauvegarde incrémentalement et atomiquement [glossary] sur disque.
   Future<void> saveGlossary(CompanyGlossary glossary) {
     glossary.validate();
-    return _enqueue(() async {
+    return _enqueueSave(() async {
       await SpecStorageIo.writeJsonAtomicallyIfChanged(
         glossaryFile,
         <String, Object?>{
@@ -242,11 +254,11 @@ class CompanyGlossaryStore {
   }
 
   /// Charge l'historique du chat IA dédié au glossaire d'entreprise.
-  Future<List<SpecChatMessage>> loadChatMessages() => _enqueue(() async {
+  Future<List<SpecChatMessage>> loadChatMessages() => _enqueueLoad(() async {
     if (!await chatFile.exists()) {
       return const <SpecChatMessage>[];
     }
-    final raw = jsonDecode(await chatFile.readAsString());
+    final raw = await SpecStorageReader.readJson(chatFile);
     if (raw is! Map) {
       return const <SpecChatMessage>[];
     }
@@ -260,7 +272,7 @@ class CompanyGlossaryStore {
   });
 
   /// Sauvegarde atomiquement l'historique [messages] du chat IA du glossaire.
-  Future<void> saveChatMessages(List<SpecChatMessage> messages) => _enqueue(
+  Future<void> saveChatMessages(List<SpecChatMessage> messages) => _enqueueSave(
     () async {
       await SpecStorageIo.writeJsonAtomicallyIfChanged(
         chatFile,

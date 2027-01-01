@@ -111,6 +111,11 @@ s'arrête quand la fenêtre est masquée ou minimisée et reprend dès son retou
 Dans le menu déplié, cliquez sur le nombre pour ouvrir **Versions**. Un
 avertissement remplace le nombre si l'état Git n'a pas pu être vérifié.
 
+Si un fichier du workspace est illisible (conflit Git non résolu, JSON
+tronqué…), un bandeau le nomme et le catalogue concerné est verrouillé : rien
+n'y est enregistré, pour ne pas effacer les fichiers restés valides. Corrigez le
+fichier, puis cliquez sur **Recharger**.
+
 ### Recherche hybride embarquée (SQLite FTS5 + Vecteurs RRF)
 
 Un index local dérivé (`.local/search_index.sqlite`, ignoré par Git) est maintenu automatiquement de façon incrémentale par empreinte de contenu sur l'ensemble du workspace (projets, features, règles `RG-xxx`, exigences, objets métiers, chunks de briefs paginés par lignes, domaines/services/capabilities/modèles Design, Value Objects, ADR, glossaire d'entreprise et catalogue Run). Il combine :

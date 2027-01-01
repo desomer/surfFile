@@ -10,7 +10,6 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -23,6 +22,7 @@ import '../models/run/run_requests_ui_state.dart';
 import '../models/spec_stage_chat.dart';
 import 'spec_project_store.dart';
 import 'spec_storage_slug.dart';
+import 'spec_store_load_guard.dart';
 
 /// Résultat d'enregistrement d'une pièce jointe Markdown (image ou document)
 /// dans le dossier versionné Git `attachments/` d'un backlog.
@@ -78,7 +78,7 @@ class BacklogStoredAttachment {
 
 /// Magasin disque persistant un [RunCatalog] (tâches récurrentes & demandes)
 /// et ses historiques de chat IA dans un sous-dossier dédié du workspace.
-class RunCatalogStore {
+class RunCatalogStore with SpecStoreLoadGuard {
   /// Crée un store ancré sur [rootDirectory] (ou `~/.super_spec_forge` par défaut)
   /// et le sous-dossier [folderName] (`run` par défaut).
   RunCatalogStore([Directory? rootDirectory, this.folderName = runFolderName])
@@ -133,7 +133,13 @@ class RunCatalogStore {
   };
 
   /// Dossier racine du workspace.
+  @override
   final Directory rootDirectory;
+
+  @override
+  String get storageLabel => folderName == buildBacklogFolderName
+      ? 'Backlog de build'
+      : 'Demandes et tâches d’exploitation';
 
   /// Nom du sous-dossier de persistance (`run` ou `build_backlog`).
   final String folderName;
@@ -364,12 +370,20 @@ class RunCatalogStore {
     });
   }
 
+  Future<T> _enqueueLoad<T>(Future<T> Function() action) =>
+      _enqueue(() => guardLoad(action));
+
+  Future<T> _enqueueSave<T>(Future<T> Function() action) => _enqueue(() {
+    ensureWritable();
+    return action();
+  });
+
   /// Charge le catalogue Run depuis le disque (retourne [RunCatalog.empty] si absent).
   Future<RunCatalog> loadCatalog() {
     if (!runDirectory.existsSync()) {
       return Future<RunCatalog>.value(RunCatalog.empty);
     }
-    return _enqueue(() async {
+    return _enqueueLoad(() async {
       final hasMain = await catalogFile.exists();
       final hasTasksDir = await tasksDirectory.exists();
       final hasRequestsDir = await requestsDirectory.exists();
@@ -381,7 +395,7 @@ class RunCatalogStore {
       Map<RunRequestStatus, int>? wipLimits;
       var savedViews = const <RunRequestSavedView>[];
       if (hasMain) {
-        final raw = jsonDecode(await catalogFile.readAsString());
+        final raw = await SpecStorageReader.readJson(catalogFile);
         if (raw is! Map) {
           throw const FormatException(
             'run/catalog.json doit être un objet JSON.',
@@ -428,11 +442,11 @@ class RunCatalogStore {
         RequestsBacklogRegistry.defaultForScope(scope),
       );
     }
-    return _enqueue(() async {
+    return _enqueueLoad(() async {
       if (!await catalogFile.exists()) {
         return RequestsBacklogRegistry.defaultForScope(scope);
       }
-      final raw = jsonDecode(await catalogFile.readAsString());
+      final raw = await SpecStorageReader.readJson(catalogFile);
       if (raw is! Map) {
         return RequestsBacklogRegistry.defaultForScope(scope);
       }
@@ -463,7 +477,7 @@ class RunCatalogStore {
   /// préservant les autres champs déjà enregistrés (limites WIP, vues, date).
   Future<void> saveBacklogRegistry(RequestsBacklogRegistry registry) {
     registry.validate();
-    return _enqueue(() async {
+    return _enqueueSave(() async {
       final existingData = await _readRootCatalogDataMap();
       existingData['backlogs'] = [
         for (final b in registry.backlogs) b.toJson(),
@@ -492,7 +506,7 @@ class RunCatalogStore {
     if (!dir.existsSync()) {
       return Future<RunCatalog>.value(RunCatalog.empty);
     }
-    return _enqueue(() async {
+    return _enqueueLoad(() async {
       final catFile = catalogFileForBacklog(descriptor);
       final reqDir = requestsDirectoryForBacklog(descriptor);
       final orderFile = requestsOrderFileForBacklog(descriptor);
@@ -504,7 +518,7 @@ class RunCatalogStore {
       Map<RunRequestStatus, int>? wipLimits;
       var savedViews = const <RunRequestSavedView>[];
       if (hasMain) {
-        final raw = jsonDecode(await catFile.readAsString());
+        final raw = await SpecStorageReader.readJson(catFile);
         if (raw is Map) {
           final payload = raw['data'] is Map ? raw['data'] as Map : raw;
           final rawUpdatedAt = payload['updatedAt'];
@@ -540,7 +554,7 @@ class RunCatalogStore {
       return saveCatalog(catalog);
     }
     catalog.validate();
-    return _enqueue(() async {
+    return _enqueueSave(() async {
       final catFile = catalogFileForBacklog(descriptor);
       final reqDir = requestsDirectoryForBacklog(descriptor);
       final orderFile = requestsOrderFileForBacklog(descriptor);
@@ -589,7 +603,7 @@ class RunCatalogStore {
   /// Supprime les fichiers disque propres au backlog [descriptor] (sans toucher
   /// aux tâches récurrentes `tasks/` ni aux autres backlogs).
   Future<void> deleteBacklogStorage(RequestsBacklogDescriptor descriptor) =>
-      _enqueue(() async {
+      _enqueueSave(() async {
         if (descriptor.usesRootStorage) {
           await SpecStorageIo.pruneUnexpectedFiles(
             requestsDirectory,
@@ -618,16 +632,16 @@ class RunCatalogStore {
 
   Future<Map<String, Object?>> _readRootCatalogDataMap() async {
     if (!await catalogFile.exists()) return <String, Object?>{};
-    try {
-      final raw = jsonDecode(await catalogFile.readAsString());
-      if (raw is Map) {
-        final payload = raw['data'] is Map ? raw['data'] as Map : raw;
-        return <String, Object?>{
-          for (final e in payload.entries) e.key.toString(): e.value,
-        };
-      }
-    } catch (_) {}
-    return <String, Object?>{};
+    // Une lecture échouée interrompt la sauvegarde : l'ignorer effacerait la
+    // liste des backlogs.
+    final raw = await SpecStorageReader.readJson(catalogFile);
+    if (raw is! Map) {
+      throw SpecStorageReadException(catalogFile.path, 'objet JSON attendu');
+    }
+    final payload = raw['data'] is Map ? raw['data'] as Map : raw;
+    return <String, Object?>{
+      for (final e in payload.entries) e.key.toString(): e.value,
+    };
   }
 
   Future<List<RunRecurringTask>> _loadTasks() async {
@@ -653,17 +667,17 @@ class RunCatalogStore {
 
     final parsed = await Future.wait<RunRecurringTask>(
       files.map((file) async {
-        final decoded = jsonDecode(await file.readAsString());
+        final decoded = await SpecStorageReader.readJson(file);
         final payload = (decoded is Map && decoded['data'] is Map)
             ? decoded['data']
             : decoded;
-        return RunRecurringTask.fromJson(payload);
+        return SpecStorageReader.parse(file, () => RunRecurringTask.fromJson(payload));
       }),
     );
 
     if (!await tasksOrderFile.exists()) return parsed;
     try {
-      final rawOrder = jsonDecode(await tasksOrderFile.readAsString());
+      final rawOrder = await SpecStorageReader.readJson(tasksOrderFile);
       final ids = rawOrder is Map ? rawOrder['ids'] : null;
       if (ids is! List) return parsed;
       final byId = <String, RunRecurringTask>{
@@ -715,17 +729,17 @@ class RunCatalogStore {
 
     final parsed = await Future.wait<RunRequest>(
       files.map((file) async {
-        final decoded = jsonDecode(await file.readAsString());
+        final decoded = await SpecStorageReader.readJson(file);
         final payload = (decoded is Map && decoded['data'] is Map)
             ? decoded['data']
             : decoded;
-        return RunRequest.fromJson(payload);
+        return SpecStorageReader.parse(file, () => RunRequest.fromJson(payload));
       }),
     );
 
     if (!await orderFile.exists()) return parsed;
     try {
-      final rawOrder = jsonDecode(await orderFile.readAsString());
+      final rawOrder = await SpecStorageReader.readJson(orderFile);
       final ids = rawOrder is Map ? rawOrder['ids'] : null;
       if (ids is! List) return parsed;
       final byId = <String, RunRequest>{
@@ -804,7 +818,7 @@ class RunCatalogStore {
   /// Sauvegarde incrémentalement et atomiquement [catalog] sur disque.
   Future<void> saveCatalog(RunCatalog catalog) {
     catalog.validate();
-    return _enqueue(() async {
+    return _enqueueSave(() async {
       final existingData = await _readRootCatalogDataMap();
       final nextData = <String, Object?>{
         if (existingData['backlogs'] != null)
@@ -904,11 +918,11 @@ class RunCatalogStore {
     if (!file.existsSync()) {
       return Future<List<SpecChatMessage>>.value(const <SpecChatMessage>[]);
     }
-    return _enqueue(() async {
+    return _enqueueLoad(() async {
       if (!await file.exists()) {
         return const <SpecChatMessage>[];
       }
-      final raw = jsonDecode(await file.readAsString());
+      final raw = await SpecStorageReader.readJson(file);
       if (raw is! Map) {
         return const <SpecChatMessage>[];
       }
@@ -926,7 +940,7 @@ class RunCatalogStore {
     File file,
     String format,
     List<SpecChatMessage> messages,
-  ) => _enqueue(() async {
+  ) => _enqueueSave(() async {
     await SpecStorageIo.writeJsonAtomicallyIfChanged(
       file,
       <String, Object?>{

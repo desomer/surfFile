@@ -100,6 +100,7 @@ mixin _SpecForgeGlossaryMixin
     _requireEditablePage();
     updated.validate();
     if (updated == _companyGlossary) return;
+    _glossaryStore.ensureWritable();
     if (recordUndo) {
       _pushGlossaryUndo(_companyGlossary);
     }
@@ -391,6 +392,7 @@ mixin _SpecForgeGlossaryMixin
     _requireEditablePage();
     updated.validate();
     if (updated == _glossaryGovernance) return;
+    _glossaryGovernanceStore.ensureWritable();
     if (recordUndo) {
       _pushGlossaryGovernanceUndo(_glossaryGovernance);
     }

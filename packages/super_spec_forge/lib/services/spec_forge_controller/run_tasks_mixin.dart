@@ -13,6 +13,7 @@ mixin _SpecForgeRunTasksMixin
     _requireEditablePage();
     updated.validate();
     if (_runCatalog == updated) return;
+    _runCatalogStore.ensureWritable();
     final active = activeBacklogFor(RequestsBacklogScope.run);
     final tasksChanged = !listEquals(_runRecurringTasks, updated.tasks);
     _runRecurringTasks = updated.tasks;

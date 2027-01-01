@@ -11,10 +11,11 @@ import 'dart:io';
 import '../models/enterprise_rate_card.dart';
 import 'spec_project_store.dart';
 import 'spec_storage_slug.dart';
+import 'spec_store_load_guard.dart';
 
 /// Magasin disque persistant la grille tarifaire d'entreprise ([EnterpriseRateCard])
 /// à l'échelle globale du workspace.
-class EnterpriseRateCardStore {
+class EnterpriseRateCardStore with SpecStoreLoadGuard {
   /// Crée un store ancré sur [rootDirectory] (ou `~/.super_spec_forge` par défaut).
   EnterpriseRateCardStore([Directory? rootDirectory])
     : rootDirectory = rootDirectory ?? SpecProjectStore.defaultRootDirectory();
@@ -26,7 +27,11 @@ class EnterpriseRateCardStore {
   static const int storageVersion = 1;
 
   /// Dossier racine du workspace.
+  @override
   final Directory rootDirectory;
+
+  @override
+  String get storageLabel => 'Grille tarifaire';
 
   Future<void> _opQueue = Future<void>.value();
   int _tmpCounter = 0;
@@ -55,15 +60,23 @@ class EnterpriseRateCardStore {
     });
   }
 
+  Future<T> _enqueueLoad<T>(Future<T> Function() action) =>
+      _enqueue(() => guardLoad(action));
+
+  Future<T> _enqueueSave<T>(Future<T> Function() action) => _enqueue(() {
+    ensureWritable();
+    return action();
+  });
+
   /// Charge la grille tarifaire d'entreprise depuis le disque
   /// (retourne [EnterpriseRateCard.defaults] si le fichier est absent).
-  Future<EnterpriseRateCard> load() => _enqueue(() async {
+  Future<EnterpriseRateCard> load() => _enqueueLoad(() async {
     // Vérification synchrone : sans fichier, aucune E/S réelle n'est attendue
     // (sinon `load` ne se termine jamais sous le temps simulé de `testWidgets`).
     if (!rateCardFile.existsSync()) {
       return EnterpriseRateCard.defaults;
     }
-    final raw = jsonDecode(await rateCardFile.readAsString());
+    final raw = await SpecStorageReader.readJson(rateCardFile);
     if (raw is! Map) {
       throw const FormatException(
         'enterprise_rates/rate_card.json doit être un objet JSON.',
@@ -75,7 +88,7 @@ class EnterpriseRateCardStore {
   /// Valide et sauvegarde atomiquement [card] sur disque uniquement si son contenu a changé.
   Future<void> save(EnterpriseRateCard card) {
     card.validate();
-    return _enqueue(() async {
+    return _enqueueSave(() async {
       await SpecStorageIo.writeJsonAtomicallyIfChanged(
         rateCardFile,
         <String, Object?>{

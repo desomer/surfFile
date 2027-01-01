@@ -7,16 +7,16 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import '../models/glossary_governance.dart';
 import '../models/spec_stage_chat.dart';
 import 'spec_project_store.dart';
 import 'spec_storage_slug.dart';
+import 'spec_store_load_guard.dart';
 
 /// Magasin disque persistant le [GlossaryGovernanceCatalog] et son historique IA.
-class GlossaryGovernanceStore {
+class GlossaryGovernanceStore with SpecStoreLoadGuard {
   /// Crée un store ancré sur [rootDirectory] (ou `~/.super_spec_forge` par défaut).
   GlossaryGovernanceStore([Directory? rootDirectory])
     : rootDirectory = rootDirectory ?? SpecProjectStore.defaultRootDirectory();
@@ -37,7 +37,11 @@ class GlossaryGovernanceStore {
   static const int storageVersion = 1;
 
   /// Dossier racine du workspace.
+  @override
   final Directory rootDirectory;
+
+  @override
+  String get storageLabel => 'Gouvernance du glossaire';
 
   Future<void> _opQueue = Future<void>.value();
   int _tmpCounter = 0;
@@ -76,6 +80,14 @@ class GlossaryGovernanceStore {
     });
   }
 
+  Future<T> _enqueueLoad<T>(Future<T> Function() action) =>
+      _enqueue(() => guardLoad(action));
+
+  Future<T> _enqueueSave<T>(Future<T> Function() action) => _enqueue(() {
+    ensureWritable();
+    return action();
+  });
+
   /// Charge le catalogue depuis le disque (retourne [GlossaryGovernanceCatalog.empty] si absent).
   Future<GlossaryGovernanceCatalog> loadCatalog() {
     if (!governanceDirectory.existsSync()) {
@@ -83,7 +95,7 @@ class GlossaryGovernanceStore {
         GlossaryGovernanceCatalog.empty,
       );
     }
-    return _enqueue(() async {
+    return _enqueueLoad(() async {
     final hasMain = await governanceFile.exists();
     final hasRulesDir = await rulesDirectory.exists();
     if (!hasMain && !hasRulesDir) {
@@ -96,7 +108,7 @@ class GlossaryGovernanceStore {
     DateTime? updatedAt;
 
     if (hasMain) {
-      final raw = jsonDecode(await governanceFile.readAsString());
+      final raw = await SpecStorageReader.readJson(governanceFile);
       if (raw is! Map) {
         throw const FormatException(
           'glossary_governance/governance.json doit être un objet JSON.',
@@ -154,17 +166,17 @@ class GlossaryGovernanceStore {
 
     final parsed = await Future.wait<GlossaryToxicSynonymRule>(
       files.map((file) async {
-        final decoded = jsonDecode(await file.readAsString());
+        final decoded = await SpecStorageReader.readJson(file);
         final payload = (decoded is Map && decoded['data'] is Map)
             ? decoded['data']
             : decoded;
-        return GlossaryToxicSynonymRule.fromJson(payload);
+        return SpecStorageReader.parse(file, () => GlossaryToxicSynonymRule.fromJson(payload));
       }),
     );
 
     if (!await rulesOrderFile.exists()) return parsed;
     try {
-      final rawOrder = jsonDecode(await rulesOrderFile.readAsString());
+      final rawOrder = await SpecStorageReader.readJson(rulesOrderFile);
       final ids = rawOrder is Map ? rawOrder['ids'] : null;
       if (ids is! List) return parsed;
       final byId = <String, GlossaryToxicSynonymRule>{
@@ -193,7 +205,7 @@ class GlossaryGovernanceStore {
   /// Sauvegarde incrémentalement et atomiquement [catalog] sur disque.
   Future<void> saveCatalog(GlossaryGovernanceCatalog catalog) {
     catalog.validate();
-    return _enqueue(() async {
+    return _enqueueSave(() async {
       await SpecStorageIo.writeJsonAtomicallyIfChanged(
         governanceFile,
         <String, Object?>{
@@ -265,11 +277,11 @@ class GlossaryGovernanceStore {
     if (!chatFile.existsSync()) {
       return Future<List<SpecChatMessage>>.value(const <SpecChatMessage>[]);
     }
-    return _enqueue(() async {
+    return _enqueueLoad(() async {
       if (!await chatFile.exists()) {
         return const <SpecChatMessage>[];
       }
-      final raw = jsonDecode(await chatFile.readAsString());
+      final raw = await SpecStorageReader.readJson(chatFile);
       if (raw is! Map) {
         return const <SpecChatMessage>[];
       }
@@ -284,7 +296,7 @@ class GlossaryGovernanceStore {
   }
 
   /// Sauvegarde atomiquement l'historique [messages] du chat IA dédié.
-  Future<void> saveChatMessages(List<SpecChatMessage> messages) => _enqueue(
+  Future<void> saveChatMessages(List<SpecChatMessage> messages) => _enqueueSave(
     () async {
       await SpecStorageIo.writeJsonAtomicallyIfChanged(
         chatFile,
