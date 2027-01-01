@@ -245,7 +245,7 @@ abstract final class BusinessObjectReplaceEngine {
     final out = <SharedFeatureObjectTarget>[];
     for (final feature in project.allFeatures) {
       if (feature.id == excluded) continue;
-      if (feature.effectiveStatus == SpecPortfolioStatus.archived) continue;
+      if (feature.effectiveStatus.isExcluded) continue;
       BusinessObjectSpec? match;
       for (final obj in feature.businessObjects) {
         if (obj.id == targetObject.id ||

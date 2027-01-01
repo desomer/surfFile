@@ -11,6 +11,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import '../../models/enterprise_rate_card.dart';
 import '../../services/enterprise_rate_card_store.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Vue dédiée au paramétrage global de la **Grille TJM & Abaques IT d'entreprise**
 /// ([SpecForgeController.enterpriseRateCard]) partagée entre tous les projets du workspace.
@@ -71,11 +72,13 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
     BuildContext context,
     EnterpriseRateCard card,
   ) async {
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
     await showDialog<void>(
       context: context,
       builder: (_) => _EnterpriseRateCardImportExportDialog(
         controller: widget.controller,
         rateCard: card,
+        canEdit: canEdit,
         pickAttachments: widget.pickAttachments,
       ),
     );
@@ -269,7 +272,8 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 key: const ValueKey('enterprise-undo-btn'),
                 tooltip: 'Annuler',
                 icon: const Icon(Icons.undo_rounded, size: 18),
-                onPressed: widget.controller.canUndoEnterpriseRateCard
+                onPressed: SpecForgePrismScope.of(context).canEdit &&
+                        widget.controller.canUndoEnterpriseRateCard
                     ? widget.controller.undoEnterpriseRateCard
                     : null,
               ),
@@ -277,7 +281,8 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                 key: const ValueKey('enterprise-redo-btn'),
                 tooltip: 'Rétablir',
                 icon: const Icon(Icons.redo_rounded, size: 18),
-                onPressed: widget.controller.canRedoEnterpriseRateCard
+                onPressed: SpecForgePrismScope.of(context).canEdit &&
+                        widget.controller.canRedoEnterpriseRateCard
                     ? widget.controller.redoEnterpriseRateCard
                     : null,
               ),
@@ -289,13 +294,14 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
               ),
               TextButton.icon(
                 key: const ValueKey('enterprise-reset-btn'),
-                onPressed: card.isDefault
+                onPressed: card.isDefault || !SpecForgePrismScope.of(context).canEdit
                     ? null
                     : widget.controller.resetEnterpriseRateCardToDefaults,
                 icon: const Icon(Icons.restart_alt_rounded, size: 16),
                 label: const Text('Réinitialiser'),
               ),
-              if (activeProjectName != null)
+              if (activeProjectName != null &&
+                  SpecForgePrismScope.of(context).canEdit)
                 FilledButton.icon(
                   key: const ValueKey('enterprise-apply-to-project-btn'),
                   onPressed: () => _applyToActiveProject(context),
@@ -362,7 +368,9 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                             child: Text(currency.label),
                           ),
                       ],
-                      onChanged: (next) {
+                      onChanged: !SpecForgePrismScope.of(context).canEdit
+                          ? null
+                          : (next) {
                         if (next != null) {
                           _updateCard(card.copyWith(currency: next));
                         }
@@ -392,7 +400,9 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                             child: Text(mode.label),
                           ),
                       ],
-                      onChanged: (next) {
+                      onChanged: !SpecForgePrismScope.of(context).canEdit
+                          ? null
+                          : (next) {
                         if (next != null) {
                           _updateCard(card.copyWith(defaultDeliveryMode: next));
                         }
@@ -429,8 +439,9 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                       label: Text('${_formatEditableNumber(preset)} h/j'),
                       selected: (card.hoursPerDay - preset).abs() < 0.001,
                       visualDensity: VisualDensity.compact,
-                      onSelected: (_) =>
-                          _updateCard(card.copyWith(hoursPerDay: preset)),
+                      onSelected: SpecForgePrismScope.of(context).canEdit
+                          ? (_) => _updateCard(card.copyWith(hoursPerDay: preset))
+                          : null,
                     ),
                 ],
               ),
@@ -446,7 +457,9 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
               'Effectif (${card.defaultDeliveryMode.label}) ${_formatAmount(avgEffective)} ${card.currency.symbol}/j',
           trailing: FilledButton.tonalIcon(
             key: const ValueKey('enterprise-add-profile-btn'),
-            onPressed: () => _openEditProfileDialog(context, card),
+            onPressed: SpecForgePrismScope.of(context).canEdit
+                ? () => _openEditProfileDialog(context, card)
+                : null,
             icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
             label: const Text('Ajouter un profil'),
           ),
@@ -635,9 +648,13 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                       : 'Désactivé — aucune décote IA appliquée (charge nette = charge brute).',
                 ),
                 value: ai.enabled,
-                onChanged: (enabled) => _updateCard(
-                  card.copyWith(aiProductivity: ai.copyWith(enabled: enabled)),
-                ),
+                onChanged: SpecForgePrismScope.of(context).canEdit
+                    ? (enabled) => _updateCard(
+                        card.copyWith(
+                          aiProductivity: ai.copyWith(enabled: enabled),
+                        ),
+                      )
+                    : null,
               ),
               const Divider(height: 20),
               _PercentageSliderRow(
@@ -965,7 +982,9 @@ class _ProfileRateRow extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                       tooltip: 'Modifier le profil',
                       icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: onEdit,
+                      onPressed: SpecForgePrismScope.of(context).canEdit
+                          ? onEdit
+                          : null,
                     ),
                     IconButton(
                       key: ValueKey('enterprise-delete-profile-${profile.id}'),
@@ -978,7 +997,9 @@ class _ProfileRateRow extends StatelessWidget {
                         size: 18,
                         color: canDelete ? colors.error : null,
                       ),
-                      onPressed: canDelete ? onDelete : null,
+                      onPressed: canDelete && SpecForgePrismScope.of(context).canEdit
+                          ? onDelete
+                          : null,
                     ),
                   ],
                 ),
@@ -1309,6 +1330,7 @@ class _PercentageSliderRowState extends State<_PercentageSliderRow> {
         ? widget.maxAllowed
         : widget.defaultSliderMax;
     final clampedSliderVal = widget.value.clamp(0.0, sliderMax);
+    final enabled = widget.enabled && SpecForgePrismScope.of(context).canEdit;
 
     return Opacity(
       opacity: widget.enabled ? 1.0 : 0.55,
@@ -1351,10 +1373,10 @@ class _PercentageSliderRowState extends State<_PercentageSliderRow> {
                   max: sliderMax,
                   divisions: sliderMax.round(),
                   label: '${_formatEditableNumber(clampedSliderVal)} %',
-                  onChangeStart: widget.enabled
+                  onChangeStart: enabled
                       ? (_) => _recordedUndoInDrag = false
                       : null,
-                  onChanged: widget.enabled
+                  onChanged: enabled
                       ? (val) {
                           final rounded = (val * 2.0).round() / 2.0;
                           final shouldRecord = !_recordedUndoInDrag;
@@ -1362,7 +1384,7 @@ class _PercentageSliderRowState extends State<_PercentageSliderRow> {
                           widget.onChanged(rounded, recordUndo: shouldRecord);
                         }
                       : null,
-                  onChangeEnd: widget.enabled
+                  onChangeEnd: enabled
                       ? (_) => _recordedUndoInDrag = false
                       : null,
                 ),
@@ -1506,6 +1528,7 @@ class _SyncedNumberFieldState extends State<_SyncedNumberField> {
       controller: _controller,
       focusNode: _focusNode,
       enabled: widget.enabled,
+      readOnly: !SpecForgePrismScope.of(context).canEdit,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       inputFormatters: [
         FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
@@ -1583,6 +1606,7 @@ class _SyncedTextFieldState extends State<_SyncedTextField> {
       key: widget.fieldKey,
       controller: _controller,
       maxLines: widget.maxLines,
+      readOnly: !SpecForgePrismScope.of(context).canEdit,
       decoration: InputDecoration(
         labelText: widget.labelText,
         hintText: widget.hintText,
@@ -1867,11 +1891,13 @@ class _EnterpriseRateCardImportExportDialog extends StatefulWidget {
   const _EnterpriseRateCardImportExportDialog({
     required this.controller,
     required this.rateCard,
+    required this.canEdit,
     this.pickAttachments,
   });
 
   final SpecForgeController controller;
   final EnterpriseRateCard rateCard;
+  final bool canEdit;
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
 
   @override
@@ -2119,7 +2145,7 @@ class _EnterpriseRateCardImportExportDialogState
                           alignment: Alignment.centerRight,
                           child: FilledButton.icon(
                             key: const ValueKey('enterprise-apply-import-btn'),
-                            onPressed: _parsed == null
+                            onPressed: !widget.canEdit || _parsed == null
                                 ? null
                                 : () async {
                                     await widget.controller

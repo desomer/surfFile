@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_store'));
 
@@ -62,6 +64,7 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
+            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             persistThemeSettings: false,
@@ -300,6 +303,7 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
+            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             persistThemeSettings: false,
@@ -621,6 +625,7 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
+            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             persistThemeSettings: false,
@@ -1496,6 +1501,7 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
+            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             persistThemeSettings: false,

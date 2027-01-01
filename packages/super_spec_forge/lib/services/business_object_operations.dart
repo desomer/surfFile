@@ -357,12 +357,12 @@ abstract final class BusinessObjectOperations {
     final orderedSiblings = <SpecFeatureSpec>[
       for (final f in workingProject.allFeatures)
         if (f.id != workingProject.activeFeatureId &&
-            f.effectiveStatus == SpecPortfolioStatus.validated)
+            f.effectiveStatus.isSettled)
           f,
       for (final f in workingProject.allFeatures)
         if (f.id != workingProject.activeFeatureId &&
-            f.effectiveStatus != SpecPortfolioStatus.archived &&
-            f.effectiveStatus != SpecPortfolioStatus.validated)
+            !f.effectiveStatus.isExcluded &&
+            !f.effectiveStatus.isSettled)
           f,
     ];
 

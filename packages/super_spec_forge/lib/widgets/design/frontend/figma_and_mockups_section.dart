@@ -256,6 +256,7 @@ class FigmaReferenceEditorCard extends StatefulWidget {
     this.title = 'Référence Figma (MCP)',
     this.subtitle,
     this.urlLauncher,
+    this.preview,
     super.key,
   });
 
@@ -276,6 +277,9 @@ class FigmaReferenceEditorCard extends StatefulWidget {
 
   /// Lanceur d'URL externe injectable pour les tests de widgets.
   final ExternalUrlLauncher? urlLauncher;
+
+  /// Aperçu facultatif de la référence enregistrée.
+  final Widget? preview;
 
   @override
   State<FigmaReferenceEditorCard> createState() =>
@@ -587,6 +591,7 @@ class _FigmaReferenceEditorCardState extends State<FigmaReferenceEditorCard> {
                 ),
               ],
             ),
+            ?widget.preview,
           ],
         ),
       ),
@@ -885,10 +890,12 @@ class _MockupSnapshotsGalleryCardState
                       size: 18,
                       color: colors.primary,
                     ),
-                    Text(
-                      '${widget.title} (${mockups.length})',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    Flexible(
+                      child: Text(
+                        '${widget.title} (${mockups.length})',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],

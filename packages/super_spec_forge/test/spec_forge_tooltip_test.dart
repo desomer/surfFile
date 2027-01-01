@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 void main() {
   late Directory tempDir;
 
@@ -37,6 +39,7 @@ void main() {
       const tealSeed = Color(0xFF00897B);
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           initialSeedColor: tealSeed,
@@ -90,7 +93,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(controller: controller)),
+        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
       );
       await tester.pumpAndSettle();
 

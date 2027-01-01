@@ -7783,7 +7783,7 @@ abstract final class SpecForgeToolRegistry {
     final allNonArchivedSiblings = <SpecFeatureSpec>[
       for (final f in project.allFeatures)
         if (f.id != project.activeFeatureId &&
-            f.effectiveStatus != SpecPortfolioStatus.archived)
+            !f.effectiveStatus.isExcluded)
           f,
     ];
 
@@ -7802,7 +7802,7 @@ abstract final class SpecForgeToolRegistry {
 
     final validatedSiblings = <SpecFeatureSpec>[
       for (final f in allNonArchivedSiblings)
-        if (f.effectiveStatus == SpecPortfolioStatus.validated) f,
+        if (f.effectiveStatus.isSettled) f,
     ];
 
     final groups = <_SiblingToolObjectGroup>[];
@@ -8233,7 +8233,7 @@ class _SiblingToolObjectGroup {
     SpecFeatureSpec feature,
     BusinessObjectSpec object,
   ) {
-    final isVal = feature.effectiveStatus == SpecPortfolioStatus.validated;
+    final isVal = feature.effectiveStatus.isSettled;
     final group = _SiblingToolObjectGroup._(object, isVal);
     group._register(feature, object);
     return group;
@@ -8273,7 +8273,7 @@ class _SiblingToolObjectGroup {
   }
 
   void addDefinition(SpecFeatureSpec feature, BusinessObjectSpec object) {
-    final isVal = feature.effectiveStatus == SpecPortfolioStatus.validated;
+    final isVal = feature.effectiveStatus.isSettled;
     if (isVal && !_canonicalIsValidated) {
       canonicalObject = object;
       _canonicalIsValidated = true;
@@ -8307,9 +8307,9 @@ class _SiblingToolObjectGroup {
   List<(SpecFeatureSpec, BusinessObjectSpec)> get _orderedDefinitions =>
       <(SpecFeatureSpec, BusinessObjectSpec)>[
         for (final entry in _definitions)
-          if (entry.$1.effectiveStatus == SpecPortfolioStatus.validated) entry,
+          if (entry.$1.effectiveStatus.isSettled) entry,
         for (final entry in _definitions)
-          if (entry.$1.effectiveStatus != SpecPortfolioStatus.validated) entry,
+          if (!entry.$1.effectiveStatus.isSettled) entry,
       ];
 
   List<BusinessAttribute> get mergedAttributes => _mergeAttributeLists([
@@ -8403,7 +8403,7 @@ class _SiblingToolObjectGroup {
       ),
     );
     final hasValidatedDefinition = _definitions.any(
-      (entry) => entry.$1.effectiveStatus == SpecPortfolioStatus.validated,
+      (entry) => entry.$1.effectiveStatus.isSettled,
     );
 
     return <String, Object?>{

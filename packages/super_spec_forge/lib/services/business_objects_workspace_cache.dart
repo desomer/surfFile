@@ -166,7 +166,7 @@ class _CrossFeatureSignature {
   factory _CrossFeatureSignature.fromProject(SpecForgeProject project) {
     final entries = <_CrossFeatureEntryKey>[
       for (final f in project.allFeatures)
-        if (f.effectiveStatus != SpecPortfolioStatus.archived)
+        if (!f.effectiveStatus.isExcluded)
           _CrossFeatureEntryKey(
             featureId: f.id,
             code: f.code,
@@ -246,7 +246,7 @@ class _DiffSignature {
   }) {
     final entries = <_DiffFeatureEntryKey>[
       for (final f in project.allFeatures)
-        if (f.effectiveStatus != SpecPortfolioStatus.archived)
+        if (!f.effectiveStatus.isExcluded)
           _DiffFeatureEntryKey(
             featureId: f.id,
             code: f.code,

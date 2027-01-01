@@ -22,6 +22,9 @@ import 'quote_illustrations.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_tooltip.dart';
 
+/// Libellé du badge de consultation affiché quand le rôle ne permet pas l'édition.
+const specForgeRoleReadOnlyLabel = 'Lecture seule pour ce rôle';
+
 /// Action secondaire compacte affichée dans le coin supérieur droit d'une carte
 /// [DesignLinkItem] (par ex. le bouton de bascule « Synchro »).
 @immutable
@@ -73,6 +76,7 @@ class DesignLinkItem {
     this.cornerAction,
     this.isComingSoon = false,
     this.isDisabled = false,
+    this.isReadOnly = false,
     this.roles = const <SpecForgeRole>{},
     this.minRoleLevel = SpecForgeRoleLevel.intermediate,
     this.minRoleLevelByRole = const <SpecForgeRole, SpecForgeRoleLevel>{},
@@ -106,6 +110,9 @@ class DesignLinkItem {
 
   /// Indique si la carte est temporairement indisponible / grisée (ex. aucun projet actif).
   final bool isDisabled;
+
+  /// La carte reste ouvrable en consultation, sans action secondaire d'édition.
+  final bool isReadOnly;
 
   /// Rôles principalement concernés par cette carte (vide = hérite de la section / tous rôles).
   final Set<SpecForgeRole> roles;
@@ -228,6 +235,10 @@ class DesignLinkSection {
 
   /// Niveau d'information minimal requis pour l'affichage principal de la section.
   final SpecForgeInfoLevel minLevel;
+
+  /// Rôles propres à la carte ou, à défaut, à sa section.
+  Set<SpecForgeRole> rolesFor(DesignLinkItem item) =>
+      item.roles.isNotEmpty ? item.roles : roles;
 
   /// Retourne le niveau métier minimal effectif pour [role].
   SpecForgeRoleLevel minRoleLevelFor(SpecForgeRole role) {
@@ -1376,11 +1387,6 @@ class _DesignLinksViewState extends State<DesignLinksView> {
       );
   }
 
-  static Set<SpecForgeRole> _effectiveRolesFor(
-    DesignLinkSection section,
-    DesignLinkItem item,
-  ) => item.roles.isNotEmpty ? item.roles : section.roles;
-
   static SpecForgeInfoLevel _effectiveMinLevelFor(
     DesignLinkSection section,
     DesignLinkItem item,
@@ -1435,7 +1441,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
       final secondaryItems = <DesignLinkItem>[];
       for (final item in section.items) {
         if (isLight && item.isComingSoon) continue;
-        final roles = _effectiveRolesFor(section, item);
+        final roles = section.rolesFor(item);
         final minRoleLevel = _effectiveMinRoleLevelFor(
           section,
           item,
@@ -2035,7 +2041,8 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
         ? '${widget.item.id} · Tous rôles'
         : '${widget.item.id} · ${effectiveRoles.map((r) => r.shortLabel).join('/')}';
 
-    final cornerAction = widget.item.cornerAction;
+    final isReadOnly = widget.item.isReadOnly && !isMuted;
+    final cornerAction = isReadOnly ? null : widget.item.cornerAction;
 
     final cardContent = Material(
       type: MaterialType.transparency,
@@ -2115,6 +2122,16 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                       ),
               ),
               const SizedBox(width: 8),
+              if (isReadOnly)
+                Tooltip(
+                  message: specForgeRoleReadOnlyLabel,
+                  child: Icon(
+                    Icons.visibility_outlined,
+                    key: ValueKey('${widget.keyPrefix}-read-only-${widget.item.id}'),
+                    size: 16,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
               Padding(
                 padding: EdgeInsets.only(top: cornerAction != null ? 14 : 0),
                 child: Icon(

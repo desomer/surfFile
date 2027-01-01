@@ -7,6 +7,8 @@ import 'package:super_designer/super_designer.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 SpecForgeProject _buildTwoFeaturesUxProject() {
   final now = DateTime.utc(2026, 4, 20, 12);
 
@@ -341,7 +343,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 

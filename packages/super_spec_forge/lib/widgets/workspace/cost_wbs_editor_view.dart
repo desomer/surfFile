@@ -21,6 +21,7 @@ import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
 import '../spec_forge_prism_scope.dart';
 import 'cost_calculation_help_dialog.dart';
 import 'cost_scope_widgets.dart';
@@ -343,6 +344,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
     final rawProject = widget.controller.project;
     final project = widget.controller.effectiveCostProject;
     if (rawProject == null || project == null) return const SizedBox.shrink();
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
 
     final isWholeProject =
         widget.controller.effectiveCostScopeMode ==
@@ -449,7 +451,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                   const CostCalculationHelpButton(
                     stage: CostForgeStage.buildWbs,
                   ),
-                  OutlinedButton.icon(
+                  if (canEdit) OutlinedButton.icon(
                     key: const ValueKey('cost-seed-wbs-btn'),
                     onPressed: () async {
                       final seeded =
@@ -475,7 +477,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                           : 'Pré-chiffrer depuis la Spec',
                     ),
                   ),
-                  FilledButton.icon(
+                  if (canEdit) FilledButton.icon(
                     key: const ValueKey('cost-add-wbs-btn'),
                     onPressed: () => _openWbsDialog(
                       context,
@@ -495,7 +497,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
             report: mutualReport,
             projectCostHasItems:
                 spec.wbsItems.isNotEmpty || spec.runItems.isNotEmpty,
-            onConsolidateFromFeatures: mutualReport.hasPerFeatureCosts
+            onConsolidateFromFeatures: canEdit && mutualReport.hasPerFeatureCosts
                 ? () async {
                     final result = await widget.controller
                         .consolidateFeatureCostsToProject();
@@ -793,6 +795,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                   spacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    SpecChatFocusToggle(itemId: item.id),
                     Chip(
                       label: Text(item.code),
                       visualDensity: VisualDensity.compact,
@@ -827,7 +830,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                       InkWell(
                         key: ValueKey('cost-wbs-tshirt-${item.id}-${size.name}'),
                         borderRadius: BorderRadius.circular(6),
-                        onTap: () {
+                        onTap: !SpecForgePrismScope.of(context).canEdit ? null : () {
                           final updated =
                               item.withTShirtPreset(spec.presetFor(size));
                           _replaceItem(spec, updated);
@@ -861,7 +864,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    IconButton(
+                    if (SpecForgePrismScope.of(context).canEdit) IconButton(
                       tooltip: 'Modifier ce lot WBS',
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.edit_outlined, size: 18),
@@ -872,7 +875,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                         existing: item,
                       ),
                     ),
-                    IconButton(
+                    if (SpecForgePrismScope.of(context).canEdit) IconButton(
                       tooltip: 'Supprimer ce lot WBS',
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.delete_outline_rounded, size: 18),

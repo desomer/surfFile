@@ -25,6 +25,7 @@ import '../../services/reverse_evidence_verifier.dart';
 import '../../services/reverse_import_history_store.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_mcp_server.dart';
+import '../spec_forge_prism_scope.dart';
 import 'reverse_mcp_prompt_dialog.dart';
 import 'reverse_mcp_workspace_panel.dart';
 import 'reverse_wizard_widgets.dart';
@@ -634,7 +635,9 @@ class _ReverseDesignFrontViewState extends State<ReverseDesignFrontView> {
         back(ReverseDesignFrontStep.importPreview),
         FilledButton.icon(
           key: const ValueKey('reverse-front-import'),
-          onPressed: canImport ? _import : null,
+          onPressed: canImport && SpecForgePrismScope.of(context).canEdit
+              ? _import
+              : null,
           icon: _importing
               ? const SizedBox.square(
                   dimension: 16,

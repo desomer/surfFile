@@ -17,6 +17,7 @@ import '../../../services/spec_forge_controller.dart';
 import '../../collab/workshop_collab_target_factory.dart';
 import '../../spec_ai_context_dialog.dart';
 import '../../spec_chat_widgets.dart';
+import '../../spec_chat_focus.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../../spec_stage_quick_actions.dart';
 import 'context_map_wizard_stepper.dart';
@@ -146,6 +147,9 @@ class _ArchitectureContextMapChatPaneState
     final prism = SpecForgePrismScope.of(context);
     final isLight = prism.infoLevel.isLight;
     final canEdit = prism.canEdit;
+    final focusedItems = List<ContextMapFocusItem>.unmodifiable(widget.focusedItems);
+    final domainId = widget.focusedDomain?.id;
+    final boundedContextId = widget.selectedBoundedContext?.id;
     final showContextInspector =
         !isLight &&
         SpecForgePageVisibilityScope.isNotionVisible(
@@ -375,91 +379,22 @@ class _ArchitectureContextMapChatPaneState
                   },
                 ),
         ),
-        if (widget.focusedItems.isNotEmpty)
-          Container(
-            key: const ValueKey('$_keyPrefix-focus-bar'),
-            padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
-            decoration: BoxDecoration(
-              color: colors.primaryContainer.withValues(alpha: 0.32),
-              border: Border(
-                top: BorderSide(color: colors.primary.withValues(alpha: 0.35)),
+        SpecChatFocusBar(
+          keyPrefix: _keyPrefix,
+          items: [
+            for (final item in widget.focusedItems)
+              (
+                id: item.focusKey,
+                label: '${item.kind.shortLabel} · ${item.label}',
+                icon: iconForContextMapFocusKind(item.kind),
+                tooltip:
+                    '${item.kind.label} : ${item.label}'
+                    '${item.subtitle.isEmpty ? '' : ' (${item.subtitle})'}',
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 4,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.center_focus_strong_rounded,
-                      size: 15,
-                      color: colors.primary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Focus IA (${widget.focusedItems.length})',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (widget.onClearFocus != null)
-                      TextButton(
-                        key: const ValueKey('$_keyPrefix-focus-clear'),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 24),
-                        ),
-                        onPressed: widget.onClearFocus,
-                        child: const Text('Tout retirer'),
-                      ),
-                  ],
-                ),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 84),
-                  child: SingleChildScrollView(
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final item in widget.focusedItems)
-                          InputChip(
-                            key: ValueKey(
-                              '$_keyPrefix-focus-chip-${item.focusKey}',
-                            ),
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            avatar: Icon(
-                              iconForContextMapFocusKind(item.kind),
-                              size: 14,
-                              color: colors.primary,
-                            ),
-                            tooltip:
-                                '${item.kind.label} : ${item.label}'
-                                '${item.subtitle.isEmpty ? '' : ' (${item.subtitle})'}',
-                            label: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 230),
-                              child: Text(
-                                '${item.kind.shortLabel} · ${item.label}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            onDeleted: widget.onRemoveFocusKey == null
-                                ? null
-                                : () =>
-                                      widget.onRemoveFocusKey!(item.focusKey),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ],
+          onRemove: widget.onRemoveFocusKey,
+          onClear: widget.onClearFocus,
+        ),
         if (canEdit)
           SpecChatQuickActionsBar(
             barKey: ValueKey('$_keyPrefix-${stage.name}-quick-actions'),
@@ -471,19 +406,31 @@ class _ArchitectureContextMapChatPaneState
             conversationUsages: messages.map((m) => m.usage),
             workshopCollab: WorkshopCollabTargetFactory.build(
               controller: _controller,
-              scopeKey:
-                  'context_map:${widget.focusedDomain?.id ?? 'workspace'}:${stage.name}',
+              scopeKey: SpecChatFocus.selectionKey(
+                'context_map:${domainId ?? 'workspace'}:${stage.name}',
+                focusedItems.map((item) => item.focusKey),
+              ),
               workshopKind: SpecWorkshopKind.contextMap,
               title: 'Urbanisme SI · ${stage.shortLabel}',
-              subtitle: widget.focusedDomain?.name ?? 'Workspace complet',
+              subtitle: focusedItems.isEmpty
+                  ? widget.focusedDomain?.name ?? 'Workspace complet'
+                  : focusedItems.map((item) => item.label).join(', '),
+              useViewFocus: false,
               contextInspectionBuilder: () =>
                   _controller.inspectArchitectureAiContext(
                     activeTabLabel: stage.shortLabel,
-                    focusedDomainId: widget.focusedDomain?.id,
-                    focusedBoundedContextId: widget.selectedBoundedContext?.id,
-                    focusedItems: widget.focusedItems,
+                    focusedDomainId: domainId,
+                    focusedBoundedContextId: boundedContextId,
+                    focusedItems: focusedItems,
                   ),
-              onApplyToNativeAgent: (prompt) async => _send(prompt),
+              onApplyToNativeAgent: (prompt) =>
+                  _controller.sendArchitectureChatMessage(
+                    prompt,
+                    activeTabLabel: stage.shortLabel,
+                    focusedDomainId: domainId,
+                    focusedBoundedContextId: boundedContextId,
+                    focusedItems: focusedItems,
+                  ),
             ),
             keyPrefix: _keyPrefix,
             sending: busy,

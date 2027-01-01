@@ -10,6 +10,7 @@ import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_focus_highlight.dart';
@@ -327,6 +328,7 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                       label: Text(rule.code),
                                       visualDensity: VisualDensity.compact,
                                     ),
+                                    SpecChatFocusToggle(itemId: rule.id),
                                     const SizedBox(width: 6),
                                     Chip(
                                       label: Text(rule.category.label),

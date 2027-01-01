@@ -26,6 +26,7 @@ mixin _SpecForgeProjectMixin
     String? name,
     bool autoKickoff = false,
   }) async {
+    _requireEditablePage();
     final created = SpecForgeProject.fromIdea(idea: idea, name: name);
     _undoStack.clear();
     _redoStack.clear();
@@ -46,6 +47,15 @@ mixin _SpecForgeProjectMixin
   Future<SpecForgeProject> importReverseSpecProject(
     SpecForgeProject imported,
   ) async {
+    _requireEditablePage();
+    // Un import peut enrichir un projet qui n'est pas ouvert : ses features
+    // closes sont protégées de la même façon.
+    final existing = _project?.id == imported.id
+        ? _project
+        : await _store.loadProject(imported.id);
+    final guarded = ClosedFeatureGuard.restore(existing, imported);
+    if (guarded.blocked.isNotEmpty) closedFeatureRefusals.value++;
+    imported = guarded.project;
     imported.validate();
     _undoStack.clear();
     _redoStack.clear();
@@ -483,7 +493,7 @@ mixin _SpecForgeProjectMixin
     _clearProjectFocusState();
     _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
     _lastError = null;
-    _project = loaded;
+    _replaceProject(loaded);
     await _store.setLastActiveProjectId(loaded.id);
     notifyListeners();
   }
@@ -502,6 +512,7 @@ mixin _SpecForgeProjectMixin
 
   /// Supprime un projet du disque.
   Future<void> deleteProject(String projectId) async {
+    _requireEditablePage();
     await _store.deleteProject(projectId);
     _workspaceProjectsCache.remove(projectId);
     if (_project?.id == projectId) {
@@ -618,6 +629,14 @@ mixin _SpecForgeProjectMixin
   Future<void> deleteInitiative(String initiativeId) async {
     final current = _project;
     if (current == null || current.initiatives.length <= 1) return;
+    if (current
+            .initiativeById(initiativeId)
+            ?.features
+            .any((feature) => feature.status.isClosed) ??
+        false) {
+      closedFeatureRefusals.value++;
+      return;
+    }
     final remaining = <SpecInitiative>[
       for (final i in current.initiatives)
         if (i.id != initiativeId) i,
@@ -782,6 +801,10 @@ mixin _SpecForgeProjectMixin
   Future<void> deleteFeature(String featureId) async {
     final current = _project;
     if (current == null || current.totalFeatureCount <= 1) return;
+    if (current.featureById(featureId)?.status.isClosed ?? false) {
+      closedFeatureRefusals.value++;
+      return;
+    }
     final nextInitiatives = <SpecInitiative>[
       for (final i in current.initiatives)
         i.copyWith(
@@ -1359,6 +1382,7 @@ mixin _SpecForgeProjectMixin
 
   /// Annule la dernière modification structurelle.
   Future<void> undo() async {
+    _requireEditablePage();
     final current = _project;
     if (current == null || _undoStack.isEmpty) return;
     final previous = _undoStack.removeLast();
@@ -1371,6 +1395,7 @@ mixin _SpecForgeProjectMixin
 
   /// Rétablit une modification annulée.
   Future<void> redo() async {
+    _requireEditablePage();
     final current = _project;
     if (current == null || _redoStack.isEmpty) return;
     final next = _redoStack.removeLast();
@@ -1418,6 +1443,7 @@ mixin _SpecForgeProjectMixin
     BusinessObjectModelPreferences updated, {
     bool recordUndo = true,
   }) async {
+    _requireEditablePage();
     updated.validate();
     if (updated == _modelPreferences) return;
     if (recordUndo) {
@@ -1465,6 +1491,7 @@ mixin _SpecForgeProjectMixin
 
   /// Annule la dernière modification du dictionnaire technique global.
   Future<void> undoModelPreferences() async {
+    _requireEditablePage();
     if (_modelPrefsUndoStack.isEmpty) return;
     final previous = _modelPrefsUndoStack.removeLast();
     _modelPrefsRedoStack.add(_modelPreferences);
@@ -1475,6 +1502,7 @@ mixin _SpecForgeProjectMixin
 
   /// Rétablit la dernière modification annulée du dictionnaire technique global.
   Future<void> redoModelPreferences() async {
+    _requireEditablePage();
     if (_modelPrefsRedoStack.isEmpty) return;
     final next = _modelPrefsRedoStack.removeLast();
     _modelPrefsUndoStack.add(_modelPreferences);
@@ -1579,6 +1607,7 @@ mixin _SpecForgeProjectMixin
     EnterpriseRateCard updated, {
     bool recordUndo = true,
   }) async {
+    _requireEditablePage();
     updated.validate();
     if (updated == _enterpriseRateCard) return;
     if (recordUndo) {
@@ -1599,6 +1628,7 @@ mixin _SpecForgeProjectMixin
 
   /// Annule la dernière modification de la grille tarifaire d'entreprise.
   Future<void> undoEnterpriseRateCard() async {
+    _requireEditablePage();
     if (_rateCardUndoStack.isEmpty) return;
     final previous = _rateCardUndoStack.removeLast();
     _rateCardRedoStack.add(_enterpriseRateCard);
@@ -1609,6 +1639,7 @@ mixin _SpecForgeProjectMixin
 
   /// Rétablit la dernière modification annulée de la grille tarifaire d'entreprise.
   Future<void> redoEnterpriseRateCard() async {
+    _requireEditablePage();
     if (_rateCardRedoStack.isEmpty) return;
     final next = _rateCardRedoStack.removeLast();
     _rateCardUndoStack.add(_enterpriseRateCard);

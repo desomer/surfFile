@@ -31,6 +31,8 @@ import 'package:super_spec_forge/widgets/design_links_view.dart';
 import 'package:super_spec_forge/widgets/spec_forge_prism_scope.dart';
 import 'package:super_spec_forge/widgets/spec_forge_tooltip.dart';
 
+import 'classic_menu.dart';
+
 class _MemProjectStore extends SpecProjectStore {
   _MemProjectStore() : super(Directory('mem_plan_proj'));
 
@@ -190,7 +192,7 @@ void main() {
         await controller.updateDomainCatalog(_samplePlanCatalog());
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 
@@ -511,7 +513,7 @@ void main() {
         await controller.updateDomainCatalog(_samplePlanCatalog());
         final catalog = controller.domainCatalog;
         await tester.pumpWidget(
-          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Design'));

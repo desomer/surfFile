@@ -32,7 +32,7 @@ Objectif : donner une fin au parcours. Une feature livrée est constatée, rever
 
 - Livrée et Abandonnée ne s'obtiennent que par la clôture. Elles n'apparaissent ni dans la liste de choix du statut, ni parmi les statuts que l'IA peut attribuer.
 - Une initiative est livrée quand toutes ses features sont closes et qu'au moins une est livrée.
-- Un projet est clos selon la même règle, une feature archivée comptant comme close.
+- Un projet est clos quand toutes ses features sont closes ou archivées et qu'au moins une est livrée ou abandonnée.
 
 ## 4. Parcours de clôture
 
@@ -43,17 +43,20 @@ Nouvelle page **Livrables › Clôturer**, portée feature, identifiant `feature
 Liste des exigences, règles, objets métier et écrans de la feature. Pour chacun : **Livré**, **Reporté** ou **Abandonné**.
 
 - « Livré » est proposé si l'étape « Livraison » du contrat est terminée, ou si les tests liés ont réussi. La preuve est affichée.
+- Un élément marqué « Existant » dans l'état de réalisation est aussi proposé livré.
+- Un contrat déjà livré dans un jalon antérieur, partagé ou en écart avec la spec ne prouve rien.
 - Sans preuve, l'élément reste « À confirmer ». Une action groupée permet de tout confirmer.
 - Un test en échec est signalé, sans bloquer.
 - La suite n'est accessible que lorsque tout est statué.
 
 ### Étape 2. Vérifier les domaines
 
-Domaines qui ont reçu des objets de la feature, avec trois alertes :
+Domaines qui ont reçu des objets de la feature, avec quatre alertes :
 
 - objet livré mais jamais promu dans un domaine ;
 - écart entre la spec et le domaine, repris de l'analyse de dérive existante ;
-- objet reporté ou abandonné déjà présent dans un domaine. Il n'est jamais supprimé automatiquement.
+- objet reporté ou abandonné déjà présent dans un domaine. Il n'est jamais supprimé automatiquement ;
+- contrat aussi modifié par un autre projet ou une autre feature en cours : il n'est pas marqué livré.
 
 Chaque alerte ouvre la page qui permet de la corriger. On peut continuer en l'acceptant : elle est alors inscrite au constat.
 
@@ -86,7 +89,7 @@ Le jalon ne devient la référence active par défaut que si le domaine ne conti
 
 ## 6. Tâches
 
-### Tâche 1. Statuts (moyen)
+### Tâche 1. Statuts (moyen) — faite
 
 - Ajouter les deux statuts, leur déduction pour l'initiative et le projet, et leurs badges.
 - Centraliser les questions « est close », « est stabilisée », « compte dans les analyses », puis passer en revue tous les usages directs du statut.
@@ -94,14 +97,14 @@ Le jalon ne devient la référence active par défaut que si le domaine ne conti
 
 **Terminé quand :** une feature livrée reste visible dans l'analyse d'impact, protège ses objets comme une feature validée et sort du reste à faire.
 
-### Tâche 2. Constat et jalons enrichis (moyen)
+### Tâche 2. Constat et jalons enrichis (moyen) — faite
 
 - Modèle immuable du constat, enregistré avec les métadonnées de la feature (`spec_project_store.dart`).
 - Règles, éléments non livrés et origine dans `domain_iteration_snapshot.dart` ; prise en compte des règles dans `design_evolution_analyzer.dart`.
 
 **Terminé quand :** un constat survit à la fermeture, et un ancien jalon s'ouvre sans signaler de fausses suppressions.
 
-### Tâche 3. Moteur de clôture (moyen)
+### Tâche 3. Moteur de clôture (moyen) — faite
 
 - Un analyseur pur, sans écriture, qui produit propositions, preuves et alertes.
 - Une exécution dans l'ordre de l'étape 4. Le statut est écrit en dernier : après une erreur, la feature reste ouverte.
@@ -109,14 +112,14 @@ Le jalon ne devient la référence active par défaut que si le domaine ne conti
 
 **Terminé quand :** les tests couvrent la livraison complète, la livraison partielle, l'abandon, un domaine partagé par deux projets et la reprise après erreur.
 
-### Tâche 4. Page « Clôturer » (grand)
+### Tâche 4. Page « Clôturer » (grand) — faite
 
 - Les quatre étapes et l'abandon, accessibles depuis les deux menus et la recherche.
 - Bandeau « Livrée le … » avec **Rouvrir** sur les pages d'une feature close. Rouvrir remet la feature en cours, sans défaire les jalons ni les demandes.
 
 **Terminé quand :** une feature peut être close, relue et rouverte sans quitter l'application.
 
-### Tâche 5. Fin du parcours (petit)
+### Tâche 5. Fin du parcours (petit) — faite
 
 - Prochaine action : « Clôturer la feature » quand toutes ses demandes de build sont terminées, puis « Projet clos » (`spec_forge_journey.dart`).
 - « Concevoir » et « Construire » peuvent enfin être « Terminé » : quand toutes les features sont closes.
@@ -129,7 +132,7 @@ Le jalon ne devient la référence active par défaut que si le domaine ne conti
 
 ## 7. Hors du premier lot
 
-- **Verrouillage réel** des features closes. Le premier lot affiche un bandeau mais n'empêche pas les modifications, y compris par l'IA et le serveur MCP.
+- **Verrouillage réel** des features closes — fait depuis : lecture seule pour l'utilisateur, l'IA et le serveur MCP jusqu'à la réouverture.
 - **Réalignement assisté** par le reverse du code.
 - **Bilan** : coût estimé contre réel, délais, enseignements.
 - **Points d'entrée et mappings sortants** dans les jalons.

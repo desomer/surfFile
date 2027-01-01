@@ -14,6 +14,8 @@ import '../ai/spec_ai_service.dart';
 import '../models/spec_stage_chat.dart';
 import 'collab/workshop_collab_launcher_bar.dart';
 import 'spec_ask_user_explain_dialog.dart';
+import 'spec_chat_focus.dart';
+import 'spec_forge_prism_scope.dart';
 
 /// Préfixe des clés de widgets du chat des étapes de la spec.
 const String specChatKeyPrefix = 'spec-chat';
@@ -64,6 +66,7 @@ class SpecChatMessageTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isUser = message.isUser;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -190,7 +193,7 @@ class SpecChatMessageTile extends StatelessWidget {
                       style: OutlinedButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                       ),
-                      onPressed: sending ? null : onRetry,
+                      onPressed: sending || !canEdit ? null : onRetry,
                       icon: const Icon(Icons.refresh_rounded, size: 15),
                       label: const Text('Réessayer / Corriger'),
                     ),
@@ -211,14 +214,16 @@ class SpecChatMessageTile extends StatelessWidget {
             const SizedBox(height: 8),
             VibeAskUserCard(
               request: message.askUser!,
-              sending: sending,
+              sending: sending || !canEdit,
               allowRejectQuestion: true,
-              onExplainQuestion: (question) => showSpecAskUserExplainDialog(
-                context,
-                question: question,
-                assistantMessage: message.text,
-                aiService: aiService,
-              ),
+              onExplainQuestion: canEdit
+                  ? (question) => showSpecAskUserExplainDialog(
+                      context,
+                      question: question,
+                      assistantMessage: message.text,
+                      aiService: aiService,
+                    )
+                  : null,
               onSubmit: onSubmitAskUser,
               onAskMore: onAskMore,
               onSkip: onSkipAskUser,
@@ -497,11 +502,14 @@ class SpecChatComposer extends StatefulWidget {
     this.attachBriefDirectly = false,
     this.onClearAttachBriefDirectly,
     this.onSendWithBrief,
+    this.quickActions,
     this.workshopCollab,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
+    this.draftAttachment,
+    this.onClearDraftAttachment,
     super.key,
   });
 
@@ -541,6 +549,9 @@ class SpecChatComposer extends StatefulWidget {
   /// Callback appelé juste après l'envoi pour réinitialiser le toggle one-shot de l'en-tête.
   final VoidCallback? onClearAttachBriefDirectly;
 
+  /// Barre placée sous le focus IA, avant les déclencheurs collaboratifs.
+  final Widget? quickActions;
+
   /// Configuration optionnelle activant les déclencheurs **Party Mode** et
   /// **Advanced Elicitation** dans la barre compacte au-dessus de la saisie.
   final WorkshopCollabLauncherConfig? workshopCollab;
@@ -556,6 +567,12 @@ class SpecChatComposer extends StatefulWidget {
 
   /// Lecteur optionnel d'images/fichiers du presse-papiers lors d'un `Ctrl+V`.
   final Future<List<VibeChatAttachment>> Function()? pasteClipboardMedia;
+
+  /// Pièce jointe supplémentaire liée à la portée courante de l'appelant.
+  final VibeChatAttachment? draftAttachment;
+
+  /// Oublie [draftAttachment] après retrait ou envoi.
+  final VoidCallback? onClearDraftAttachment;
 
   @override
   State<SpecChatComposer> createState() => _SpecChatComposerState();
@@ -694,10 +711,12 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
   }
 
   void _send() {
-    if (widget.sending) return;
+    if (widget.sending || !SpecForgePrismScope.of(context).canEdit) return;
     final text = _inputController.text.trim();
     final includeBrief =
         widget.attachBriefDirectly && widget.briefDocuments.isNotEmpty;
+    final draft = widget.draftAttachment;
+    if (draft != null) _appendPendingAttachments([draft]);
     if (text.isEmpty && _pendingAttachments.isEmpty && !includeBrief) return;
     final attachments = List<VibeChatAttachment>.unmodifiable(
       _pendingAttachments,
@@ -710,6 +729,7 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
     if (includeBrief) {
       widget.onClearAttachBriefDirectly?.call();
     }
+    if (draft != null) widget.onClearDraftAttachment?.call();
     if (widget.onSendWithBrief != null) {
       widget.onSendWithBrief!(text, attachments, includeBrief);
     } else if (includeBrief) {
@@ -727,6 +747,9 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final prefix = widget.keyPrefix;
+    if (!SpecForgePrismScope.of(context).canEdit) {
+      return const SizedBox.shrink();
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -771,6 +794,8 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
               ],
             ),
           ),
+        SpecChatFocusSummary(keyPrefix: prefix),
+        ?widget.quickActions,
         if (widget.workshopCollab != null)
           Container(
             width: double.infinity,
@@ -782,7 +807,7 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
               keyPrefix: prefix,
             ),
           ),
-        if (_pendingAttachments.isNotEmpty)
+        if (_pendingAttachments.isNotEmpty || widget.draftAttachment != null)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
@@ -799,6 +824,15 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
                     onRemove: widget.sending
                         ? null
                         : () => _removePendingAttachment(index),
+                  ),
+                if (widget.draftAttachment case final draft?)
+                  _PendingAttachmentChip(
+                    keyPrefix: prefix,
+                    index: _pendingAttachments.length,
+                    attachment: draft,
+                    onRemove: widget.sending
+                        ? null
+                        : widget.onClearDraftAttachment,
                   ),
               ],
             ),

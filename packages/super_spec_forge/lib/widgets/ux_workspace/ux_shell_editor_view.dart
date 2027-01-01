@@ -12,8 +12,10 @@ import '../../models/reverse_spec_moderation.dart';
 import '../../models/ux/ux_shell_spec.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
 import 'ux_super_designer_preview_dialog.dart';
 
 /// Vue d'édition des cadres applicatifs partagés ([UxShellSpec]), compatible
@@ -367,7 +369,9 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                       if (shells.isEmpty)
                         OutlinedButton.icon(
                           key: const ValueKey('ux-seed-shell-btn'),
-                          onPressed: () => _seedDefaultShell(project),
+                          onPressed: SpecForgePrismScope.of(context).canEdit
+                              ? () => _seedDefaultShell(project)
+                              : null,
                           icon: const Icon(
                             Icons.auto_fix_high_outlined,
                             size: 17,
@@ -376,17 +380,21 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                         ),
                       OutlinedButton.icon(
                         key: const ValueKey('ux-shell-preview-sd-btn'),
-                        onPressed: () => _openSuperDesignerPreview(
-                          context,
-                          project,
-                          selectedShell,
-                        ),
+                        onPressed: SpecForgePrismScope.of(context).canEdit
+                            ? () => _openSuperDesignerPreview(
+                                context,
+                                project,
+                                selectedShell,
+                              )
+                            : null,
                         icon: const Icon(Icons.preview_rounded, size: 17),
                         label: const Text('Aperçu SuperDesigner'),
                       ),
                       FilledButton.icon(
                         key: const ValueKey('ux-add-shell-btn'),
-                        onPressed: () => _openShellDialog(context, project),
+                        onPressed: SpecForgePrismScope.of(context).canEdit
+                            ? () => _openShellDialog(context, project)
+                            : null,
                         icon: const Icon(Icons.add_rounded, size: 18),
                         label: const Text('+ Nouveau cadre'),
                       ),
@@ -634,6 +642,7 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                         ),
                       ),
                     ),
+                    SpecChatFocusToggle(itemId: shell.id),
                     Tooltip(
                       message: 'Modifier l’identité du cadre',
                       child: IconButton(
@@ -654,7 +663,9 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                         key: ValueKey('ux-shell-delete-btn-${shell.id}'),
                         iconSize: 18,
                         visualDensity: VisualDensity.compact,
-                        onPressed: () => _deleteShell(context, project, shell),
+                        onPressed: SpecForgePrismScope.of(context).canEdit
+                            ? () => _deleteShell(context, project, shell)
+                            : null,
                         icon: Icon(
                           Icons.delete_outline_rounded,
                           color: colors.error,

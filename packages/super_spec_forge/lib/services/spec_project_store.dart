@@ -49,6 +49,7 @@ import '../models/cost/cost_run_item_spec.dart';
 import '../models/cost/cost_wbs_item_spec.dart';
 import '../models/event_storming_spec.dart';
 import '../models/example_mapping_spec.dart';
+import '../models/feature_closure.dart';
 import '../models/feature_object_sync_baseline.dart';
 import '../models/impact_analysis_spec.dart';
 import '../models/implementation_state.dart';
@@ -113,6 +114,7 @@ class SpecProjectSummary {
     this.activeFeatureName = SpecFeatureSpec.defaultFeatureName,
     this.impactedDomainIds = const <String>[],
     this.folderName,
+    this.isClosed = false,
   });
 
   /// Identifiant unique du projet.
@@ -183,6 +185,9 @@ class SpecProjectSummary {
 
   /// Nom du dossier stable sous `projects/`, si disponible sur disque.
   final String? folderName;
+
+  /// Vrai si toutes les features du projet sont closes.
+  final bool isClosed;
 }
 
 /// Magasin disque persistant les projets [SpecForgeProject] en fichiers JSON
@@ -302,7 +307,11 @@ class SpecProjectStore {
       <String, SpecForgeProject>{};
   final Map<String, Directory> _projectDirsById = <String, Directory>{};
   final Map<String, Directory> _pendingProjectDirs = <String, Directory>{};
-  Future<void> _projectAllocationQueue = Future<void>.value();
+
+  /// Allocation de dossier en cours, ou `null`. Pas de futur déjà terminé par
+  /// défaut : il resterait lié à la zone du constructeur et bloquerait un appel
+  /// fait depuis une autre zone (`runAsync` d'un test de widget).
+  Future<void>? _projectAllocationQueue;
   final Map<String, Future<void>> _writeQueues = <String, Future<void>>{};
   String? _cachedLastActiveProjectId;
   int _tmpCounter = 0;
@@ -647,7 +656,7 @@ class SpecProjectStore {
     final previous = _projectAllocationQueue;
     final done = Completer<void>();
     _projectAllocationQueue = done.future;
-    await previous;
+    if (previous != null) await previous;
     try {
       final paths = await SpecStoragePaths.folders(
         _projectsDir,
@@ -673,6 +682,9 @@ class SpecProjectStore {
       }
       return dir;
     } finally {
+      if (identical(_projectAllocationQueue, done.future)) {
+        _projectAllocationQueue = null;
+      }
       done.complete();
     }
   }
@@ -819,6 +831,7 @@ class SpecProjectStore {
           prev.createdAt != project.createdAt ||
           prev.updatedAt != project.updatedAt ||
           prev.activeFeatureId != project.activeFeatureId ||
+          prev.isClosed != project.isClosed ||
           prev.initiatives.length != project.initiatives.length ||
           prev.totalFeatureCount != project.totalFeatureCount ||
           prev.activeFeature.name != project.activeFeature.name ||
@@ -2946,7 +2959,7 @@ class SpecProjectStore {
 
   /// Restaure le registre de modération [rawModeration] de la feature et ses états
   /// de réalisation enregistrés dans [metadata] (déduits de l'audit Reverse pour
-  /// une feature antérieure à leur apparition).
+  /// une feature antérieure à leur apparition), ainsi que ses constats de clôture.
   static SpecFeatureSpec _withFeatureRegistries(
     SpecFeatureSpec loaded,
     Map<dynamic, dynamic> metadata, {
@@ -2956,6 +2969,7 @@ class SpecProjectStore {
       reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
         rawModeration,
       ),
+      closures: FeatureClosureRecord.parseList(metadata['closures']),
     );
     final states = ImplementationState.tryParseMap(
       metadata['implementationStates'],
@@ -3671,6 +3685,7 @@ class SpecProjectStore {
                 : SpecFeatureSpec.defaultFeatureName,
             impactedDomainIds: impactedDomainIds,
             folderName: SpecStorageIo.fileNameOf(entity.path),
+            isClosed: decoded['isClosed'] == true,
           ),
         );
       } catch (_) {
@@ -4054,6 +4069,7 @@ class SpecProjectStore {
       folderName: cachedDir != null
           ? SpecStorageIo.fileNameOf(cachedDir.path)
           : null,
+      isClosed: project.isClosed,
     );
   }
 
@@ -4088,6 +4104,7 @@ class SpecProjectStore {
       'createdAt': project.createdAt.toUtc().toIso8601String(),
       'updatedAt': project.updatedAt.toUtc().toIso8601String(),
       'currentStage': project.currentStage.name,
+      if (project.isClosed) 'isClosed': true,
       if (project.reverseSpecModeration.isNotEmpty)
         'reverseSpecModeration': project.reverseSpecModeration.toJson(),
       if (project.reverseSpecAuditReport != null &&

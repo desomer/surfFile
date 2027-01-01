@@ -549,7 +549,7 @@ abstract final class BusinessObjectSimilarityAnalyzer {
     if (enabledSources.contains(SimilarObjectSourceKind.siblingFeature)) {
       for (final feature in activeProject.allFeatures) {
         if (feature.id == targetFeature.id) continue;
-        if (feature.effectiveStatus == SpecPortfolioStatus.archived) continue;
+        if (feature.effectiveStatus.isExcluded) continue;
         final poolById = <String, ({String candidateKey, BusinessObjectSpec object})>{
           for (final o in feature.businessObjects)
             o.id: (candidateKey: o.id, object: o),
@@ -608,7 +608,7 @@ abstract final class BusinessObjectSimilarityAnalyzer {
       for (final otherProject in otherWorkspaceProjects) {
         if (otherProject.id == activeProject.id) continue;
         for (final feature in otherProject.allFeatures) {
-          if (feature.effectiveStatus == SpecPortfolioStatus.archived) continue;
+          if (feature.effectiveStatus.isExcluded) continue;
           final poolById =
               <String, ({String candidateKey, BusinessObjectSpec object})>{
                 for (final o in feature.businessObjects)

@@ -12,6 +12,7 @@ import '../../models/domain_catalog.dart';
 import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_forge_prism_scope.dart';
 
@@ -99,11 +100,15 @@ class _SystemCapabilitiesChatPaneState
     if (_controller.isSending || !SpecForgePrismScope.of(context).canEdit) {
       return;
     }
+    final request = SpecChatFocus.read(context).request(
+      text,
+      requestsMoreQuestions: requestsMoreQuestions,
+    );
     unawaited(
       _controller.sendSystemCapabilitiesMessage(
         widget.domain.id,
         widget.service.id,
-        text,
+        request,
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
       ),

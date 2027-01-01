@@ -17,6 +17,8 @@ import '../../models/domain_contracts.dart';
 import '../../models/domain_inbound_endpoints.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
 
@@ -892,7 +894,7 @@ class _DomainInboundEndpointsEditorState
             config: SuperCodeConfig(
               binding: _source,
               errorBinding: _error,
-              readOnly: _saving,
+              readOnly: _saving || !SpecForgePrismScope.of(context).canEdit,
               style: SuperCodeStyle(
                 theme: theme.brightness == Brightness.dark
                     ? SuperCodeTheme.monokaiSublime
@@ -1341,8 +1343,8 @@ class _DomainInboundEndpointsEditorState
         final routePath = DomainInboundEndpoints.openApiPathOf(node);
         final detail = widget.document.detailsFor(node.id);
         return Row(
-          spacing: 8,
           children: [
+            SpecChatFocusToggle(itemId: node.id),
             PopupMenuButton<String>(
               key: ValueKey('method-${node.path}'),
               tooltip: isAsync
@@ -1350,7 +1352,7 @@ class _DomainInboundEndpointsEditorState
                   : (isGraphQl
                         ? 'Modifier l’opération GraphQL de $routePath'
                         : 'Modifier la méthode HTTP de $routePath'),
-              enabled: !_saving,
+              enabled: !_saving && SpecForgePrismScope.of(context).canEdit,
               initialValue: method,
               itemBuilder: (_) => [
                 for (final m in methodChoices)
@@ -1365,6 +1367,7 @@ class _DomainInboundEndpointsEditorState
               },
               child: HttpMethodBadge(method: method, showDropdownIcon: true),
             ),
+            const SizedBox(width: 8),
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
@@ -1532,7 +1535,9 @@ class _DomainInboundEndpointsEditorState
             : detail.asyncProtocol.trim();
         return InkWell(
           key: ValueKey('edit-endpoint-${node.path}'),
-          onTap: _saving ? null : () => _editMeta(node),
+          onTap: _saving || !SpecForgePrismScope.of(context).canEdit
+              ? null
+              : () => _editMeta(node),
           child: Row(
             spacing: 8,
             children: [

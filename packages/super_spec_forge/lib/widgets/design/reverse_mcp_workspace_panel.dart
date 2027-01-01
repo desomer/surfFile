@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/reverse_import_history_store.dart';
 import '../../services/spec_mcp_server.dart';
+import '../spec_forge_prism_scope.dart';
 import 'reverse_mcp_prompt_dialog.dart';
 
 /// Mode d'exécution affiché dans les ateliers Reverse Spec et Reverse API Backend.
@@ -387,7 +388,7 @@ class ReverseMcpStatusBanner extends StatelessWidget {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (!isRunning)
+              if (!isRunning && SpecForgePrismScope.of(context).canEdit)
                 FilledButton.icon(
                   key: const ValueKey('reverse-mcp-start-server-btn'),
                   onPressed: isStarting ? null : () => mcp.start(),
@@ -402,7 +403,7 @@ class ReverseMcpStatusBanner extends StatelessWidget {
                     isStarting ? 'Démarrage…' : 'Démarrer le serveur MCP',
                   ),
                 ),
-              if (!reverseEnabled)
+              if (!reverseEnabled && SpecForgePrismScope.of(context).canEdit)
                 FilledButton.tonalIcon(
                   key: const ValueKey('reverse-mcp-enable-automation-btn'),
                   onPressed: () => mcp.setAllowReverseAutomationTools(true),
@@ -416,7 +417,9 @@ class ReverseMcpStatusBanner extends StatelessWidget {
                   showCheckmark: true,
                   visualDensity: VisualDensity.compact,
                   label: const Text('Validation dans SpecForge avant import'),
-                  onSelected: (v) => mcp.setConfirmReverseImports(v),
+                  onSelected: SpecForgePrismScope.of(context).canEdit
+                      ? (v) => mcp.setConfirmReverseImports(v)
+                      : null,
                 ),
               if (onOpenMcpSettings != null)
                 OutlinedButton.icon(

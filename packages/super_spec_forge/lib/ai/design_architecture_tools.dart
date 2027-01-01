@@ -3590,6 +3590,10 @@ abstract final class DesignArchitectureToolExecutor {
           'valueObjectsCount': snap.valueObjects.length,
           'useCasesCount': snap.useCases.length,
           'sagasCount': snap.sagas.length,
+          if (snap.origin != null) 'origin': snap.origin!.toJson(),
+          // Absent d'un jalon antérieur à ce relevé.
+          if (snap.undeliveredArtifacts != null)
+            'undeliveredCount': snap.undeliveredArtifacts!.length,
           if (includeDetails) ...<String, Object?>{
             'models': [
               for (final m in snap.models.values)
@@ -3599,8 +3603,18 @@ abstract final class DesignArchitectureToolExecutor {
                   'dslType': m.dslType,
                   'version': m.version,
                   'attributesCount': m.objectSpec.attributes.length,
+                  if (m.businessRules != null)
+                    'businessRules': [
+                      for (final rule in m.businessRules!)
+                        <String, Object?>{'code': rule.code, 'title': rule.title},
+                    ],
                 },
             ],
+            if (snap.undeliveredArtifacts != null)
+              'undeliveredArtifacts': [
+                for (final artifact in snap.undeliveredArtifacts!)
+                  artifact.toJson(),
+              ],
             'valueObjects': [
               for (final vo in snap.valueObjects.values)
                 <String, Object?>{

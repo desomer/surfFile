@@ -117,6 +117,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     String text, {
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool requestsMoreQuestions = false,
+    String Function(String)? applyFocus,
   }) async {
     if (_isSending) return;
     final trimmed = text.trim();
@@ -132,7 +133,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     await _runUseCaseOrchestrationTurn(
       domainId,
       userDisplayText: effectiveText,
-      promptInput: effectiveText,
+      promptInput: applyFocus?.call(effectiveText) ?? effectiveText,
       attachments: attachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
@@ -146,6 +147,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     Map<String, Object?> answers, {
     bool usedDefaults = false,
     bool askMore = false,
+    String Function(String)? applyFocus,
   }) async {
     if (_isSending) return;
     final target = useCaseOrchestrationChat(domainId)
@@ -155,12 +157,13 @@ mixin _SpecForgeDesignOrchestrationMixin
     if (target == null || askUser == null) return;
     final summary =
         'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    final prompt = _buildAskUserPromptInput(summary, answers);
     await _runUseCaseOrchestrationTurn(
       domainId,
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: _buildAskUserPromptInput(summary, answers),
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -174,8 +177,9 @@ mixin _SpecForgeDesignOrchestrationMixin
   /// Ignore un questionnaire du chat « Cas d’usage & orchestration » avec les valeurs par défaut.
   Future<void> skipUseCaseOrchestrationAskUser(
     String domainId,
-    String messageId,
-  ) async {
+    String messageId, {
+    String Function(String)? applyFocus,
+  }) async {
     if (_isSending) return;
     final target = useCaseOrchestrationChat(domainId)
         .where((m) => m.id == messageId)
@@ -183,11 +187,12 @@ mixin _SpecForgeDesignOrchestrationMixin
     final askUser = target?.askUser;
     if (target == null || askUser == null) return;
     final defaults = askUser.defaultAnswers();
+    final prompt =
+        'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}';
     await _runUseCaseOrchestrationTurn(
       domainId,
       userDisplayText: 'Valeurs par défaut appliquées.',
-      promptInput:
-          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       afterAskUserReply: true,
       answered: target.copyWith(
         askUserAnswers: defaults,
@@ -220,6 +225,7 @@ mixin _SpecForgeDesignOrchestrationMixin
 
   /// Efface l'historique du chat IA « Cas d’usage & orchestration » d'un domaine.
   Future<void> clearUseCaseOrchestrationChat(String domainId) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_useCaseContextKey(domainId));
     await _updateUseCaseOrchestrationChat(domainId, (_) => const []);
@@ -234,6 +240,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     final initialDomain = _domainCatalog.domains
         .where((d) => d.id == domainId)
         .firstOrNull;
@@ -653,6 +660,7 @@ mixin _SpecForgeDesignOrchestrationMixin
 
   /// Efface l'historique du chat IA « Points d’entrée entrants » d'un domaine.
   Future<void> clearInboundEndpointsChat(String domainId) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_inboundContextKey(domainId));
     await _updateInboundEndpointsChat(domainId, (_) => const []);
@@ -668,6 +676,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     final initialDomain = _domainCatalog.domains
         .where((d) => d.id == domainId)
         .firstOrNull;
@@ -1067,6 +1076,7 @@ mixin _SpecForgeDesignOrchestrationMixin
 
   /// Efface l'historique du chat IA « Mapping sortant » d'un domaine.
   Future<void> clearOutboundMappingsChat(String domainId) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_outboundContextKey(domainId));
     await _updateOutboundMappingsChat(domainId, (_) => const []);
@@ -1082,6 +1092,7 @@ mixin _SpecForgeDesignOrchestrationMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     final initialDomain = _domainCatalog.domains
         .where((d) => d.id == domainId)
         .firstOrNull;

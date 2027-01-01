@@ -16,6 +16,7 @@ import '../../models/spec_initiative.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
@@ -638,6 +639,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              SpecChatFocusToggle(itemId: term.id),
                               Text(
                                 term.term,
                                 style: theme.textTheme.titleMedium?.copyWith(

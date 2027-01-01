@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/run/run_request.dart';
 import '../../models/run/run_requests_ui_state.dart';
+import '../spec_chat_focus.dart';
 
 export '../../models/run/run_requests_ui_state.dart'
     show RunRequestMatrixHorizontalAxis, RunRequestMatrixImpactAxis;
@@ -497,18 +498,27 @@ class _RunRequestsMatrixViewState extends State<RunRequestsMatrixView> {
                                                     ),
                                                   ],
                                                 ),
-                                                Text(
-                                                  req.title,
-                                                  maxLines: 2,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: theme
-                                                      .textTheme
-                                                      .bodySmall
-                                                      ?.copyWith(
-                                                        fontWeight:
-                                                            FontWeight.w600,
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        req.title,
+                                                        maxLines: 2,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: theme
+                                                            .textTheme
+                                                            .bodySmall
+                                                            ?.copyWith(
+                                                              fontWeight:
+                                                                  FontWeight.w600,
+                                                            ),
                                                       ),
+                                                    ),
+                                                    SpecChatFocusToggle(
+                                                      itemId: req.id,
+                                                    ),
+                                                  ],
                                                 ),
                                               ],
                                             ),

@@ -543,7 +543,7 @@ class _ProjectUsageBlockState extends State<_ProjectUsageBlock> {
               ),
               if (feature.isArchived)
                 _InlineTag(
-                  label: 'Archivée',
+                  label: 'Écartée',
                   backgroundColor: colors.surfaceContainerHighest,
                   foregroundColor: colors.onSurfaceVariant,
                 ),

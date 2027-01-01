@@ -21,6 +21,7 @@ import '../../services/exporters/run_request_exporter.dart';
 import '../../services/search/workspace_similarity_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
+import '../spec_chat_focus.dart';
 import '../spec_split_handle.dart';
 import '../workspace/hybrid_similarity_widgets.dart';
 import 'backlog_breadcrumb_bar.dart';
@@ -1006,7 +1007,7 @@ class _RunRequestsViewState extends State<RunRequestsView> {
                       ? runCatalog.requests.first
                       : null));
 
-        return Column(
+        final workspace = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             BacklogBreadcrumbBar(
@@ -1267,6 +1268,19 @@ class _RunRequestsViewState extends State<RunRequestsView> {
         ),
             ),
           ],
+        );
+        if (_scope != RequestsBacklogScope.run) return workspace;
+        return SpecChatFocusScope(
+          scopeId: (
+            widget.controller.workspaceDirectory.path,
+            widget.controller.project?.id,
+            activeBacklog.id,
+          ),
+          items: {
+            for (final request in runCatalog.requests)
+              request.id: '${request.code} · ${request.title}',
+          },
+          child: workspace,
         );
       },
     );
@@ -2745,10 +2759,16 @@ class _RequestMasterTile extends StatelessWidget {
               Row(
                 spacing: 6,
                 children: [
-                  Icon(
-                    runRequestTypeIcon(request.type),
-                    size: 15,
-                    color: typeColor,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SpecChatFocusToggle(itemId: request.id),
+                      Icon(
+                        runRequestTypeIcon(request.type),
+                        size: 15,
+                        color: typeColor,
+                      ),
+                    ],
                   ),
                   Text(
                     request.code,

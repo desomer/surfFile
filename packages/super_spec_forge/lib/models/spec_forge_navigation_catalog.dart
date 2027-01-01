@@ -121,6 +121,8 @@ enum SpecForgeNavSection {
     question: 'Quel est le besoin ?',
     icon: Icons.center_focus_strong_outlined,
     scope: SpecForgeNavScope.project,
+    lightAccent: Color(0xFF7C3AED),
+    darkAccent: Color(0xFFC4B5FD),
     pages: <SpecForgeNavPage>[
       SpecForgeNavPage(
         SpecForgeNavArea.spec,
@@ -143,6 +145,8 @@ enum SpecForgeNavSection {
     question: 'Que doit faire le produit ?',
     icon: Icons.description_outlined,
     scope: SpecForgeNavScope.project,
+    lightAccent: Color(0xFF2563EB),
+    darkAccent: Color(0xFF93C5FD),
     pages: <SpecForgeNavPage>[
       SpecForgeNavPage(
         SpecForgeNavArea.remainingWork,
@@ -179,6 +183,8 @@ enum SpecForgeNavSection {
     question: 'Est-ce prêt, et à quel coût ?',
     icon: Icons.fact_check_outlined,
     scope: SpecForgeNavScope.project,
+    lightAccent: Color(0xFFBE185D),
+    darkAccent: Color(0xFFF9A8D4),
     pages: <SpecForgeNavPage>[
       SpecForgeNavPage(
         SpecForgeNavArea.spec,
@@ -187,6 +193,12 @@ enum SpecForgeNavSection {
         expertTerm: 'Audit 360°',
       ),
       SpecForgeNavPage(SpecForgeNavArea.spec, 'si_impact', 'Impact sur le SI'),
+      SpecForgeNavPage(
+        SpecForgeNavArea.spec,
+        'security_by_design',
+        'Sécurité by design',
+        expertTerm: 'STRIDE, OWASP & RGPD',
+      ),
       SpecForgeNavPage(
         SpecForgeNavArea.spec,
         'cost_wizard',
@@ -202,6 +214,8 @@ enum SpecForgeNavSection {
     question: 'Comment le réaliser ?',
     icon: Icons.design_services_outlined,
     scope: SpecForgeNavScope.project,
+    lightAccent: Color(0xFF0E7490),
+    darkAccent: Color(0xFF67E8F9),
     pages: <SpecForgeNavPage>[
       SpecForgeNavPage(
         SpecForgeNavArea.spec,
@@ -282,6 +296,8 @@ enum SpecForgeNavSection {
     question: 'Que donner aux développeurs ?',
     icon: Icons.construction_outlined,
     scope: SpecForgeNavScope.project,
+    lightAccent: Color(0xFF92400E),
+    darkAccent: Color(0xFFD6A583),
     pages: <SpecForgeNavPage>[
       SpecForgeNavPage(
         SpecForgeNavArea.spec,
@@ -333,6 +349,12 @@ enum SpecForgeNavSection {
         'browser_preview',
         'Aperçu dans le navigateur',
         expertTerm: 'Serveur local SuperDesigner',
+      ),
+      SpecForgeNavPage(
+        SpecForgeNavArea.spec,
+        'feature_closure',
+        'Clôturer',
+        expertTerm: 'Constat de clôture',
       ),
     ],
   ),
@@ -569,6 +591,8 @@ enum SpecForgeNavSection {
     required this.icon,
     required this.scope,
     required this.pages,
+    this.lightAccent,
+    this.darkAccent,
   });
 
   /// Libellé de la rubrique.
@@ -585,6 +609,20 @@ enum SpecForgeNavSection {
 
   /// Pages de la rubrique, dans leur ordre d'affichage.
   final List<SpecForgeNavPage> pages;
+
+  /// Teinte de l'étape en thème clair ; `null` hors étape du projet.
+  ///
+  /// L'ambre, le rouge et le vert sont exclus : ils signalent déjà les
+  /// décisions attendues, les erreurs et les services actifs.
+  final Color? lightAccent;
+
+  /// Teinte de l'étape en thème sombre ; `null` hors étape du projet.
+  final Color? darkAccent;
+
+  /// Teinte de l'étape pour [brightness], ou `null` si la rubrique n'est pas
+  /// une étape du projet. Elle indique où l'on est, jamais l'avancement.
+  Color? accentFor(Brightness brightness) =>
+      brightness == Brightness.dark ? darkAccent : lightAccent;
 
   /// Groupe de conception qui porte le sélecteur de domaine.
   static const String designApiGroup = 'API';

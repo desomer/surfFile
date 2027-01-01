@@ -21,6 +21,8 @@ import '../../services/search/workspace_similarity_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../workspace/hybrid_similarity_widgets.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_chat_focus.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'adr_chat_pane.dart';
@@ -234,24 +236,21 @@ class _AdrManagementViewState extends State<AdrManagementView> {
     return catalog.domains.where((d) => d.id == _domainFilterId).firstOrNull;
   }
 
-  List<ArchitectureDecisionRecord> _filteredRecords(AdrCatalog adrCatalog) {
+  bool _isInScope(ArchitectureDecisionRecord adr) => switch (_scopeFilter) {
+    _AdrScopeFilter.all => true,
+    _AdrScopeFilter.workspace => adr.scope == AdrScope.workspace,
+    _AdrScopeFilter.domain =>
+      adr.scope == AdrScope.domain &&
+          (_domainFilterId == null ||
+              _domainFilterId!.isEmpty ||
+              adr.domainId == _domainFilterId),
+  };
+
+  List<ArchitectureDecisionRecord> _filteredRecords(
+    Iterable<ArchitectureDecisionRecord> scopedRecords,
+  ) {
     final list =
-        adrCatalog.records.where((adr) {
-          switch (_scopeFilter) {
-            case _AdrScopeFilter.all:
-              break;
-            case _AdrScopeFilter.workspace:
-              if (adr.scope != AdrScope.workspace) return false;
-            case _AdrScopeFilter.domain:
-              if (_domainFilterId != null && _domainFilterId!.isNotEmpty) {
-                if (adr.scope != AdrScope.domain ||
-                    adr.domainId != _domainFilterId) {
-                  return false;
-                }
-              } else if (adr.scope != AdrScope.domain) {
-                return false;
-              }
-          }
+        scopedRecords.where((adr) {
           if (_kindFilter != null && adr.kind != _kindFilter) return false;
           if (_statusFilter != null && adr.status != _statusFilter) {
             return false;
@@ -387,7 +386,8 @@ class _AdrManagementViewState extends State<AdrManagementView> {
         final domainCatalog = widget.controller.domainCatalog;
         final adrCatalog = widget.controller.adrCatalog;
         _applyAiToolFocusIfNeeded(adrCatalog);
-        final filtered = _filteredRecords(adrCatalog);
+        final scopedRecords = adrCatalog.records.where(_isInScope);
+        final filtered = _filteredRecords(scopedRecords);
         if (_pendingPageSyncAdrId != null) {
           final syncIdx = filtered.indexWhere(
             (r) => r.id == _pendingPageSyncAdrId,
@@ -446,7 +446,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                   final chatWidth = collapsed
                       ? 44.0
                       : (totalWidth * _chatFraction).clamp(260.0, 560.0);
-                  return SpecChatSplitRow(
+                  final split = SpecChatSplitRow(
                     key: _splitKey,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -525,6 +525,21 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                         ),
                       ),
                     ],
+                  );
+                  return SpecChatFocusScope(
+                    scopeId: (
+                      widget.controller.workspaceDirectory.path,
+                      widget.controller.project?.id,
+                      _scopeFilter,
+                      _scopeFilter == _AdrScopeFilter.domain
+                          ? _domainFilterId
+                          : null,
+                    ),
+                    items: {
+                      for (final adr in scopedRecords)
+                        adr.id: '${adr.code} — ${adr.title}',
+                    },
+                    child: split,
                   );
                 },
               ),
@@ -711,7 +726,9 @@ class _AdrManagementViewState extends State<AdrManagementView> {
               ),
               FilledButton.icon(
                 key: const ValueKey('adr-add-btn'),
-                onPressed: () => _createOrEditAdr(context),
+                onPressed: SpecForgePrismScope.of(context).canEdit
+                    ? () => _createOrEditAdr(context)
+                    : null,
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: const Text('Nouvel ADR'),
               ),
@@ -1259,6 +1276,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                       ),
                     ),
                   ),
+                  SpecChatFocusToggle(itemId: adr.id),
                 ],
               ),
               Text(
@@ -1433,15 +1451,17 @@ class _AdrManagementViewState extends State<AdrManagementView> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                if (adr.status == AdrStatus.proposed)
+                if (SpecForgePrismScope.of(context).canEdit &&
+                    adr.status == AdrStatus.proposed)
                   FilledButton.tonalIcon(
                     key: const ValueKey('adr-accept-btn'),
                     onPressed: () => _acceptAdr(adr),
                     icon: const Icon(Icons.check_circle_outline, size: 17),
                     label: const Text('Accepter'),
                   ),
-                if (adr.status == AdrStatus.accepted ||
-                    adr.status == AdrStatus.proposed)
+                if (SpecForgePrismScope.of(context).canEdit &&
+                    (adr.status == AdrStatus.accepted ||
+                        adr.status == AdrStatus.proposed))
                   OutlinedButton.icon(
                     key: const ValueKey('adr-supersede-btn'),
                     onPressed: () =>
@@ -1481,13 +1501,17 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                 IconButton(
                   key: const ValueKey('adr-edit-btn'),
                   tooltip: 'Modifier',
-                  onPressed: () => _createOrEditAdr(context, existing: adr),
+                  onPressed: SpecForgePrismScope.of(context).canEdit
+                      ? () => _createOrEditAdr(context, existing: adr)
+                      : null,
                   icon: const Icon(Icons.edit_outlined),
                 ),
                 IconButton(
                   key: const ValueKey('adr-delete-btn'),
                   tooltip: 'Supprimer',
-                  onPressed: () => _deleteAdr(context, adr),
+                  onPressed: SpecForgePrismScope.of(context).canEdit
+                      ? () => _deleteAdr(context, adr)
+                      : null,
                   icon: const Icon(Icons.delete_outline_rounded),
                 ),
               ],
@@ -1834,7 +1858,9 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                         : Text(
                             'Responsable : ${adr.implementationSteps[i].owner}',
                           ),
-                    onChanged: (checked) async {
+                    onChanged: !SpecForgePrismScope.of(context).canEdit
+                        ? null
+                        : (checked) async {
                       final nextSteps = [
                         for (var j = 0; j < adr.implementationSteps.length; j++)
                           if (j == i)

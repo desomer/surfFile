@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_si_impact_store'));
 
@@ -310,7 +312,7 @@ void main() {
         addTearDown(controller.dispose);
         await controller.initialize();
 
-        await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
+        await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
         await tester.pumpAndSettle();
 
         // 1. Présence et ordre exact dans la section Estimation :
@@ -484,7 +486,7 @@ void main() {
         addTearDown(controller.dispose);
         await controller.initialize();
 
-        await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
+        await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
         await tester.pumpAndSettle();
 
         expect(find.text('Aucun impact identifié · 1 FEAT'), findsOneWidget);

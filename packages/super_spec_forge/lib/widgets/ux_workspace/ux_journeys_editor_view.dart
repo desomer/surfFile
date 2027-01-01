@@ -15,12 +15,14 @@ import '../../models/ux/ux_forge_stage.dart';
 import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../../services/ux_project_aggregator.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
 
@@ -632,12 +634,15 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
                     children: [
                       FilledButton.icon(
                         key: const ValueKey('ux-empty-create-journey-btn'),
-                        onPressed: () => _openJourneyDialog(context, project),
+                        onPressed: SpecForgePrismScope.of(context).canEdit
+                            ? () => _openJourneyDialog(context, project)
+                            : null,
                         icon: const Icon(Icons.add_rounded, size: 18),
                         label: const Text('Créer un premier parcours'),
                       ),
                       OutlinedButton.icon(
-                        onPressed: widget.controller.isSending
+                        onPressed: widget.controller.isSending ||
+                                !SpecForgePrismScope.of(context).canEdit
                             ? null
                             : () => widget.controller.kickoffUxStageIfEmpty(
                                 UxForgeStage.userJourneys,
@@ -800,6 +805,7 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
                   ],
                   Row(
                     children: [
+                      SpecChatFocusToggle(itemId: journey.id),
                       Flexible(
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -1014,7 +1020,9 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
                         size: 20,
                         color: colors.error,
                       ),
-                      onPressed: () => _deleteJourney(project, journey),
+                      onPressed: SpecForgePrismScope.of(context).canEdit
+                          ? () => _deleteJourney(project, journey)
+                          : null,
                     ),
                   ],
                 );
@@ -1176,7 +1184,9 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
             ),
             FilledButton.tonalIcon(
               key: const ValueKey('ux-add-journey-step-btn'),
-              onPressed: () => _openStepDialog(context, project, journey),
+              onPressed: SpecForgePrismScope.of(context).canEdit
+                  ? () => _openStepDialog(context, project, journey)
+                  : null,
               icon: const Icon(Icons.add_rounded, size: 18),
               label: const Text('+ Ajouter une étape'),
             ),
@@ -1431,7 +1441,9 @@ class _TimelineStepRow extends StatelessWidget {
                               tooltip: 'Modifier l’étape',
                               visualDensity: VisualDensity.compact,
                               icon: const Icon(Icons.edit_outlined, size: 17),
-                              onPressed: onEdit,
+                              onPressed: SpecForgePrismScope.of(context).canEdit
+                                  ? onEdit
+                                  : null,
                             ),
                             IconButton(
                               key: ValueKey('ux-step-delete-btn-${step.id}'),
@@ -1442,7 +1454,9 @@ class _TimelineStepRow extends StatelessWidget {
                                 size: 17,
                                 color: colors.error,
                               ),
-                              onPressed: onDelete,
+                              onPressed: SpecForgePrismScope.of(context).canEdit
+                                  ? onDelete
+                                  : null,
                             ),
                           ],
                         ),

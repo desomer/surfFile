@@ -7,6 +7,8 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemoryModelDictionaryStore extends ModelDictionaryStore {
   _MemoryModelDictionaryStore() : super(Directory('memory_cost_store'));
 
@@ -269,7 +271,7 @@ void main() {
         );
         await controller.initialize();
 
-        await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
+        await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
         await tester.pumpAndSettle();
 
         // Vérifie la présence dans le menu Spec et l'ordre après le Wizard BDD
@@ -721,7 +723,7 @@ void main() {
         );
         await controller.initialize();
 
-        await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
+        await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
         await tester.pumpAndSettle();
 
         // Ouvre le Wizard Coûts IT : portée par défaut = Tout le projet en multi-FEAT

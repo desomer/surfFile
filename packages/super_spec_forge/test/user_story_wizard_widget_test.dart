@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _NoOpAiService implements SpecAiService {
   _NoOpAiService({this.cannedJsonResponse, this.cannedUsage});
 
@@ -309,7 +311,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: SpecForgeShell(controller: controller),
+          home: SpecForgeShell(menuModeController: classicMenu(), controller: controller),
         ),
       );
       await tester.pumpAndSettle();
@@ -599,7 +601,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: SpecForgeShell(controller: controller),
+          home: SpecForgeShell(menuModeController: classicMenu(), controller: controller),
         ),
       );
       await tester.pumpAndSettle();

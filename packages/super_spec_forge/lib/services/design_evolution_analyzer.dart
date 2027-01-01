@@ -6,6 +6,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../models/business_object_spec.dart';
+import '../models/business_rule_spec.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
 import '../models/domain_iteration_snapshot.dart';
@@ -768,8 +769,58 @@ abstract final class DesignEvolutionAnalyzer {
       currentDomainLayer: current.domainLayerSpec,
       includeObjectIdentityDiff: false,
     );
+    _diffBusinessRules(changes, previous.businessRules, current.businessRules);
 
     return List<ArtifactChangeEntry>.unmodifiable(changes);
+  }
+
+  /// Compare les règles de gestion de deux photographies. Rien n'est signalé si
+  /// l'une d'elles ne les a pas capturées : leur absence n'est pas une suppression.
+  static void _diffBusinessRules(
+    List<ArtifactChangeEntry> changes,
+    List<BusinessRuleSpec>? previous,
+    List<BusinessRuleSpec>? current,
+  ) {
+    if (previous == null || current == null) return;
+    String label(BusinessRuleSpec rule) => rule.code.trim().isEmpty
+        ? "'${rule.title}'"
+        : "${rule.code.trim()} '${rule.title}'";
+    void add(String summary) => changes.add(
+      ArtifactChangeEntry(
+        category: 'Règles de gestion',
+        summary: summary,
+        impact: SemVerBump.minor,
+      ),
+    );
+
+    final currentIds = {for (final rule in current) rule.id};
+    final remaining = List<BusinessRuleSpec>.of(previous);
+    for (final rule in current) {
+      final code = rule.code.trim().toLowerCase();
+      var index = remaining.indexWhere((old) => old.id == rule.id);
+      if (index < 0 && code.isNotEmpty) {
+        // Une règle réimportée change d'identifiant mais garde son code.
+        index = remaining.indexWhere(
+          (old) =>
+              !currentIds.contains(old.id) &&
+              old.code.trim().toLowerCase() == code,
+        );
+      }
+      if (index < 0) {
+        add('+ Règle ${label(rule)} ajoutée');
+        continue;
+      }
+      final old = remaining.removeAt(index);
+      if (old.active != rule.active) {
+        add('~ Règle ${label(rule)} ${rule.active ? 'réactivée' : 'désactivée'}');
+      }
+      if (rule.copyWith(id: old.id, active: old.active) != old) {
+        add('~ Règle ${label(rule)} modifiée');
+      }
+    }
+    for (final old in remaining) {
+      add('- Règle ${label(old)} supprimée');
+    }
   }
 
   /// Calcule directement les différences entre deux couples
@@ -3212,6 +3263,9 @@ abstract final class DesignEvolutionAnalyzer {
             version: detail.version,
             objectSpec: contracts.objectFor(node),
             domainLayerSpec: contracts.domainLayerFor(node),
+            businessRules: SnapshotModelArtifact.rulesToCapture(
+              contracts.businessRulesFor(node),
+            ),
           ),
         );
       }

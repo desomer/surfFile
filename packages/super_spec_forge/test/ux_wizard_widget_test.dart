@@ -8,6 +8,8 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemoryModelDictionaryStore extends ModelDictionaryStore {
   _MemoryModelDictionaryStore() : super(Directory('memory_ux_store'));
 
@@ -335,6 +337,94 @@ SpecForgeProject _buildSampleProject({
 }
 
 void main() {
+  testWidgets('Le focus de revue UX suit la portée du chat', (tester) async {
+    tester.view.physicalSize = const Size(1800, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    UxCoherenceIssue diagnostic(String id, String title) => UxCoherenceIssue(
+      id: id,
+      severity: CoherenceSeverity.warning,
+      stage: UxForgeStage.screenBlueprints,
+      code: 'UX-AUDIT',
+      title: title,
+      description: title,
+      source: 'ai',
+    );
+
+    final seed = _buildSampleProject(
+      uxSpec: UxForgeSpec(
+        currentStage: UxForgeStage.uxReviewExport,
+        coherenceIssues: [
+          diagnostic('shared_id', 'Écran actif ambigu'),
+          diagnostic('active_only', 'Navigation active incomplète'),
+        ],
+      ),
+    );
+    final project = seed.copyWith(
+      initiatives: [
+        seed.activeInitiative.copyWith(
+          features: [
+            SpecFeatureSpec(
+              id: 'feat_other',
+              code: 'FEAT-02',
+              name: 'Autre feature',
+              uxSpec: UxForgeSpec(
+                coherenceIssues: [diagnostic('shared_id', 'Écran externe')],
+              ),
+            ),
+            seed.activeFeature,
+          ],
+        ),
+      ],
+    );
+    final store = _MemorySpecProjectStore()..seedProject(project);
+    final controller = _createController(store: store);
+    addTearDown(controller.dispose);
+    await controller.openProject(project.id);
+    await tester.pumpWidget(
+      SuperSpecForgeApp(
+        menuModeController: classicMenu(),
+        controller: controller,
+        restoreLastProject: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
+    await tester.pumpAndSettle();
+
+    final review = find.byKey(const ValueKey('ux-review-export-view'));
+    expect(review, findsOneWidget);
+    final auditList = find.descendant(of: review, matching: find.byType(ListView));
+    final scrollable = find.descendant(
+      of: auditList,
+      matching: find.byType(Scrollable),
+    );
+    Future<void> showIssue(String title) => tester.scrollUntilVisible(
+      find.text('UX-AUDIT · $title'),
+      240,
+      scrollable: scrollable,
+    );
+    final local = find.byTooltip(
+      'Cibler UX-AUDIT · Écran actif ambigu dans le focus IA',
+    );
+    final external = find.byTooltip(
+      'Cibler UX-AUDIT · Écran externe dans le focus IA',
+    );
+    await showIssue('Écran externe');
+    expect(external, findsNothing);
+    await showIssue('Écran actif ambigu');
+    await tester.tap(local);
+    await tester.pumpAndSettle();
+    expect(find.text('Focus IA (1)'), findsOneWidget);
+
+    controller.setUxScopeMode(UxWorkspaceScopeMode.wholeProject);
+    await tester.pumpAndSettle();
+    expect(find.text('Focus IA (1)'), findsNothing);
+    await showIssue('Écran externe');
+    expect(external, findsOneWidget);
+  });
+
   testWidgets(
     'Clôture des Documents vides et de la revue UX : coche dans le menu sans changer de wizard',
     (tester) async {
@@ -450,7 +540,7 @@ void main() {
   );
 
   testWidgets(
-    '1. Navigation & Handoff : SpecLinksView (sans/avec projet) <-> ReviewExportView <-> UxWizardStepper',
+    '1. Navigation UX : SpecLinksView (sans/avec projet), revue métier et UxWizardStepper',
     (WidgetTester tester) async {
       _configureDesktopViewport(tester);
 
@@ -459,7 +549,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -486,7 +576,7 @@ void main() {
         findsNothing,
       );
 
-      // 1b. Activation d'un projet positionné sur l'étape 6 (ReviewExportView, non validée).
+      // 1b. Activation d'un projet dont la revue métier n'est pas clôturée.
       final seeded = _buildSampleProject(
         currentSpecStage: SpecForgeStage.reviewExport,
       );
@@ -508,8 +598,15 @@ void main() {
       );
       expect(find.byKey(const ValueKey('ux-wizard-stepper')), findsOneWidget);
 
-      // Retour au menu Spec via l'AppBar puis ouverture de l'étape 6 du Wizard Métier.
+      // 1c. Le bandeau UX permet toujours de revenir à la revue métier.
       expect(find.byKey(const ValueKey('ux-subview-back-btn')), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('ux-switch-to-spec-wizard-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ReviewExportView), findsOneWidget);
+
+      // 1d. Retour au wizard UX par le menu, sans clôturer la revue métier.
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
@@ -519,45 +616,13 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ReviewExportView), findsOneWidget);
-
-      // 1c. Clic sur « Poursuivre vers le Wizard UX » : valide l'étape 6 et bascule vers le Wizard UX.
-      final continueToUxBtn = find.byKey(
-        const ValueKey('spec-review-continue-to-ux-btn'),
-      );
-      expect(continueToUxBtn, findsOneWidget);
-      expect(find.text('Poursuivre vers le Wizard UX'), findsOneWidget);
-
-      await tester.tap(continueToUxBtn);
+      await tester.tap(uxLinkCard);
       await tester.pumpAndSettle();
 
       expect(
         controller.project!.stageStateFor(SpecForgeStage.reviewExport).status,
-        SpecStageStatus.validated,
+        seeded.stageStateFor(SpecForgeStage.reviewExport).status,
       );
-      expect(
-        find.byKey(const ValueKey('spec-forge-ux-wizard-view')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('ux-wizard-stepper')), findsOneWidget);
-
-      // 1d. Bascule rapide UX -> Wizard Métier -> retour Wizard UX.
-      await tester.tap(
-        find.byKey(const ValueKey('ux-switch-to-spec-wizard-btn')),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        find.byKey(const ValueKey('spec-forge-ux-wizard-view')),
-        findsNothing,
-      );
-      expect(find.byType(ReviewExportView), findsOneWidget);
-
-      await tester.tap(continueToUxBtn);
-      await tester.pumpAndSettle();
-
       expect(
         find.byKey(const ValueKey('spec-forge-ux-wizard-view')),
         findsOneWidget,
@@ -625,7 +690,7 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -797,7 +862,7 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -958,7 +1023,7 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -1147,12 +1212,26 @@ void main() {
       );
       expect(find.textContaining('COH-UX-JRN-001'), findsOneWidget);
 
-      // Onglet Prompt SuperDesigner.
-      final promptTab = find.text('Prompt SuperDesigner');
-      await tester.ensureVisible(promptTab);
+      final review = find.byKey(const ValueKey('ux-review-export-view'));
+      expect(
+        find.descendant(of: review, matching: find.byType(Tab)),
+        findsNWidgets(3),
+      );
+      expect(find.text('Catalogue exporté'), findsOneWidget);
+      expect(find.text('Charte DESIGN.md'), findsNothing);
+
+      await tester.tap(find.text('Livrables'));
       await tester.pumpAndSettle();
-      await tester.tap(promptTab);
-      await tester.pumpAndSettle();
+      final selector = find.byKey(
+        const ValueKey('ux-review-deliverable-selector'),
+      );
+      Future<void> selectDeliverable(Finder item) async {
+        await tester.tap(selector);
+        await tester.pumpAndSettle();
+        await tester.tap(item.last);
+        await tester.pumpAndSettle();
+      }
+
       expect(
         find.byKey(const ValueKey('ux-review-copy-sd-prompt')),
         findsOneWidget,
@@ -1162,23 +1241,13 @@ void main() {
         findsWidgets,
       );
 
-      // Onglet JSON Schema & Repositories.
-      final reposTab = find.textContaining('JSON Schema & Repositories');
-      await tester.ensureVisible(reposTab);
-      await tester.pumpAndSettle();
-      await tester.tap(reposTab);
-      await tester.pumpAndSettle();
+      await selectDeliverable(find.textContaining('JSON Schema & Repositories'));
       expect(
         find.byKey(const ValueKey('ux-review-copy-repos-bundle')),
         findsOneWidget,
       );
 
-      // Onglet Spécification UX (.md) : aucun bouton d'export HTML Navigateur.
-      final uxMdTab = find.text('Spécification UX (.md)');
-      await tester.ensureVisible(uxMdTab);
-      await tester.pumpAndSettle();
-      await tester.tap(uxMdTab);
-      await tester.pumpAndSettle();
+      await selectDeliverable(find.text('Spécification UX (.md)'));
       expect(
         find.byKey(const ValueKey('ux-review-copy-ux-md')),
         findsOneWidget,
@@ -1188,12 +1257,7 @@ void main() {
         findsNothing,
       );
 
-      // Onglet Charte DESIGN.md.
-      final designMdTab = find.text('Charte DESIGN.md');
-      await tester.ensureVisible(designMdTab);
-      await tester.pumpAndSettle();
-      await tester.tap(designMdTab);
-      await tester.pumpAndSettle();
+      await selectDeliverable(find.text('Charte DESIGN.md'));
       expect(
         find.byKey(const ValueKey('ux-review-copy-design-md')),
         findsOneWidget,
@@ -1204,23 +1268,14 @@ void main() {
       );
       expect(find.textContaining('#0D9488'), findsWidgets);
 
-      // Onglet 4 : Aperçu SuperDesigner.
-      final superDesignerTab = find.text('Aperçu SuperDesigner');
-      await tester.ensureVisible(superDesignerTab);
-      await tester.pumpAndSettle();
-      await tester.tap(superDesignerTab);
-      await tester.pumpAndSettle();
+      await selectDeliverable(find.text('Spécification UX (.json)'));
       expect(
-        find.byKey(const ValueKey('ux-super-designer-summary-card')),
+        find.byKey(const ValueKey('ux-review-copy-ux-json')),
         findsOneWidget,
       );
       expect(
-        find.text('Synthèse de l’apparence initiale SuperDesigner'),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('ux-super-designer-json-card')),
-        findsOneWidget,
+        find.byKey(const ValueKey('ux-review-copy-design-md')),
+        findsNothing,
       );
     },
   );
@@ -1334,9 +1389,7 @@ void main() {
         expect(tester.takeException(), isNull);
       }
 
-      await pumpConstrained(
-        ReviewExportView(controller: controller, onContinueToUxWizard: () {}),
-      );
+      await pumpConstrained(ReviewExportView(controller: controller));
       await pumpConstrained(
         UxStageAiChatPane(
           controller: controller,
@@ -2258,7 +2311,7 @@ void main() {
       controller.focusUxItem(screenId: 'scr_login');
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(controller: controller)),
+        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
       );
       await tester.pumpAndSettle();
 

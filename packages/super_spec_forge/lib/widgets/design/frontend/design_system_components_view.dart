@@ -21,6 +21,7 @@ import '../../../models/frontend_design_spec.dart';
 import '../../../services/spec_forge_controller.dart';
 import '../../build/build_application_selector.dart'
     show iconForDomainSystemKind;
+import '../../spec_chat_focus.dart';
 import '../../spec_split_handle.dart';
 import '../contract_entry_view.dart' show ContractPhaseStatusStrip;
 import '../design_domain_breadcrumb.dart';
@@ -1468,6 +1469,14 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
   }) {
     final colors = Theme.of(context).colorScheme;
     final spec = widget.controller.frontendDesignForDomain(domain.id);
+    Widget withFocus(Widget child) => SpecChatFocusScope(
+      scopeId: (domain.id, effectiveAppId),
+      items: {
+        for (final component in spec.componentsForApplication(effectiveAppId))
+          component.id: component.technicalName,
+      },
+      child: child,
+    );
     final chatPane = FrontendDesignChatPane(
       key: ValueKey('front-ds-chat-${domain.id}'),
       controller: widget.controller,
@@ -1489,7 +1498,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
     );
 
     if (_chatFraction <= 0) {
-      return SpecChatSplitRow(
+      final split = SpecChatSplitRow(
         children: [
           Container(
             key: const ValueKey('front-ds-chat-collapsed'),
@@ -1519,9 +1528,10 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
           Expanded(child: rightPane),
         ],
       );
+      return withFocus(split);
     }
 
-    return LayoutBuilder(
+    final split = LayoutBuilder(
       builder: (context, bounds) {
         final totalWidth = bounds.maxWidth;
         const minChat = 260.0;
@@ -1564,6 +1574,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
         );
       },
     );
+    return withFocus(split);
   }
 
   Widget _buildTabsWorkspace(
@@ -2900,6 +2911,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
             children: [
               Row(
                 children: [
+                  SpecChatFocusToggle(itemId: component.id),
                   Expanded(
                     child: Text(
                       component.technicalName,

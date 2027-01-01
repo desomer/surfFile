@@ -19,11 +19,13 @@ import '../../models/ux/ux_screen_spec.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/qa_test_report_importer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import 'qa_bdd_tdd_help_dialog.dart';
 import 'qa_fixture_line.dart';
+import 'qa_master_detail_split.dart';
 import 'qa_test_run_badge.dart';
 
 /// Vue Maître / Détail permettant de concevoir, filtrer, amorcer depuis les
@@ -417,13 +419,11 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                               );
 
                         if (constraints.maxWidth >= 720) {
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(width: 270, child: masterPane),
-                              const VerticalDivider(width: 1),
-                              Expanded(child: detailPane),
-                            ],
+                          return QaMasterDetailSplit(
+                            controller: widget.controller,
+                            panelKey: SpecForgeController.qaTddMasterPanelKey,
+                            master: masterPane,
+                            detail: detailPane,
                           );
                         }
 
@@ -819,6 +819,7 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                         artifactId: suite.id,
                         registry: moderation,
                       ),
+                      SpecChatFocusToggle(itemId: suite.id),
                       Text(
                         '${suite.cases.length} cas',
                         style: theme.textTheme.labelSmall?.copyWith(
@@ -1282,6 +1283,12 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                       runSpacing: 2,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        SpecChatFocusToggle(
+                          itemId: SpecChatFocus.nestedItemId(
+                            suite.id,
+                            testCase.id,
+                          ),
+                        ),
                         expertToggle,
                         if (cardCanEdit) ...[
                           IconButton(

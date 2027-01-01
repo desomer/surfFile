@@ -9,8 +9,11 @@ import '../models/cost/cost_forge_stage.dart';
 import '../services/cost_project_aggregator.dart';
 import '../services/spec_forge_controller.dart';
 import 'collab/workshop_collab_target_factory.dart';
+import 'feature_closure_view.dart' show ClosedFeatureChatNotice;
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_chat_focus.dart';
+import 'spec_forge_prism_scope.dart';
 import 'spec_stage_quick_actions.dart';
 
 /// Préfixe des clés de widgets du chat des étapes du wizard FinOps & Chiffrage.
@@ -79,6 +82,19 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
     });
   }
 
+  Future<void> _send(
+    String text, {
+    bool requestsMoreQuestions = false,
+    List<VibeChatAttachment> attachments = const [],
+    bool includeBriefDocuments = false,
+  }) => widget.controller.sendCostUserMessage(
+    text,
+    requestsMoreQuestions: requestsMoreQuestions,
+    attachments: attachments,
+    includeBriefDocuments: includeBriefDocuments,
+    applyFocus: SpecChatFocus.read(context).addToPrompt,
+  );
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -111,6 +127,10 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
 
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
+        final isLocked =
+            widget.controller.isActiveFeatureLocked && !isWholeProject;
+        final canEdit = SpecForgePrismScope.of(context).canEdit;
+        final isBusy = widget.controller.isSending || isLocked || !canEdit;
         final isSendingThisStage =
             widget.controller.isSendingCost &&
             widget.controller.sendingCostStage == stage;
@@ -124,7 +144,7 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
               stageState: stageState,
               scopeBadgeLabel: scopeBadgeLabel,
               isWholeProject: isWholeProject,
-              isSending: widget.controller.isSending,
+              isSending: isBusy,
               briefDocuments: project.briefDocuments,
               attachBriefDirectly: _attachBriefDirectly,
               onToggleAttachBriefDirectly: (next) =>
@@ -133,14 +153,14 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
               onCycleChatSize: widget.onCycleChatSize,
               onClearChat: widget.controller.clearCostStageChat,
               onShowContext: () {
-                final inspection = widget.controller.inspectCostStageAiContext(
-                  stage,
+                final inspection = SpecChatFocus.read(context).inspection(
+                  widget.controller.inspectCostStageAiContext(stage),
                 );
                 if (inspection != null) {
                   showSpecAiContextDialog(context, inspection: inspection);
                 }
               },
-              onAskMore: () => widget.controller.sendCostUserMessage(
+              onAskMore: () => _send(
                 '',
                 requestsMoreQuestions: true,
               ),
@@ -155,15 +175,14 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
               child: messages.isEmpty && !isSendingThisStage
                   ? _EmptyCostStageChatPlaceholder(
                       stage: stage,
-                      isSending: widget.controller.isSending,
+                      isSending: isBusy,
                       onStart: () =>
                           widget.controller.kickoffCostStageIfEmpty(stage),
                     )
                   : ListView.builder(
                       controller: _scrollController,
                       padding: const EdgeInsets.all(14),
-                      itemCount:
-                          messages.length + (isSendingThisStage ? 1 : 0),
+                      itemCount: messages.length + (isSendingThisStage ? 1 : 0),
                       itemBuilder: (context, index) {
                         if (index == messages.length) {
                           return SpecStreamingBubble(
@@ -183,18 +202,27 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
                         return SpecChatMessageTile(
                           keyPrefix: costChatKeyPrefix,
                           message: msg,
-                          sending: widget.controller.isSending,
+                          sending: isBusy,
                           aiService: widget.controller.aiService,
                           onSubmitAskUser: (answers) => widget.controller
-                              .submitCostAskUserAnswers(msg.id, answers),
+                              .submitCostAskUserAnswers(
+                                msg.id,
+                                answers,
+                                applyFocus:
+                                    SpecChatFocus.read(context).addToPrompt,
+                              ),
                           onAskMore: (answers) =>
                               widget.controller.submitCostAskUserAnswers(
                                 msg.id,
                                 answers,
                                 askMore: true,
+                                applyFocus:
+                                    SpecChatFocus.read(context).addToPrompt,
                               ),
-                          onSkipAskUser: () =>
-                              widget.controller.skipCostAskUser(msg.id),
+                          onSkipAskUser: () => widget.controller.skipCostAskUser(
+                            msg.id,
+                            applyFocus: SpecChatFocus.read(context).addToPrompt,
+                          ),
                           onRetry: () =>
                               widget.controller.retryLastFailedCostTurn(),
                         );
@@ -239,7 +267,7 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
                       style: FilledButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                       ),
-                      onPressed: widget.controller.isSending
+                      onPressed: isBusy
                           ? null
                           : () => widget.controller.goToCostStage(
                               stage.next!,
@@ -255,61 +283,57 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
                   ],
                 ),
               ),
-            SpecChatQuickActionsBar(
-              barKey: ValueKey(
-                '$costChatKeyPrefix-${stage.name}-quick-actions',
-              ),
-              sending: widget.controller.isSending,
-              actions: buildCostStageQuickActions(
-                project: project,
-                stage: stage,
-                onSendPrompt: (prompt) =>
-                    widget.controller.sendCostUserMessage(prompt),
-                onAnalyzeWithBriefDirect: () =>
-                    widget.controller.sendCostUserMessage(
+            if (isLocked)
+              const ClosedFeatureChatNotice()
+            else if (canEdit)
+              SpecChatComposer(
+                quickActions: SpecChatQuickActionsBar(
+                  barKey: ValueKey(
+                    '$costChatKeyPrefix-${stage.name}-quick-actions',
+                  ),
+                  sending: isBusy,
+                  actions: buildCostStageQuickActions(
+                    project: project,
+                    stage: stage,
+                    onSendPrompt: _send,
+                    onAnalyzeWithBriefDirect: () => _send(
                       'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour affiner l’étape Coûts « ${stage.title} ».',
                     ),
-              ),
-            ),
-            SpecChatComposer(
-              conversationUsages: messages.map((m) => m.usage),
-              briefDocuments: project.briefDocuments,
-              attachBriefDirectly: _attachBriefDirectly,
-              onClearAttachBriefDirectly: () =>
-                  setState(() => _attachBriefDirectly = false),
-              workshopCollab: WorkshopCollabTargetFactory.build(
-                controller: widget.controller,
-                scopeKey:
-                    'cost:${project.id}:${project.activeFeatureId}:${stage.name}',
-                workshopKind: SpecWorkshopKind.cost,
-                title: 'FinOps · ${stage.title} — ${project.name}',
-                subtitle: project.activeFeature.name,
-                contextInspectionBuilder: () =>
-                    widget.controller.inspectCostStageAiContext(stage),
-                onApplyToNativeAgent: (prompt) =>
-                    widget.controller.sendCostUserMessage(prompt),
-              ),
-              keyPrefix: costChatKeyPrefix,
-              sending: widget.controller.isSending,
-              hintText:
-                  'Répondre, joindre ou coller (Ctrl+V) pour ${stage.agentTitle}…',
-              onSend: (text, attachments) =>
-                  widget.controller.sendCostUserMessage(
-                    text,
-                    attachments: attachments,
                   ),
-              onSendWithBrief: (text, attachments, includeBrief) =>
-                  widget.controller.sendCostUserMessage(
-                    text,
-                    attachments: attachments,
-                    includeBriefDocuments: includeBrief,
-                  ),
-              onStop: widget.controller.stopAiGeneration,
-              pickAttachments: widget.pickAttachments,
-              pasteAttachments: widget.pasteAttachments,
-              hasClipboardMedia: widget.hasClipboardMedia,
-              pasteClipboardMedia: widget.pasteClipboardMedia,
-            ),
+                ),
+                conversationUsages: messages.map((m) => m.usage),
+                briefDocuments: project.briefDocuments,
+                attachBriefDirectly: _attachBriefDirectly,
+                onClearAttachBriefDirectly: () =>
+                    setState(() => _attachBriefDirectly = false),
+                workshopCollab: WorkshopCollabTargetFactory.build(
+                  controller: widget.controller,
+                  scopeKey:
+                      'cost:${project.id}:${project.activeFeatureId}:${stage.name}',
+                  workshopKind: SpecWorkshopKind.cost,
+                  title: 'FinOps · ${stage.title} — ${project.name}',
+                  subtitle: project.activeFeature.name,
+                  contextInspectionBuilder: () =>
+                      widget.controller.inspectCostStageAiContext(stage),
+                  onApplyToNativeAgent: _send,
+                ),
+                keyPrefix: costChatKeyPrefix,
+                sending: isBusy,
+                hintText:
+                    'Répondre, joindre ou coller (Ctrl+V) pour ${stage.agentTitle}…',
+                onSend: (text, attachments) => _send(text, attachments: attachments),
+                onSendWithBrief: (text, attachments, includeBrief) =>
+                    _send(
+                      text,
+                      attachments: attachments,
+                      includeBriefDocuments: includeBrief,
+                    ),
+                onStop: widget.controller.stopAiGeneration,
+                pickAttachments: widget.pickAttachments,
+                pasteAttachments: widget.pasteAttachments,
+                hasClipboardMedia: widget.hasClipboardMedia,
+                pasteClipboardMedia: widget.pasteClipboardMedia,
+              ),
           ],
         );
       },
@@ -408,7 +432,9 @@ class _CostAgentHeader extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: isWholeProject
                               ? colors.primaryContainer.withValues(alpha: 0.75)
-                              : colors.secondaryContainer.withValues(alpha: 0.7),
+                              : colors.secondaryContainer.withValues(
+                                  alpha: 0.7,
+                                ),
                           borderRadius: BorderRadius.circular(5),
                         ),
                         child: Text(

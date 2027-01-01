@@ -29,6 +29,7 @@ import '../../services/reverse_spec_design_importer.dart';
 import '../../services/reverse_spec_project_importer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_mcp_server.dart';
+import '../spec_forge_prism_scope.dart';
 import 'reverse_engineering_import_steps.dart';
 import 'reverse_mcp_prompt_dialog.dart';
 import 'reverse_mcp_workspace_panel.dart';
@@ -1294,7 +1295,8 @@ class _ReverseEngineeringWizardHostState
                           options: _options,
                           activeProject: widget.controller?.project,
                           canUseAi: widget.controller != null,
-                          canPersistImport: widget.controller != null,
+                          canPersistImport: widget.controller != null &&
+                              SpecForgePrismScope.of(context).canEdit,
                           aiGuidanceController: _aiGuidanceController,
                           runningAi: _runningAi,
                           aiLiveMessage: _aiLiveMessage,
@@ -1508,6 +1510,7 @@ class _ReverseEngineeringWizardHostState
 
   List<Widget> _buildFooterActions() {
     final busy = _copying || _loadingBundle || _runningAi || _importing;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
     return switch (_currentStep) {
       ReverseEngineeringWizardStep.prompt => <Widget>[
         OutlinedButton.icon(
@@ -1574,7 +1577,8 @@ class _ReverseEngineeringWizardHostState
         FilledButton.icon(
           key: const ValueKey('reverse-engineering-execute-import'),
           onPressed:
-              busy ||
+              !canEdit ||
+                  busy ||
                   widget.controller == null ||
                   _bundle == null ||
                   _plan == null ||

@@ -13,6 +13,8 @@ import 'package:super_container_layout/super_container_layout.dart'
 import '../../models/domain_catalog.dart';
 import '../../models/run/run_recurring_task.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'it_ishikawa_diagram_view.dart';
 import 'run_chat_pane.dart';
@@ -249,7 +251,7 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
                       ? runCatalog.tasks.first
                       : null));
 
-        return LayoutBuilder(
+        final workspace = LayoutBuilder(
           builder: (context, outerConstraints) {
             final totalWidth = outerConstraints.maxWidth;
             final chatCollapsed = _chatFraction <= 0;
@@ -419,6 +421,17 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
             );
           },
         );
+        return SpecChatFocusScope(
+          scopeId: (
+            widget.controller.workspaceDirectory.path,
+            widget.controller.project?.id,
+          ),
+          items: {
+            for (final task in runCatalog.tasks)
+              task.id: '${task.code} · ${task.title}',
+          },
+          child: workspace,
+        );
       },
     );
   }
@@ -476,7 +489,7 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
                 tooltip: 'Charger des modèles SRE/IT types',
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.auto_fix_high_outlined, size: 18),
-                onPressed: _seedDefaults,
+                onPressed: SpecForgePrismScope.of(context).canEdit ? _seedDefaults : null,
               ),
               const SizedBox(width: 2),
               FilledButton.icon(
@@ -484,7 +497,7 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                 ),
-                onPressed: _createTask,
+                onPressed: SpecForgePrismScope.of(context).canEdit ? _createTask : null,
                 icon: const Icon(Icons.add_rounded, size: 16),
                 label: const Text('Nouvelle'),
               ),
@@ -661,6 +674,7 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
                                     ),
                                   ),
                                   const Spacer(),
+                                  SpecChatFocusToggle(itemId: task.id),
                                   Icon(
                                     task.enabled
                                         ? Icons.play_circle_filled_rounded
@@ -754,13 +768,13 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
                 children: [
                   FilledButton.icon(
                     key: const ValueKey('run-empty-create-btn'),
-                    onPressed: _createTask,
+                    onPressed: SpecForgePrismScope.of(context).canEdit ? _createTask : null,
                     icon: const Icon(Icons.add_rounded),
                     label: const Text('Créer une tâche récurrente'),
                   ),
                   OutlinedButton.icon(
                     key: const ValueKey('run-empty-seed-btn'),
-                    onPressed: _seedDefaults,
+                    onPressed: SpecForgePrismScope.of(context).canEdit ? _seedDefaults : null,
                     icon: const Icon(Icons.auto_fix_high_outlined),
                     label: const Text('Charger 3 modèles SRE'),
                   ),
@@ -799,6 +813,7 @@ class _RunTaskDetailPane extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final priorityColor = runTaskPriorityColor(task.priority, colors);
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
 
     return DefaultTabController(
       length: 3,
@@ -897,7 +912,7 @@ class _RunTaskDetailPane extends StatelessWidget {
                             Switch(
                               key: const ValueKey('run-task-enabled-switch'),
                               value: task.enabled,
-                              onChanged: (_) => onToggleEnabled(),
+                              onChanged: canEdit ? (_) => onToggleEnabled() : null,
                             ),
                           ],
                         ),
@@ -907,7 +922,7 @@ class _RunTaskDetailPane extends StatelessWidget {
                           children: [
                             FilledButton.tonalIcon(
                               key: const ValueKey('run-record-execution-btn'),
-                              onPressed: onRecordExecution,
+                              onPressed: canEdit ? onRecordExecution : null,
                               icon: const Icon(Icons.check_rounded, size: 16),
                               label: Text(
                                 'Exécutée (${task.usage.executionCount})',
@@ -915,14 +930,14 @@ class _RunTaskDetailPane extends StatelessWidget {
                             ),
                             OutlinedButton.icon(
                               key: const ValueKey('run-edit-task-btn'),
-                              onPressed: onEdit,
+                              onPressed: canEdit ? onEdit : null,
                               icon: const Icon(Icons.edit_outlined, size: 16),
                               label: const Text('Modifier'),
                             ),
                             IconButton(
                               key: const ValueKey('run-delete-task-btn'),
                               tooltip: 'Supprimer la tâche',
-                              onPressed: onDelete,
+                              onPressed: canEdit ? onDelete : null,
                               icon: const Icon(Icons.delete_outline_rounded),
                             ),
                           ],
@@ -1097,7 +1112,9 @@ class _RunTaskDetailPane extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   FilledButton.icon(
-                    onPressed: onRecordExecution,
+                    onPressed: SpecForgePrismScope.of(context).canEdit
+                        ? onRecordExecution
+                        : null,
                     icon: const Icon(Icons.add_task_rounded, size: 18),
                     label: const Text('Consigner une exécution'),
                   ),
@@ -1165,7 +1182,9 @@ class _RunTaskDetailPane extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       OutlinedButton.icon(
-                        onPressed: onEdit,
+                        onPressed: SpecForgePrismScope.of(context).canEdit
+                            ? onEdit
+                            : null,
                         icon: const Icon(Icons.edit_outlined, size: 16),
                         label: const Text('Ajuster le scope'),
                       ),

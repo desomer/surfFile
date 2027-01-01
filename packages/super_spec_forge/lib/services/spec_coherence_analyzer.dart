@@ -11,7 +11,6 @@ import '../models/impact_analysis_spec.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
-import '../models/spec_initiative.dart';
 import 'cross_feature_object_analyzer.dart';
 import 'exporters/event_storming_dsl_codec.dart';
 import 'exporters/spec_super_designer_exporter.dart';
@@ -724,7 +723,7 @@ abstract final class SpecCoherenceAnalyzer {
 
     // 3 quarter. Gouvernance inter-features des objets métiers (additive_warn_on_validated)
     if (project.allFeatures.length > 1 &&
-        project.activeFeature.effectiveStatus != SpecPortfolioStatus.archived) {
+        !project.activeFeature.effectiveStatus.isExcluded) {
       final crossReport = CrossFeatureObjectAnalyzer.analyzeFeature(project);
       for (final obj in project.businessObjects) {
         final objReport = crossReport.byObjectId[obj.id];

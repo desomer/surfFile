@@ -14,6 +14,7 @@ import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_chat_focus.dart';
 
 /// Conversation unifiée avec l'Architecte Couche Applicative (DDD, CQRS, Saga)
 /// pour remplir et affiner les 3 onglets (`Cartographie`, `Use Cases`,
@@ -105,13 +106,16 @@ class _UseCaseOrchestrationChatPaneState
         text,
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
+        applyFocus: SpecChatFocus.read(context).addToPrompt,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final messages = _controller.useCaseOrchestrationChat(widget.domain.id);
+    final domainId = widget.domain.id;
+    final focus = SpecChatFocus.watch(context);
+    final messages = _controller.useCaseOrchestrationChat(domainId);
     if (messages.length != _lastCount) {
       _lastCount = messages.length;
       _scrollToBottom();
@@ -281,21 +285,24 @@ class _UseCaseOrchestrationChatPaneState
                       aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitUseCaseOrchestrationAskUserAnswers(
-                            widget.domain.id,
+                            domainId,
                             message.id,
                             answers,
+                            applyFocus: focus.addToPrompt,
                           ),
                       onAskMore: (answers) =>
                           _controller.submitUseCaseOrchestrationAskUserAnswers(
-                            widget.domain.id,
+                            domainId,
                             message.id,
                             answers,
                             askMore: true,
+                            applyFocus: focus.addToPrompt,
                           ),
                       onSkipAskUser: () =>
                           _controller.skipUseCaseOrchestrationAskUser(
-                            widget.domain.id,
+                            domainId,
                             message.id,
+                            applyFocus: focus.addToPrompt,
                           ),
                       onRetry: () =>
                           _controller.retryLastUseCaseOrchestrationTurn(
@@ -309,15 +316,18 @@ class _UseCaseOrchestrationChatPaneState
           conversationUsages: messages.map((m) => m.usage),
           workshopCollab: WorkshopCollabTargetFactory.build(
             controller: _controller,
-            scopeKey: 'usecase_orchestration:${widget.domain.id}',
+            scopeKey: 'usecase_orchestration:$domainId',
             workshopKind: SpecWorkshopKind.useCaseOrchestration,
             title: 'Use Cases & Sagas · ${widget.domain.name}',
             subtitle: widget.activeTab.label,
             contextInspectionBuilder: () =>
-                _controller.inspectUseCaseOrchestrationAiContext(
-                  widget.domain.id,
+                _controller.inspectUseCaseOrchestrationAiContext(domainId),
+            onApplyToNativeAgent: (prompt) =>
+                _controller.sendUseCaseOrchestrationMessage(
+                  domainId,
+                  prompt,
+                  applyFocus: focus.addToPrompt,
                 ),
-            onApplyToNativeAgent: (prompt) async => _send(prompt),
           ),
           keyPrefix: _keyPrefix,
           sending: busy,

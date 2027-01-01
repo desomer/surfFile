@@ -15,6 +15,7 @@ import '../../models/build_tech_stack_profile.dart';
 import '../../models/domain_catalog.dart';
 import '../../services/exporters/build_tech_stack_claude_skill_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'build_tech_stack_skill_export_dialog.dart';
 import 'markdown_rules_preview.dart';
@@ -1104,7 +1105,7 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                                     'tech-stack-presets-menu-btn',
                                   ),
                                   tooltip: 'Presets intégrés',
-                                  enabled: !_saving,
+                                  enabled: !_saving && SpecForgePrismScope.of(context).canEdit,
                                   icon: const Icon(
                                     Icons.auto_awesome_outlined,
                                     size: 19,
@@ -1214,7 +1215,7 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                                 key: const ValueKey(
                                   'tech-stack-import-missing-presets-btn',
                                 ),
-                                onPressed: _saving
+                                onPressed: _saving || !SpecForgePrismScope.of(context).canEdit
                                     ? null
                                     : () => unawaited(
                                         _importMissingPresets(missingPresets),
@@ -1510,7 +1511,9 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                         style: TextButton.styleFrom(
                           foregroundColor: colors.error,
                         ),
-                        onPressed: _saving ? null : _deleteCurrent,
+                        onPressed: _saving || !SpecForgePrismScope.of(context).canEdit
+                            ? null
+                            : _deleteCurrent,
                         icon: const Icon(
                           Icons.delete_outline_rounded,
                           size: 18,
@@ -1539,7 +1542,9 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                     ),
                     FilledButton.icon(
                       key: const ValueKey('tech-stack-save-btn'),
-                      onPressed: _saving ? null : _saveCurrent,
+                      onPressed: _saving || !SpecForgePrismScope.of(context).canEdit
+                          ? null
+                          : _saveCurrent,
                       icon: const Icon(Icons.save_outlined, size: 18),
                       label: Text(
                         _creatingNew

@@ -7,6 +7,8 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_promote_store'));
 
@@ -229,7 +231,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: true),
       );
       await tester.pumpAndSettle();
 
@@ -438,7 +440,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: true),
       );
       await tester.pumpAndSettle();
 
@@ -1216,7 +1218,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: true),
       );
       await tester.pumpAndSettle();
 
@@ -1696,7 +1698,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: true),
       );
       await tester.pumpAndSettle();
 

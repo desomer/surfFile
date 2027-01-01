@@ -12,7 +12,9 @@ import '../../models/run/run_recurring_task.dart';
 import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Conversation avec l'Assistant SRE & Run pour ajouter, structurer et
 /// enrichir les tâches récurrentes, leur usage, leur scope et leurs actions
@@ -57,6 +59,10 @@ class _RunChatPaneState extends State<RunChatPane> {
 
   SpecForgeController get _controller => widget.controller;
 
+  String? _focusedTaskId(SpecChatFocus focus) => focus.items.isEmpty
+      ? widget.selectedTask?.id
+      : (focus.items.length == 1 ? focus.items.keys.first : null);
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -91,10 +97,11 @@ class _RunChatPaneState extends State<RunChatPane> {
     bool requestsMoreQuestions = false,
   }) {
     if (_controller.isSending) return;
+    final focus = SpecChatFocus.read(context);
     unawaited(
       _controller.sendRunMessage(
-        text,
-        focusedTaskId: widget.selectedTask?.id,
+        focus.request(text, requestsMoreQuestions: requestsMoreQuestions),
+        focusedTaskId: _focusedTaskId(focus),
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
       ),
@@ -110,13 +117,23 @@ class _RunChatPaneState extends State<RunChatPane> {
     }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final busy = _controller.isSending;
+    final busy = _controller.isSending || !SpecForgePrismScope.of(context).canEdit;
     final sendingThis = _controller.isSendingRun;
-    final prompts = _quickPrompts();
-    final selectedTask = widget.selectedTask;
+    final focus = SpecChatFocus.watch(context);
+    final focusedId = _focusedTaskId(focus);
+    final catalog = _controller.runCatalog;
+    final selectedTask = focus.items.isEmpty
+        ? widget.selectedTask
+        : catalog.taskById(focusedId);
+    final prompts = focus.items.isEmpty
+        ? _quickPrompts()
+        : const [
+            'Enrichis les diagrammes d’Ishikawa IT des tâches cochées avec des actions de diagnostic, remédiation et prévention.',
+            'Vérifie la cadence, les prérequis et les critères de succès des tâches cochées.',
+          ];
     final scopeSubtitle = selectedTask != null
         ? '${selectedTask.code} · ${selectedTask.title}'
-        : 'Catalogue Run (${_controller.runCatalog.tasks.length} tâche(s))';
+        : 'Catalogue Run (${catalog.tasks.length} tâche(s))';
 
     return Column(
       key: const ValueKey('run-chat-pane'),
@@ -187,7 +204,7 @@ class _RunChatPaneState extends State<RunChatPane> {
                     keyPrefix: _keyPrefix,
                     onPressed: () {
                       final inspection = _controller.inspectRunAiContext(
-                        focusedTaskId: widget.selectedTask?.id,
+                        focusedTaskId: focusedId,
                       );
                       showSpecAiContextDialog(context, inspection: inspection);
                     },
@@ -292,13 +309,13 @@ class _RunChatPaneState extends State<RunChatPane> {
           conversationUsages: messages.map((m) => m.usage),
           workshopCollab: WorkshopCollabTargetFactory.build(
             controller: _controller,
-            scopeKey: 'run_tasks:${widget.selectedTask?.id ?? 'catalog'}',
+            scopeKey: 'run_tasks:${focusedId ?? 'catalog'}',
             workshopKind: SpecWorkshopKind.runTasks,
             title: selectedTask != null
                 ? 'Tâche Run ${selectedTask.code} — ${selectedTask.title}'
                 : 'Tâches récurrentes Run & SRE',
             contextInspectionBuilder: () => _controller.inspectRunAiContext(
-              focusedTaskId: widget.selectedTask?.id,
+              focusedTaskId: focusedId,
             ),
             onApplyToNativeAgent: (prompt) async => _send(prompt),
           ),

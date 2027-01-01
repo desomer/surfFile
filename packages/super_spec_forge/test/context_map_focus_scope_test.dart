@@ -21,6 +21,7 @@ import 'package:super_spec_forge/services/enterprise_rate_card_store.dart';
 import 'package:super_spec_forge/services/model_dictionary_store.dart';
 import 'package:super_spec_forge/services/spec_forge_controller.dart';
 import 'package:super_spec_forge/services/spec_project_store.dart';
+import 'package:super_spec_forge/widgets/collab/workshop_collab_launcher_bar.dart';
 import 'package:super_spec_forge/widgets/design/context_map/architecture_context_map_view.dart';
 import 'package:super_spec_forge/widgets/design/context_map/context_map_wizard_stepper.dart';
 
@@ -299,6 +300,14 @@ void main() {
       expect(sentPrompt, contains('svc_orders'));
       expect(sentPrompt, contains('c4_orders_api'));
 
+      final launcher = find.byType(WorkshopCollabLauncherBar);
+      final target = tester.widget<WorkshopCollabLauncherBar>(launcher).config.target;
+      final preview = target.contextInspectionBuilder()!.preview.prompt;
+      final focusHeading = RegExp(r'5 élément\(s\)\) ===');
+      expect(preview, contains(focusHeading));
+      expect(target.scopeKey, contains(':focus:'));
+      expect(target.scopeKey, contains('capability%3Aecap_orders'));
+
       // Retire une puce depuis le bandeau du chat.
       final capChip = tester.widget<InputChip>(
         find.byKey(
@@ -317,6 +326,10 @@ void main() {
       expect(
         find.byKey(const ValueKey('context-map-chat-focus-bar')),
         findsNothing,
+      );
+      expect(
+        tester.widget<WorkshopCollabLauncherBar>(launcher).config.target.scopeKey,
+        isNot(contains(':focus:')),
       );
     },
   );

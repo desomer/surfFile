@@ -79,6 +79,7 @@ mixin _SpecForgeQaChatMixin
     bool requestsMoreQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool includeBriefDocuments = false,
+    String Function(String)? applyFocus,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
@@ -102,7 +103,7 @@ mixin _SpecForgeQaChatMixin
     await _runQaAgentTurn(
       stage: stage,
       userDisplayText: effectiveDisplay,
-      promptInput: effectiveDisplay,
+      promptInput: applyFocus?.call(effectiveDisplay) ?? effectiveDisplay,
       attachments: effectiveAttachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
@@ -115,6 +116,7 @@ mixin _SpecForgeQaChatMixin
     Map<String, Object?> answers, {
     bool usedDefaults = false,
     bool askMore = false,
+    String Function(String)? applyFocus,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
@@ -145,18 +147,22 @@ mixin _SpecForgeQaChatMixin
     final displaySummary = askMore
         ? '$formattedSummary\n(+ questions complémentaires demandées)'
         : formattedSummary;
+    final prompt = _buildAskUserPromptInput(formattedSummary, answers);
 
     await _runQaAgentTurn(
       stage: stage,
       userDisplayText: displaySummary,
-      promptInput: _buildAskUserPromptInput(formattedSummary, answers),
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
     );
   }
 
   /// Ignore un questionnaire QA en appliquant ses valeurs par défaut pour passer à la génération.
-  Future<void> skipQaAskUser(String messageId) async {
+  Future<void> skipQaAskUser(
+    String messageId, {
+    String Function(String)? applyFocus,
+  }) async {
     final current = _project;
     if (current == null || _isSending) return;
     final stage = current.qaSpec.currentStage;
@@ -186,7 +192,7 @@ mixin _SpecForgeQaChatMixin
     await _runQaAgentTurn(
       stage: stage,
       userDisplayText: 'Valeurs par défaut appliquées.',
-      promptInput: formatted,
+      promptInput: applyFocus?.call(formatted) ?? formatted,
       afterAskUserReply: true,
       forceFollowUpQuestions: false,
     );
@@ -251,6 +257,7 @@ mixin _SpecForgeQaChatMixin
   }) async {
     final initialProject = _project;
     if (initialProject == null) return;
+    if (_refuseIfActiveFeatureLocked()) return;
 
     final userMessage = SpecChatMessage(
       id: 'qamsg_${shortid.generate()}',

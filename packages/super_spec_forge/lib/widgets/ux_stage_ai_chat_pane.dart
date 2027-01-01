@@ -10,8 +10,11 @@ import '../models/ux/ux_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/ux_project_aggregator.dart';
 import 'collab/workshop_collab_target_factory.dart';
+import 'feature_closure_view.dart' show ClosedFeatureChatNotice;
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_chat_focus.dart';
+import 'spec_forge_prism_scope.dart';
 import 'spec_stage_quick_actions.dart';
 
 /// Préfixe des clés de widgets du chat des étapes du wizard UX.
@@ -80,6 +83,19 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
     });
   }
 
+  Future<void> _send(
+    String text, {
+    bool requestsMoreQuestions = false,
+    List<VibeChatAttachment> attachments = const [],
+    bool includeBriefDocuments = false,
+  }) => widget.controller.sendUxUserMessage(
+    text,
+    requestsMoreQuestions: requestsMoreQuestions,
+    attachments: attachments,
+    includeBriefDocuments: includeBriefDocuments,
+    applyFocus: SpecChatFocus.read(context).addToPrompt,
+  );
+
   @override
   Widget build(BuildContext context) {
     final project = widget.controller.project;
@@ -97,6 +113,9 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isLocked = widget.controller.isActiveFeatureLocked;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
+    final isBusy = widget.controller.isSending || isLocked || !canEdit;
     final isSendingThisStage =
         widget.controller.isSendingUx &&
         widget.controller.sendingUxStage == stage;
@@ -110,7 +129,7 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
           scopeMode: widget.controller.uxScopeMode,
           stage: stage,
           stageState: stageState,
-          isSending: widget.controller.isSending,
+          isSending: isBusy,
           attachBriefDirectly: _attachBriefDirectly,
           onToggleAttachBriefDirectly: (next) =>
               setState(() => _attachBriefDirectly = next),
@@ -118,12 +137,14 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
           onCycleChatSize: widget.onCycleChatSize,
           onClearChat: widget.controller.clearUxStageChat,
           onShowContext: () {
-            final inspection = widget.controller.inspectUxStageAiContext(stage);
+            final inspection = SpecChatFocus.read(context).inspection(
+              widget.controller.inspectUxStageAiContext(stage),
+            );
             if (inspection != null) {
               showSpecAiContextDialog(context, inspection: inspection);
             }
           },
-          onAskMore: () => widget.controller.sendUxUserMessage(
+          onAskMore: () => _send(
             '',
             requestsMoreQuestions: true,
           ),
@@ -138,7 +159,7 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
           child: messages.isEmpty && !isSendingThisStage
               ? _EmptyUxStageChatPlaceholder(
                   stage: stage,
-                  isSending: widget.controller.isSending,
+                  isSending: isBusy,
                   onStart: () => widget.controller.kickoffUxStageIfEmpty(stage),
                 )
               : ListView.builder(
@@ -163,18 +184,25 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
                     return SpecChatMessageTile(
                       keyPrefix: uxChatKeyPrefix,
                       message: msg,
-                      sending: widget.controller.isSending,
+                      sending: isBusy,
                       aiService: widget.controller.aiService,
                       onSubmitAskUser: (answers) => widget.controller
-                          .submitUxAskUserAnswers(msg.id, answers),
+                          .submitUxAskUserAnswers(
+                            msg.id,
+                            answers,
+                            applyFocus: SpecChatFocus.read(context).addToPrompt,
+                          ),
                       onAskMore: (answers) =>
                           widget.controller.submitUxAskUserAnswers(
                             msg.id,
                             answers,
                             askMore: true,
+                            applyFocus: SpecChatFocus.read(context).addToPrompt,
                           ),
-                      onSkipAskUser: () =>
-                          widget.controller.skipUxAskUser(msg.id),
+                      onSkipAskUser: () => widget.controller.skipUxAskUser(
+                        msg.id,
+                        applyFocus: SpecChatFocus.read(context).addToPrompt,
+                      ),
                       onRetry: () => widget.controller.retryLastFailedUxTurn(),
                     );
                   },
@@ -212,7 +240,7 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
                 ),
                 FilledButton.tonalIcon(
                   key: const ValueKey('ux-stage-ready-advance-btn'),
-                  onPressed: widget.controller.isSending
+                  onPressed: isBusy
                       ? null
                       : () => widget.controller.goToUxStage(
                           stage.next!,
@@ -227,56 +255,58 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
               ],
             ),
           ),
-        SpecChatQuickActionsBar(
-          barKey: ValueKey('$uxChatKeyPrefix-${stage.name}-quick-actions'),
-          sending: widget.controller.isSending,
-          actions: buildUxStageQuickActions(
-            project: effectiveProject,
-            stage: stage,
-            onSendPrompt: (prompt) =>
-                widget.controller.sendUxUserMessage(prompt),
-            onAnalyzeWithBriefDirect: () => widget.controller.sendUxUserMessage(
-              'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter l’étape UX « ${stage.title} ».',
-            ),
-          ),
-        ),
-        SpecChatComposer(
-          conversationUsages: messages.map((m) => m.usage),
-          briefDocuments: project.briefDocuments,
-          attachBriefDirectly: _attachBriefDirectly,
-          onClearAttachBriefDirectly: () =>
-              setState(() => _attachBriefDirectly = false),
-          workshopCollab: WorkshopCollabTargetFactory.build(
-            controller: widget.controller,
-            scopeKey: 'ux:${project.id}:${project.activeFeatureId}:${stage.name}',
-            workshopKind: SpecWorkshopKind.ux,
-            title: 'UX · ${stage.title} — ${project.name}',
-            subtitle: project.activeFeature.name,
-            contextInspectionBuilder: () =>
-                widget.controller.inspectUxStageAiContext(stage),
-            onApplyToNativeAgent: (prompt) =>
-                widget.controller.sendUxUserMessage(prompt),
-          ),
-          keyPrefix: uxChatKeyPrefix,
-          sending: widget.controller.isSending,
-          hintText:
-              'Répondre, joindre ou coller (Ctrl+V) pour ${stage.agentTitle}…',
-          onSend: (text, attachments) => widget.controller.sendUxUserMessage(
-            text,
-            attachments: attachments,
-          ),
-          onSendWithBrief: (text, attachments, includeBrief) =>
-              widget.controller.sendUxUserMessage(
-                text,
-                attachments: attachments,
-                includeBriefDocuments: includeBrief,
+        if (isLocked)
+          const ClosedFeatureChatNotice()
+        else if (canEdit)
+          SpecChatComposer(
+            quickActions: SpecChatQuickActionsBar(
+              barKey: ValueKey('$uxChatKeyPrefix-${stage.name}-quick-actions'),
+              sending: isBusy,
+              actions: buildUxStageQuickActions(
+                project: effectiveProject,
+                stage: stage,
+                onSendPrompt: _send,
+                onAnalyzeWithBriefDirect: () => _send(
+                  'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter l’étape UX « ${stage.title} ».',
+                ),
               ),
-          onStop: widget.controller.stopAiGeneration,
-          pickAttachments: widget.pickAttachments,
-          pasteAttachments: widget.pasteAttachments,
-          hasClipboardMedia: widget.hasClipboardMedia,
-          pasteClipboardMedia: widget.pasteClipboardMedia,
-        ),
+            ),
+            conversationUsages: messages.map((m) => m.usage),
+            briefDocuments: project.briefDocuments,
+            attachBriefDirectly: _attachBriefDirectly,
+            onClearAttachBriefDirectly: () =>
+                setState(() => _attachBriefDirectly = false),
+            workshopCollab: WorkshopCollabTargetFactory.build(
+              controller: widget.controller,
+              scopeKey:
+                  'ux:${project.id}:${project.activeFeatureId}:${stage.name}',
+              workshopKind: SpecWorkshopKind.ux,
+              title: 'UX · ${stage.title} — ${project.name}',
+              subtitle: project.activeFeature.name,
+              contextInspectionBuilder: () =>
+                  widget.controller.inspectUxStageAiContext(stage),
+              onApplyToNativeAgent: _send,
+            ),
+            keyPrefix: uxChatKeyPrefix,
+            sending: isBusy,
+            hintText:
+                'Répondre, joindre ou coller (Ctrl+V) pour ${stage.agentTitle}…',
+            onSend: (text, attachments) => _send(
+              text,
+              attachments: attachments,
+            ),
+            onSendWithBrief: (text, attachments, includeBrief) =>
+                _send(
+                  text,
+                  attachments: attachments,
+                  includeBriefDocuments: includeBrief,
+                ),
+            onStop: widget.controller.stopAiGeneration,
+            pickAttachments: widget.pickAttachments,
+            pasteAttachments: widget.pasteAttachments,
+            hasClipboardMedia: widget.hasClipboardMedia,
+            pasteClipboardMedia: widget.pasteClipboardMedia,
+          ),
       ],
     );
   }

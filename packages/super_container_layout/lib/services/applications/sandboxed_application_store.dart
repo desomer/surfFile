@@ -62,8 +62,18 @@ class SandboxedApplicationManifest {
   /// Horodatage UTC de dernière ouverture / modification.
   final DateTime updatedAt;
 
-  /// Chemin optionnel du dossier de specs SuperSpecForge lié à cette application.
+  /// Chemin optionnel du dossier de specs SuperSpecForge (absolu ou relatif à l'application).
   final String? specBridgeDirectory;
+
+  /// Résout le dossier de specs lié depuis le dossier de l'application.
+  Directory? resolveSpecBridgeDirectory(Directory appDir) {
+    final path = specBridgeDirectory;
+    if (path == null) return null;
+    final uri = Uri.directory(
+      appDir.absolute.path,
+    ).resolveUri(Uri.directory(path));
+    return Directory(SandboxedApplicationStore.normalizePath(uri.toFilePath()));
+  }
 
   /// Retourne une copie modifiée du manifeste.
   SandboxedApplicationManifest copyWith({
@@ -641,6 +651,103 @@ class SandboxedApplicationStore {
     return manifest;
   }
 
+  /// Copie une application enregistrée dans un nouveau dossier, sans l'activer.
+  ///
+  /// Les fichiers sont copiés sans régénération. Un dossier SpecBridge interne
+  /// est référencé par un chemin relatif pour que la copie puisse être déplacée.
+  Future<Directory> exportSnapshot(
+    Directory sourceDir,
+    Directory targetDir,
+  ) async {
+    final sourceInspection = await inspectDirectory(sourceDir.absolute);
+    final manifest = sourceInspection.manifest;
+    if (!sourceInspection.hasAppearance || manifest == null) {
+      throw FileSystemException(
+        'L’application source ne contient pas de maquette enregistrée valide.',
+        sourceDir.path,
+      );
+    }
+
+    final source = sourceInspection.directory;
+    final sourcePath = await source.resolveSymbolicLinks();
+    final Directory target;
+    try {
+      final uri = Uri.directory(targetDir.absolute.path).normalizePath();
+      target = Directory(normalizePath(uri.toFilePath()));
+    } on ArgumentError {
+      throw FileSystemException(
+        'Le chemin de destination est invalide.',
+        targetDir.path,
+      );
+    }
+    await _requireNewSnapshotDirectory(target);
+    final parent = await _resolveSnapshotParent(target.parent);
+    final destination = Directory(
+      '${parent.path}${Platform.pathSeparator}${_entryName(target)}',
+    );
+    if (isSameOrSubpath(destination.path, sourcePath)) {
+      throw FileSystemException(
+        'L’export ne peut pas être placé à l’intérieur de la maquette source.',
+        destination.path,
+      );
+    }
+
+    await parent.create(recursive: true);
+    final staging = await parent.createTemp('.super-designer-export-');
+    try {
+      await _copyDirectoryRecursive(
+        source: source,
+        target: staging,
+        rejectLinks: true,
+      );
+      final bridge = manifest.resolveSpecBridgeDirectory(source);
+      if (bridge != null && isSameOrSubpath(bridge.path, source.path)) {
+        final relative = samePath(bridge.path, source.path)
+            ? '.'
+            : bridge.path.substring(source.path.length + 1);
+        await _writeManifestAtomically(
+          staging,
+          manifest.copyWith(specBridgeDirectory: relative),
+        );
+      }
+      await _requireNewSnapshotDirectory(destination);
+      return await staging.rename(destination.path);
+    } finally {
+      if (await staging.exists()) {
+        await staging.delete(recursive: true);
+      }
+    }
+  }
+
+  static Future<void> _requireNewSnapshotDirectory(Directory target) async {
+    if (await FileSystemEntity.type(target.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw FileSystemException(
+        'Un export existe déjà à cet emplacement. Choisissez un autre dossier.',
+        target.path,
+      );
+    }
+  }
+
+  static Future<Directory> _resolveSnapshotParent(Directory parent) async {
+    final type = await FileSystemEntity.type(parent.path, followLinks: false);
+    if (type == FileSystemEntityType.directory ||
+        type == FileSystemEntityType.link) {
+      final resolved = Directory(await parent.resolveSymbolicLinks());
+      if (await resolved.exists()) return resolved;
+    } else if (type == FileSystemEntityType.notFound &&
+        !samePath(parent.path, parent.parent.path)) {
+      final ancestor = await _resolveSnapshotParent(parent.parent);
+      return Directory(
+        '${ancestor.path}${Platform.pathSeparator}${_entryName(parent)}',
+      );
+    }
+    throw FileSystemException(
+      'Le dossier de destination est invalide.',
+      parent.path,
+    );
+  }
+
   /// Crée une nouvelle application sandboxée dans [targetDir], soit vide, soit
   /// en clonant `appearance.json` et `repositories/` depuis [cloneFromDirectory].
   Future<SandboxedApplicationManifest> createApplication(
@@ -851,6 +958,7 @@ class SandboxedApplicationStore {
   Future<void> _copyDirectoryRecursive({
     required Directory source,
     required Directory target,
+    bool rejectLinks = false,
   }) async {
     await target.create(recursive: true);
     await for (final entity in source.list(followLinks: false)) {
@@ -858,10 +966,16 @@ class SandboxedApplicationStore {
         entity.path,
         followLinks: false,
       );
-      if (type == FileSystemEntityType.link) continue;
-      final name = entity.uri.pathSegments
-          .where((segment) => segment.isNotEmpty)
-          .last;
+      if (type == FileSystemEntityType.link) {
+        if (rejectLinks) {
+          throw FileSystemException(
+            'Impossible d’exporter une maquette contenant un lien symbolique.',
+            entity.path,
+          );
+        }
+        continue;
+      }
+      final name = _entryName(entity);
       if (name.endsWith('.tmp')) continue;
       final destinationPath =
           '${target.path}${Platform.pathSeparator}$name';
@@ -869,10 +983,14 @@ class SandboxedApplicationStore {
         await _copyDirectoryRecursive(
           source: Directory(entity.path),
           target: Directory(destinationPath),
+          rejectLinks: rejectLinks,
         );
       } else if (type == FileSystemEntityType.file) {
         await File(entity.path).copy(destinationPath);
       }
     }
   }
+
+  static String _entryName(FileSystemEntity entity) =>
+      entity.uri.pathSegments.where((segment) => segment.isNotEmpty).last;
 }

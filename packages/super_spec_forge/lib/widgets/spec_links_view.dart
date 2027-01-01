@@ -14,7 +14,9 @@ import '../services/cost_calculator.dart';
 import '../services/project_audit_analyzer.dart';
 import '../services/project_documentation_builder.dart';
 import '../services/project_si_impact_aggregator.dart';
+import '../services/security_by_design_analyzer.dart';
 import 'design_links_view.dart';
+import 'feature_closure_view.dart';
 import 'quote_illustrations.dart';
 
 /// Vue principale de l'onglet Spec présentant des cartes-liens vers
@@ -68,6 +70,7 @@ class SpecLinksView extends StatelessWidget {
   static const projectsLabel = 'Nouveau projet / évolution';
   static const projectSearchLabel = 'Recherche de projet / évolution';
   static const documentationLabel = 'Documentation du projet';
+  static const featureClosureLabel = 'Clôturer la feature';
   static const initiativesLabel = 'Initiatives & Features';
   static const projectLexiconLabel = 'Lexique du projet / évolution';
   static const glossaryLabel = 'Glossaire d’entreprise';
@@ -77,6 +80,7 @@ class SpecLinksView extends StatelessWidget {
   static const qaWizardLabel = 'Wizard BDD / Gherkin & TDD';
   static const projectAuditLabel = 'Revue & Audit projet / évolution';
   static const siImpactLabel = 'Impact sur le SI';
+  static const securityByDesignLabel = 'Sécurité by design';
   static const costWizardLabel = 'Estimation de coût IT';
   static const browserPreviewLabel = 'Voir l’application dans votre navigateur';
   static const userStoryWizardLabel = 'Wizard User Stories';
@@ -252,6 +256,17 @@ class SpecLinksView extends StatelessWidget {
         : '';
     return '${report.activeFindingsCount} impact(s)$highSuffix · '
         '${report.featuresWithFindingsCount}/${project.totalFeatureCount} FEAT';
+  }
+
+  static String _buildSecuritySubtitle(SpecForgeProject? project) {
+    if (project == null) return 'Contrôles, données sensibles & accès';
+    final report = SecurityByDesignAnalyzer.build(project);
+    final missing = report.countOf(SecurityControlStatus.missing);
+    final waived = report.countOf(SecurityControlStatus.waived);
+    return missing == 0
+        ? '${report.countOf(SecurityControlStatus.mentioned)} contrôle(s) mentionné(s)'
+              '${waived > 0 ? ' · $waived écarté(s)' : ''}'
+        : '$missing/${report.applicableCount} contrôle(s) à préciser';
   }
 
   static String _buildCostSubtitle(SpecForgeProject? project) {
@@ -473,6 +488,15 @@ class SpecLinksView extends StatelessWidget {
                 : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
           DesignLinkItem(
+            id: 'security_by_design',
+            label: securityByDesignLabel,
+            icon: Icons.security_rounded,
+            subtitle: _buildSecuritySubtitle(project),
+            tooltip: project != null
+                ? 'Repérer les contrôles de sécurité absents des spécifications de « ${project.name} », les données sensibles et les points d’entrée à protéger'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+          ),
+          DesignLinkItem(
             id: 'cost_wizard',
             label: costWizardLabel,
             icon: Icons.calculate_rounded,
@@ -487,6 +511,20 @@ class SpecLinksView extends StatelessWidget {
             minRoleLevelByRole: const <SpecForgeRole, SpecForgeRoleLevel>{
               SpecForgeRole.product: SpecForgeRoleLevel.expert,
             },
+          ),
+          DesignLinkItem(
+            id: 'feature_closure',
+            label: featureClosureLabel,
+            icon: Icons.flag_outlined,
+            isDisabled: project == null,
+            subtitle: project == null
+                ? 'Ouvrez d’abord un projet / évolution'
+                : project.activeFeature.status.isClosed
+                ? closedFeatureLabel(project.activeFeature)
+                : 'Constater le livré et reporter le reste',
+            tooltip: project != null
+                ? 'Constater ce qui est livré, figer un jalon dans les domaines et clore la feature « ${project.activeFeature.name} »'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
         ],
       ),
@@ -505,7 +543,7 @@ class SpecLinksView extends StatelessWidget {
             icon: Icons.auto_stories_rounded,
             subtitle: project == null
                 ? 'Ouvrez d’abord un projet / évolution'
-                : '${project.allFeatures.where((f) => f.effectiveStatus == SpecPortfolioStatus.validated).length}/${project.totalFeatureCount} FEAT validée(s) · Spec · UX · BDD',
+                : '${project.allFeatures.where((f) => f.effectiveStatus.isSettled).length}/${project.totalFeatureCount} FEAT validée(s) · Spec · UX · BDD',
             tooltip: project != null
                 ? 'Générer les User Stories du Backlog de build depuis une Feature validée (Spec, UX, Gherkin BDD) de « ${project.name} »'
                 : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',

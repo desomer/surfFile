@@ -679,7 +679,7 @@ abstract final class CostCalculator {
     final orderedFeatures = <(SpecInitiative, SpecFeatureSpec)>[];
     for (final init in project.initiatives) {
       for (final feat in init.features) {
-        if (feat.status == SpecPortfolioStatus.archived &&
+        if (feat.status.isExcluded &&
             feat.id != project.activeFeatureId) {
           continue;
         }

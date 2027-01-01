@@ -1,10 +1,12 @@
 /// Modèles immuables de revue, d'audit transversal et de jalon Go/No-Go à l'échelle
-/// d'un projet complet ([ProjectAuditSpec], [ProjectAuditFinding], [ProjectAuditDecision]).
+/// d'un projet complet ([ProjectAuditSpec], [ProjectAuditFinding], [ProjectAuditDecision],
+/// [SecurityWaiver]).
 library;
 
 import 'package:flutter/foundation.dart';
 
 import 'spec_screens_scope.dart';
+import 'security_design_finding.dart';
 import 'spec_coherence_issue.dart';
 import 'spec_stage_chat.dart';
 
@@ -348,6 +350,61 @@ class ProjectAuditFinding {
   );
 }
 
+/// Dérogation assumée à un contrôle « Sécurité by design ».
+@immutable
+class SecurityWaiver {
+  /// Crée une dérogation motivée par [reason].
+  const SecurityWaiver({required this.reason, required this.decidedAt});
+
+  /// Justification saisie par l'équipe.
+  final String reason;
+
+  /// Horodatage UTC de la décision.
+  final DateTime decidedAt;
+
+  /// Vérifie que la dérogation est justifiée.
+  void validate() {
+    if (reason.trim().isEmpty) {
+      throw const FormatException(
+        'Une dérogation de sécurité doit être justifiée.',
+      );
+    }
+  }
+
+  /// Retourne une copie modifiée.
+  SecurityWaiver copyWith({String? reason, DateTime? decidedAt}) =>
+      SecurityWaiver(
+        reason: reason ?? this.reason,
+        decidedAt: decidedAt ?? this.decidedAt,
+      );
+
+  /// Sérialise en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'reason': reason,
+    'decidedAt': decidedAt.toUtc().toIso8601String(),
+  };
+
+  /// Désérialise depuis JSON, ou `null` si la justification ou la date manque.
+  static SecurityWaiver? tryFromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final reason = raw['reason'];
+    final rawDate = raw['decidedAt'];
+    final date = rawDate is String ? DateTime.tryParse(rawDate) : null;
+    if (reason is! String || reason.trim().isEmpty || date == null) return null;
+    return SecurityWaiver(reason: reason.trim(), decidedAt: date.toUtc());
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SecurityWaiver &&
+          other.reason == reason &&
+          other.decidedAt == decidedAt;
+
+  @override
+  int get hashCode => Object.hash(reason, decidedAt);
+}
+
 /// État persistant de l'étape « Revue & Audit projet » rattaché à un [SpecForgeProject].
 @immutable
 class ProjectAuditSpec {
@@ -360,10 +417,24 @@ class ProjectAuditSpec {
     this.screensScope = SpecScreensScope.undecided,
     List<ProjectAuditFinding> aiFindings = const <ProjectAuditFinding>[],
     Set<String> acknowledgedFindingIds = const <String>{},
+    Map<String, SecurityWaiver> securityWaivers =
+        const <String, SecurityWaiver>{},
+    List<SecurityDesignFinding> securityFindings =
+        const <SecurityDesignFinding>[],
+    List<SpecChatMessage> securityChatMessages = const <SpecChatMessage>[],
     List<SpecChatMessage> chatMessages = const <SpecChatMessage>[],
   }) : aiFindings = List<ProjectAuditFinding>.unmodifiable(aiFindings),
        acknowledgedFindingIds = Set<String>.unmodifiable(
          acknowledgedFindingIds,
+       ),
+       securityWaivers = Map<String, SecurityWaiver>.unmodifiable(
+         securityWaivers,
+       ),
+       securityFindings = List<SecurityDesignFinding>.unmodifiable(
+         securityFindings,
+       ),
+       securityChatMessages = List<SpecChatMessage>.unmodifiable(
+         securityChatMessages,
        ),
        chatMessages = List<SpecChatMessage>.unmodifiable(chatMessages);
 
@@ -391,6 +462,15 @@ class ProjectAuditSpec {
   /// Identifiants des constats (déterministes ou IA) acquittés par l'équipe.
   final Set<String> acknowledgedFindingIds;
 
+  /// Dérogations de sécurité, indexées par nom de contrôle.
+  final Map<String, SecurityWaiver> securityWaivers;
+
+  /// Failles de conception relevées par l'IA de la page Sécurité by design.
+  final List<SecurityDesignFinding> securityFindings;
+
+  /// Conversation de la page Sécurité by design.
+  final List<SpecChatMessage> securityChatMessages;
+
   /// Historique des échanges avec l'agent IA Auditeur Projet.
   final List<SpecChatMessage> chatMessages;
 
@@ -403,6 +483,9 @@ class ProjectAuditSpec {
       screensScope != SpecScreensScope.undecided ||
       aiFindings.isNotEmpty ||
       acknowledgedFindingIds.isNotEmpty ||
+      securityWaivers.isNotEmpty ||
+      securityFindings.isNotEmpty ||
+      securityChatMessages.isNotEmpty ||
       chatMessages.isNotEmpty;
 
   /// Valide l'intégrité des constats persistés.
@@ -412,6 +495,18 @@ class ProjectAuditSpec {
       finding.validate();
       if (!seenIds.add(finding.id)) {
         throw FormatException('Constat d’audit IA dupliqué : ${finding.id}');
+      }
+    }
+    for (final waiver in securityWaivers.values) {
+      waiver.validate();
+    }
+    final flawIds = <String>{};
+    for (final finding in securityFindings) {
+      finding.validate();
+      if (!flawIds.add(finding.id)) {
+        throw FormatException(
+          'Faille de conception dupliquée : ${finding.id}',
+        );
       }
     }
   }
@@ -426,6 +521,9 @@ class ProjectAuditSpec {
     SpecScreensScope? screensScope,
     List<ProjectAuditFinding>? aiFindings,
     Set<String>? acknowledgedFindingIds,
+    Map<String, SecurityWaiver>? securityWaivers,
+    List<SecurityDesignFinding>? securityFindings,
+    List<SpecChatMessage>? securityChatMessages,
     List<SpecChatMessage>? chatMessages,
   }) => ProjectAuditSpec(
     decision: decision ?? this.decision,
@@ -436,6 +534,9 @@ class ProjectAuditSpec {
     aiFindings: aiFindings ?? this.aiFindings,
     acknowledgedFindingIds:
         acknowledgedFindingIds ?? this.acknowledgedFindingIds,
+    securityWaivers: securityWaivers ?? this.securityWaivers,
+    securityFindings: securityFindings ?? this.securityFindings,
+    securityChatMessages: securityChatMessages ?? this.securityChatMessages,
     chatMessages: chatMessages ?? this.chatMessages,
   );
 
@@ -451,6 +552,17 @@ class ProjectAuditSpec {
       'aiFindings': [for (final f in aiFindings) f.toJson()],
     if (acknowledgedFindingIds.isNotEmpty)
       'acknowledgedFindingIds': acknowledgedFindingIds.toList()..sort(),
+    if (securityWaivers.isNotEmpty)
+      'securityWaivers': {
+        for (final id in securityWaivers.keys.toList()..sort())
+          id: securityWaivers[id]!.toJson(),
+      },
+    if (securityFindings.isNotEmpty)
+      'securityFindings': [for (final f in securityFindings) f.toJson()],
+    if (securityChatMessages.isNotEmpty)
+      'securityChatMessages': [
+        for (final m in securityChatMessages) m.toJson(),
+      ],
     if (chatMessages.isNotEmpty)
       'chatMessages': [for (final m in chatMessages) m.toJson()],
   };
@@ -471,6 +583,14 @@ class ProjectAuditSpec {
         for (final item in rawAck)
           if (item is String && item.trim().isNotEmpty) item.trim(),
     };
+    final rawWaivers = raw['securityWaivers'];
+    final waivers = <String, SecurityWaiver>{};
+    if (rawWaivers is Map) {
+      for (final entry in rawWaivers.entries) {
+        final waiver = SecurityWaiver.tryFromJson(entry.value);
+        if (waiver != null) waivers['${entry.key}'] = waiver;
+      }
+    }
     return ProjectAuditSpec(
       decision: ProjectAuditDecision.fromJson(raw['decision']),
       decisionSummary: (raw['decisionSummary'] as String?)?.trim() ?? '',
@@ -483,6 +603,17 @@ class ProjectAuditSpec {
             ProjectAuditFinding.fromJson(item),
       ],
       acknowledgedFindingIds: ackIds,
+      securityWaivers: waivers,
+      securityFindings: <SecurityDesignFinding>[
+        if (raw['securityFindings'] is List)
+          for (final item in raw['securityFindings'] as List)
+            SecurityDesignFinding.fromJson(item),
+      ],
+      securityChatMessages: <SpecChatMessage>[
+        if (raw['securityChatMessages'] is List)
+          for (final item in raw['securityChatMessages'] as List)
+            SpecChatMessage.fromJson(item),
+      ],
       chatMessages: <SpecChatMessage>[
         if (raw['chatMessages'] is List)
           for (final item in raw['chatMessages'] as List)
@@ -502,6 +633,9 @@ class ProjectAuditSpec {
           other.screensScope == screensScope &&
           listEquals(other.aiFindings, aiFindings) &&
           setEquals(other.acknowledgedFindingIds, acknowledgedFindingIds) &&
+          mapEquals(other.securityWaivers, securityWaivers) &&
+          listEquals(other.securityFindings, securityFindings) &&
+          listEquals(other.securityChatMessages, securityChatMessages) &&
           listEquals(other.chatMessages, chatMessages);
 
   @override
@@ -513,6 +647,11 @@ class ProjectAuditSpec {
     screensScope,
     Object.hashAll(aiFindings),
     Object.hashAllUnordered(acknowledgedFindingIds),
+    Object.hashAllUnordered([
+      for (final e in securityWaivers.entries) Object.hash(e.key, e.value),
+    ]),
+    Object.hashAll(securityFindings),
+    Object.hashAll(securityChatMessages),
     Object.hashAll(chatMessages),
   );
 }

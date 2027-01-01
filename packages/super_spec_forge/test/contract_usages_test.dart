@@ -7,6 +7,8 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 typedef _Json = Map<String, Object?>;
 
 class _MemorySpecProjectStore extends SpecProjectStore {
@@ -613,7 +615,7 @@ void main() {
     final domain = catalog.domains.single;
     final controller = await _controller(catalog);
     await tester.pumpWidget(
-      MaterialApp(home: SpecForgeShell(controller: controller)),
+      MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Design'));
@@ -682,7 +684,7 @@ void main() {
     );
     final controller = await _controller(catalog);
     await tester.pumpWidget(
-      MaterialApp(home: SpecForgeShell(controller: controller)),
+      MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Design'));

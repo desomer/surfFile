@@ -1947,13 +1947,11 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                               ChoiceChip(
                                 key: ValueKey('us-wizard-feature-chip-${f.id}'),
                                 avatar: Icon(
-                                  f.effectiveStatus ==
-                                          SpecPortfolioStatus.validated
+                                  f.effectiveStatus.isSettled
                                       ? Icons.verified_rounded
                                       : Icons.pending_outlined,
                                   size: 16,
-                                  color: f.effectiveStatus ==
-                                          SpecPortfolioStatus.validated
+                                  color: f.effectiveStatus.isSettled
                                       ? Colors.green.shade700
                                       : colors.onSurfaceVariant,
                                 ),

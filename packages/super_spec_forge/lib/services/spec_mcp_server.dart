@@ -1805,7 +1805,10 @@ class SpecMcpServerController extends ChangeNotifier {
     return SpecForgeToolRegistry.build(
       readProject: () => specController.project,
       onUpdateProject: canMutateGeneral || canMutateReverse
-          ? (updated) => specController.updateProject(updated)
+          ? (updated) async {
+              specController.ensureClosedFeaturesUntouched(updated);
+              await specController.updateProject(updated);
+            }
           : null,
       onNavigateStage: _config.allowMutatingTools || !onlyEnabled
           ? (stage) async {

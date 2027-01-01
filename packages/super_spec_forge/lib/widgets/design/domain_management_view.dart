@@ -15,12 +15,16 @@ import '../../ai/systems_services_ai.dart';
 import '../../models/architecture_decision_record.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_iteration_snapshot.dart';
+import '../../models/spec_forge_navigation_catalog.dart';
 import '../../services/domain_env_exporter.dart';
 import '../../services/domain_secret_cipher.dart';
 import '../../services/exporters/adr_markdown_exporter.dart';
 import '../../services/exporters/domain_design_spec_exporter.dart';
+import '../../services/feature_closure_engine.dart';
 import '../../services/spec_forge_controller.dart';
+import '../feature_closure_view.dart' show formatClosureDate;
 import '../spec_anomaly_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'adr_management_view.dart';
@@ -38,6 +42,8 @@ class DomainManagementView extends StatefulWidget {
     this.onOpenSystemsServices,
     this.onOpenServiceCapabilities,
     this.onOpenContextMap,
+    this.onOpenDeliveredFeature,
+    this.showDeliveredFeatures = false,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -68,6 +74,14 @@ class DomainManagementView extends StatefulWidget {
   /// Ouvre l'atelier « Urbanisation & Context Map » filtré sur [domainId].
   final ValueChanged<String>? onOpenContextMap;
 
+  /// Ouvre la page [pageId] (constat de clôture ou wizard de spécification)
+  /// d'une feature livrée dans le domaine [domainId].
+  final void Function(String domainId, SnapshotOrigin origin, String pageId)?
+  onOpenDeliveredFeature;
+
+  /// Affiche d'emblée l'onglet des features livrées.
+  final bool showDeliveredFeatures;
+
   /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
   final Future<List<VibeChatAttachment>> Function()? pasteAttachments;
@@ -83,6 +97,14 @@ class _DomainManagementViewState extends State<DomainManagementView> {
   static const double _defaultMasterWidth = 340.0;
   static const double _minMasterWidth = 200.0;
   static const double _minDetailWidth = 320.0;
+  static const int _deliveredTabIndex = 2;
+
+  /// Pages d'une feature livrée, dans l'ordre d'affichage.
+  static const List<String> _deliveredFeaturePageIds = <String>[
+    'wizard',
+    'ux_wizard',
+    'qa_wizard',
+  ];
 
   final GlobalKey _splitKey = GlobalKey();
   final GlobalKey _masterSplitKey = GlobalKey();
@@ -206,7 +228,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                               ));
                   final colors = Theme.of(context).colorScheme;
 
-                  return SpecChatSplitRow(
+                  final split = SpecChatSplitRow(
                     key: _splitKey,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -433,6 +455,17 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                       ),
                     ],
                   );
+                            return SpecChatFocusScope(
+                              scopeId: (
+                                widget.controller.workspaceDirectory.path,
+                                widget.controller.project?.id,
+                              ),
+                              items: {
+                                for (final domain in catalog.domains)
+                                  domain.id: domain.name,
+                              },
+                              child: split,
+                            );
                 },
               ),
             ),
@@ -599,10 +632,16 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 : Icons.domain_disabled_rounded,
             size: 20,
           ),
-          trailing: IconButton(
-            tooltip: 'Modifier ${domain.name}',
-            onPressed: () => _editDomain(context, existing: domain),
-            icon: const Icon(Icons.edit_outlined, size: 18),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SpecChatFocusToggle(itemId: domain.id),
+              IconButton(
+                tooltip: 'Modifier ${domain.name}',
+                onPressed: () => _editDomain(context, existing: domain),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+              ),
+            ],
           ),
         ),
       ),
@@ -651,8 +690,10 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         .where((r) => r.status.isBinding)
         .length;
     final totalAdrTabCount = adrCount + workspaceAcceptedAdrCount;
+    final deliveredFeatures = FeatureClosureEngine.deliveredFeaturesOf(domain);
     return DefaultTabController(
-      length: 4,
+      length: 5,
+      initialIndex: widget.showDeliveredFeatures ? _deliveredTabIndex : 0,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -735,6 +776,10 @@ class _DomainManagementViewState extends State<DomainManagementView> {
             ),
           ),
           TabBar(
+            // Cinq onglets ne tiennent pas en entier dans un panneau étroit.
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 8),
             tabs: [
               _buildCountTab(
                 key: const ValueKey('domain-tab-environments'),
@@ -748,6 +793,13 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 badgeKey: const ValueKey('domain-tab-services-count'),
                 label: 'Applicatifs',
                 count: serviceCount,
+                colors: colors,
+              ),
+              _buildCountTab(
+                key: const ValueKey('domain-tab-delivered'),
+                badgeKey: const ValueKey('domain-tab-delivered-count'),
+                label: 'Features livrées',
+                count: deliveredFeatures.length,
                 colors: colors,
               ),
               _buildCountTab(
@@ -775,6 +827,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
               children: [
                 _buildEnvironments(context, catalog, domain),
                 _buildApplicatifs(context, catalog, domain),
+                _buildDeliveredFeatures(context, domain, deliveredFeatures),
                 _buildAudit(context, catalog, domain),
                 _buildAdrs(context, catalog, domain),
               ],
@@ -1316,6 +1369,103 @@ class _DomainManagementViewState extends State<DomainManagementView> {
               onOpenAdrWorkspace: widget.onOpenAdrWorkspace,
             ),
       ],
+    );
+  }
+
+  Widget _buildDeliveredFeatures(
+    BuildContext context,
+    FunctionalDomain domain,
+    List<DomainDeliveredFeature> features,
+  ) {
+    if (features.isEmpty) {
+      return ListView(
+        key: const ValueKey('domain-delivered-list'),
+        padding: const EdgeInsets.all(16),
+        children: const [
+          _DomainEmptyCard(
+            message:
+                'Aucune feature livrée. Elles apparaissent ici quand une '
+                'feature est clôturée avec un objet livré dans ce domaine.',
+          ),
+        ],
+      );
+    }
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final knownProjectIds = {
+      for (final summary in widget.controller.recentProjects) summary.id,
+      ?widget.controller.project?.id,
+    };
+    return ListView.separated(
+      key: const ValueKey('domain-delivered-list'),
+      padding: const EdgeInsets.all(16),
+      itemCount: features.length,
+      separatorBuilder: (_, _) => const Divider(height: 24),
+      itemBuilder: (context, index) {
+        final feature = features[index];
+        final origin = feature.origin;
+        final contracts = feature.deliveredContractNames;
+        final isKnown = knownProjectIds.contains(origin.projectId);
+        final open = widget.onOpenDeliveredFeature;
+        final secondary = theme.textTheme.bodyMedium?.copyWith(
+          color: colors.onSurfaceVariant,
+        );
+        final featureKey = '${origin.projectId}-${origin.featureId}';
+        VoidCallback? openPage(String pageId) => widget.controller.isSending
+            ? null
+            : () => open!(domain.id, origin, pageId);
+        return Column(
+          key: ValueKey('domain-delivered-$featureKey'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 2,
+          children: [
+            Text(
+              origin.featureLabel,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Text(
+              '${origin.projectName}, livrée le '
+              '${formatClosureDate(feature.latest.createdAt)}'
+              '${feature.snapshots.length > 1 ? ' (${feature.snapshots.length} clôtures)' : ''}',
+              style: secondary,
+            ),
+            if (contracts.isNotEmpty)
+              Text('Contrats : ${contracts.join(', ')}'),
+            if (feature.latest.notes.isNotEmpty)
+              Text(
+                feature.latest.notes,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: secondary,
+              ),
+            const SizedBox(height: 6),
+            if (!isKnown)
+              Text('Projet supprimé', style: secondary)
+            else if (open != null)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final pageId in _deliveredFeaturePageIds)
+                    OutlinedButton(
+                      key: ValueKey('domain-delivered-$pageId-$featureKey'),
+                      onPressed: openPage(pageId),
+                      child: Text(
+                        SpecForgeNavSection.locate(pageId)!.page.label,
+                      ),
+                    ),
+                  TextButton(
+                    key: ValueKey('domain-delivered-open-$featureKey'),
+                    onPressed: openPage('feature_closure'),
+                    child: const Text('Voir le constat'),
+                  ),
+                ],
+              ),
+          ],
+        );
+      },
     );
   }
 

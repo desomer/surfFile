@@ -109,6 +109,12 @@ class SpecForgeHomeView extends StatelessWidget {
 
   List<Widget> _buildWithoutProject() {
     final isFirstVisit = recentProjects.isEmpty;
+    // Un projet clos n'est proposé que s'il n'y a rien d'autre à reprendre.
+    final open = [
+      for (final project in recentProjects)
+        if (!project.isClosed) project,
+    ];
+    final proposed = open.isEmpty ? recentProjects : open;
     return <Widget>[
       if (isFirstVisit)
         _Hero(
@@ -123,17 +129,19 @@ class SpecForgeHomeView extends StatelessWidget {
       else
         _Hero(
           caption: 'Aucun projet ouvert',
-          title: 'Reprendre ${recentProjects.first.name}',
+          title: open.isEmpty
+              ? 'Consulter ${proposed.first.name}'
+              : 'Reprendre ${proposed.first.name}',
           detail: 'Dernier projet modifié',
           action: 'Ouvrir',
-          onPressed: () => onOpenProject(recentProjects.first),
+          onPressed: () => onOpenProject(proposed.first),
         ),
-      if (recentProjects.length > 1)
+      if (proposed.length > 1)
         _LinkGroup(
           title: 'Autres projets récents',
           links: [
             for (final project
-                in recentProjects.skip(1).take(_maxRecentProjects))
+                in proposed.skip(1).take(_maxRecentProjects))
               _HomeLink(
                 keyValue: 'home-project-${project.id}',
                 label: project.name,
@@ -167,16 +175,29 @@ class SpecForgeHomeView extends StatelessWidget {
         const SizedBox(height: 20),
       ],
       _Hero(
-        caption: 'À faire maintenant',
+        caption: current.project.isClosed
+            ? 'Parcours terminé'
+            : 'À faire maintenant',
         title: hero.title,
         detail: hero.detail,
         action: hero.action,
         onPressed: hero.onPressed,
+        section: current.currentSection,
       ),
+      // Une feature close n'a plus à être transmise.
+      if (current.project.activeFeature.status.isOpen) ...[
+        const SizedBox(height: 28),
+        _buildRelay(context, current, prism),
+      ],
       const SizedBox(height: 28),
-      _buildRelay(context, current, prism),
-      const SizedBox(height: 28),
-      const _Title('Où en est le projet'),
+      Wrap(
+        spacing: 12,
+        children: [
+          const _Title('Où en est le projet'),
+          if (current.currentSection case final section?)
+            _CurrentStageLabel(section: section),
+        ],
+      ),
       Wrap(
         spacing: 10,
         runSpacing: 10,
@@ -185,6 +206,7 @@ class SpecForgeHomeView extends StatelessWidget {
             _ProgressTile(
               section: section,
               progress: current.progressOf(section),
+              isCurrent: section == current.currentSection,
               onTap: () => onOpenSection(section),
             ),
         ],
@@ -248,13 +270,16 @@ class SpecForgeHomeView extends StatelessWidget {
     final handoff = feature.handoff;
     final next = current.nextAction;
     final open = prism.canEdit ? 'Continuer' : 'Consulter';
-    if (handoff.isInitial ||
+    if (next.isClosing ||
+        handoff.isInitial ||
         (handoff.step == SpecFeatureHandoffStep.product &&
             prism.role == SpecForgeRole.product)) {
       return (
         title: next.title,
-        detail: '${feature.displayLabel} · ${next.detail}',
-        action: open,
+        detail: current.project.isClosed
+            ? next.detail
+            : '${feature.displayLabel} · ${next.detail}',
+        action: next.actionLabel ?? open,
         onPressed: () => onOpenNextAction(next),
       );
     }
@@ -490,6 +515,7 @@ class _Hero extends StatelessWidget {
     required this.detail,
     required this.action,
     required this.onPressed,
+    this.section,
   });
 
   final String caption;
@@ -498,19 +524,30 @@ class _Hero extends StatelessWidget {
   final String action;
   final VoidCallback? onPressed;
 
+  /// Étape du projet dont la teinte habille le bandeau.
+  final SpecForgeNavSection? section;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return DecoratedBox(
+    final accent = section?.accentFor(theme.brightness);
+    final foreground = accent == null
+        ? colors.onPrimaryContainer
+        : colors.onSurface;
+    final hero = DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.primaryContainer,
-        borderRadius: BorderRadius.circular(14),
+        color: accent == null
+            ? colors.primaryContainer
+            : Color.alphaBlend(accent.withValues(alpha: 0.12), colors.surface),
+        border: accent == null
+            ? null
+            : Border(left: BorderSide(color: accent, width: 6)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: DefaultTextStyle.merge(
-          style: TextStyle(color: colors.onPrimaryContainer),
+          style: TextStyle(color: foreground),
           child: Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -528,7 +565,7 @@ class _Hero extends StatelessWidget {
                       title,
                       key: const ValueKey('home-hero-title'),
                       style: theme.textTheme.headlineSmall?.copyWith(
-                        color: colors.onPrimaryContainer,
+                        color: foreground,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -547,6 +584,30 @@ class _Hero extends StatelessWidget {
         ),
       ),
     );
+    return ClipRRect(borderRadius: BorderRadius.circular(14), child: hero);
+  }
+}
+
+/// Rappel de l'étape actuelle, à côté du titre de l'avancement.
+class _CurrentStageLabel extends StatelessWidget {
+  const _CurrentStageLabel({required this.section});
+
+  final SpecForgeNavSection section;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 10),
+      child: Text(
+        '$specForgeCurrentStageLabel : ${section.label}',
+        key: const ValueKey('home-current-stage'),
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: section.accentFor(theme.brightness),
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
   }
 }
 
@@ -554,34 +615,47 @@ class _ProgressTile extends StatelessWidget {
   const _ProgressTile({
     required this.section,
     required this.progress,
+    required this.isCurrent,
     required this.onTap,
   });
 
   final SpecForgeNavSection section;
   final SpecForgeSectionProgress progress;
+
+  /// Vrai pour l'étape où se trouve la feature active.
+  final bool isCurrent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final accent = section.accentFor(theme.brightness) ?? colors.primary;
     return Material(
-      color: colors.surfaceContainerLow,
+      color: isCurrent
+          ? Color.alphaBlend(accent.withValues(alpha: 0.12), colors.surface)
+          : colors.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: colors.outlineVariant),
+        side: isCurrent
+            ? BorderSide(color: accent, width: 2)
+            : BorderSide(color: colors.outlineVariant),
       ),
       child: InkWell(
         key: ValueKey('home-progress-${section.name}'),
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
         child: SizedBox(
-          width: 176,
-          child: Padding(
+          width: 184,
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: accent, width: 5)),
+            ),
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
-                SpecForgeProgressMark(progress: progress),
+                Icon(section.icon, size: 20, color: accent),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -597,6 +671,8 @@ class _ProgressTile extends StatelessWidget {
                     ],
                   ),
                 ),
+                const SizedBox(width: 8),
+                SpecForgeProgressMark(progress: progress, size: 18),
               ],
             ),
           ),

@@ -93,8 +93,8 @@ class ObjectDiffReferenceTarget {
   /// Objet métier de référence projeté au format Spec avec références normalisées pour la comparaison.
   final BusinessObjectSpec referenceObject;
 
-  /// Indique si la cible correspond à une Feature au statut validé ([SpecPortfolioStatus.validated]).
-  bool get isValidatedFeature => featureStatus == SpecPortfolioStatus.validated;
+  /// Indique si la cible correspond à une Feature validée ou livrée ([SpecPortfolioStatus.isSettled]).
+  bool get isValidatedFeature => featureStatus?.isSettled ?? false;
 
   /// Retourne une copie modifiée de cette cible de référence.
   ObjectDiffReferenceTarget copyWith({
@@ -1179,7 +1179,7 @@ abstract final class BusinessObjectDiffAnalyzer {
     final objTechLower = object.technicalName.toLowerCase();
     for (final sibling in project.allFeatures) {
       if (sibling.id == currentFeature.id) continue;
-      if (sibling.effectiveStatus == SpecPortfolioStatus.archived) continue;
+      if (sibling.effectiveStatus.isExcluded) continue;
 
       final siblingObj =
           sibling.businessObjects.where((o) => o.id == object.id).firstOrNull ??

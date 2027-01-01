@@ -19,8 +19,11 @@ import '../../../models/domain_catalog.dart';
 import '../../../models/domain_inbound_endpoints.dart';
 import '../../../models/frontend_design_spec.dart';
 import '../../../models/ux/ux_screen_spec.dart';
+import '../../../services/figma_frame_reader.dart';
+import '../../../services/figma_token_store.dart';
 import '../../../services/frontend_api_call_resolver.dart';
 import '../../../services/spec_forge_controller.dart';
+import '../../spec_chat_focus.dart';
 import '../../build/build_application_selector.dart'
     show iconForDomainSystemKind;
 import '../../spec_split_handle.dart';
@@ -29,7 +32,17 @@ import '../contract_entry_view.dart'
 import '../design_domain_breadcrumb.dart';
 import '../iteration_snapshot_dialogs.dart';
 import 'figma_and_mockups_section.dart';
+import 'figma_frame_preview.dart';
 import 'frontend_design_chat_pane.dart';
+
+typedef _FigmaFrameScope = ({
+  String workspacePath,
+  String domainId,
+  String? applicationId,
+  String screenId,
+  String fileKey,
+  String nodeId,
+});
 
 final RegExp _asciiScreenIdPattern = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
 final RegExp _semVerScreenPattern = RegExp(
@@ -97,6 +110,7 @@ class FrontendScreensViewsView extends StatefulWidget {
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
     this.urlLauncher,
+    this.figmaFrameReader = const FigmaFrameReader(),
     super.key,
   });
 
@@ -133,6 +147,9 @@ class FrontendScreensViewsView extends StatefulWidget {
   /// Lanceur d'URL externe injectable pour tester l'ouverture des liens Figma.
   final ExternalUrlLauncher? urlLauncher;
 
+  /// Lecteur de la frame liée, utilisé uniquement sur demande.
+  final FigmaFrameReader figmaFrameReader;
+
   @override
   State<FrontendScreensViewsView> createState() =>
       _FrontendScreensViewsViewState();
@@ -146,12 +163,17 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
   double _chatFraction = _defaultChatFraction;
   double _dragOffset = SpecSplitHandle.width / 2;
 
+  final GlobalKey _screenListSplitKey = GlobalKey();
+  double? _screenListFraction;
+  double _screenListDragOffset = SpecSplitHandle.width / 2;
+
   late final TabController _subTabController;
 
   String? _selectedDomainId;
   String? _targetApplicationId;
   String _searchQuery = '';
   String? _selectedScreenId;
+  ({_FigmaFrameScope scope, VibeChatAttachment attachment})? _figmaDraft;
 
   // Contrôleurs de l'onglet « 4 États & Responsive » synchronisés sur l'écran sélectionné
   final TextEditingController _loadingStateCtrl = TextEditingController();
@@ -1172,12 +1194,23 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
             Expanded(
               child: selectedDomain == null
                   ? _buildEmptyDomainState(context)
-                  : _buildSplitWorkspace(
-                      context,
-                      catalog: catalog,
-                      domain: selectedDomain,
-                      frontApps: frontApps,
-                      effectiveAppId: effectiveAppId,
+                  : SpecChatFocusScope(
+                      scopeId: (selectedDomain.id, effectiveAppId),
+                      items: {
+                        for (final screen in widget.controller
+                            .frontendDesignForDomain(selectedDomain.id)
+                            .screensForApplication(effectiveAppId))
+                          screen.id: screen.code.isEmpty
+                              ? screen.name
+                              : '${screen.code} · ${screen.name}',
+                      },
+                      child: _buildSplitWorkspace(
+                        context,
+                        catalog: catalog,
+                        domain: selectedDomain,
+                        frontApps: frontApps,
+                        effectiveAppId: effectiveAppId,
+                      ),
                     ),
             ),
           ],
@@ -1237,6 +1270,27 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
         filtered.firstOrNull;
   }
 
+  _FigmaFrameScope? _figmaFrameScope(
+    String domainId,
+    String? applicationId,
+    FrontendScreenDesignSpec? screen,
+  ) {
+    final reference = screen?.figmaRef;
+    if (screen == null ||
+        reference == null ||
+        !FigmaFrameReader.hasNode(reference)) {
+      return null;
+    }
+    return (
+      workspacePath: widget.controller.workspaceDirectory.path,
+      domainId: domainId,
+      applicationId: applicationId,
+      screenId: screen.id,
+      fileKey: reference.fileKey,
+      nodeId: reference.nodeId,
+    );
+  }
+
   Widget _buildSplitWorkspace(
     BuildContext context, {
     required DomainCatalog catalog,
@@ -1246,13 +1300,23 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
   }) {
     final colors = Theme.of(context).colorScheme;
     final spec = widget.controller.frontendDesignForDomain(domain.id);
+    final focusedScreen = _resolveSelectedScreen(spec, effectiveAppId);
+    final figmaDraft = _figmaDraft;
+    final figmaAttachment =
+        figmaDraft != null &&
+            figmaDraft.scope ==
+                _figmaFrameScope(domain.id, effectiveAppId, focusedScreen)
+        ? figmaDraft.attachment
+        : null;
     final chatPane = FrontendDesignChatPane(
       key: ValueKey('front-screens-chat-${domain.id}'),
       controller: widget.controller,
       domain: domain,
       mode: FrontendDesignWorkspaceMode.screensAndForms,
       targetApplicationId: effectiveAppId,
-      focusedScreenId: _resolveSelectedScreen(spec, effectiveAppId)?.id,
+      focusedScreenId: focusedScreen?.id,
+      draftAttachment: figmaAttachment,
+      onClearDraftAttachment: () => setState(() => _figmaDraft = null),
       onCollapse: () => setState(() => _chatFraction = 0),
       pickAttachments: widget.pickAttachments,
       pasteAttachments: widget.pasteAttachments,
@@ -1366,8 +1430,19 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
 
     return LayoutBuilder(
       builder: (context, bounds) {
-        final listWidth = (bounds.maxWidth * 0.33).clamp(220.0, 300.0);
+        final usable = math.max(0.0, bounds.maxWidth - SpecSplitHandle.width);
+        final minListWidth = math.min(220.0, usable * 0.30);
+        final minInspectorWidth = math.min(460.0, usable * 0.65);
+        final maxListWidth = usable - minInspectorWidth;
+        final fraction = _screenListFraction;
+        final preferredWidth = fraction == null
+            ? math.min(300.0, usable * 0.33)
+            : usable * fraction;
+        final listWidth = preferredWidth
+            .clamp(minListWidth, maxListWidth)
+            .toDouble();
         return Row(
+          key: _screenListSplitKey,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
@@ -1446,7 +1521,30 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
                 ],
               ),
             ),
-            const VerticalDivider(width: 1, thickness: 1),
+            SpecSplitHandle(
+              key: const ValueKey('front-screens-list-split-handle'),
+              onHorizontalDragDown: (details) {
+                final box =
+                    _screenListSplitKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                if (box == null) return;
+                final localX = box.globalToLocal(details.globalPosition).dx;
+                _screenListDragOffset = localX - listWidth;
+              },
+              onHorizontalDragUpdate: (details) {
+                final box =
+                    _screenListSplitKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                if (box == null || usable <= 0) return;
+                final localX = box.globalToLocal(details.globalPosition).dx;
+                final nextWidth = (localX - _screenListDragOffset).clamp(
+                  minListWidth,
+                  maxListWidth,
+                );
+                setState(() => _screenListFraction = nextWidth / usable);
+              },
+              onDoubleTap: () => setState(() => _screenListFraction = null),
+            ),
             Expanded(
               child: selectedScreen == null
                   ? Center(
@@ -1551,6 +1649,10 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                  ),
+                  SpecChatFocusToggle(
+                    key: ValueKey('front-screen-focus-${screen.id}'),
+                    itemId: screen.id,
                   ),
                 ],
               ),
@@ -1684,6 +1786,8 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
     final app = screen.applicationId == null
         ? null
         : frontApps.where((a) => a.id == screen.applicationId).firstOrNull;
+    final mockupCount =
+        screen.mockups.length + (screen.figmaRef?.isNotEmpty == true ? 1 : 0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1800,7 +1904,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
               ),
               Tab(
                 key: const ValueKey('front-screen-tab-mockups'),
-                text: 'Maquettes & Figma (${screen.mockups.length})',
+                text: 'Maquettes & Figma ($mockupCount)',
               ),
             ],
           ),
@@ -2422,6 +2526,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
     required FrontendScreenDesignSpec screen,
     required String? effectiveAppId,
   }) {
+    final figmaScope = _figmaFrameScope(domain.id, effectiveAppId, screen);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -2430,11 +2535,29 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
         children: [
           FigmaReferenceEditorCard(
             keyPrefix: 'front-screen',
-            title: 'Frame Figma de l’écran (MCP)',
+            title: 'Frame Figma de l’écran',
             subtitle:
                 'Associez la frame Figma correspondant à ${screen.name} (${screen.routePath}).',
             reference: screen.figmaRef,
             urlLauncher: widget.urlLauncher,
+            preview: figmaScope == null
+                ? const Text(
+                    'Pour lire la maquette, enregistrez le lien d’une frame Figma (avec node-id).',
+                  )
+                : FigmaFramePreview(
+                    key: ValueKey(figmaScope),
+                    reference: screen.figmaRef!,
+                    reader: widget.figmaFrameReader,
+                    tokenStore: FigmaTokenStore(
+                      widget.controller.workspaceDirectory,
+                    ),
+                    onAttach: (attachment) => setState(() {
+                      _figmaDraft = (scope: figmaScope, attachment: attachment);
+                      if (_chatFraction <= 0) {
+                        _chatFraction = _defaultChatFraction;
+                      }
+                    }),
+                  ),
             onSaved: (nextRef) => unawaited(
               widget.controller.upsertFrontendScreen(
                 domain.id,

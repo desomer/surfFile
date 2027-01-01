@@ -9,6 +9,8 @@ import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 import 'package:super_spec_forge/widgets/design/domain_contracts_editor.dart';
 
+import 'classic_menu.dart';
+
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore([this._project])
     : super(Directory('memory_domain_layer_store'));
@@ -572,7 +574,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 

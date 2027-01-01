@@ -178,7 +178,21 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
       key: const ValueKey('spec-projects-view'),
       listenable: widget.controller,
       builder: (context, _) {
-        final recents = widget.controller.recentProjects;
+        final all = widget.controller.recentProjects;
+        final recents = [
+          for (final summary in all)
+            if (!summary.isClosed) summary,
+        ];
+        final closed = [
+          for (final summary in all)
+            if (summary.isClosed) summary,
+        ];
+        Widget tileFor(SpecProjectSummary summary) => _RecentProjectTile(
+          summary: summary,
+          onOpen: () => _openProject(summary.id),
+          onRename: () => _confirmRenameProject(summary),
+          onDelete: () => _confirmDeleteProject(summary),
+        );
         return Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
@@ -345,7 +359,7 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
                       ),
                     ),
                   ),
-                  if (recents.isNotEmpty) ...[
+                  if (all.isNotEmpty) ...[
                     const SizedBox(height: 28),
                     Row(
                       children: [
@@ -372,12 +386,21 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    for (final summary in recents)
-                      _RecentProjectTile(
-                        summary: summary,
-                        onOpen: () => _openProject(summary.id),
-                        onRename: () => _confirmRenameProject(summary),
-                        onDelete: () => _confirmDeleteProject(summary),
+                    for (final summary in recents) tileFor(summary),
+                    if (closed.isNotEmpty)
+                      ExpansionTile(
+                        key: const ValueKey('idea-launcher-closed-projects'),
+                        tilePadding: EdgeInsets.zero,
+                        shape: const Border(),
+                        title: Text(
+                          'Projets clos (${closed.length})',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        children: [
+                          for (final summary in closed) tileFor(summary),
+                        ],
                       ),
                   ],
                 ],
@@ -455,7 +478,7 @@ class _RecentProjectTile extends StatelessWidget {
             const SizedBox(width: 4),
             FilledButton.tonal(
               onPressed: onOpen,
-              child: const Text('Reprendre'),
+              child: Text(summary.isClosed ? 'Consulter' : 'Reprendre'),
             ),
           ],
         ),

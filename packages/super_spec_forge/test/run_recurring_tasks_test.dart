@@ -517,6 +517,42 @@ void main() {
 
       expect(controller.runCatalog.tasks, hasLength(5));
       expect(find.text('Vérification latence Checkout'), findsWidgets);
+
+      final custom = controller.runCatalog.tasks.firstWhere(
+        (task) => task.title == 'Vérification latence Checkout',
+      );
+      final aiTaskRow = find.byKey(ValueKey('run-task-card-${aiTask.id}'));
+      final aiTaskFocus = find.descendant(
+        of: aiTaskRow,
+        matching: find.byIcon(Icons.center_focus_weak_outlined),
+      );
+      await tester.ensureVisible(aiTaskFocus);
+      await tester.tap(aiTaskFocus);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('run-detail-${custom.id}')), findsOneWidget);
+      expect(find.text('Focus IA (1)'), findsOneWidget);
+
+      final secondTask = controller.runCatalog.tasks.firstWhere(
+        (task) => task.id != aiTask.id && task.id != custom.id,
+      );
+      final secondFocus = find.descendant(
+        of: find.byKey(ValueKey('run-task-card-${secondTask.id}')),
+        matching: find.byIcon(Icons.center_focus_weak_outlined),
+      );
+      await tester.ensureVisible(secondFocus);
+      await tester.tap(secondFocus);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Focus IA (2)'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('run-chat-input')),
+        'Propose des améliorations.',
+      );
+      await tester.tap(find.byKey(const ValueKey('run-chat-send')));
+      await tester.pumpAndSettle();
+      expect(fakeAi.lastPrompt, contains('PÉRIMÈTRE ACTUEL DU FOCUS IA'));
+      expect(fakeAi.lastPrompt, contains('(id: ${aiTask.id})'));
+      expect(fakeAi.lastPrompt, contains('(id: ${secondTask.id})'));
+      expect(fakeAi.lastPrompt, isNot(contains('(id: ${custom.id})')));
     },
   );
 

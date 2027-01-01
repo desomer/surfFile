@@ -8,8 +8,10 @@ import '../models/spec_forge_stage.dart';
 import '../models/spec_stage_chat.dart';
 import '../services/spec_forge_controller.dart';
 import 'collab/workshop_collab_target_factory.dart';
+import 'feature_closure_view.dart' show ClosedFeatureChatNotice;
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_chat_focus.dart';
 import 'spec_stage_quick_actions.dart';
 
 /// Affiche le dialogue spécialisé de l'étape active, les cartes `VibeAskUserCard`,
@@ -84,6 +86,20 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
     });
   }
 
+  Future<void> _send(
+    String text, {
+    bool requestsMoreQuestions = false,
+    List<VibeChatAttachment> attachments = const [],
+    bool includeBriefDocuments = false,
+  }) => widget.controller.sendUserMessage(
+    text,
+    requestsMoreQuestions: requestsMoreQuestions,
+    attachments: attachments,
+    includeBriefDocuments: includeBriefDocuments,
+    stageOverride: widget.stageOverride,
+    applyFocus: SpecChatFocus.read(context).addToPrompt,
+  );
+
   @override
   Widget build(BuildContext context) {
     final project = widget.controller.project;
@@ -104,6 +120,10 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isLocked =
+        widget.controller.isActiveFeatureLocked &&
+        stage != SpecForgeStage.lexicon;
+    final isBusy = widget.controller.isSending || isLocked;
     final isSendingThisStage =
         widget.controller.isSending && widget.controller.sendingStage == stage;
 
@@ -116,7 +136,7 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
           totalSteps: totalSteps,
           isStandaloneProjectView: widget.isStandaloneProjectView,
           stageState: stageState,
-          isSending: widget.controller.isSending,
+          isSending: isBusy,
           briefDocuments: project.briefDocuments,
           attachBriefDirectly: _attachBriefDirectly,
           onToggleAttachBriefDirectly: (next) =>
@@ -125,17 +145,16 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
           onCycleChatSize: widget.onCycleChatSize,
           onClearChat: () => widget.controller.clearStageChat(stage),
           onShowContext: () {
-            final inspection = widget.controller.inspectSpecStageAiContext(
-              stage,
+            final inspection = SpecChatFocus.read(context).inspection(
+              widget.controller.inspectSpecStageAiContext(stage),
             );
             if (inspection != null) {
               showSpecAiContextDialog(context, inspection: inspection);
             }
           },
-          onAskMore: () => widget.controller.sendUserMessage(
+          onAskMore: () => _send(
             '',
             requestsMoreQuestions: true,
-            stageOverride: widget.stageOverride,
           ),
           onAdvanceStage: nextStage == null
               ? null
@@ -143,7 +162,8 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
                   nextStage,
                   validateCurrent: true,
                 ),
-          onToggleCloseStage: (widget.isStandaloneProjectView || nextStage != null)
+          onToggleCloseStage:
+              (widget.isStandaloneProjectView || nextStage != null)
               ? null
               : () => widget.controller.setSpecStageStatus(
                   stage,
@@ -156,7 +176,7 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
           child: messages.isEmpty && !isSendingThisStage
               ? _EmptyStageChatPlaceholder(
                   stage: stage,
-                  isSending: widget.controller.isSending,
+                  isSending: isBusy,
                   onStart: () => widget.controller.kickoffStageIfEmpty(stage),
                 )
               : ListView.builder(
@@ -179,24 +199,27 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
                     final msg = messages[index];
                     return SpecChatMessageTile(
                       message: msg,
-                      sending: widget.controller.isSending,
+                      sending: isBusy,
                       aiService: widget.controller.aiService,
-                      onSubmitAskUser: (answers) => widget.controller
-                          .submitAskUserAnswers(
+                      onSubmitAskUser: (answers) =>
+                          widget.controller.submitAskUserAnswers(
                             msg.id,
                             answers,
                             stageOverride: widget.stageOverride,
+                            applyFocus: SpecChatFocus.read(context).addToPrompt,
                           ),
-                      onAskMore: (answers) => widget.controller
-                          .submitAskUserAnswers(
+                      onAskMore: (answers) =>
+                          widget.controller.submitAskUserAnswers(
                             msg.id,
                             answers,
                             askMore: true,
                             stageOverride: widget.stageOverride,
+                            applyFocus: SpecChatFocus.read(context).addToPrompt,
                           ),
                       onSkipAskUser: () => widget.controller.skipAskUser(
                         msg.id,
                         stageOverride: widget.stageOverride,
+                        applyFocus: SpecChatFocus.read(context).addToPrompt,
                       ),
                       onRetry: () => widget.controller.retryLastFailedTurn(
                         stageOverride: widget.stageOverride,
@@ -236,7 +259,7 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
                   ],
                 ),
                 FilledButton.tonalIcon(
-                  onPressed: widget.controller.isSending
+                  onPressed: isBusy
                       ? null
                       : () => widget.controller.goToStage(
                           nextStage,
@@ -282,7 +305,7 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
                   ],
                 ),
                 FilledButton.tonalIcon(
-                  onPressed: widget.controller.isSending
+                  onPressed: isBusy
                       ? null
                       : () => widget.controller.setSpecStageStatus(
                           stage,
@@ -294,67 +317,62 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
               ],
             ),
           ),
-        SpecChatQuickActionsBar(
-          barKey: ValueKey('spec-chat-${stage.name}-quick-actions'),
-          sending: widget.controller.isSending,
-          actions: buildSpecStageQuickActions(
-            project: project,
-            stage: stage,
-            adrCatalog: widget.controller.adrCatalog,
-            onComplementLexicon: () => widget.controller
-                .requestLexiconComplementForActiveFeature(
-                  navigateToStage: !widget.isStandaloneProjectView,
+        if (isLocked)
+          const ClosedFeatureChatNotice()
+        else
+          SpecChatComposer(
+            quickActions: SpecChatQuickActionsBar(
+              barKey: ValueKey('spec-chat-${stage.name}-quick-actions'),
+              sending: isBusy,
+              actions: buildSpecStageQuickActions(
+                project: project,
+                stage: stage,
+                adrCatalog: widget.controller.adrCatalog,
+                onComplementLexicon: () =>
+                    widget.controller.requestLexiconComplementForActiveFeature(
+                      navigateToStage: !widget.isStandaloneProjectView,
+                    ),
+                onSendPrompt: _send,
+                onAnalyzeWithBriefDirect: () => _send(
+                  'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter l’étape « ${stage.title} ».',
                 ),
-            onSendPrompt: (prompt) => widget.controller.sendUserMessage(
-              prompt,
-              stageOverride: widget.stageOverride,
-            ),
-            onAnalyzeWithBriefDirect: () => widget.controller.sendUserMessage(
-              'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter l’étape « ${stage.title} ».',
-              stageOverride: widget.stageOverride,
-            ),
-          ),
-        ),
-        SpecChatComposer(
-          conversationUsages: messages.map((m) => m.usage),
-          briefDocuments: project.briefDocuments,
-          attachBriefDirectly: _attachBriefDirectly,
-          onClearAttachBriefDirectly: () =>
-              setState(() => _attachBriefDirectly = false),
-          workshopCollab: WorkshopCollabTargetFactory.build(
-            controller: widget.controller,
-            scopeKey: 'spec:${project.id}:${project.activeFeatureId}:${stage.name}',
-            workshopKind: WorkshopCollabTargetFactory.kindForSpecStage(stage),
-            title: '${stage.title} — ${project.name}',
-            subtitle: project.activeFeature.name,
-            contextInspectionBuilder: () =>
-                widget.controller.inspectSpecStageAiContext(stage),
-            onApplyToNativeAgent: (prompt) => widget.controller.sendUserMessage(
-              prompt,
-              stageOverride: widget.stageOverride,
-            ),
-          ),
-          sending: widget.controller.isSending,
-          hintText:
-              'Répondre, joindre ou coller (Ctrl+V) pour ${stage.agentTitle}…',
-          onSend: (text, attachments) => widget.controller.sendUserMessage(
-            text,
-            attachments: attachments,
-            stageOverride: widget.stageOverride,
-          ),
-          onSendWithBrief: (text, attachments, includeBrief) =>
-              widget.controller.sendUserMessage(
-                text,
-                attachments: attachments,
-                includeBriefDocuments: includeBrief,
-                stageOverride: widget.stageOverride,
               ),
-          onStop: widget.controller.stopAiGeneration,
-          pickAttachments: widget.pickAttachments,
-          pasteAttachments: widget.pasteAttachments,
-          hasClipboardMedia: widget.hasClipboardMedia,
-          pasteClipboardMedia: widget.pasteClipboardMedia,
-        ),
+            ),
+            conversationUsages: messages.map((m) => m.usage),
+            briefDocuments: project.briefDocuments,
+            attachBriefDirectly: _attachBriefDirectly,
+            onClearAttachBriefDirectly: () =>
+                setState(() => _attachBriefDirectly = false),
+            workshopCollab: WorkshopCollabTargetFactory.build(
+              controller: widget.controller,
+              scopeKey:
+                  'spec:${project.id}:${project.activeFeatureId}:${stage.name}',
+              workshopKind: WorkshopCollabTargetFactory.kindForSpecStage(stage),
+              title: '${stage.title} — ${project.name}',
+              subtitle: project.activeFeature.name,
+              contextInspectionBuilder: () =>
+                  widget.controller.inspectSpecStageAiContext(stage),
+              onApplyToNativeAgent: _send,
+            ),
+            sending: isBusy,
+            hintText:
+                'Répondre, joindre ou coller (Ctrl+V) pour ${stage.agentTitle}…',
+            onSend: (text, attachments) => _send(
+              text,
+              attachments: attachments,
+            ),
+            onSendWithBrief: (text, attachments, includeBrief) =>
+                _send(
+                  text,
+                  attachments: attachments,
+                  includeBriefDocuments: includeBrief,
+                ),
+            onStop: widget.controller.stopAiGeneration,
+            pickAttachments: widget.pickAttachments,
+            pasteAttachments: widget.pasteAttachments,
+            hasClipboardMedia: widget.hasClipboardMedia,
+            pasteClipboardMedia: widget.pasteClipboardMedia,
+          ),
       ],
     );
   }

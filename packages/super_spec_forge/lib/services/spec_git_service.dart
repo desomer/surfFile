@@ -16,6 +16,10 @@ import 'package:flutter/foundation.dart';
 import 'spec_storage_slug.dart';
 import 'spec_workspace_store.dart';
 
+/// Compteurs légers du workspace : fichiers modifiés et commits en avance /
+/// en retard sur la branche distante suivie.
+typedef GitWorkspaceCounts = ({int changes, int ahead, int behind});
+
 /// Résultat brut d'une invocation de commande `git`.
 @immutable
 class GitCommandResult {
@@ -678,7 +682,14 @@ class SpecGitService {
   ///
   /// Renvoie `null` si le workspace n'est pas la racine d'un dépôt Git.
   /// Lève [SpecGitException] si le statut ne peut pas être vérifié.
-  Future<int?> countWorkspaceChanges(Directory workspaceDir) async {
+  Future<int?> countWorkspaceChanges(Directory workspaceDir) async =>
+      (await countWorkspaceState(workspaceDir))?.changes;
+
+  /// Comme [countWorkspaceChanges], en ajoutant les commits en avance
+  /// (`ahead`) et en retard (`behind`) sur l'upstream, selon le dernier fetch.
+  Future<GitWorkspaceCounts?> countWorkspaceState(
+    Directory workspaceDir,
+  ) async {
     final topRes = await _run(workspaceDir, _topLevelArgs);
     final topLevelPath = _readTopLevel(topRes);
     if (topLevelPath == null ||
@@ -686,14 +697,22 @@ class SpecGitService {
       return null;
     }
 
-    final stdout = _readPorcelainStatus(await _runPorcelainStatus(workspaceDir));
+    final stdout = _readPorcelainStatus(
+      await _runPorcelainStatus(workspaceDir, includeBranch: true),
+    );
     return stdout.length >= _isolateParseThresholdChars
-        ? compute(_countPorcelainChanges, stdout)
-        : _countPorcelainChanges(stdout);
+        ? compute(_countPorcelainState, stdout)
+        : _countPorcelainState(stdout);
   }
 
-  static int _countPorcelainChanges(String stdout) =>
-      parsePorcelainStatus(stdout).changes.length;
+  static GitWorkspaceCounts _countPorcelainState(String stdout) {
+    final parsed = parsePorcelainStatus(stdout);
+    return (
+      changes: parsed.changes.length,
+      ahead: parsed.ahead,
+      behind: parsed.behind,
+    );
+  }
 
   static String? _readTopLevel(GitCommandResult result) {
     if (result.isSuccess && result.stdout.trim().isNotEmpty) {

@@ -275,6 +275,7 @@ mixin _SpecForgeDesignSystemsMixin
 
   /// Efface l'historique du chat IA « Systèmes & Services » d'un domaine.
   Future<void> clearSystemsServicesChat(String domainId) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_systemsServicesContextKey(domainId));
     await _updateSystemsServicesChat(domainId, (_) => const []);
@@ -290,6 +291,7 @@ mixin _SpecForgeDesignSystemsMixin
     List<String> focusedServiceIds = const <String>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     final isAllDomains = domainId == SystemsServicesAiAgent.allDomainsScopeId;
     final FunctionalDomain? initialDomain = isAllDomains
         ? null
@@ -710,6 +712,7 @@ mixin _SpecForgeDesignSystemsMixin
     String domainId,
     String serviceId,
   ) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(
       _systemCapabilitiesContextKey(domainId, serviceId),
@@ -727,6 +730,7 @@ mixin _SpecForgeDesignSystemsMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     final initialDomain = _domainCatalog.domains
         .where((d) => d.id == domainId)
         .firstOrNull;

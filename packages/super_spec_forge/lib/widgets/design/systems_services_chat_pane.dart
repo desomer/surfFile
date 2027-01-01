@@ -16,6 +16,7 @@ import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_chat_focus.dart';
 import '../spec_stage_quick_actions.dart';
 import 'applicatif_card.dart' show iconForApplicatifKind;
 
@@ -327,6 +328,8 @@ class _SystemsServicesChatPaneState extends State<SystemsServicesChatPane> {
 
   @override
   Widget build(BuildContext context) {
+    final scopeId = _scopeId;
+    final focusedIds = _focusedServiceIds;
     final messages = _controller.systemsServicesChat(_scopeId);
     if (messages.length != _lastCount) {
       _lastCount = messages.length;
@@ -538,84 +541,22 @@ class _SystemsServicesChatPaneState extends State<SystemsServicesChatPane> {
                   },
                 ),
         ),
-        if (widget.focusedServices.isNotEmpty)
-          Container(
-            key: const ValueKey('$_keyPrefix-focus-bar'),
-            padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
-            decoration: BoxDecoration(
-              color: colors.primaryContainer.withValues(alpha: 0.32),
-              border: Border(
-                top: BorderSide(color: colors.primary.withValues(alpha: 0.35)),
+        SpecChatFocusBar(
+          keyPrefix: _keyPrefix,
+          items: [
+            for (final svc in widget.focusedServices)
+              (
+                id: svc.id,
+                label: widget.domain == null
+                    ? '${svc.name} · ${domainsById[svc.domainId]?.domainCode ?? svc.domainId}'
+                    : svc.name,
+                icon: iconForApplicatifKind(svc.kind),
+                tooltip: null,
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 4,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.center_focus_strong_rounded,
-                      size: 15,
-                      color: colors.primary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Focus IA (${widget.focusedServices.length})',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (widget.onClearFocusedServices != null)
-                      TextButton(
-                        key: const ValueKey('$_keyPrefix-focus-clear'),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 24),
-                        ),
-                        onPressed: widget.onClearFocusedServices,
-                        child: const Text('Tout retirer'),
-                      ),
-                  ],
-                ),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 80),
-                  child: SingleChildScrollView(
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final svc in widget.focusedServices)
-                          InputChip(
-                            key: ValueKey('$_keyPrefix-focus-chip-${svc.id}'),
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            avatar: Icon(
-                              iconForApplicatifKind(svc.kind),
-                              size: 14,
-                              color: colors.primary,
-                            ),
-                            label: Text(
-                              widget.domain == null
-                                  ? '${svc.name} · ${domainsById[svc.domainId]?.domainCode ?? svc.domainId}'
-                                  : svc.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onDeleted: widget.onRemoveFocusedService == null
-                                ? null
-                                : () => widget.onRemoveFocusedService!(svc.id),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ],
+          onRemove: widget.onRemoveFocusedService,
+          onClear: widget.onClearFocusedServices,
+        ),
         SpecChatQuickActionsBar(
           barKey: const ValueKey('$_keyPrefix-quick-actions'),
           sending: busy,
@@ -633,15 +574,24 @@ class _SystemsServicesChatPaneState extends State<SystemsServicesChatPane> {
           conversationUsages: messages.map((m) => m.usage),
           workshopCollab: WorkshopCollabTargetFactory.build(
             controller: _controller,
-            scopeKey: 'systems_services:$_scopeId',
+            scopeKey: SpecChatFocus.selectionKey(
+              'systems_services:$scopeId',
+              focusedIds,
+            ),
             workshopKind: SpecWorkshopKind.systemsServices,
             title: 'Applicatifs & Services · $_scopeDisplayName',
+            subtitle: widget.focusedServices.map((s) => s.name).join(', '),
             contextInspectionBuilder: () =>
                 _controller.inspectSystemsServicesAiContext(
-                  _scopeId,
-                  focusedServiceIds: _focusedServiceIds,
+                  scopeId,
+                  focusedServiceIds: focusedIds,
                 ),
-            onApplyToNativeAgent: (prompt) async => _send(prompt),
+            onApplyToNativeAgent: (prompt) =>
+                _controller.sendSystemsServicesMessage(
+                  scopeId,
+                  prompt,
+                  focusedServiceIds: focusedIds,
+                ),
           ),
           keyPrefix: _keyPrefix,
           sending: busy,

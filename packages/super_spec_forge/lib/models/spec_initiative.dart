@@ -10,6 +10,7 @@ import 'business_rule_spec.dart';
 import 'cost/cost_forge_spec.dart';
 import 'event_storming_spec.dart';
 import 'example_mapping_spec.dart';
+import 'feature_closure.dart';
 import 'feature_object_sync_baseline.dart';
 import 'impact_analysis_spec.dart';
 import 'implementation_state.dart';
@@ -35,6 +36,12 @@ enum SpecPortfolioStatus {
   /// Spécification validée et prête pour le Design / Build.
   validated('Validée'),
 
+  /// En production, constat de clôture enregistré.
+  delivered('Livrée'),
+
+  /// Arrêtée avant livraison, avec un motif.
+  abandoned('Abandonnée'),
+
   /// Élément écarté ou archivé.
   archived('Archivée');
 
@@ -42,6 +49,36 @@ enum SpecPortfolioStatus {
 
   /// Libellé lisible en français.
   final String label;
+
+  /// Statuts qu'un utilisateur ou l'IA peut attribuer : [delivered] et
+  /// [abandoned] ne s'obtiennent que par la clôture.
+  static const List<SpecPortfolioStatus> assignableValues =
+      <SpecPortfolioStatus>[draft, inProgress, validated, archived];
+
+  /// Vrai si la clôture a été prononcée (livrée ou abandonnée).
+  bool get isClosed => this == delivered || this == abandoned;
+
+  /// Vrai si le contenu fait référence : une divergence doit être signalée.
+  bool get isSettled => this == validated || this == delivered;
+
+  /// Vrai si l'élément est ignoré par les analyses (archivé ou abandonné).
+  bool get isExcluded => this == archived || this == abandoned;
+
+  /// Vrai s'il reste du travail à y mener ou à y décider.
+  bool get isOpen => !isClosed && !isExcluded;
+
+  /// Statut à retenir quand l'IA propose [raw] sur un élément au statut [current].
+  ///
+  /// Un élément clos le reste, et un statut de clôture proposé est ignoré.
+  static SpecPortfolioStatus fromAiProposal(
+    Object? raw, {
+    SpecPortfolioStatus? current,
+  }) {
+    final fallback = current ?? draft;
+    if (raw == null || fallback.isClosed) return fallback;
+    final proposed = fromJson(raw);
+    return proposed.isClosed ? fallback : proposed;
+  }
 
   /// Résout un [SpecPortfolioStatus] depuis une chaîne JSON.
   static SpecPortfolioStatus fromJson(Object? raw) {
@@ -99,6 +136,7 @@ class SpecFeatureSpec {
     ReverseSpecModerationRegistry? reverseSpecModeration,
     Map<String, ImplementationState> implementationStates =
         const <String, ImplementationState>{},
+    List<FeatureClosureRecord> closures = const <FeatureClosureRecord>[],
   }) : disabledSpecStages = _normalizeDisabledSpecStages(disabledSpecStages),
        currentStage = _normalizeCurrentStage(
          currentStage,
@@ -124,6 +162,7 @@ class SpecFeatureSpec {
        costSpec = costSpec ?? CostForgeSpec.empty,
        reverseSpecModeration =
            reverseSpecModeration ?? ReverseSpecModerationRegistry.empty,
+       closures = List<FeatureClosureRecord>.unmodifiable(closures),
        implementationStates = Map<String, ImplementationState>.unmodifiable(
          implementationStates,
        );
@@ -359,6 +398,16 @@ class SpecFeatureSpec {
   /// identifiant d'artefact (absent = [ImplementationState.toCreate]).
   final Map<String, ImplementationState> implementationStates;
 
+  /// Constats de clôture, du plus ancien au plus récent.
+  final List<FeatureClosureRecord> closures;
+
+  /// Constat en vigueur, ou `null` si la feature n'a jamais été close ou a été
+  /// rouverte depuis.
+  FeatureClosureRecord? get currentClosure {
+    final last = closures.lastOrNull;
+    return last != null && last.isInForce ? last : null;
+  }
+
   /// État de réalisation de l'artefact [artifactId].
   ImplementationState implementationStateOf(String artifactId) =>
       implementationStates[artifactId] ?? ImplementationState.toCreate;
@@ -389,6 +438,7 @@ class SpecFeatureSpec {
       priority == RequirementPriority.must &&
       status == SpecPortfolioStatus.draft &&
       handoff.isInitial &&
+      closures.isEmpty &&
       screensScope == SpecScreensScope.undecided;
 
   /// Libellé combinant le code court et le nom (ex. `FEAT-01 · Paiement CB`).
@@ -529,10 +579,9 @@ class SpecFeatureSpec {
   }
 
   /// Statut effectif affiché. « Validée » et « Archivée », choisies à la main,
-  /// sont respectées ; sinon il est déduit des étapes et des décisions prises.
+  /// et les statuts de clôture sont respectés ; sinon il est déduit des étapes et des décisions prises.
   SpecPortfolioStatus get effectiveStatus {
-    if (status == SpecPortfolioStatus.validated ||
-        status == SpecPortfolioStatus.archived) {
+    if (status.isSettled || status.isExcluded) {
       return status;
     }
     final scoped = enabledFeatureScopedStages;
@@ -578,6 +627,18 @@ class SpecFeatureSpec {
       throw const FormatException(
         'SpecFeatureSpec.name ne peut pas être vide.',
       );
+    }
+    final closureIds = <String>{};
+    for (final (index, closure) in closures.indexed) {
+      closure.validate();
+      if (!closureIds.add(closure.id)) {
+        throw FormatException('Constat de clôture dupliqué : ${closure.id}');
+      }
+      if (closure.isInForce && index != closures.length - 1) {
+        throw const FormatException(
+          'Seul le dernier constat de clôture peut être en vigueur.',
+        );
+      }
     }
     vision.validate();
     cahierDesCharges.validate();
@@ -655,6 +716,7 @@ class SpecFeatureSpec {
     CostForgeSpec? costSpec,
     ReverseSpecModerationRegistry? reverseSpecModeration,
     Map<String, ImplementationState>? implementationStates,
+    List<FeatureClosureRecord>? closures,
   }) => SpecFeatureSpec(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -683,6 +745,7 @@ class SpecFeatureSpec {
     reverseSpecModeration:
         reverseSpecModeration ?? this.reverseSpecModeration,
     implementationStates: implementationStates ?? this.implementationStates,
+    closures: closures ?? this.closures,
   );
 
   /// Sérialise uniquement les métadonnées légères de la feature (pour `feature.json`).
@@ -707,6 +770,8 @@ class SpecFeatureSpec {
         for (final entry in implementationStates.entries)
           entry.key: entry.value.name,
       },
+    if (closures.isNotEmpty)
+      'closures': [for (final c in closures) c.toJson()],
   };
 
   /// Sérialise la feature complète (métadonnées + livrables des 4 wizards) en JSON.
@@ -800,6 +865,7 @@ class SpecFeatureSpec {
       reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
         raw['reverseSpecModeration'],
       ),
+      closures: FeatureClosureRecord.parseList(raw['closures']),
     );
     feature.validate();
     final states = ImplementationState.tryParseMap(raw['implementationStates']);
@@ -894,7 +960,8 @@ class SpecFeatureSpec {
       currentStage == other.currentStage &&
       setEquals(disabledSpecStages, other.disabledSpecStages) &&
       reverseSpecModeration == other.reverseSpecModeration &&
-      mapEquals(implementationStates, other.implementationStates);
+      mapEquals(implementationStates, other.implementationStates) &&
+      listEquals(closures, other.closures);
 
   @override
   bool operator ==(Object other) =>
@@ -1049,16 +1116,34 @@ class SpecInitiative {
   /// Libellé combinant le code court et le nom (ex. `INIT-01 · Socle e-commerce`).
   String get displayLabel => code.trim().isEmpty ? name : '${code.trim()} · $name';
 
+  /// Issue de la clôture déduite des features : « Livrée » si toutes sont closes
+  /// ou archivées et qu'au moins une est livrée, « Abandonnée » si elles ont été
+  /// closes sans livraison, `null` s'il en reste une ouverte.
+  SpecPortfolioStatus? get closureOutcome {
+    final statuses = <SpecPortfolioStatus>[for (final f in features) f.status];
+    if (statuses.any((s) => s.isOpen)) {
+      return null;
+    }
+    if (statuses.contains(SpecPortfolioStatus.delivered)) {
+      return SpecPortfolioStatus.delivered;
+    }
+    return statuses.contains(SpecPortfolioStatus.abandoned)
+        ? SpecPortfolioStatus.abandoned
+        : null;
+  }
+
   /// Statut effectif agrégé de l'initiative en fonction de ses features.
   SpecPortfolioStatus get effectiveStatus {
-    if (status == SpecPortfolioStatus.validated ||
-        status == SpecPortfolioStatus.archived ||
-        features.isEmpty) {
+    if (status == SpecPortfolioStatus.archived || features.isEmpty) {
       return status;
     }
-    final allValidated = features.every(
-      (f) => f.effectiveStatus == SpecPortfolioStatus.validated,
-    );
+    final outcome = closureOutcome;
+    if (outcome != null) return outcome;
+    if (status == SpecPortfolioStatus.validated) return status;
+    // Une feature abandonnée ne retient pas les autres.
+    final allValidated = features
+        .where((f) => f.status != SpecPortfolioStatus.abandoned)
+        .every((f) => f.effectiveStatus.isSettled);
     if (allValidated) return SpecPortfolioStatus.validated;
     if (status == SpecPortfolioStatus.inProgress) return status;
     final anyStarted = features.any(

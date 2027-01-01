@@ -13,6 +13,7 @@ import '../../models/value_object_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
 
 /// Conversation IA avec l'Architecte Value Objects (DDD / Hexagonal),
@@ -102,11 +103,15 @@ class _ValueObjectsChatPaneState extends State<ValueObjectsChatPane> {
     bool requestsMoreQuestions = false,
   }) {
     if (_controller.isSending) return;
+    final request = SpecChatFocus.read(context).request(
+      text,
+      requestsMoreQuestions: requestsMoreQuestions,
+    );
     unawaited(
       _controller.sendValueObjectsMessage(
         scope: widget.scope,
         domainId: _domainId,
-        text: text,
+        text: request,
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
       ),

@@ -9,13 +9,25 @@ mixin _SpecForgeUxChatMixin
   /// Navigue vers l'étape UX [targetStage], valide optionnellement l'étape UX courante
   /// et amorce l'agent spécialisé de [targetStage] si [autoKickoffIfEmpty] vaut `true`
   /// et que sa conversation est vide.
+  /// [navigationOnly] change uniquement l'étape affichée.
   Future<void> goToUxStage(
     UxForgeStage targetStage, {
     bool validateCurrent = false,
     bool autoKickoffIfEmpty = false,
+    bool navigationOnly = false,
   }) async {
     final current = _project;
     if (current == null) return;
+    if (navigationOnly || _isPageReadOnly) {
+      if (current.uxSpec.currentStage == targetStage) return;
+      final next = current.copyWith(
+        uxSpec: current.uxSpec.copyWith(currentStage: targetStage),
+      );
+      _project = next;
+      notifyListeners();
+      await _persistProject(next);
+      return;
+    }
     final movedUx = current.uxSpec.moveToStage(
       targetStage,
       validateCurrentStage: validateCurrent,
@@ -82,6 +94,7 @@ mixin _SpecForgeUxChatMixin
     bool requestsMoreQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool includeBriefDocuments = false,
+    String Function(String)? applyFocus,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
@@ -105,7 +118,7 @@ mixin _SpecForgeUxChatMixin
     await _runUxAgentTurn(
       stage: stage,
       userDisplayText: effectiveDisplay,
-      promptInput: effectiveDisplay,
+      promptInput: applyFocus?.call(effectiveDisplay) ?? effectiveDisplay,
       attachments: effectiveAttachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
@@ -118,7 +131,9 @@ mixin _SpecForgeUxChatMixin
     Map<String, Object?> answers, {
     bool usedDefaults = false,
     bool askMore = false,
+    String Function(String)? applyFocus,
   }) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (current == null || _isSending) return;
     final stage = current.uxSpec.currentStage;
@@ -148,18 +163,23 @@ mixin _SpecForgeUxChatMixin
     final displaySummary = askMore
         ? '$formattedSummary\n(+ questions complémentaires demandées)'
         : formattedSummary;
+    final prompt = _buildAskUserPromptInput(formattedSummary, answers);
 
     await _runUxAgentTurn(
       stage: stage,
       userDisplayText: displaySummary,
-      promptInput: _buildAskUserPromptInput(formattedSummary, answers),
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
     );
   }
 
   /// Ignore un questionnaire UX en appliquant ses valeurs par défaut pour passer à la génération.
-  Future<void> skipUxAskUser(String messageId) async {
+  Future<void> skipUxAskUser(
+    String messageId, {
+    String Function(String)? applyFocus,
+  }) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (current == null || _isSending) return;
     final stage = current.uxSpec.currentStage;
@@ -189,7 +209,7 @@ mixin _SpecForgeUxChatMixin
     await _runUxAgentTurn(
       stage: stage,
       userDisplayText: 'Valeurs par défaut appliquées.',
-      promptInput: formatted,
+      promptInput: applyFocus?.call(formatted) ?? formatted,
       afterAskUserReply: true,
       forceFollowUpQuestions: false,
     );
@@ -225,6 +245,7 @@ mixin _SpecForgeUxChatMixin
 
   /// Efface l'historique conversationnel de l'étape UX active (ou de [stage]) du wizard UX.
   Future<void> clearUxStageChat([UxForgeStage? stage]) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (current == null || _isSending) return;
     final targetStage = stage ?? current.uxSpec.currentStage;
@@ -252,8 +273,10 @@ mixin _SpecForgeUxChatMixin
     required bool forceFollowUpQuestions,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
   }) async {
+    if (_refusePageEdit()) return;
     final initialProject = _project;
     if (initialProject == null) return;
+    if (_refuseIfActiveFeatureLocked()) return;
 
     final userMessage = SpecChatMessage(
       id: 'uxmsg_${shortid.generate()}',

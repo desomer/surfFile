@@ -17,7 +17,6 @@ import '../../models/domain_catalog.dart';
 import '../../models/hybrid_search_models.dart';
 import '../../models/run/run_recurring_task.dart';
 import '../../models/spec_forge_project.dart';
-import '../../models/spec_initiative.dart';
 import '../../models/value_object_spec.dart';
 import '../brief_document_structure_extractor.dart';
 import '../feature_object_sync_engine.dart';
@@ -169,8 +168,8 @@ abstract final class WorkspaceDocumentExtractor {
         final featId = feature.id;
         final featLabel = feature.displayLabel;
         final isArchived =
-            feature.effectiveStatus == SpecPortfolioStatus.archived ||
-            initiative.status == SpecPortfolioStatus.archived;
+            feature.effectiveStatus.isExcluded ||
+            initiative.status.isExcluded;
 
         emit(
           docId: 'proj:$projId:feat:$featId:meta',

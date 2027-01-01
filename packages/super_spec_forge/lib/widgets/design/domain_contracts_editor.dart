@@ -19,6 +19,7 @@ import '../../models/reverse_spec_moderation.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../build/build_application_selector.dart' show iconForDomainSystemKind;
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
@@ -382,7 +383,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
             config: SuperCodeConfig(
               binding: _source,
               errorBinding: _error,
-              readOnly: _saving,
+              readOnly: _saving || !canEdit,
               style: SuperCodeStyle(
                 theme: theme.brightness == Brightness.dark
                     ? SuperCodeTheme.monokaiSublime
@@ -444,6 +445,8 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                         child: Row(
                           spacing: 6,
                           children: [
+                            if (node.parent != null)
+                              SpecChatFocusToggle(itemId: node.id),
                             Icon(
                               node.parent == null
                                   ? Icons.folder
@@ -615,7 +618,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                               status: status,
                                               specDriftSummary:
                                                   contractDrift?.summary,
-                                              onPressed: _saving
+                                              onPressed: _saving || !rowCanEdit
                                                   ? null
                                                   : () {
                                                       _hoveredRow.value = (
@@ -653,7 +656,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                       showOrigin: false,
                                       showQuickApprove: true,
                                       onModerate:
-                                          widget.onModerateArtifact == null
+                                          !rowCanEdit || widget.onModerateArtifact == null
                                           ? null
                                           : (status, {reviewerNote}) => widget
                                                 .onModerateArtifact!(
@@ -662,7 +665,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                                   reviewerNote: reviewerNote,
                                                 ),
                                       onDismiss:
-                                          widget.onDismissArtifact == null
+                                          !rowCanEdit || widget.onDismissArtifact == null
                                           ? null
                                           : () => widget.onDismissArtifact!(
                                               node.id,

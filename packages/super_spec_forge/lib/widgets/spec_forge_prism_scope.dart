@@ -48,6 +48,12 @@ class SpecForgePrismScope extends InheritedNotifier<SpecForgePrismController> {
     super.key,
   }) : super(notifier: controller);
 
+  /// Applique le prisme d'une page sans changer les préférences globales.
+  static Widget override({
+    required SpecForgePrism prism,
+    required Widget child,
+  }) => _SpecForgePrismOverride(prism: prism, child: child);
+
   /// Retourne le [SpecForgePrism] actif en abonnant [context] aux changements.
   ///
   /// Prend en compte une éventuelle surcharge locale (par exemple une carte
@@ -191,6 +197,24 @@ class _SpecForgePrismOverride extends InheritedWidget {
   @override
   bool updateShouldNotify(_SpecForgePrismOverride oldWidget) =>
       prism != oldWidget.prism;
+}
+
+/// Force le mode Lecteur sur [child], sans modifier le prisme choisi par
+/// l'utilisateur (ex. pages d'une feature close).
+class ReadOnlyPrismScope extends StatelessWidget {
+  /// Crée une portée en lecture seule.
+  const ReadOnlyPrismScope({required this.child, super.key});
+
+  /// Contenu en lecture seule.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => _SpecForgePrismOverride(
+    prism: SpecForgePrismScope.of(
+      context,
+    ).copyWith(interactionMode: SpecForgeInteractionMode.reader),
+    child: child,
+  );
 }
 
 /// Constructeur d'une carte disposant d'une bascule locale vers l'affichage

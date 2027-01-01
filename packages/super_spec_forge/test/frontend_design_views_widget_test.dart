@@ -2,10 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/ai/spec_ai_service.dart';
+import 'package:super_spec_forge/models/collab/workshop_collab_session.dart';
 import 'package:super_spec_forge/models/architecture_decision_record.dart';
 import 'package:super_spec_forge/models/business_object_model_preferences.dart';
 import 'package:super_spec_forge/models/business_object_spec.dart';
@@ -25,9 +29,12 @@ import 'package:super_spec_forge/services/adr_catalog_store.dart';
 import 'package:super_spec_forge/services/company_glossary_store.dart';
 import 'package:super_spec_forge/services/domain_catalog_store.dart';
 import 'package:super_spec_forge/services/enterprise_rate_card_store.dart';
+import 'package:super_spec_forge/services/figma_frame_reader.dart';
+import 'package:super_spec_forge/services/figma_token_store.dart';
 import 'package:super_spec_forge/services/model_dictionary_store.dart';
 import 'package:super_spec_forge/services/spec_forge_controller.dart';
 import 'package:super_spec_forge/services/spec_project_store.dart';
+import 'package:super_spec_forge/widgets/collab/workshop_collab_dialog.dart';
 import 'package:super_spec_forge/widgets/design/frontend/design_system_components_view.dart';
 import 'package:super_spec_forge/widgets/design/frontend/frontend_screens_views_view.dart';
 
@@ -231,6 +238,346 @@ SpecForgeController _createTestController({
 }
 
 void main() {
+  testWidgets('même focus des écrans pour le chat, Party Mode et Élicitation', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1500, 950);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final tempDir = Directory.systemTemp.createTempSync('ssf_fe_scope_');
+    addTearDown(() => tempDir.deleteSync(recursive: true));
+    final domain = FunctionalDomain(
+      id: 'dom_sales',
+      domainCode: 'sales',
+      name: 'Ventes',
+      frontendDesign: FrontendDesignSpec(
+        screens: [
+          for (final (id, app) in [
+            ('Orders', 'web'),
+            ('Invoices', 'web'),
+            ('Archive', 'web'),
+            ('MobileHome', 'mobile'),
+          ])
+            FrontendScreenDesignSpec(
+              id: 'scr_$id',
+              technicalName: '${id}Screen',
+              name: id,
+              applicationId: app,
+            ),
+        ],
+      ),
+    );
+    final fakeAi = _FakeFrontendAiService(
+      responseBuilder: (_, _) => {'message': 'Décisions traitées.'},
+    );
+    const web = Microservice(
+      id: 'web',
+      domainId: 'dom_sales',
+      serviceCode: 'web',
+      name: 'Portail Web',
+      kind: DomainSystemKind.webFront,
+    );
+    const mobile = Microservice(
+      id: 'mobile',
+      domainId: 'dom_sales',
+      serviceCode: 'mobile',
+      name: 'Portail Mobile',
+      kind: DomainSystemKind.mobileApp,
+    );
+    final controller = _createTestController(
+      workspaceDir: tempDir,
+      initialCatalog: DomainCatalog(
+        domains: [domain],
+        microservices: const [web, mobile],
+      ),
+      aiService: fakeAi,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FrontendScreensViewsView(
+            controller: controller,
+            initialScreenId: 'scr_Orders',
+          ),
+        ),
+      ),
+    );
+    const prefix = 'frontend-chat-screensAndForms';
+    Finder key(String value) => find.byKey(ValueKey(value));
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    final party = key('$prefix-party-mode-btn');
+    final elicitation = key('$prefix-elicitation-menu-btn');
+    final orders = key('front-screen-focus-scr_Orders');
+    final invoices = key('front-screen-focus-scr_Invoices');
+    final workshop = find.byType(WorkshopCollabDialog);
+    final summary = find.textContaining('Focus IA (2)');
+
+    await tap(key('frontend-app-scope-selector'));
+    await tap(find.text('${web.name} (${web.kind.shortLabel})').last);
+    expect(
+      find.descendant(
+        of: orders,
+        matching: find.byIcon(Icons.center_focus_weak_outlined),
+      ),
+      findsOneWidget,
+    );
+    await tap(orders);
+    await tap(invoices);
+    expect(
+      find.descendant(
+        of: orders,
+        matching: find.byIcon(Icons.center_focus_strong_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(summary, findsOneWidget);
+    await tap(key('front-screen-item-scr_Archive'));
+    expect(summary, findsOneWidget);
+    expect(
+      tester.widget<Text>(key('$prefix-scope-subtitle')).data,
+      contains('Archive'),
+    );
+    await tester.enterText(key('$prefix-input'), 'Compare ces écrans.');
+    await tap(key('$prefix-send'));
+    final chatPrompt = fakeAi.recordedTurns.single.prompt;
+    expect(chatPrompt, contains('id: scr_Orders'));
+    expect(chatPrompt, contains('id: scr_Invoices'));
+    expect(chatPrompt, isNot(contains('scr_Archive')));
+    expect(chatPrompt, isNot(contains('scr_MobileHome')));
+
+    await tap(party);
+    final partyDialog = tester.widget<WorkshopCollabDialog>(workshop);
+    expect(partyDialog.initialMode, WorkshopCollabMode.partyMode);
+    final partyPrompt =
+        partyDialog.target.contextInspectionBuilder()!.preview.prompt;
+    expect(partyPrompt, contains('id: scr_Orders'));
+    expect(partyPrompt, contains('id: scr_Invoices'));
+    expect(partyPrompt, isNot(contains('scr_MobileHome')));
+    expect(partyPrompt, isNot(contains('scr_Archive')));
+    expect(partyPrompt, isNot(contains('FOCUS ACTUEL')));
+    await tap(key('workshop-collab-close-btn'));
+
+    await tap(elicitation);
+    await tap(find.text('Toutes les lentilles (10+) & multi-sélection…'));
+    final elicitationDialog = tester.widget<WorkshopCollabDialog>(workshop);
+    expect(elicitationDialog.initialMode, WorkshopCollabMode.elicitation);
+    expect(elicitationDialog.target.scopeKey, partyDialog.target.scopeKey);
+    final target = elicitationDialog.target;
+    await tap(key('workshop-collab-close-btn'));
+
+    await target.onApplyToNativeAgent!('Applique les décisions.');
+    expect(fakeAi.recordedTurns.last.prompt, contains('id: scr_Invoices'));
+    expect(fakeAi.recordedTurns.last.prompt, isNot(contains('scr_Archive')));
+    await tester.pumpAndSettle();
+
+    final ordersChip = key('$prefix-focus-chip-scr_Orders');
+    final invoicesChip = key('$prefix-focus-chip-scr_Invoices');
+    expect(ordersChip, findsOneWidget);
+    expect(invoicesChip, findsOneWidget);
+    await tap(
+      find.descendant(
+        of: ordersChip,
+        matching: find.byTooltip('Retirer du focus IA'),
+      ),
+    );
+    expect(ordersChip, findsNothing);
+    expect(invoicesChip, findsOneWidget);
+    expect(find.byTooltip('Cibler Orders dans le focus IA'), findsOneWidget);
+    await tap(find.text('Tout retirer'));
+    expect(key('$prefix-focus-bar'), findsNothing);
+    await tap(orders);
+
+    await tap(key('frontend-app-scope-selector'));
+    await tap(find.text('${mobile.name} (${mobile.kind.shortLabel})').last);
+    expect(key('$prefix-focus-bar'), findsNothing);
+    expect(
+      find.descendant(
+        of: key('front-screen-focus-scr_MobileHome'),
+        matching: find.byIcon(Icons.center_focus_weak_outlined),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('lit la frame Figma et la joint uniquement au chat de son écran', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    final tempDir = Directory.systemTemp.createTempSync('ssf_figma_frame_');
+    addTearDown(() => tempDir.deleteSync(recursive: true));
+    final secretFile = File.fromUri(
+      tempDir.uri.resolve('.local/figma_token.enc'),
+    );
+    final domain = FunctionalDomain(
+      id: 'dom_figma',
+      domainCode: 'figma',
+      name: 'Maquettes',
+      frontendDesign: FrontendDesignSpec(
+        screens: [
+          FrontendScreenDesignSpec(
+            id: 'scr_figma',
+            code: 'SCR-001',
+            technicalName: 'OrdersScreen',
+            name: 'Commandes',
+            figmaRef: FigmaNodeReference.fromUrl(
+              'https://www.figma.com/design/MainKey/branch/BranchKey/Orders?node-id=12-34',
+            ),
+          ),
+          FrontendScreenDesignSpec(
+            id: 'scr_other',
+            code: 'SCR-002',
+            technicalName: 'OtherScreen',
+            name: 'Autre écran',
+          ),
+        ],
+      ),
+    );
+    final fakeAi = _FakeFrontendAiService(
+      responseBuilder: (_, _) => {'message': 'Maquette reçue.'},
+    );
+    final controller = _createTestController(
+      workspaceDir: tempDir,
+      initialCatalog: DomainCatalog(domains: [domain]),
+      aiService: fakeAi,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    final requests = <Uri>[];
+    var expectedToken = 'valid-test-token';
+    String? figmaError;
+    const imageUrl =
+        'https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/test';
+    final client = MockClient((request) async {
+      requests.add(request.url);
+      if (request.url.host == 'api.figma.com') {
+        expect(request.headers['x-figma-token'], expectedToken);
+        expect(request.method, 'GET');
+        expect(request.url.path, '/v1/images/BranchKey');
+        expect(request.url.queryParameters, {'ids': '12:34', 'format': 'png'});
+        if (figmaError case final error?) {
+          return http.Response(jsonEncode({'err': error, 'status': 403}), 403);
+        }
+        return http.Response('{"images":{"12:34":"$imageUrl"}}', 200);
+      }
+      expect(request.url.toString(), imageUrl);
+      expect(request.headers.containsKey('x-figma-token'), isFalse);
+      return http.Response.bytes(_validOnePixelPng, 200);
+    });
+    addTearDown(client.close);
+    Future<void> openPage() => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FrontendScreensViewsView(
+            controller: controller,
+            initialScreenId: 'scr_figma',
+            figmaFrameReader: FigmaFrameReader(client: client),
+          ),
+        ),
+      ),
+    );
+    await openPage();
+    await tester.pumpAndSettle();
+
+    Finder key(String value) => find.byKey(ValueKey(value));
+    Future<void> tap(String value, {bool disk = false}) async {
+      final target = key(value);
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      if (disk) {
+        await _pumpWithRealIo(tester);
+      } else {
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> enterToken(String token) async {
+      final field = key('front-screen-figma-token-field');
+      expect(tester.widget<TextField>(field).obscureText, isTrue);
+      await tester.enterText(field, token);
+      await tester.pump();
+      await tap('front-screen-figma-token-submit', disk: true);
+    }
+
+    await tap('front-screen-tab-mockups');
+    expect(requests, isEmpty);
+    await tap('front-screen-figma-load-btn', disk: true);
+    await enterToken(expectedToken);
+    expect(key('front-screen-figma-preview'), findsOneWidget);
+    expect(requests, hasLength(2));
+    final encrypted = secretFile.readAsStringSync();
+    expect(encrypted, isNot(contains(expectedToken)));
+    final otherStore = FigmaTokenStore(
+      Directory.fromUri(tempDir.uri.resolve('other-workspace/')),
+    );
+    final otherToken = await tester.runAsync(otherStore.load);
+    expect(otherToken, isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await openPage();
+    await tester.pumpAndSettle();
+    await tap('front-screen-tab-mockups');
+    await tap('front-screen-figma-load-btn', disk: true);
+    expect(key('front-screen-figma-token-field'), findsNothing);
+    expect(key('front-screen-figma-preview'), findsOneWidget);
+    expect(requests, hasLength(4));
+
+    figmaError = 'Permission denied';
+    await tap('front-screen-figma-load-btn', disk: true);
+    expect(find.textContaining('Accès Figma refusé.'), findsOneWidget);
+    expect(secretFile.readAsStringSync(), encrypted);
+
+    figmaError = 'Invalid token';
+    await tap('front-screen-figma-load-btn', disk: true);
+    expect(find.textContaining('Jeton Figma expiré'), findsOneWidget);
+    expect(key('front-screen-figma-preview'), findsNothing);
+    expect(secretFile.existsSync(), isFalse);
+    expect(requests, hasLength(6));
+
+    expectedToken = 'replacement-test-token';
+    figmaError = null;
+    await tap('front-screen-figma-load-btn', disk: true);
+    await enterToken(expectedToken);
+    expect(key('front-screen-figma-preview'), findsOneWidget);
+    expect(fakeAi.recordedTurns, isEmpty);
+    expect(requests, hasLength(8));
+    expect(secretFile.readAsStringSync(), isNot(contains(expectedToken)));
+
+    await tap('front-screen-figma-attach-btn');
+    const prefix = 'frontend-chat-screensAndForms';
+    final chip = key('$prefix-pending-attachment-0');
+    expect(chip, findsOneWidget);
+    expect(fakeAi.recordedTurns, isEmpty);
+    await tap('front-screen-item-scr_other');
+    expect(chip, findsNothing);
+    await tap('front-screen-item-scr_figma');
+    expect(chip, findsOneWidget);
+
+    await tester.enterText(key('$prefix-input'), 'Décris la maquette.');
+    await tap('$prefix-send');
+    expect(chip, findsNothing);
+    final turn = fakeAi.recordedTurns.single;
+    expect(turn.attachments.single.bytes, _validOnePixelPng);
+    expect(turn.attachments.single.mimeType, 'image/png');
+    expect(turn.prompt, contains('Décris la maquette.'));
+    expect(turn.prompt, contains('- id: scr_figma'));
+    expect(turn.prompt, isNot(contains(expectedToken)));
+    expect(
+      controller.frontendDesignForDomain(domain.id).screens.first.mockups,
+      isEmpty,
+    );
+  });
+
   group('Frontend Design Lot 2 — Vues UI & Chat IA', () {
     testWidgets(
       'DesignSystemComponentsView : Tokens, Bibliothèque Figma (fileKey/nodeId live & ouverture URL), CRUD Composants, jalons ContractStage et Chat IA',
@@ -954,10 +1301,36 @@ Pas de mode sombre V1.
         final mockupsTab = find.byKey(
           const ValueKey('front-screen-tab-mockups'),
         );
+        expect(find.text('Maquettes & Figma (0)'), findsOneWidget);
         await tester.ensureVisible(mockupsTab);
         await tester.pumpAndSettle();
         await tester.tap(mockupsTab);
         await tester.pumpAndSettle();
+
+        final listSplitter = find.byKey(
+          const ValueKey('front-screens-list-split-handle'),
+        );
+        final screenFilter = find.byKey(
+          const ValueKey('front-screens-search-field'),
+        );
+        final initialWidth = tester.getSize(screenFilter).width;
+        await tester.drag(listSplitter, const Offset(120, 0));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(screenFilter).width, greaterThan(initialWidth));
+        expect(find.text('Maquettes & Figma (0)'), findsOneWidget);
+
+        await tester.drag(listSplitter, const Offset(500, 0));
+        await tester.pumpAndSettle();
+        final inspectorWidth =
+            tester.getTopRight(find.byType(FrontendScreensViewsView)).dx -
+            tester.getTopRight(listSplitter).dx;
+        expect(inspectorWidth, closeTo(460, 1));
+
+        await tester.tap(listSplitter);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tap(listSplitter);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(screenFilter).width, closeTo(initialWidth, 1));
 
         // 4. Importe une maquette PNG sur disque via pickAttachments et lance « Analyser avec l’IA ».
         final addMockupBtn = find.byKey(
@@ -973,12 +1346,41 @@ Pas de mode sombre V1.
           (s) => s.id == promotedScreen.id,
         );
         expect(screenWithMockup.mockups, hasLength(1));
+        expect(find.text('Maquettes & Figma (1)'), findsOneWidget);
         final savedSnapshot = screenWithMockup.mockups.single;
         final storedFile = controller.frontendMockupStore.resolveFile(
           savedSnapshot,
         );
         final fileExists = await tester.runAsync(() => storedFile.exists());
         expect(fileExists, isTrue);
+
+        final figmaUrlField = find.byKey(
+          const ValueKey('front-screen-figma-url-field'),
+        );
+        await tester.ensureVisible(figmaUrlField);
+        await tester.enterText(
+          figmaUrlField,
+          'https://www.figma.com/design/OrdersKey/Orders?node-id=12-34',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Maquettes & Figma (1)'), findsOneWidget);
+
+        final saveFigma = find.byKey(
+          const ValueKey('front-screen-figma-save-btn'),
+        );
+        await tester.ensureVisible(saveFigma);
+        await tester.tap(saveFigma);
+        await tester.pumpAndSettle();
+        expect(find.text('Maquettes & Figma (2)'), findsOneWidget);
+        expect(find.text('Maquettes & Captures visuelles (1)'), findsOneWidget);
+
+        final clearFigma = find.byKey(
+          const ValueKey('front-screen-figma-clear-btn'),
+        );
+        await tester.ensureVisible(clearFigma);
+        await tester.tap(clearFigma);
+        await tester.pumpAndSettle();
+        expect(find.text('Maquettes & Figma (1)'), findsOneWidget);
 
         final analyzeAiBtn = find.byKey(
           const ValueKey('front-screen-mockup-analyze-ai-btn'),

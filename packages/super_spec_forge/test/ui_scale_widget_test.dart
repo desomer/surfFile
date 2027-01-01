@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 void main() {
   late Directory tempDir;
 
@@ -106,6 +108,7 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
         ),
@@ -255,6 +258,7 @@ void main() {
       addTearDown(controller2.dispose);
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           key: const ValueKey('restarted-app'),
           controller: controller2,
           restoreLastProject: false,
@@ -283,6 +287,7 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
         ),

@@ -13,6 +13,7 @@ import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
 import '../spec_forge_prism_scope.dart';
 import 'spec_forge_notions_help_dialog.dart';
 
@@ -405,6 +406,7 @@ class _VisionEditorViewState extends State<VisionEditorView> {
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  SpecChatFocusToggle(itemId: persona.id),
                                   expertToggle,
                                   if (cardPrism.canEdit) ...[
                                     IconButton(

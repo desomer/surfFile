@@ -237,12 +237,12 @@ abstract final class SpecPatchApplier {
       final orderedSiblings = <SpecFeatureSpec>[
         for (final f in next.allFeatures)
           if (f.id != next.activeFeatureId &&
-              f.effectiveStatus == SpecPortfolioStatus.validated)
+              f.effectiveStatus.isSettled)
             f,
         for (final f in next.allFeatures)
           if (f.id != next.activeFeatureId &&
-              f.effectiveStatus != SpecPortfolioStatus.archived &&
-              f.effectiveStatus != SpecPortfolioStatus.validated)
+              !f.effectiveStatus.isExcluded &&
+              !f.effectiveStatus.isSettled)
             f,
       ];
 

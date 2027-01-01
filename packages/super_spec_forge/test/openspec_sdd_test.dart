@@ -6,6 +6,8 @@ import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 import 'package:yaml/yaml.dart';
 
+import 'classic_menu.dart';
+
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_openspec_store'));
 
@@ -1147,6 +1149,7 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
+            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             pickDirectory: (_) async => tempExportRoot.path,

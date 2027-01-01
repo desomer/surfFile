@@ -20,8 +20,10 @@ import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../models/ux/ux_shell_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../../services/ux_project_aggregator.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_focus_highlight.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
@@ -749,14 +751,18 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                         : 'Générer un écran par défaut pour chaque route sans écran',
                     child: OutlinedButton.icon(
                       key: const ValueKey('ux-seed-screens-from-routes-btn'),
-                      onPressed: () => _seedScreensFromRoutes(context, project),
+                      onPressed: SpecForgePrismScope.of(context).canEdit
+                          ? () => _seedScreensFromRoutes(context, project)
+                          : null,
                       icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
                       label: const Text('Créer depuis les routes'),
                     ),
                   ),
                   FilledButton.icon(
                     key: const ValueKey('ux-add-screen-btn'),
-                    onPressed: () => _openCreateScreenDialog(context, project),
+                    onPressed: SpecForgePrismScope.of(context).canEdit
+                        ? () => _openCreateScreenDialog(context, project)
+                        : null,
                     icon: const Icon(Icons.add_rounded, size: 16),
                     label: const Text('+ Nouvel écran'),
                   ),
@@ -997,7 +1003,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                           size: 16,
                           color: colors.primary,
                         ),
-                        onPressed: () {
+                        onPressed: !SpecForgePrismScope.of(context).canEdit ? null : () {
                           widget.controller.focusUxItem(
                             journeyId: widget.controller.focusedJourneyId,
                             routeId: screen.routeId.isNotEmpty
@@ -1009,6 +1015,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                           _openSuperDesignerPreview(context, project, screen);
                         },
                       ),
+                      SpecChatFocusToggle(itemId: screen.id),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -1123,12 +1130,16 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                 alignment: WrapAlignment.center,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: () => _seedScreensFromRoutes(context, project),
+                    onPressed: SpecForgePrismScope.of(context).canEdit
+                        ? () => _seedScreensFromRoutes(context, project)
+                        : null,
                     icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
                     label: const Text('Créer depuis les routes'),
                   ),
                   FilledButton.icon(
-                    onPressed: () => _openCreateScreenDialog(context, project),
+                    onPressed: SpecForgePrismScope.of(context).canEdit
+                        ? () => _openCreateScreenDialog(context, project)
+                        : null,
                     icon: const Icon(Icons.add_rounded, size: 16),
                     label: const Text('+ Nouvel écran'),
                   ),
@@ -1444,11 +1455,9 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                               'Prévisualiser et éditer cet écran dans SuperDesigner (navigation UX complète)',
                           child: FilledButton.tonalIcon(
                             key: const ValueKey('ux-preview-super-designer-btn'),
-                            onPressed: () => _openSuperDesignerPreview(
-                              context,
-                              project,
-                              screen,
-                            ),
+                            onPressed: SpecForgePrismScope.of(context).canEdit
+                                ? () => _openSuperDesignerPreview(context, project, screen)
+                                : null,
                             icon: const Icon(Icons.preview_rounded, size: 16),
                             label: const Text('Maquette'),
                             style: FilledButton.styleFrom(
@@ -1458,11 +1467,9 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                         ),
                         OutlinedButton.icon(
                           key: const ValueKey('ux-edit-screen-meta-btn'),
-                          onPressed: () => _openEditScreenMetaDialog(
-                            context,
-                            project,
-                            screen,
-                          ),
+                          onPressed: SpecForgePrismScope.of(context).canEdit
+                              ? () => _openEditScreenMetaDialog(context, project, screen)
+                              : null,
                           icon: const Icon(Icons.edit_outlined, size: 16),
                           label: const Text('Métadonnées'),
                           style: OutlinedButton.styleFrom(
@@ -1476,8 +1483,9 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                             size: 18,
                           ),
                           visualDensity: VisualDensity.compact,
-                          onPressed: () =>
-                              _deleteScreen(context, project, screen),
+                          onPressed: SpecForgePrismScope.of(context).canEdit
+                              ? () => _deleteScreen(context, project, screen)
+                              : null,
                         ),
                       ],
                     );
@@ -2098,6 +2106,7 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
   }
 
   Future<void> _commitSizePx() async {
+    if (!SpecForgePrismScope.of(context).canEdit) return;
     if (widget.zone == UxLayoutZoneName.center) return;
     final raw = _sizeCtrl.text.trim();
     final base = _effectiveZoneSpec();
@@ -2159,6 +2168,7 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
     final colors = theme.colorScheme;
     final spec = _effectiveZoneSpec();
     final isEnabled = widget.zoneSpec != null && widget.zoneSpec!.enabled;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
     final isHorizontalEdge =
         widget.zone == UxLayoutZoneName.north ||
         widget.zone == UxLayoutZoneName.south;
@@ -2219,13 +2229,14 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
                     Switch(
                       key: const ValueKey('ux-zone-enabled-switch'),
                       value: isEnabled,
-                      onChanged: (val) => _saveZoneSpec(
-                        spec.copyWith(
-                          enabled: val,
-                          sizePx:
-                              spec.sizePx ?? _defaultSizeForZone(widget.zone),
-                        ),
-                      ),
+                      onChanged: canEdit
+                          ? (val) => _saveZoneSpec(
+                              spec.copyWith(
+                                enabled: val,
+                                sizePx: spec.sizePx ?? _defaultSizeForZone(widget.zone),
+                              ),
+                            )
+                          : null,
                     ),
                   ],
                 ),
@@ -2252,7 +2263,7 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
                     ),
                   ],
                   selected: <String>{spec.axis},
-                  onSelectionChanged: (sel) {
+                  onSelectionChanged: !canEdit ? null : (sel) {
                     final nextAxis = sel.first;
                     _saveZoneSpec(
                       spec.copyWith(
@@ -2265,12 +2276,14 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
                 FilterChip(
                   label: const Text('Défilement (scrollable)'),
                   selected: spec.scrollable,
-                  onSelected: (val) => _saveZoneSpec(
-                    spec.copyWith(
-                      enabled: widget.zoneSpec?.enabled ?? true,
-                      scrollable: val,
-                    ),
-                  ),
+                  onSelected: canEdit
+                      ? (val) => _saveZoneSpec(
+                          spec.copyWith(
+                            enabled: widget.zoneSpec?.enabled ?? true,
+                            scrollable: val,
+                          ),
+                        )
+                      : null,
                 ),
                 if (widget.zone != UxLayoutZoneName.center)
                   SizedBox(
@@ -2279,10 +2292,11 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
                       key: const ValueKey('ux-zone-size-px-field'),
                       controller: _sizeCtrl,
                       focusNode: _sizeFocus,
+                      readOnly: !canEdit,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
-                      onSubmitted: (_) => _commitSizePx(),
+                      onSubmitted: canEdit ? (_) => _commitSizePx() : null,
                       decoration: InputDecoration(
                         isDense: true,
                         labelText: isHorizontalEdge
@@ -2293,7 +2307,7 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
                         suffixIcon: IconButton(
                           tooltip: 'Appliquer la dimension',
                           icon: const Icon(Icons.check_rounded, size: 16),
-                          onPressed: _commitSizePx,
+                          onPressed: canEdit ? _commitSizePx : null,
                         ),
                       ),
                     ),
@@ -2316,7 +2330,7 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
                 ),
                 FilledButton.tonalIcon(
                   key: const ValueKey('ux-add-zone-slot-btn'),
-                  onPressed: () => _openSlotDialog(),
+                  onPressed: canEdit ? () => _openSlotDialog() : null,
                   icon: const Icon(Icons.add_rounded, size: 16),
                   label: const Text('+ Ajouter un bloc'),
                 ),
@@ -2488,13 +2502,13 @@ class _ZoneSlotTile extends StatelessWidget {
                 tooltip: 'Modifier ce bloc',
                 icon: const Icon(Icons.edit_outlined, size: 17),
                 visualDensity: VisualDensity.compact,
-                onPressed: onEdit,
+                onPressed: SpecForgePrismScope.of(context).canEdit ? onEdit : null,
               ),
               IconButton(
                 tooltip: 'Supprimer ce bloc',
                 icon: const Icon(Icons.delete_outline_rounded, size: 17),
                 visualDensity: VisualDensity.compact,
-                onPressed: onDelete,
+                onPressed: SpecForgePrismScope.of(context).canEdit ? onDelete : null,
               ),
             ],
           ),
@@ -2611,7 +2625,9 @@ class _ScreenActionsTab extends StatelessWidget {
             ),
             FilledButton.tonalIcon(
               key: const ValueKey('ux-add-screen-action-btn'),
-              onPressed: () => _openActionDialog(context),
+              onPressed: SpecForgePrismScope.of(context).canEdit
+                  ? () => _openActionDialog(context)
+                  : null,
               icon: const Icon(Icons.add_rounded, size: 16),
               label: const Text('+ Ajouter une action'),
             ),
@@ -2830,13 +2846,13 @@ class _ActionCard extends StatelessWidget {
                   tooltip: 'Modifier l’action',
                   icon: const Icon(Icons.edit_outlined, size: 18),
                   visualDensity: VisualDensity.compact,
-                  onPressed: onEdit,
+                  onPressed: SpecForgePrismScope.of(context).canEdit ? onEdit : null,
                 ),
                 IconButton(
                   tooltip: 'Supprimer l’action',
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
                   visualDensity: VisualDensity.compact,
-                  onPressed: onDelete,
+                  onPressed: SpecForgePrismScope.of(context).canEdit ? onDelete : null,
                 ),
               ],
             ),
@@ -3334,6 +3350,7 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
   );
 
   Future<void> _commitStatesIfChanged() async {
+    if (!SpecForgePrismScope.of(context).canEdit) return;
     final nextStates = _buildDraftStates();
     if (nextStates == widget.screen.states) return;
     await widget.onUpdateScreen(widget.screen.copyWith(states: nextStates));
@@ -3386,6 +3403,7 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
       if (!_standardLoadingPatterns.any((p) => p.$1 == _loadingPattern))
         (_loadingPattern, _loadingPattern),
     ];
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -3412,7 +3430,8 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                   key: const ValueKey('ux-states-empty-title-field'),
                   controller: _emptyTitleCtrl,
                   focusNode: _emptyTitleFocus,
-                  onSubmitted: (_) => _commitStatesIfChanged(),
+                  readOnly: !canEdit,
+                  onSubmitted: canEdit ? (_) => _commitStatesIfChanged() : null,
                   decoration: const InputDecoration(
                     labelText: 'Titre de l’état vide (emptyStateTitle)',
                     hintText: 'Ex. Aucune commande enregistrée pour le moment',
@@ -3424,7 +3443,8 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                   key: const ValueKey('ux-states-empty-cta-field'),
                   controller: _emptyCtaCtrl,
                   focusNode: _emptyCtaFocus,
-                  onSubmitted: (_) => _commitStatesIfChanged(),
+                  readOnly: !canEdit,
+                  onSubmitted: canEdit ? (_) => _commitStatesIfChanged() : null,
                   decoration: const InputDecoration(
                     labelText:
                         'Appel à l’action de l’état vide (emptyStateCta)',
@@ -3451,11 +3471,13 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                           key: ValueKey('ux-loading-pattern-$value'),
                           label: Text(value),
                           selected: _loadingPattern == value,
-                          onSelected: (selected) {
-                            if (!selected) return;
-                            setState(() => _loadingPattern = value);
-                            _commitStatesIfChanged();
-                          },
+                          onSelected: canEdit
+                              ? (selected) {
+                                  if (!selected) return;
+                                  setState(() => _loadingPattern = value);
+                                  _commitStatesIfChanged();
+                                }
+                              : null,
                         ),
                       ),
                   ],
@@ -3465,6 +3487,7 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                   key: const ValueKey('ux-states-error-handling-field'),
                   controller: _errorHandlingCtrl,
                   focusNode: _errorFocus,
+                  readOnly: !canEdit,
                   maxLines: 3,
                   decoration: const InputDecoration(
                     labelText: 'Gestion des erreurs & reprise (errorHandling)',
@@ -3491,9 +3514,9 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                           : 'Associer une ou plusieurs règles RG verrouillant cet écran en lecture seule',
                       child: FilledButton.tonalIcon(
                         key: const ValueKey('ux-add-readonly-rule-btn'),
-                        onPressed: widget.project.businessRules.isEmpty
-                            ? null
-                            : _openAddReadOnlyRuleDialog,
+                        onPressed: canEdit && widget.project.businessRules.isNotEmpty
+                            ? _openAddReadOnlyRuleDialog
+                            : null,
                         icon: const Icon(Icons.add_rounded, size: 16),
                         label: const Text('+ Ajouter une règle'),
                       ),
@@ -3539,7 +3562,9 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                   alignment: Alignment.centerRight,
                   child: FilledButton.icon(
                     key: const ValueKey('ux-save-screen-states-btn'),
-                    onPressed: _commitStatesIfChanged,
+                    onPressed: SpecForgePrismScope.of(context).canEdit
+                        ? _commitStatesIfChanged
+                        : null,
                     icon: const Icon(Icons.save_outlined, size: 16),
                     label: const Text('Enregistrer les états UX'),
                   ),
@@ -3677,7 +3702,9 @@ class _ReadOnlyRuleTile extends StatelessWidget {
                 tooltip: 'Retirer cette règle de lecture seule',
                 icon: const Icon(Icons.delete_outline_rounded, size: 18),
                 visualDensity: VisualDensity.compact,
-                onPressed: onDelete,
+                onPressed: SpecForgePrismScope.of(context).canEdit
+                    ? onDelete
+                    : null,
               ),
             ],
           ),
@@ -3925,6 +3952,7 @@ class _ScreenShellSelectorChip extends StatelessWidget {
     return Tooltip(
       message: 'Choisir le cadre applicatif (Shell SuperDesigner) de cette route',
       child: PopupMenuButton<String>(
+        enabled: SpecForgePrismScope.of(context).canEdit,
         onSelected: onSelected,
         itemBuilder: (_) => <PopupMenuEntry<String>>[
           PopupMenuItem<String>(

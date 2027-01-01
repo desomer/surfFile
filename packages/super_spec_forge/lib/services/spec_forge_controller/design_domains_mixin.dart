@@ -420,6 +420,7 @@ mixin _SpecForgeDesignDomainsMixin
     List<ObjectPromotionChoice> choices, {
     Map<String, Set<String>>? ruleIdsByObjectId,
   }) async {
+    _requireEditablePage();
     final currentProject = _project;
     if (currentProject == null) {
       throw StateError('Aucun projet actif pour la promotion.');
@@ -782,6 +783,7 @@ mixin _SpecForgeDesignDomainsMixin
 
   /// Efface l'historique du chat IA d'un modèle de domaine.
   Future<void> clearDomainModelChat(String domainId, String entryId) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_domainModelContextKey(domainId, entryId));
     await _updateDomainModelChat(domainId, entryId, (_) => const []);
@@ -802,6 +804,7 @@ mixin _SpecForgeDesignDomainsMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     final contracts = _domainContractsOf(domainId);
     final entry = contracts?.entryById(entryId);
     if (contracts == null || entry == null) return;
@@ -1209,6 +1212,7 @@ mixin _SpecForgeDesignDomainsMixin
 
   /// Efface l'historique du chat IA de la couche Domain d'un modèle.
   Future<void> clearDomainLayerChat(String domainId, String entryId) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_domainLayerContextKey(domainId, entryId));
     await _updateDomainLayerChat(domainId, entryId, (_) => const []);
@@ -1224,6 +1228,7 @@ mixin _SpecForgeDesignDomainsMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     final contracts = _domainContractsOf(domainId);
     final entry = contracts?.entryById(entryId);
     if (contracts == null || entry == null) return;
@@ -1609,6 +1614,7 @@ mixin _SpecForgeDesignDomainsMixin
 
   /// Efface l'historique du chat IA « Gestion des domaines applicatifs ».
   Future<void> clearDomainManagementChat() async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_domainManagementContextKey);
     await _setDomainManagementChatMessages(const <SpecChatMessage>[]);
@@ -1623,6 +1629,7 @@ mixin _SpecForgeDesignDomainsMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     String buildPrompt({required bool afterReply}) =>
         DomainManagementAiAgent.buildTurnPrompt(
           catalog: _domainCatalog,
@@ -1917,6 +1924,7 @@ mixin _SpecForgeDesignDomainsMixin
     String? selectedServiceId,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool requestsMoreQuestions = false,
+    String Function(String)? applyFocus,
   }) async {
     if (_isSending) return;
     final trimmed = text.trim();
@@ -1931,7 +1939,7 @@ mixin _SpecForgeDesignDomainsMixin
     await _runDomainContractsTurn(
       domainId: domainId,
       userDisplayText: effectiveText,
-      promptInput: effectiveText,
+      promptInput: applyFocus?.call(effectiveText) ?? effectiveText,
       selectedServiceId: selectedServiceId,
       attachments: attachments,
       afterAskUserReply: false,
@@ -1947,6 +1955,7 @@ mixin _SpecForgeDesignDomainsMixin
     String? selectedServiceId,
     bool usedDefaults = false,
     bool askMore = false,
+    String Function(String)? applyFocus,
   }) async {
     if (_isSending) return;
     final target = domainContractsChat(domainId)
@@ -1956,12 +1965,13 @@ mixin _SpecForgeDesignDomainsMixin
     if (target == null || askUser == null) return;
     final summary =
         'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    final prompt = _buildAskUserPromptInput(summary, answers);
     await _runDomainContractsTurn(
       domainId: domainId,
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: _buildAskUserPromptInput(summary, answers),
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       selectedServiceId: selectedServiceId,
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
@@ -1978,6 +1988,7 @@ mixin _SpecForgeDesignDomainsMixin
     String domainId,
     String messageId, {
     String? selectedServiceId,
+    String Function(String)? applyFocus,
   }) async {
     if (_isSending) return;
     final target = domainContractsChat(domainId)
@@ -1986,11 +1997,12 @@ mixin _SpecForgeDesignDomainsMixin
     final askUser = target?.askUser;
     if (target == null || askUser == null) return;
     final defaults = askUser.defaultAnswers();
+    final prompt =
+        'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}';
     await _runDomainContractsTurn(
       domainId: domainId,
       userDisplayText: 'Valeurs par défaut appliquées.',
-      promptInput:
-          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       selectedServiceId: selectedServiceId,
       afterAskUserReply: true,
       answered: target.copyWith(
@@ -2028,6 +2040,7 @@ mixin _SpecForgeDesignDomainsMixin
 
   /// Efface l'historique du chat IA catalogue « Modèles & Contrats » de [domainId].
   Future<void> clearDomainContractsChat(String domainId) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_domainContractsContextKey(domainId));
     await _setDomainContractsChatMessages(domainId, const <SpecChatMessage>[]);
@@ -2043,6 +2056,7 @@ mixin _SpecForgeDesignDomainsMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     FunctionalDomain? readDomain() => _domainCatalog.domains
         .where((d) => d.id == domainId)
         .firstOrNull;

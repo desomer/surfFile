@@ -16,6 +16,7 @@ import '../../models/domain_inbound_endpoints.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../services/spec_forge_controller.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
 import '../spec_split_handle.dart';
 import 'capability_links_dialog.dart';
 import 'design_domain_breadcrumb.dart';
@@ -433,7 +434,7 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
       ],
     );
 
-    return LayoutBuilder(
+    final workspace = LayoutBuilder(
       builder: (context, constraints) {
         final collapsed = _chatFraction <= 0;
         const minChatWidth = 260.0;
@@ -532,6 +533,22 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
           ],
         );
       },
+    );
+    return SpecChatFocusScope(
+      scopeId: (
+        widget.controller.workspaceDirectory.path,
+        widget.controller.project?.id,
+        selected.id,
+        selectedServiceId,
+      ),
+      items: {
+        for (final node in document.endpoints)
+          if (document.detailsFor(node.id).matchesService(selectedServiceId))
+            node.id:
+                '${DomainInboundEndpoints.methodOf(node)} '
+                '${DomainInboundEndpoints.openApiPathOf(node)}',
+      },
+      child: workspace,
     );
   }
 }

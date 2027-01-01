@@ -384,6 +384,15 @@ abstract final class ProjectDocumentationBuilder {
     persistedImpactedDomainIds: persistedImpactedDomainIds,
   ).length;
 
+  /// Identifiants des domaines de [catalog] impactés par [project].
+  static Set<String> impactedDomainIds({
+    required SpecForgeProject project,
+    required DomainCatalog catalog,
+  }) => _resolveImpactAttribution(
+    project: project,
+    catalog: catalog,
+  ).keys.toSet();
+
   /// Génère le document Markdown complet d'une Feature [group] pour la famille [kind].
   static String buildFeatureMarkdown({
     required SpecForgeProject project,

@@ -29,6 +29,7 @@ import '../../services/reverse_design_backend_importer.dart';
 import '../../services/reverse_import_history_store.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_mcp_server.dart';
+import '../spec_forge_prism_scope.dart';
 import 'reverse_mcp_prompt_dialog.dart';
 import 'reverse_mcp_workspace_panel.dart';
 import 'reverse_wizard_widgets.dart';
@@ -2561,7 +2562,8 @@ class _ReverseDesignBackendViewState extends State<ReverseDesignBackendView> {
       FilledButton.icon(
         key: const ValueKey('reverse-design-backend-execute-import'),
         onPressed:
-            busy ||
+            !SpecForgePrismScope.of(context).canEdit ||
+                busy ||
                 widget.controller == null ||
                 _bundle == null ||
                 _selectedWizardsCount == 0

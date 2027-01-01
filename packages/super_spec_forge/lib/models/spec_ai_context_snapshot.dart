@@ -135,6 +135,24 @@ class SpecAiContextSnapshot {
   /// Historique multi-rounds `contents` (appels `functionCall` / `functionResponse`) assaini.
   final List<Map<String, Object?>> conversationContents;
 
+  /// Conserve les métadonnées de la capture en remplaçant son prompt.
+  SpecAiContextSnapshot withPrompt(String prompt) => SpecAiContextSnapshot(
+    scopeKey: scopeKey,
+    title: title,
+    isLivePreview: isLivePreview,
+    capturedAt: capturedAt,
+    speedMode: speedMode,
+    questioningLevel: questioningLevel,
+    enforceJsonResponse: enforceJsonResponse,
+    systemInstruction: systemInstruction,
+    audienceDirective: audienceDirective,
+    staticGuide: staticGuide,
+    prompt: prompt,
+    tools: tools,
+    attachments: attachments,
+    conversationContents: conversationContents,
+  );
+
   /// Identifiant du modèle Gemini résolu pour ce contexte.
   String get resolvedModel => GeminiRestClient.instance.resolveModel(speedMode);
 

@@ -438,10 +438,11 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
       registry: _registry,
     );
     _repositoryStore = SandboxedApplicationStore.repositoryStoreFor(targetDir);
-    if (manifest.specBridgeDirectory != null) {
+    final specBridgeDir = manifest.resolveSpecBridgeDirectory(targetDir);
+    if (specBridgeDir != null) {
       await _loadSpecBridgeForStore(
         _specBridgeController,
-        Directory(manifest.specBridgeDirectory!),
+        specBridgeDir,
         _repositoryStore,
       );
     }
@@ -517,11 +518,12 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     _sessionInitialization = null;
     _appSessionGeneration++;
 
-    if (manifest.specBridgeDirectory != null) {
+    final specBridgeDir = manifest.resolveSpecBridgeDirectory(targetDir);
+    if (specBridgeDir != null) {
       unawaited(
         _loadSpecBridgeForStore(
           nextSpecBridge,
-          Directory(manifest.specBridgeDirectory!),
+          specBridgeDir,
           nextRepositoryStore,
         ),
       );

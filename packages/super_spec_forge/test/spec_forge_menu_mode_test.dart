@@ -57,17 +57,17 @@ void main() {
     expect(fromCards, active);
   });
 
-  test('le choix du menu est mémorisé, menu historique par défaut', () async {
+  test('le choix du menu est mémorisé, nouveau menu par défaut', () async {
     final writer = SpecForgeMenuModeController();
     addTearDown(writer.dispose);
-    expect(writer.value, SpecForgeMenuMode.classic);
-    writer.setMode(SpecForgeMenuMode.lifecycle);
+    expect(writer.value, SpecForgeMenuMode.lifecycle);
+    writer.setMode(SpecForgeMenuMode.classic);
     await Future<void>.delayed(const Duration(milliseconds: 20));
 
     final reader = SpecForgeMenuModeController();
     addTearDown(reader.dispose);
     await reader.load();
-    expect(reader.value, SpecForgeMenuMode.lifecycle);
+    expect(reader.value, SpecForgeMenuMode.classic);
   });
 
   Future<({SpecForgeController controller, SpecForgeMenuModeController menu})>
@@ -78,6 +78,7 @@ void main() {
     SpecForgeMenuMode mode = SpecForgeMenuMode.lifecycle,
     Size size = const Size(1600, 1000),
     SpecGitService? gitService,
+    SpecForgePrismController? prism,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -108,6 +109,7 @@ void main() {
         controller: controller,
         gitService: gitService,
         menuModeController: menu,
+        prismController: prism,
         restoreLastProject: false,
         persistPrism: false,
         persistPageVisibility: false,
@@ -119,10 +121,11 @@ void main() {
 
   /// Laisse aboutir les écritures disque réelles déclenchées par l'interface.
   Future<void> settleWithDisk(WidgetTester tester) async {
-    for (var i = 0; i < 25; i++) {
+    // Chaque lecture ou écriture enchaînée consomme un tour.
+    for (var i = 0; i < 80; i++) {
       await tester.pump(const Duration(milliseconds: 60));
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
       );
     }
     // Pas de pumpAndSettle : l'indicateur d'enregistrement peut encore tourner.
@@ -174,6 +177,52 @@ void main() {
         expect(key('nav-link-${page.id}'), findsOneWidget, reason: page.id);
       }
       expect(tester.takeException(), isNull, reason: section.name);
+    }
+  });
+
+  test('seules les étapes du projet ont une teinte, toutes distinctes', () {
+    for (final brightness in Brightness.values) {
+      final tinted = <SpecForgeNavSection>[
+        for (final section in SpecForgeNavSection.values)
+          if (section.accentFor(brightness) != null) section,
+      ];
+      expect(tinted, SpecForgeJourney.trackedSections);
+      expect(
+        tinted.map((section) => section.accentFor(brightness)).toSet(),
+        hasLength(tinted.length),
+      );
+    }
+  });
+
+  testWidgets('la teinte de l’étape suit la rubrique ouverte', (tester) async {
+    await pumpApp(tester);
+    ShapeBorder? barShape() =>
+        tester.widget<AppBar>(find.byType(AppBar).first).shape;
+    final pill = find.byKey(const ValueKey('nav-crumb-stage'));
+    final accentBar = find.byKey(const ValueKey('nav-section-accent-bar'));
+
+    for (final section in <SpecForgeNavSection>[
+      ...SpecForgeJourney.trackedSections,
+      SpecForgeNavSection.deliver,
+    ]) {
+      await tester.tap(find.byKey(ValueKey('nav-section-${section.name}')));
+      await tester.pumpAndSettle();
+      final brightness = Theme.of(tester.element(find.byType(AppBar).first))
+          .brightness;
+      final accent = section.accentFor(brightness);
+      if (accent == null) {
+        expect(barShape(), isNull);
+        expect(pill, findsNothing);
+        expect(accentBar, findsNothing);
+      } else {
+        expect((barShape()! as Border).bottom.color, accent);
+        expect(
+          find.descendant(of: pill, matching: find.text(section.label)),
+          findsOneWidget,
+        );
+        expect(accentBar, findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
     }
   });
 
@@ -236,6 +285,144 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FrontendScreensViewsView), findsOneWidget);
     expect(heading('Front'), findsOneWidget);
+  });
+
+  testWidgets('les pages hors rôle restent consultables, sans édition', (
+    tester,
+  ) async {
+    final prism = SpecForgePrismController(
+      initialPrism: const SpecForgePrism(
+        role: SpecForgeRole.product,
+        infoLevel: SpecForgeInfoLevel.light,
+      ),
+      persist: false,
+    );
+    addTearDown(prism.dispose);
+    final app = await pumpApp(tester, prism: prism, size: const Size(1660, 1100));
+
+    await tester.tap(key('nav-section-design'));
+    await tester.pumpAndSettle();
+    final contracts = key('nav-page-models_contracts');
+    expect(tester.widget<InkWell>(contracts).onTap, isNotNull);
+    expect(
+      find.descendant(
+        of: contracts,
+        matching: find.byTooltip('Lecture seule pour ce rôle'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: key('nav-link-models_contracts'),
+        matching: find.byTooltip('Lecture seule pour ce rôle'),
+      ),
+      findsOneWidget,
+    );
+    expect(key('nav-read-only-front_presentation'), findsNothing);
+    await tester.tap(contracts);
+    await tester.pumpAndSettle();
+    expect(find.byType(ModelsContractsView), findsOneWidget);
+    expect(key('spec-forge-page-read-only'), findsOneWidget);
+    final before = app.controller.project!;
+    await expectLater(
+      app.controller.updateProject(before.copyWith(name: 'Modification refusée')),
+      throwsStateError,
+    );
+    expect(app.controller.project!.name, before.name);
+    expect(prism.value.canEdit, isTrue);
+
+    prism.setInfoLevel(SpecForgeInfoLevel.expert);
+    await tester.pumpAndSettle();
+    expect(key('spec-forge-page-read-only'), findsOneWidget);
+    prism.setRole(SpecForgeRole.architect);
+    await tester.pumpAndSettle();
+    expect(key('spec-forge-page-read-only'), findsNothing);
+    expect(
+      app.controller.isActivePageReadOnlyForRole?.call(),
+      isFalse,
+    );
+    await tester.runAsync(
+      () => app.controller.updateProject(
+        before.copyWith(name: 'Modification autorisée'),
+      ),
+    );
+    expect(app.controller.project!.name, 'Modification autorisée');
+  });
+
+  testWidgets('FinOps reste consultable par Dev sans modifier les hypothèses', (
+    tester,
+  ) async {
+    final prism = SpecForgePrismController(
+      initialPrism: const SpecForgePrism(
+        role: SpecForgeRole.dev,
+        showAiChat: false,
+      ),
+      persist: false,
+    );
+    addTearDown(prism.dispose);
+    final app = await pumpApp(tester, prism: prism, size: const Size(1660, 1100));
+    await tester.tap(key('nav-section-evaluate'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('nav-page-cost_wizard'));
+    await tester.pumpAndSettle();
+    expect(key('cost-assumptions-editor-view'), findsOneWidget);
+    expect(key('spec-forge-page-read-only'), findsOneWidget);
+    final currency = key('cost-currency-dropdown');
+    expect(tester.widget<DropdownButtonFormField<CostCurrency>>(currency).onChanged,
+        isNull);
+    expect(key('cost-import-enterprise-rates-btn'), findsNothing);
+
+    final before = app.controller.effectiveCostProject!.costSpec;
+    await app.controller.kickoffCostStageIfEmpty(before.currentStage);
+    expect(app.controller.readOnlyPageRefusals.value, 1);
+    expect(app.controller.effectiveCostProject!.costSpec, before);
+    await tester.runAsync(
+      () => app.controller.goToCostStage(
+        CostForgeStage.buildWbs,
+        validateCurrent: true,
+        autoKickoffIfEmpty: true,
+      ),
+    );
+    final consulted = app.controller.effectiveCostProject!.costSpec;
+    expect(consulted.currentStage, CostForgeStage.buildWbs);
+    for (final stage in CostForgeStage.values) {
+      expect(consulted.stageStateFor(stage), before.stageStateFor(stage));
+    }
+    expect(app.controller.isSending, isFalse);
+    await tester.runAsync(
+      () => app.controller.goToCostStage(before.currentStage),
+    );
+
+    prism.setRole(SpecForgeRole.product);
+    prism.setInfoLevel(SpecForgeInfoLevel.light);
+    await tester.pumpAndSettle();
+    expect(key('spec-forge-page-read-only'), findsNothing);
+    expect(tester.widget<DropdownButtonFormField<CostCurrency>>(currency).onChanged,
+        isNotNull);
+    expect(key('cost-import-enterprise-rates-btn'), findsOneWidget);
+  });
+
+  testWidgets('le wizard UX reste consultable par Dev sans créer de parcours', (
+    tester,
+  ) async {
+    final prism = SpecForgePrismController(
+      initialPrism: const SpecForgePrism(role: SpecForgeRole.dev),
+      persist: false,
+    );
+    addTearDown(prism.dispose);
+    await pumpApp(tester, prism: prism, size: const Size(1660, 1100));
+    await tester.tap(key('nav-section-specify'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('nav-page-ux_wizard'));
+    await tester.pumpAndSettle();
+    expect(key('spec-forge-ux-wizard-view'), findsOneWidget);
+    expect(key('spec-forge-page-read-only'), findsOneWidget);
+    final createJourney = key('ux-empty-create-journey-btn');
+    expect(tester.widget<FilledButton>(createJourney).onPressed, isNull);
+
+    prism.setRole(SpecForgeRole.product);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(createJourney).onPressed, isNotNull);
   });
 
   testWidgets('Dispatcher les objets métier permet de changer de FEAT', (
@@ -599,6 +786,48 @@ void main() {
           ),
       },
     );
+
+    test('l’étape actuelle suit la prochaine action puis le relais', () {
+      SpecForgeNavSection? sectionOf(SpecForgeProject value) =>
+          SpecForgeJourney(value).currentSection;
+      expect(sectionOf(project()), SpecForgeNavSection.frame);
+      final framed = project(validated: {SpecForgeStage.vision});
+      expect(sectionOf(framed), SpecForgeNavSection.specify);
+
+      SpecForgeProject handedTo(SpecFeatureHandoffStep step) =>
+          framed.updateFeature(
+            framed.activeFeature.copyWith(
+              handoff: SpecFeatureHandoff(step: step),
+            ),
+          );
+      expect(
+        sectionOf(handedTo(SpecFeatureHandoffStep.architect)),
+        SpecForgeNavSection.design,
+      );
+      expect(
+        sectionOf(handedTo(SpecFeatureHandoffStep.taken)),
+        SpecForgeNavSection.build,
+      );
+    });
+
+    testWidgets('l’étape actuelle reste signalée depuis une autre étape', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      expect(find.byKey(const ValueKey('home-current-stage')), findsOneWidget);
+      expect(find.text('Étape actuelle : Cadrer'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('nav-section-design')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('nav-section-frame')),
+          matching: find.text('Étape actuelle'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Étape actuelle'), findsOneWidget);
+    });
 
     test('la prochaine action suit les étapes validées', () {
       final start = SpecForgeJourney(project()).nextAction;
@@ -973,6 +1202,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('le menu signale les commits à pousser et à récupérer', (
+    tester,
+  ) async {
+    final service = SpecGitService(
+      runner: (args, {required workingDirectory, environment}) async =>
+          switch (args.first) {
+            'rev-parse' => GitCommandResult(
+              exitCode: 0,
+              stdout: '$workingDirectory\n',
+              stderr: '',
+            ),
+            'status' => const GitCommandResult(
+              exitCode: 0,
+              stdout: '## main...origin/main [ahead 2, behind 3]\n',
+              stderr: '',
+            ),
+            _ => const GitCommandResult(exitCode: 0, stdout: '', stderr: ''),
+          },
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpApp(tester, withProject: false, gitService: service);
+
+    final sync = key('nav-git-sync');
+    expect(find.descendant(of: sync, matching: find.text('↑2 ↓3')), findsOne);
+    expect(key('nav-git-count'), findsNothing);
+    expect(
+      find.byTooltip(
+        '2 commits à pousser (Push) · 3 commits à récupérer (Pull) · '
+        'Ouvrir Versions',
+      ),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('le badge Git ne se rafraîchit que fenêtre visible', (tester) async {
     final commands = <List<String>>[];
     var status = const GitCommandResult(
@@ -1006,7 +1270,7 @@ void main() {
     expect(badgeText('1'), findsOneWidget);
     expect(commands, [
       ['rev-parse', '--show-toplevel'],
-      ['status', '--porcelain=v1', '-uall'],
+      ['status', '--porcelain=v1', '-b', '-uall'],
     ]);
 
     binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);

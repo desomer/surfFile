@@ -220,8 +220,8 @@ abstract final class UxProjectAggregator {
       for (final feature in initiative.features) {
         final isActive = feature.id == project.activeFeatureId;
         final isArchived =
-            initiative.status == SpecPortfolioStatus.archived ||
-            feature.status == SpecPortfolioStatus.archived;
+            initiative.status.isExcluded ||
+            feature.status.isExcluded;
         if (isActive || !isArchived) {
           entries.add((initiative, feature));
         }

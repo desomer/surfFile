@@ -13,6 +13,7 @@ import '../../models/domain_inbound_endpoints.dart';
 import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
 
 /// Conversation avec l'Architecte API REST / OpenAPI 3.0.3 pour exploiter
@@ -62,6 +63,10 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
   int _lastCount = 0;
 
   SpecForgeController get _controller => widget.controller;
+
+  String? _focusedEndpointId(SpecChatFocus focus) => focus.items.isEmpty
+      ? widget.focusedEndpointId
+      : (focus.items.length == 1 ? focus.items.keys.first : null);
 
   @override
   void dispose() {
@@ -115,11 +120,12 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
     bool requestsMoreQuestions = false,
   }) {
     if (_controller.isSending) return;
+    final focus = SpecChatFocus.read(context);
     unawaited(
       _controller.sendInboundEndpointsMessage(
         widget.domain.id,
-        text,
-        focusedEndpointId: widget.focusedEndpointId,
+        focus.request(text, requestsMoreQuestions: requestsMoreQuestions),
+        focusedEndpointId: _focusedEndpointId(focus),
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
       ),
@@ -141,14 +147,22 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
     final ucCount = orchestration?.useCases.length ?? 0;
     final sagaCount = orchestration?.sagas.length ?? 0;
     final doc = widget.domain.inboundEndpoints ?? DomainInboundEndpoints.empty;
-    final focused = doc.endpointById(widget.focusedEndpointId);
+    final focus = SpecChatFocus.watch(context);
+    final focusedId = _focusedEndpointId(focus);
+    final focused = doc.endpointById(focusedId);
     final subtitle = focused != null
         ? 'Focus : ${DomainInboundEndpoints.methodOf(focused)} '
               '${DomainInboundEndpoints.openApiPathOf(focused)}'
         : (ucCount > 0 || sagaCount > 0
               ? 'Source : $ucCount Use Case(s)${sagaCount > 0 ? ' · $sagaCount Saga(s)' : ''}'
               : 'OpenAPI 3.0.3 · Routes & schémas');
-    final prompts = _quickPrompts();
+    final prompts = focus.items.isEmpty
+        ? _quickPrompts()
+        : const [
+            'Complète les paramètres, payloads et réponses des endpoints cochés en réutilisant les contrats du domaine.',
+            'Enrichis la documentation et les exemples des endpoints cochés.',
+            'Vérifie la sécurité, les erreurs métier et l’idempotence des endpoints cochés.',
+          ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -219,7 +233,7 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
                       final inspection = _controller
                           .inspectInboundEndpointsAiContext(
                             widget.domain.id,
-                            focusedEndpointId: widget.focusedEndpointId,
+                            focusedEndpointId: focusedId,
                           );
                       if (inspection != null) {
                         showSpecAiContextDialog(
@@ -347,7 +361,7 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
             contextInspectionBuilder: () =>
                 _controller.inspectInboundEndpointsAiContext(
                   widget.domain.id,
-                  focusedEndpointId: widget.focusedEndpointId,
+                  focusedEndpointId: focusedId,
                 ),
             onApplyToNativeAgent: (prompt) async => _send(prompt),
           ),

@@ -13,6 +13,9 @@ import 'design_links_view.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_progress_mark.dart';
 
+/// Opacité des fonds teintés par l'étape du projet.
+const double _accentFillAlpha = 0.12;
+
 String _plural(int count, String one, String many) =>
     '$count ${count > 1 ? many : one}';
 
@@ -24,8 +27,11 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
     required this.activePageId,
     required this.onOpenSection,
     required this.onOpenPage,
+    this.readOnlyPageIds = const <String>{},
     this.project,
     this.gitChangesCount = 0,
+    this.gitAheadCount = 0,
+    this.gitBehindCount = 0,
     this.gitStatusError,
     this.pendingDecisionsCount = 0,
     this.journey,
@@ -50,11 +56,20 @@ class SpecForgeLifecycleMenu extends StatefulWidget {
   /// Ouvre une page.
   final ValueChanged<SpecForgeNavPage> onOpenPage;
 
+  /// Pages consultables mais non modifiables pour le rôle actif.
+  final Set<String> readOnlyPageIds;
+
   /// Projet ouvert.
   final SpecForgeProject? project;
 
   /// Nombre de changements Git en attente.
   final int gitChangesCount;
+
+  /// Commits locaux pas encore poussés sur la branche distante suivie.
+  final int gitAheadCount;
+
+  /// Commits distants pas encore récupérés, selon le dernier fetch.
+  final int gitBehindCount;
 
   /// Motif affiché à la place du nombre si Git n'a pas pu être vérifié.
   final String? gitStatusError;
@@ -170,9 +185,25 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
     final gitLabel =
         gitError ??
         '${_plural(gitCount, 'fichier', 'fichiers')} avec des changements Git';
-    final showGitBadge = gitCount > 0 || gitError != null;
+    final gitAhead = gitError == null && isTools ? widget.gitAheadCount : 0;
+    final gitBehind = gitError == null && isTools ? widget.gitBehindCount : 0;
+    final gitSyncLabel = <String>[
+      if (gitAhead > 0)
+        '${_plural(gitAhead, 'commit', 'commits')} à pousser (Push)',
+      if (gitBehind > 0)
+        '${_plural(gitBehind, 'commit', 'commits')} à récupérer (Pull)',
+    ].join(' · ');
+    final showGitCount = gitCount > 0 || gitError != null;
+    final showGitBadge = showGitCount || gitSyncLabel.isNotEmpty;
 
-    Widget icon = Icon(section.icon, size: 20);
+    void openVersions() => widget.onOpenPage(
+      section.pages.firstWhere((page) => page.area == SpecForgeNavArea.git),
+    );
+
+    final accent = section.accentFor(Theme.of(context).brightness);
+    final isCurrentStage =
+        progress != null && widget.journey?.currentSection == section;
+    Widget icon = Icon(section.icon, size: 20, color: accent);
     if (collapsed && (decisions > 0 || showGitBadge)) {
       // Menu réduit : un point suffit, le nombre est dans l'infobulle.
       final colors = Theme.of(context).colorScheme;
@@ -192,8 +223,14 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
         tileKey: ValueKey('nav-section-${section.name}'),
         label: section.label,
         icon: icon,
-        detail: mcpRunning ? 'MCP actif' : null,
-        detailColor: Theme.of(context).brightness == Brightness.dark
+        detail: isCurrentStage
+            ? specForgeCurrentStageLabel
+            : mcpRunning
+            ? 'MCP actif'
+            : null,
+        detailColor: isCurrentStage
+            ? accent
+            : Theme.of(context).brightness == Brightness.dark
             ? const Color(0xFF4ADE80)
             : const Color(0xFF166534),
         trailing: <Widget>[
@@ -204,20 +241,31 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
               tooltip: decisionsLabel,
               isDecision: true,
             ),
-          if (!collapsed && showGitBadge)
+          if (!collapsed && gitSyncLabel.isNotEmpty)
             InkWell(
               borderRadius: BorderRadius.circular(8),
-              onTap: () => widget.onOpenPage(
-                section.pages.firstWhere(
-                  (page) => page.area == SpecForgeNavArea.git,
+              onTap: openVersions,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: _GitSyncBadge(
+                  key: const ValueKey('nav-git-sync'),
+                  ahead: gitAhead,
+                  behind: gitBehind,
+                  tooltip: '$gitSyncLabel · Ouvrir Versions',
                 ),
               ),
+            ),
+          if (!collapsed && showGitCount)
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: openVersions,
               child: Padding(
                 padding: const EdgeInsets.all(4),
                 child: gitError == null
                     ? _CountBadge(
                         key: const ValueKey('nav-git-count'),
                         count: gitCount,
+                        icon: Icons.commit_outlined,
                         tooltip: '$gitLabel · Ouvrir Versions',
                       )
                     : Tooltip(
@@ -243,14 +291,20 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
         ],
         collapsedTooltip: <String>[
           section.label,
+          if (isCurrentStage) specForgeCurrentStageLabel,
           if (progress != null) progress.label,
           if (decisions > 0) decisionsLabel,
-          if (showGitBadge) gitLabel,
+          if (showGitCount) gitLabel,
+          if (gitSyncLabel.isNotEmpty) gitSyncLabel,
           if (mcpRunning) 'MCP actif',
         ].join(' · '),
         collapsed: collapsed,
         selected: active && (widget.activePageId == null || collapsed),
         emphasized: active,
+        accent: accent,
+        showAccentBar: active,
+        // Menu réduit : un contour remplace le texte « Étape actuelle ».
+        outlined: collapsed && isCurrentStage,
         onTap: () => widget.onOpenSection(section),
       ),
       if (active && !collapsed)
@@ -258,31 +312,56 @@ class _SpecForgeLifecycleMenuState extends State<SpecForgeLifecycleMenu> {
           if (page.group case final group?
               when index == 0 || section.pages[index - 1].group != group)
             _buildHeading(context, group, left: 30),
-          _MenuTile(
-            tileKey: ValueKey('nav-page-${page.id}'),
-            label: page.label,
-            detail: showExpertTerms ? page.expertTerm : null,
-            indent: 30,
-            disabledTooltip: _outOfScopeReason(section, page),
-            trailing: <Widget>[
-              if (page.area == SpecForgeNavArea.remainingWork && decisions > 0)
-                _CountBadge(
-                  key: const ValueKey('nav-decisions-count'),
-                  count: decisions,
-                  tooltip: decisionsLabel,
-                  isDecision: true,
-                ),
-              if (section == SpecForgeNavSection.specify)
-                ?_buildPageProgress(context, page),
-            ],
-            selected: page.id == widget.activePageId,
-            emphasized: page.id == widget.activePageId,
-            onTap: _outOfScopeReason(section, page) == null
-                ? () => widget.onOpenPage(page)
-                : null,
+          _buildPage(
+            context, section, page, showExpertTerms, accent, decisions,
+            decisionsLabel,
           ),
         ],
     ];
+  }
+
+  Widget _buildPage(
+    BuildContext context,
+    SpecForgeNavSection section,
+    SpecForgeNavPage page,
+    bool showExpertTerms,
+    Color? accent,
+    int decisions,
+    String decisionsLabel,
+  ) {
+    final unavailable = _outOfScopeReason(section, page);
+    return _MenuTile(
+      tileKey: ValueKey('nav-page-${page.id}'),
+      label: page.label,
+      detail: showExpertTerms ? page.expertTerm : null,
+      indent: 30,
+      disabledTooltip: unavailable,
+      trailing: <Widget>[
+        if (unavailable == null && widget.readOnlyPageIds.contains(page.id))
+          Tooltip(
+            message: specForgeRoleReadOnlyLabel,
+            child: Icon(
+              Icons.visibility_outlined,
+              key: ValueKey('nav-read-only-${page.id}'),
+              size: 16,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        if (page.area == SpecForgeNavArea.remainingWork && decisions > 0)
+          _CountBadge(
+            key: const ValueKey('nav-decisions-count'),
+            count: decisions,
+            tooltip: decisionsLabel,
+            isDecision: true,
+          ),
+        if (section == SpecForgeNavSection.specify)
+          ?_buildPageProgress(context, page),
+      ],
+      selected: page.id == widget.activePageId,
+      emphasized: page.id == widget.activePageId,
+      accent: accent,
+      onTap: unavailable == null ? () => widget.onOpenPage(page) : null,
+    );
   }
 
   /// Raison pour laquelle [page] de « Spécifier » est sans objet sur la
@@ -486,6 +565,7 @@ class _CountBadge extends StatelessWidget {
     required this.count,
     required this.tooltip,
     this.isDecision = false,
+    this.icon,
     super.key,
   });
 
@@ -493,17 +573,72 @@ class _CountBadge extends StatelessWidget {
   final String tooltip;
   final bool isDecision;
 
+  /// Pictogramme précédant le nombre pour en indiquer la nature.
+  final IconData? icon;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final backgroundColor = isDecision
+        ? specForgeDecisionFill
+        : colors.surfaceContainerHighest;
+    final textColor = isDecision
+        ? specForgeDecisionInk
+        : colors.onSurfaceVariant;
+    final text = count > 999 ? '999+' : '$count';
     return Tooltip(
       message: tooltip,
-      child: Badge.count(
-        count: count,
-        backgroundColor: isDecision
-            ? specForgeDecisionFill
+      child: icon == null
+          ? Badge(
+              label: Text(text),
+              backgroundColor: backgroundColor,
+              textColor: textColor,
+            )
+          : Badge(
+              backgroundColor: backgroundColor,
+              textColor: textColor,
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(icon, size: 11, color: textColor),
+                  const SizedBox(width: 2),
+                  Text(text),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _GitSyncBadge extends StatelessWidget {
+  const _GitSyncBadge({
+    required this.ahead,
+    required this.behind,
+    required this.tooltip,
+    super.key,
+  });
+
+  final int ahead;
+  final int behind;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final ink = behind > 0 ? colors.onTertiaryContainer : colors.onSurfaceVariant;
+    return Tooltip(
+      message: tooltip,
+      child: Badge(
+        backgroundColor: behind > 0
+            ? colors.tertiaryContainer
             : colors.surfaceContainerHighest,
-        textColor: isDecision ? specForgeDecisionInk : colors.onSurfaceVariant,
+        textColor: ink,
+        label: Text(
+          <String>[
+            if (ahead > 0) '↑$ahead',
+            if (behind > 0) '↓$behind',
+          ].join(' '),
+        ),
       ),
     );
   }
@@ -524,6 +659,9 @@ class _MenuTile extends StatelessWidget {
     this.collapsedTooltip,
     this.trailing = const <Widget>[],
     this.disabledTooltip,
+    this.accent,
+    this.showAccentBar = false,
+    this.outlined = false,
   });
 
   final Key tileKey;
@@ -548,20 +686,38 @@ class _MenuTile extends StatelessWidget {
   /// Raison de la désactivation, affichée en infobulle.
   final String? disabledTooltip;
 
+  /// Teinte de l'étape du projet ; `null` garde les couleurs du thème.
+  final Color? accent;
+
+  /// Affiche la barre verticale de l'étape active.
+  final bool showAccentBar;
+
+  /// Entoure la tuile de [accent].
+  final bool outlined;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final baseForeground = selected
+    final accent = this.accent;
+    final baseForeground = selected && accent == null
         ? colors.onSecondaryContainer
         : colors.onSurface;
     final foreground = onTap == null
         ? baseForeground.withValues(alpha: 0.38)
         : baseForeground;
     final leading = icon;
-    final tile = Material(
-      color: selected ? colors.secondaryContainer : Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
+    final surface = Material(
+      color: !selected
+          ? Colors.transparent
+          : accent?.withValues(alpha: _accentFillAlpha) ??
+                colors.secondaryContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: outlined && accent != null
+            ? BorderSide(color: accent, width: 1.5)
+            : BorderSide.none,
+      ),
       child: InkWell(
         key: tileKey,
         borderRadius: BorderRadius.circular(8),
@@ -618,6 +774,29 @@ class _MenuTile extends StatelessWidget {
         ),
       ),
     );
+    final tile = showAccentBar && accent != null
+        ? Stack(
+            fit: StackFit.passthrough,
+            children: [
+              surface,
+              Positioned(
+                left: 0,
+                top: 6,
+                bottom: 6,
+                width: 4,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    key: const ValueKey('nav-section-accent-bar'),
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : surface;
     return Padding(
       padding: EdgeInsets.only(left: indent, bottom: 2),
       child: Semantics(
@@ -642,6 +821,7 @@ class SpecForgeLifecycleSectionView extends StatelessWidget {
     required this.section,
     required this.sources,
     required this.onOpenPage,
+    this.readOnlyPageIds = const <String>{},
     this.showRoadmap = false,
     this.headerTrailing,
     this.remainingWorkSummary,
@@ -655,6 +835,9 @@ class SpecForgeLifecycleSectionView extends StatelessWidget {
 
   /// Sections du menu historique fournissant les cartes à jour.
   final List<DesignLinkSection> sources;
+
+  /// Pages dont le rôle actif ne permet que la consultation.
+  final Set<String> readOnlyPageIds;
 
   /// Ouvre une page.
   final ValueChanged<SpecForgeNavPage> onOpenPage;
@@ -703,6 +886,7 @@ class SpecForgeLifecycleSectionView extends StatelessWidget {
               tooltip: card?.tooltip ?? page.description,
               cornerAction: card?.cornerAction,
               isDisabled: card?.isDisabled ?? false,
+              isReadOnly: readOnlyPageIds.contains(page.id),
             ),
           );
     }
@@ -824,8 +1008,13 @@ class SpecForgeLifecycleSectionView extends StatelessWidget {
   }
 }
 
-/// Élément du fil d'Ariane ; [onTap] est `null` pour la page courante.
-typedef SpecForgeCrumb = ({String label, VoidCallback? onTap});
+/// Élément du fil d'Ariane ; [onTap] est `null` pour la page courante et
+/// [section] n'est renseignée que pour l'élément nommant la rubrique.
+typedef SpecForgeCrumb = ({
+  String label,
+  VoidCallback? onTap,
+  SpecForgeNavSection? section,
+});
 
 /// Construit le sélecteur inséré après le premier élément du fil d'Ariane ;
 /// [maxLabelWidth] est la largeur restante pour son libellé.
@@ -848,6 +1037,8 @@ class SpecForgeBreadcrumb extends StatelessWidget {
 
   static const double _chevronWidth = 16;
   static const double _crumbPadding = 12;
+  static const double _stageIconSize = 16;
+  static const double _stageIconGap = 4;
 
   /// Largeur de [text] rendu sur une ligne avec [style].
   static double textWidth(BuildContext context, String text, TextStyle? style) {
@@ -869,9 +1060,14 @@ class SpecForgeBreadcrumb extends StatelessWidget {
     fontWeight: index == crumbs.length - 1 ? FontWeight.w700 : FontWeight.w400,
   );
 
-  Widget _crumb(TextStyle? style, int index) {
+  Widget _crumb(BuildContext context, TextStyle? style, int index) {
     final crumb = crumbs[index];
-    return InkWell(
+    final accent = crumb.section?.accentFor(Theme.of(context).brightness);
+    final label = Text(
+      crumb.label,
+      style: _crumbStyle(style, index)?.copyWith(color: accent),
+    );
+    final content = InkWell(
       key: ValueKey('nav-crumb-$index'),
       borderRadius: BorderRadius.circular(6),
       onTap: crumb.onTap,
@@ -880,8 +1076,28 @@ class SpecForgeBreadcrumb extends StatelessWidget {
           horizontal: _crumbPadding / 2,
           vertical: 6,
         ),
-        child: Text(crumb.label, style: _crumbStyle(style, index)),
+        child: accent == null
+            ? label
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    crumb.section!.icon,
+                    size: _stageIconSize,
+                    color: accent,
+                  ),
+                  const SizedBox(width: _stageIconGap),
+                  label,
+                ],
+              ),
       ),
+    );
+    if (accent == null) return content;
+    return Material(
+      key: const ValueKey('nav-crumb-stage'),
+      color: accent.withValues(alpha: _accentFillAlpha),
+      borderRadius: BorderRadius.circular(6),
+      child: content,
     );
   }
 
@@ -894,7 +1110,7 @@ class SpecForgeBreadcrumb extends StatelessWidget {
       children: [
         for (final (index, _) in crumbs.indexed) ...[
           if (index > 0) const Icon(Icons.chevron_right_rounded, size: 16),
-          _crumb(style, index),
+          _crumb(context, style, index),
           if (index == 0 && selector != null) ...[
             const Icon(Icons.chevron_right_rounded, size: 16),
             Padding(
@@ -923,6 +1139,9 @@ class SpecForgeBreadcrumb extends StatelessWidget {
           crumbsWidth +=
               textWidth(context, crumb.label, _crumbStyle(style, index)) +
               _crumbPadding;
+          if (crumb.section?.lightAccent != null) {
+            crumbsWidth += _stageIconSize + _stageIconGap;
+          }
         }
         final remaining =
             constraints.maxWidth - crumbsWidth - selectorChromeWidth;

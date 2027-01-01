@@ -182,7 +182,7 @@ abstract final class ImpactAnalysisEngine {
     var siblingObjectsCount = 0;
     for (final f in project.allFeatures) {
       if (f.id == project.activeFeatureId ||
-          f.effectiveStatus == SpecPortfolioStatus.archived) {
+          f.effectiveStatus.isExcluded) {
         continue;
       }
       siblingObjectsCount += f.businessObjects.length;
@@ -818,7 +818,7 @@ abstract final class ImpactAnalysisEngine {
         <(SpecFeatureSpec, BusinessObjectSpec, int, List<String>)>[];
     for (final feature in project.allFeatures) {
       if (feature.id == project.activeFeatureId ||
-          feature.effectiveStatus == SpecPortfolioStatus.archived) {
+          feature.effectiveStatus.isExcluded) {
         continue;
       }
       for (final obj in feature.businessObjects) {
@@ -839,7 +839,7 @@ abstract final class ImpactAnalysisEngine {
         matchedSiblingObjects.add((feature, obj, match.score, match.matchedTerms));
 
         final isValidated =
-            feature.effectiveStatus == SpecPortfolioStatus.validated;
+            feature.effectiveStatus.isSettled;
         final action = match.score >= 70
             ? ImpactActionType.reuse
             : ImpactActionType.extend;
@@ -1074,7 +1074,7 @@ abstract final class ImpactAnalysisEngine {
     final allFeatureCandidates = <FeatureObjectSyncCandidate>[];
     for (final f in project.allFeatures) {
       if (f.id == project.activeFeatureId ||
-          f.effectiveStatus == SpecPortfolioStatus.archived) {
+          f.effectiveStatus.isExcluded) {
         continue;
       }
       allFeatureCandidates.addAll(

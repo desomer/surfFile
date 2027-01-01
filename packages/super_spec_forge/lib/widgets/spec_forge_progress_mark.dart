@@ -13,6 +13,9 @@ const Color specForgeDecisionFill = Color(0xFFEF9F27);
 /// Texte et signe posés sur [specForgeDecisionFill].
 const Color specForgeDecisionInk = Color(0xFF412402);
 
+/// Libellé de l'étape où se trouve la feature active.
+const String specForgeCurrentStageLabel = 'Étape actuelle';
+
 /// Pastille d'état ; sa forme change avec l'état, pas seulement sa couleur.
 class SpecForgeProgressMark extends StatelessWidget {
   /// Crée la pastille de [progress].

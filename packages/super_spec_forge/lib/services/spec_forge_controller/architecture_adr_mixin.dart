@@ -25,6 +25,7 @@ mixin _SpecForgeArchitectureAdrMixin
 
   /// Valide, persiste et publie le catalogue ADR [updated].
   Future<void> updateAdrCatalog(AdrCatalog updated) async {
+    _requireEditablePage();
     updated.validate();
     if (_adrCatalog == updated) return;
     await _adrStore.saveCatalog(updated);
@@ -326,6 +327,7 @@ mixin _SpecForgeArchitectureAdrMixin
 
   /// Efface l'historique du chat IA Architecte ADR.
   Future<void> clearAdrChat() async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_adrContextKey);
     await _setAdrChatMessages(const <SpecChatMessage>[]);
@@ -350,6 +352,7 @@ mixin _SpecForgeArchitectureAdrMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     if (focusedAdrId != null ||
         focusedDomainId != null ||
         hasExplicitScopeFilter ||
@@ -829,6 +832,7 @@ mixin _SpecForgeArchitectureAdrMixin
 
   /// Efface l'historique du chat IA Cartographie.
   Future<void> clearArchitectureChat() async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_architectureContextKey);
     await _setArchitectureChatMessages(const <SpecChatMessage>[]);
@@ -846,6 +850,7 @@ mixin _SpecForgeArchitectureAdrMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     String buildPrompt({required bool afterReply}) =>
         ContextMapAiAgent.buildTurnPrompt(
           domainCatalog: _domainCatalog,

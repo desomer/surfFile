@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_ai_context_snapshot.dart';
+import 'spec_chat_focus.dart';
 
 /// Bouton compact « Context » placé dans l'en-tête des chats IA de `super_spec_forge`.
 ///
@@ -53,13 +54,19 @@ Future<void> showSpecAiContextDialog(
   BuildContext context, {
   required SpecAiContextInspection inspection,
   bool? initialShowLastSent,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) => _SpecAiContextDialog(
-    inspection: inspection,
-    initialShowLastSent: initialShowLastSent ?? inspection.hasLastSent,
-  ),
-);
+  bool useViewFocus = true,
+}) {
+  final effectiveInspection = useViewFocus
+      ? SpecChatFocus.read(context).inspection(inspection) ?? inspection
+      : inspection;
+  return showDialog<void>(
+    context: context,
+    builder: (_) => _SpecAiContextDialog(
+      inspection: effectiveInspection,
+      initialShowLastSent: initialShowLastSent ?? inspection.hasLastSent,
+    ),
+  );
+}
 
 enum _ContextTab {
   full,

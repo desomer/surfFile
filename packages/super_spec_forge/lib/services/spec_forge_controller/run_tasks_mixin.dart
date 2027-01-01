@@ -10,6 +10,7 @@ mixin _SpecForgeRunTasksMixin
   /// Valide, persiste et publie le catalogue Run [updated] (tâches récurrentes
   /// globales + backlog de demandes Run actif).
   Future<void> updateRunCatalog(RunCatalog updated) async {
+    _requireEditablePage();
     updated.validate();
     if (_runCatalog == updated) return;
     final active = activeBacklogFor(RequestsBacklogScope.run);
@@ -451,6 +452,7 @@ mixin _SpecForgeRunTasksMixin
 
   /// Efface l'historique du chat IA Run.
   Future<void> clearRunChat() async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(_runContextKey);
     await _setRunChatMessages(const <SpecChatMessage>[]);
@@ -465,6 +467,7 @@ mixin _SpecForgeRunTasksMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     String buildPrompt({required bool afterReply}) =>
         RunRecurringTasksAiAgent.buildTurnPrompt(
           runCatalog: _runCatalog,

@@ -1,15 +1,203 @@
 /// Modèles immuables des snapshots d'itération d'un domaine fonctionnel
-/// ([DomainIterationSnapshot], [SnapshotModelArtifact], [SnapshotValueObjectArtifact]).
+/// ([DomainIterationSnapshot], [SnapshotModelArtifact], [SnapshotValueObjectArtifact],
+/// [SnapshotUndeliveredArtifact], [SnapshotOrigin]).
 library;
 
 import 'package:flutter/foundation.dart';
 
 import 'business_object_spec.dart';
+import 'business_rule_spec.dart';
 import 'domain_catalog.dart';
 import 'domain_contracts.dart';
 import 'domain_layer_spec.dart';
 import 'usecase_orchestration_spec.dart';
 import 'value_object_spec.dart';
+
+/// Nature d'un artefact photographié dans un [DomainIterationSnapshot].
+enum SnapshotArtifactKind {
+  /// Modèle ou contrat.
+  model('Modèle'),
+
+  /// Value Object.
+  valueObject('Value Object'),
+
+  /// Cas d'usage.
+  useCase('Cas d’usage'),
+
+  /// Saga.
+  saga('Saga');
+
+  const SnapshotArtifactKind(this.label);
+
+  /// Libellé lisible en français.
+  final String label;
+}
+
+/// Artefact présent dans un jalon mais non livré à sa date : un jalon
+/// photographie tout le domaine, y compris ce qui est encore en préparation.
+@immutable
+class SnapshotUndeliveredArtifact {
+  /// Désigne un artefact non livré.
+  const SnapshotUndeliveredArtifact({
+    required this.kind,
+    required this.id,
+    this.name = '',
+  });
+
+  /// Lit et valide un artefact non livré.
+  factory SnapshotUndeliveredArtifact.fromJson(Object? raw) {
+    final kind = raw is Map
+        ? SnapshotArtifactKind.values
+              .where((value) => value.name == raw['kind'])
+              .firstOrNull
+        : null;
+    if (raw is! Map || kind == null) {
+      throw const FormatException('Artefact non livré de jalon invalide.');
+    }
+    final artifact = SnapshotUndeliveredArtifact(
+      kind: kind,
+      id: (raw['id'] as String?)?.trim() ?? '',
+      name: (raw['name'] as String?)?.trim() ?? '',
+    );
+    artifact.validate();
+    return artifact;
+  }
+
+  /// Nature de l'artefact.
+  final SnapshotArtifactKind kind;
+
+  /// Identifiant de l'artefact dans le jalon.
+  final String id;
+
+  /// Nom lisible à la date du jalon.
+  final String name;
+
+  /// Vérifie que l'artefact est désigné.
+  void validate() {
+    if (id.trim().isEmpty) {
+      throw const FormatException(
+        'SnapshotUndeliveredArtifact.id ne peut pas être vide.',
+      );
+    }
+  }
+
+  /// Sérialise l'artefact.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'kind': kind.name,
+    'id': id,
+    if (name.isNotEmpty) 'name': name,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SnapshotUndeliveredArtifact &&
+          other.kind == kind &&
+          other.id == id &&
+          other.name == name;
+
+  @override
+  int get hashCode => Object.hash(kind, id, name);
+}
+
+/// Projet et feature dont la clôture a créé un jalon.
+@immutable
+class SnapshotOrigin {
+  /// Crée une origine de jalon.
+  const SnapshotOrigin({
+    required this.projectId,
+    this.projectName = '',
+    this.featureId = '',
+    this.featureCode = '',
+    this.featureName = '',
+    this.deliveredEntryIds = const <String>[],
+  });
+
+  /// Lit et valide une origine de jalon.
+  factory SnapshotOrigin.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('SnapshotOrigin doit être un objet JSON.');
+    }
+    String text(String key) => (raw[key] as String?)?.trim() ?? '';
+    final origin = SnapshotOrigin(
+      projectId: text('projectId'),
+      projectName: text('projectName'),
+      featureId: text('featureId'),
+      featureCode: text('featureCode'),
+      featureName: text('featureName'),
+      deliveredEntryIds: [
+        if (raw['deliveredEntryIds'] case final List<Object?> ids)
+          for (final id in ids)
+            if (id is String && id.trim().isNotEmpty) id.trim(),
+      ],
+    );
+    origin.validate();
+    return origin;
+  }
+
+  /// Identifiant du projet.
+  final String projectId;
+
+  /// Nom du projet à la date du jalon.
+  final String projectName;
+
+  /// Identifiant de la feature close.
+  final String featureId;
+
+  /// Code de la feature close.
+  final String featureCode;
+
+  /// Nom de la feature close.
+  final String featureName;
+
+  /// Contrats du domaine livrés par cette clôture.
+  final List<String> deliveredEntryIds;
+
+  /// Code et nom de la feature réunis.
+  String get featureLabel => featureCode.isEmpty
+      ? (featureName.isEmpty ? featureId : featureName)
+      : '$featureCode · $featureName';
+
+  /// Vérifie que le projet est désigné.
+  void validate() {
+    if (projectId.trim().isEmpty) {
+      throw const FormatException(
+        'SnapshotOrigin.projectId ne peut pas être vide.',
+      );
+    }
+  }
+
+  /// Sérialise l'origine.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'projectId': projectId,
+    if (projectName.isNotEmpty) 'projectName': projectName,
+    if (featureId.isNotEmpty) 'featureId': featureId,
+    if (featureCode.isNotEmpty) 'featureCode': featureCode,
+    if (featureName.isNotEmpty) 'featureName': featureName,
+    if (deliveredEntryIds.isNotEmpty) 'deliveredEntryIds': deliveredEntryIds,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SnapshotOrigin &&
+          other.projectId == projectId &&
+          other.projectName == projectName &&
+          other.featureId == featureId &&
+          other.featureCode == featureCode &&
+          other.featureName == featureName &&
+          listEquals(other.deliveredEntryIds, deliveredEntryIds);
+
+  @override
+  int get hashCode => Object.hash(
+    projectId,
+    projectName,
+    featureId,
+    featureCode,
+    featureName,
+    Object.hashAll(deliveredEntryIds),
+  );
+}
 
 /// Photographie immuable d'une entrée de modèle ou contrat ([DomainContracts])
 /// au sein d'un [DomainIterationSnapshot].
@@ -25,7 +213,20 @@ class SnapshotModelArtifact {
     this.version = '0.0.1',
     required this.objectSpec,
     HexagonalDomainLayerSpec? domainLayerSpec,
-  }) : domainLayerSpec = domainLayerSpec ?? HexagonalDomainLayerSpec.empty;
+    List<BusinessRuleSpec>? businessRules,
+  }) : domainLayerSpec = domainLayerSpec ?? HexagonalDomainLayerSpec.empty,
+       businessRules = businessRules == null
+           ? null
+           : List<BusinessRuleSpec>.unmodifiable(businessRules);
+
+  /// Règles à photographier : sans chat ni pièces jointes, qui n'ont pas à être
+  /// dupliqués dans chaque jalon.
+  static List<BusinessRuleSpec> rulesToCapture(
+    Iterable<BusinessRuleSpec> rules,
+  ) => <BusinessRuleSpec>[
+    for (final rule in rules)
+      rule.copyWith(detailAttachments: const [], detailChatMessages: const []),
+  ];
 
   /// Identifiant stable du nœud dans [DomainContracts].
   final String entryId;
@@ -50,6 +251,10 @@ class SnapshotModelArtifact {
 
   /// Spécification de la couche Domain (Architecture Hexagonale) de l'entrée.
   final HexagonalDomainLayerSpec domainLayerSpec;
+
+  /// Règles de gestion rattachées à l'entrée, ou `null` si le jalon date d'avant
+  /// leur capture : elles sont alors inconnues, et non supprimées.
+  final List<BusinessRuleSpec>? businessRules;
 
   /// Vérifie les invariants de l'artefact de modèle.
   void validate() {
@@ -92,6 +297,7 @@ class SnapshotModelArtifact {
     String? version,
     BusinessObjectSpec? objectSpec,
     HexagonalDomainLayerSpec? domainLayerSpec,
+    List<BusinessRuleSpec>? businessRules,
   }) => SnapshotModelArtifact(
     entryId: entryId ?? this.entryId,
     name: name ?? this.name,
@@ -101,6 +307,7 @@ class SnapshotModelArtifact {
     version: version ?? this.version,
     objectSpec: objectSpec ?? this.objectSpec,
     domainLayerSpec: domainLayerSpec ?? this.domainLayerSpec,
+    businessRules: businessRules ?? this.businessRules,
   );
 
   /// Sérialise l'artefact de modèle en JSON.
@@ -113,6 +320,9 @@ class SnapshotModelArtifact {
     'version': version,
     'objectSpec': objectSpec.toJson(),
     if (domainLayerSpec.isNotEmpty) 'domainLayerSpec': domainLayerSpec.toJson(),
+    // Une liste vide est écrite : elle signifie « aucune règle », pas « inconnu ».
+    if (businessRules != null)
+      'businessRules': [for (final rule in businessRules!) rule.toJson()],
   };
 
   /// Désérialise et valide un artefact de modèle depuis JSON.
@@ -127,6 +337,12 @@ class SnapshotModelArtifact {
         'SnapshotModelArtifact.objectSpec invalide.',
       );
     }
+    final rawRules = raw['businessRules'];
+    if (rawRules != null && rawRules is! List) {
+      throw const FormatException(
+        'SnapshotModelArtifact.businessRules invalide.',
+      );
+    }
     final artifact = SnapshotModelArtifact(
       entryId: (raw['entryId'] as String?)?.trim() ?? '',
       name: (raw['name'] as String?)?.trim() ?? '',
@@ -138,6 +354,9 @@ class SnapshotModelArtifact {
       domainLayerSpec: raw['domainLayerSpec'] != null
           ? HexagonalDomainLayerSpec.fromJson(raw['domainLayerSpec'])
           : HexagonalDomainLayerSpec.empty,
+      businessRules: rawRules is List
+          ? [for (final rule in rawRules) BusinessRuleSpec.fromJson(rule)]
+          : null,
     );
     artifact.validate();
     return artifact;
@@ -154,7 +373,8 @@ class SnapshotModelArtifact {
           other.title == title &&
           other.version == version &&
           other.objectSpec == objectSpec &&
-          other.domainLayerSpec == domainLayerSpec;
+          other.domainLayerSpec == domainLayerSpec &&
+          listEquals(other.businessRules, businessRules);
 
   @override
   int get hashCode => Object.hash(
@@ -166,6 +386,7 @@ class SnapshotModelArtifact {
     version,
     objectSpec,
     domainLayerSpec,
+    businessRules == null ? null : Object.hashAll(businessRules!),
   );
 }
 
@@ -278,7 +499,14 @@ class DomainIterationSnapshot {
         const <String, ApplicationUseCaseSpec>{},
     Map<String, OrchestrationSagaSpec> sagas =
         const <String, OrchestrationSagaSpec>{},
-  }) : createdAt = createdAt.toUtc(),
+    List<SnapshotUndeliveredArtifact>? undeliveredArtifacts,
+    this.origin,
+  }) : undeliveredArtifacts = undeliveredArtifacts == null
+           ? null
+           : List<SnapshotUndeliveredArtifact>.unmodifiable(
+               undeliveredArtifacts,
+             ),
+       createdAt = createdAt.toUtc(),
        models = Map<String, SnapshotModelArtifact>.unmodifiable(models),
        valueObjects = Map<String, SnapshotValueObjectArtifact>.unmodifiable(
          valueObjects,
@@ -296,8 +524,10 @@ class DomainIterationSnapshot {
     DateTime? createdAt,
     required FunctionalDomain domain,
     DomainCatalog? catalog,
+    SnapshotOrigin? origin,
   }) {
     final capturedModels = <String, SnapshotModelArtifact>{};
+    final undelivered = <SnapshotUndeliveredArtifact>[];
     final contracts = domain.contracts;
     if (contracts != null) {
       for (final group in contracts.groups) {
@@ -312,7 +542,19 @@ class DomainIterationSnapshot {
             version: detail.version,
             objectSpec: contracts.objectFor(node),
             domainLayerSpec: contracts.domainLayerFor(node),
+            businessRules: SnapshotModelArtifact.rulesToCapture(
+              contracts.businessRulesFor(node),
+            ),
           );
+          if (detail.states[ContractStage.delivery] != ContractStatus.done) {
+            undelivered.add(
+              SnapshotUndeliveredArtifact(
+                kind: SnapshotArtifactKind.model,
+                id: node.id,
+                name: node.name,
+              ),
+            );
+          }
         }
       }
     }
@@ -356,6 +598,32 @@ class DomainIterationSnapshot {
         for (final saga in orchestration.sagas) saga.id: saga,
     };
 
+    bool isDelivered(Map<ContractStage, ContractStatus> states) =>
+        states[ContractStage.delivery] == ContractStatus.done;
+    undelivered.addAll([
+      for (final vo in capturedVos.values)
+        if (!isDelivered(vo.spec.states))
+          SnapshotUndeliveredArtifact(
+            kind: SnapshotArtifactKind.valueObject,
+            id: vo.id,
+            name: vo.spec.technicalName,
+          ),
+      for (final uc in capturedUseCases.values)
+        if (!isDelivered(uc.states))
+          SnapshotUndeliveredArtifact(
+            kind: SnapshotArtifactKind.useCase,
+            id: uc.id,
+            name: uc.name,
+          ),
+      for (final saga in capturedSagas.values)
+        if (!isDelivered(saga.states))
+          SnapshotUndeliveredArtifact(
+            kind: SnapshotArtifactKind.saga,
+            id: saga.id,
+            name: saga.name,
+          ),
+    ]);
+
     final rawStackId = domain.techStackId?.trim();
     final snapshot = DomainIterationSnapshot(
       id: id,
@@ -370,6 +638,8 @@ class DomainIterationSnapshot {
       valueObjects: capturedVos,
       useCases: capturedUseCases,
       sagas: capturedSagas,
+      undeliveredArtifacts: undelivered,
+      origin: origin,
     );
     snapshot.validate();
     return snapshot;
@@ -405,6 +675,14 @@ class DomainIterationSnapshot {
   /// Sagas d'orchestration/chorégraphie indexées par `saga.id`.
   final Map<String, OrchestrationSagaSpec> sagas;
 
+  /// Artefacts du jalon qui n'étaient pas livrés à sa date, ou `null` si le
+  /// jalon date d'avant leur relevé.
+  final List<SnapshotUndeliveredArtifact>? undeliveredArtifacts;
+
+  /// Projet et feature dont la clôture a créé ce jalon, ou `null` s'il a été
+  /// figé à la main.
+  final SnapshotOrigin? origin;
+
   /// Vérifie les invariants du snapshot et de tous ses artefacts.
   void validate() {
     if (id.trim().isEmpty) {
@@ -426,6 +704,11 @@ class DomainIterationSnapshot {
       throw const FormatException(
         'Les notes de l’itération dépassent 2000 caractères.',
       );
+    }
+    origin?.validate();
+    for (final artifact
+        in undeliveredArtifacts ?? const <SnapshotUndeliveredArtifact>[]) {
+      artifact.validate();
     }
     for (final entry in models.entries) {
       entry.value.validate();
@@ -474,6 +757,8 @@ class DomainIterationSnapshot {
     Map<String, SnapshotValueObjectArtifact>? valueObjects,
     Map<String, ApplicationUseCaseSpec>? useCases,
     Map<String, OrchestrationSagaSpec>? sagas,
+    List<SnapshotUndeliveredArtifact>? undeliveredArtifacts,
+    SnapshotOrigin? origin,
   }) => DomainIterationSnapshot(
     id: id ?? this.id,
     iterationNumber: iterationNumber ?? this.iterationNumber,
@@ -485,6 +770,8 @@ class DomainIterationSnapshot {
     valueObjects: valueObjects ?? this.valueObjects,
     useCases: useCases ?? this.useCases,
     sagas: sagas ?? this.sagas,
+    undeliveredArtifacts: undeliveredArtifacts ?? this.undeliveredArtifacts,
+    origin: origin ?? this.origin,
   );
 
   /// Sérialise le snapshot d'itération en JSON.
@@ -512,6 +799,11 @@ class DomainIterationSnapshot {
       'sagas': <String, Object?>{
         for (final e in sagas.entries) e.key: e.value.toJson(),
       },
+    if (undeliveredArtifacts != null)
+      'undeliveredArtifacts': [
+        for (final artifact in undeliveredArtifacts!) artifact.toJson(),
+      ],
+    if (origin != null) 'origin': origin!.toJson(),
   };
 
   /// Désérialise et valide un snapshot d'itération depuis JSON.
@@ -543,10 +835,12 @@ class DomainIterationSnapshot {
     final rawVos = raw['valueObjects'];
     final rawUseCases = raw['useCases'];
     final rawSagas = raw['sagas'];
+    final rawUndelivered = raw['undeliveredArtifacts'];
     if ((rawModels != null && rawModels is! Map) ||
         (rawVos != null && rawVos is! Map) ||
         (rawUseCases != null && rawUseCases is! Map) ||
-        (rawSagas != null && rawSagas is! Map)) {
+        (rawSagas != null && rawSagas is! Map) ||
+        (rawUndelivered != null && rawUndelivered is! List)) {
       throw const FormatException(
         'Collections d’artefacts de DomainIterationSnapshot invalides.',
       );
@@ -582,6 +876,15 @@ class DomainIterationSnapshot {
           for (final entry in rawSagas.entries)
             '${entry.key}': OrchestrationSagaSpec.fromJson(entry.value),
       },
+      undeliveredArtifacts: rawUndelivered is List
+          ? [
+              for (final item in rawUndelivered)
+                SnapshotUndeliveredArtifact.fromJson(item),
+            ]
+          : null,
+      origin: raw['origin'] == null
+          ? null
+          : SnapshotOrigin.fromJson(raw['origin']),
     );
     snapshot.validate();
     return snapshot;
@@ -600,7 +903,9 @@ class DomainIterationSnapshot {
           mapEquals(other.models, models) &&
           mapEquals(other.valueObjects, valueObjects) &&
           mapEquals(other.useCases, useCases) &&
-          mapEquals(other.sagas, sagas);
+          mapEquals(other.sagas, sagas) &&
+          listEquals(other.undeliveredArtifacts, undeliveredArtifacts) &&
+          other.origin == origin;
 
   @override
   int get hashCode => Object.hash(
@@ -622,5 +927,7 @@ class DomainIterationSnapshot {
     Object.hashAllUnordered([
       for (final e in sagas.entries) Object.hash(e.key, e.value),
     ]),
+    undeliveredArtifacts == null ? null : Object.hashAll(undeliveredArtifacts!),
+    origin,
   );
 }

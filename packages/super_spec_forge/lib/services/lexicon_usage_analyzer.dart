@@ -537,8 +537,8 @@ abstract final class LexiconUsageAnalyzer {
     final activeInit = activeProject.activeInitiative;
     final activeFeat = activeProject.activeFeature;
     final isArchived =
-        activeInit.status == SpecPortfolioStatus.archived ||
-        activeFeat.status == SpecPortfolioStatus.archived;
+        activeInit.status.isExcluded ||
+        activeFeat.status.isExcluded;
     final indexedFeature = _IndexedFeature.fromFeature(
       initiative: activeInit,
       feature: activeFeat,
@@ -592,8 +592,8 @@ abstract final class LexiconUsageAnalyzer {
       initiative: activeInit,
       feature: activeFeat,
       isArchived:
-          activeInit.status == SpecPortfolioStatus.archived ||
-          activeFeat.status == SpecPortfolioStatus.archived,
+          activeInit.status.isExcluded ||
+          activeFeat.status.isExcluded,
     );
     final cgMatch = companyGlossary?.matchLexiconTerm(term);
     final matcher = _TermMatcher.fromLexiconTerm(
@@ -1168,8 +1168,8 @@ class _IndexedProject {
     for (final init in project.initiatives) {
       for (final feature in init.features) {
         final isArchived =
-            init.status == SpecPortfolioStatus.archived ||
-            feature.status == SpecPortfolioStatus.archived;
+            init.status.isExcluded ||
+            feature.status.isExcluded;
         features.add(
           _IndexedFeature.fromFeature(
             initiative: init,

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _WorkspaceCreationController extends SpecForgeController {
   _WorkspaceCreationController(Directory initial)
     : super(
@@ -560,6 +562,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: SpecForgeShell(
+              menuModeController: classicMenu(),
               controller: controller,
               pickDirectory: (_) async => wsNew.path,
             ),
@@ -684,6 +687,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: SpecForgeShell(
+              menuModeController: classicMenu(),
               controller: controller,
               openInFileExplorer: (path) async {
                 if (shouldFail) {
@@ -731,6 +735,133 @@ void main() {
           ),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'SpecWorkspaceSelectorDialog signale les dossiers introuvables et permet de retirer des récents',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final sep = Platform.pathSeparator;
+        late Directory tempDir;
+        late Directory wsA;
+        late Directory wsB;
+        late Directory wsC;
+        late Directory wsD;
+        late SpecForgeController controller;
+
+        await tester.runAsync(() async {
+          SharedPreferences.setMockInitialValues(<String, Object>{});
+          tempDir = await Directory.systemTemp.createTemp('ssf_ui_remove_');
+          wsA = Directory('${tempDir.path}${sep}ws-alpha');
+          wsB = Directory('${tempDir.path}${sep}ws-beta');
+          wsC = Directory('${tempDir.path}${sep}ws-gamma');
+          wsD = Directory('${tempDir.path}${sep}ws-delta');
+          controller = SpecForgeController(
+            workspaceStore: SpecWorkspaceStore(
+              fallbackRootDirectory: wsA,
+              usePreferences: true,
+            ),
+          );
+          await controller.initialize(restoreLastProject: false);
+          await controller.createWorkspace(wsC, name: 'Gamma');
+          await controller.createWorkspace(wsD, name: 'Delta');
+          await controller.createWorkspace(wsB, name: 'Beta');
+          await wsC.delete(recursive: true);
+        });
+        addTearDown(() async {
+          controller.dispose();
+          await tester.runAsync(() async {
+            if (await tempDir.exists()) {
+              await tempDir.delete(recursive: true);
+            }
+          });
+        });
+
+        bool hasRecent(Directory dir) => controller.recentWorkspaces.any(
+          (e) => e.path.toLowerCase() == dir.path.toLowerCase(),
+        );
+        int indexOf(Directory dir) => controller.recentWorkspaces.indexWhere(
+          (e) => e.path.toLowerCase() == dir.path.toLowerCase(),
+        );
+        Future<void> settleIo() async {
+          for (var i = 0; i < 5; i++) {
+            await tester.pumpAndSettle();
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 50)),
+            );
+          }
+          await tester.pumpAndSettle();
+        }
+
+        await tester.pumpWidget(
+          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
+        await settleIo();
+
+        expect(find.textContaining('Dossier introuvable'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('workspace-remove-missing-btn')),
+          findsOneWidget,
+        );
+        // Le workspace actif ne peut pas être retiré.
+        expect(
+          find.byKey(ValueKey('workspace-recent-remove-btn-${indexOf(wsB)}')),
+          findsNothing,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-remove-missing-btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-remove-missing-confirm-btn')),
+        );
+        await settleIo();
+        expect(hasRecent(wsC), isFalse);
+        expect(find.textContaining('Dossier introuvable'), findsNothing);
+
+        // Annuler la confirmation ne retire rien.
+        await tester.tap(
+          find.byKey(ValueKey('workspace-recent-remove-btn-${indexOf(wsA)}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Annuler'));
+        await settleIo();
+        expect(hasRecent(wsA), isTrue);
+
+        // Retrait simple : le dossier est conservé.
+        await tester.tap(
+          find.byKey(ValueKey('workspace-recent-remove-btn-${indexOf(wsA)}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-remove-confirm-btn')),
+        );
+        await settleIo();
+        expect(hasRecent(wsA), isFalse);
+        expect(hasRecent(wsB), isTrue);
+        expect(wsA.existsSync(), isTrue);
+
+        // Retrait avec suppression du dossier.
+        await tester.tap(
+          find.byKey(ValueKey('workspace-recent-remove-btn-${indexOf(wsD)}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-remove-delete-dir-checkbox')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-remove-confirm-btn')),
+        );
+        await settleIo();
+        expect(hasRecent(wsD), isFalse);
+        expect(wsD.existsSync(), isFalse);
       },
     );
 

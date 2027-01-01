@@ -12,15 +12,29 @@ indépendamment du mode Lecteur/Éditeur et des réglages de visibilité par pag
 
 La bascule **Nouveau menu** du même prisme remplace les onglets Spec / Design /
 Build / Test / Run par un menu suivant la vie du projet. Les deux menus ouvrent
-les mêmes pages et le choix est mémorisé localement.
+les mêmes pages et le choix est mémorisé localement. Le nouveau menu est actif
+par défaut ; désactivez la bascule pour retrouver les anciens onglets.
+
+Chaque étape du projet (Cadrer, Spécifier, Évaluer, Concevoir, Construire) a sa
+teinte, reprise dans le menu, le fil d’Ariane, le filet de la barre et l’accueil.
+**Étape actuelle** signale où en est la feature active, quelle que soit la page
+ouverte.
+
+Dans le nouveau menu, les pages secondaires pour le rôle actif restent
+cliquables et portent un œil « Lecture seule pour ce rôle ». Les rôles
+prioritaires reprennent ceux de l’ancien menu ; Light, Normal, Expert et le
+niveau métier ne changent pas l’accès en édition. Une entrée grisée reste
+indisponible (« Sans objet », par exemple). Ce réglage local ne constitue pas
+un système d’autorisation par compte.
 
 Le nouveau menu ajoute :
 - **Recherche `Ctrl+K`** : pages, étapes, anciens noms et contenus indexés du workspace.
-- **Accueil** : prochaine action et avancement déduits des étapes suivies, raccourcis par rôle, pages récentes.
+- **Accueil** : prochaine action et avancement déduits des étapes suivies, raccourcis par rôle, pages récentes. Quand toutes les demandes de build d’une feature sont terminées, l’action devient **Clôturer la feature**, puis **Projet clos** quand il n’en reste aucune ouverte.
 - **Cadrer** : la citation d’Alberto Brandolini et son illustration figurent en bas de la rubrique, sauf en mode Light.
 - **Cadrer › Brief et découpage** : une étape 3 « Partages » réunit les objets métiers communs à plusieurs features. Chaque feature indique si elle a des écrans ; sans choix, elle suit le projet.
 - **Spécifier › Avancement du projet** : carte des features par étape (validé, en cours, décision attendue, à faire) ; un clic ouvre l'étape ou les décisions de la feature.
 - **Spécifier › Reste à faire** : questions ouvertes et impacts forts regroupés entre features, constats d'audit à compléter ou à ignorer un par un, remarques à ignorer en lot, et déclaration d'un projet sans écran.
+- **Évaluer › Sécurité by design** : 11 contrôles, rangés en quatre thèmes repliables et filtrables par état, cherchés dans les exigences et les règles de toutes les features (authentification, habilitations, RGPD, chiffrement, traçabilité…), données sensibles reconnues dans les objets métier et points d'entrée sans protection déclarée. L'onglet Points d'entrée liste aussi, sans IA, les écritures REST et GraphQL dont l'idempotence n'est décrite ni sur la fiche ni dans un cas d'usage lié ; PUT et DELETE n'y figurent que s'ils sont déclarés non idempotents. Un contrôle absent s'ajoute au cahier des charges en un clic, ou s'écarte pour tout le projet avec une justification datée, enregistrée dans `project.json` et reprise dans l'export Markdown. Une négation courante (« pas de MFA prévu ») n'est pas comptée et reste signalée ; une exigence formulée par la négative (« aucun accès sans MFA ») l'est. Chaque contrôle mentionné liste les features concernées qui n'en parlent pas. Le relevé est automatique et ne remplace pas une revue de sécurité. Le chat **Architecte sécurité IA** (`SecurityDesignAiAgent`) cherche des failles de conception en huit familles (surconsommation d'API, c'est-à-dire un appel critique non idempotent exécutable x fois, détournement d'une fonction, accès, exposition de données, intégrité, disponibilité, dépendances externes, détection). Chaque faille porte un scénario, un indice et une exigence proposée, que l'équipe ajoute au cahier des charges ou écarte avec un motif ; l'IA ne peut pas modifier une faille déjà traitée. Failles et conversation sont enregistrées dans `project.json`.
 - **Concevoir** : **API** regroupe la reprise des objets métier, les modèles et contrats, les Value Objects, les cas d’usage, les entrées et les sorties. **Front** regroupe les écrans et formulaires, la navigation et les accès, et le design system.
 - **Assistant** : chat de la page s'il existe, sinon questions transverses à droite.
 - **Affichage** : réglages du prisme, taille de l'interface et visibilité de la page.
@@ -38,7 +52,7 @@ modifications restent synchronisées avec le projet.
 4. **Objets métiers** (`Domain Modeler`) : entités structurées JSON Schema avec sous-objets, attributs typés (≤ 200/objet, ≤ 200 lignes/tableau), relations (`1:1`, `1:N`, `N:M`) et cycles de vie.
 5. **Example Mapping** (`Example Mapper`) : atelier BDD à 4 couleurs (Story **Jaune**, Règles **Bleues**, Exemples concrets **Verts**, Questions ouvertes **Rouges**) pour affiner les objets métiers, injecter des exemples JSON Schema, promouvoir des règles en `RG-xxx` et alimenter les fixtures/Gherkin QA.
 6. **Règles de gestion** (`Rule Architect`) : règles `RG-xxx` de validation, calcul, transition d'état, permission et déclencheur (`Quand / Si / Alors`). Le bouton **Règle détaillée** de chaque carte ouvre un dialogue avec un chat IA dédié (Analyste règles de gestion) à gauche, un éditeur Markdown (barre d'outils, aperçu en direct, tableaux, Mermaid, images jointes via `attachment:nom`, collage d'images par Ctrl+V) et une zone de pièces jointes (Excel `.xlsx`, Word `.docx` convertis en Markdown pour l'IA, PDF, images, CSV…) à droite ; le tout est persisté dans `BusinessRuleSpec.detailedSpec` / `detailAttachments` / `detailChatMessages`.
-7. **Revue & Export** (`Consistency Auditor`) : analyse de cohérence inter-étapes, export des livrables, **promotion sélective des objets métiers vers l'espace Design** (choix du domaine cible, du type DSL et de la résolution de conflit par objet) et passerelle directe vers le **Wizard UX & Parcours** ou **BDD / TDD**.
+7. **Revue & Export** (`Consistency Auditor`) : analyse de cohérence inter-étapes, export des livrables et **promotion sélective des objets métiers vers l'espace Design** (choix du domaine cible, du type DSL et de la résolution de conflit par objet). Le bouton **Clôturer l’étape** valide la revue sans changer d'atelier.
 
 ## Wizard UX & Parcours (6 étapes en aval)
 
@@ -50,25 +64,29 @@ au brouillon sans envoi automatique. Les annotations sont temporaires et
 effacées au changement de page, de preview ou de taille, sans modifier les
 spécifications ni les fichiers de l'application.
 
-Accessible dans l'onglet **Spec** via la carte **Wizard UX & Parcours** ou le bouton **Poursuivre vers le Wizard UX** à l'étape 6, ce second wizard exploite directement le `SpecForgeProject` actif (personas, capacités fonctionnelles, exigences, objets métiers et règles `RG-xxx`) et permet un enrichissement additif non destructif (`additive_safe`) des objets/attributs métiers et des règles `RG-xxx` :
+Accessible depuis **Spécifier › Parcours et écrans** ou la carte **Wizard UX & Parcours** du menu Spec, ce second wizard exploite directement le `SpecForgeProject` actif (personas, capacités fonctionnelles, exigences, objets métiers et règles `RG-xxx`) et permet un enrichissement additif non destructif (`additive_safe`) des objets/attributs métiers et des règles `RG-xxx` :
 
 1. **Parcours utilisateurs & Flows** (`User Journey Architect`) : parcours bout-en-bout (`JRN-xxx`), étapes séquentielles, embranchements et critères de succès par persona et canal cible.
 2. **Architecture & Navigation** (`Information Architect`) : arborescence des routes typées (`EditorPageType`) et matrice d'accès par rôle.
 3. **Cadre applicatif** (`Architecte Cadre applicatif`) : cadres partagés et régions de navigation.
 4. **Écrans, Zones & Interactions** (`Interaction & Screen Designer`) : fiches d'écrans (`SCR-xxx`), schéma visuel interactif des 5 zones (`north`, `west`, `center`, `east`, `south`), blocs composants liés aux objets/attributs métiers, actions `RG-xxx` et états UX (vide, chargement, erreur, lecture seule).
 5. **Documents & Éditions A4** (`Document & Print Designer`) : modèles de documents A4/PDF (`DOC-xxx`). Si aucun document n'est nécessaire, utilisez **Clôturer l’étape** sans en créer.
-6. **Audit UX & Export SuperDesigner** (`UX Auditor & Handoff Lead`) : audit croisé Métier↔UX (`UxCoherenceAnalyzer`), prompt clé-en-main pour le Vibe Chat (`prompt_super_designer.md`), schémas et repositories JSON (`json_schemas/*.schema.json`, `repositories/*.json`, `repositories_bundle.json`, `schema_light.yaml`), spécification UX Markdown (`specification_ux.md`), charte `DESIGN.md` et génération complète dans le dossier d'application sandboxée (`EditorPageCatalog`, thème `appearance.json` et squelettes d'écrans `SuperLayout` dans `pages/*.json` pré-liés aux `repositories/`).
+6. **Audit UX & Export SuperDesigner** (`UX Auditor & Handoff Lead`) : **Cohérence UX** pour l'audit croisé Métier↔UX, **Livrables** pour consulter ou copier le prompt Vibe, les schémas et repositories JSON, la spécification UX (Markdown et JSON) et la charte `DESIGN.md`, et **Catalogue exporté** pour vérifier les pages enregistrées qui seront copiées au prochain export.
+
+Dans la revue UX, **Exporter les maquettes** copie l'application d'aperçu commune aux étapes **Écrans** et **Documents** dans `super_designer_app/`, avec ses retouches, ses documents A4, son thème et ses données enregistrées, sans régénération. Ouvrez au moins un aperçu avant l'export. Si le dossier `super_designer_app/` existe déjà à la destination, choisissez un autre dossier. Ouvrez ensuite la copie dans SuperDesigner.
 
 Dans la revue UX, **Clôturer l’étape** enregistre la validation pour la feature active sans ouvrir le wizard de test. Le menu **Spécifier › Parcours et écrans** affiche une coche quand les six étapes UX de cette feature sont validées. Cliquez sur **Étape clôturée** pour rouvrir l'étape.
 
 ## Wizard BDD / Gherkin & TDD (4 étapes en aval)
 
-Accessible depuis **Scénarios de test**, le bouton passerelle du Wizard Métier ou le bouton **BDD / TDD** du bandeau UX, ce troisième wizard couvre aussi bien les projets Backend/API sans UI que les projets Full-Stack avec écrans UX :
+Accessible depuis **Spécifier › Scénarios de test**, la carte **Wizard BDD / Gherkin & TDD** du menu Spec ou le bouton **BDD / TDD** du bandeau UX, ce troisième wizard couvre aussi bien les projets Backend/API sans UI que les projets Full-Stack avec écrans UX :
 
 1. **Jeux de données & Cas aux limites** (`Test Strategist & Fixture Designer`) : fixtures déterministes (`FIX-xxx`) nominales, valeurs aux bornes JSON Schema, cas d'erreur et habilitations, avec génération 1-clic depuis les schémas.
 2. **Features Gherkin BDD (`.feature`)** (`BDD & Gherkin Architect`) : fonctionnalités (`BDD-xxx`), `Contexte`, `Scénario` et `Plan du Scénario` + table `Exemples` en français par défaut (`# language: fr` + sélecteur `FR / EN`), tags normalisés (`@exf`, `@rg`, `@jrn`, `@scr`) et génération 1-clic depuis les capacités fonctionnelles et parcours UX.
 3. **Suites TDD Unitaires & Contrats** (`TDD & Contract Engineer`) : suites (`TDD-xxx`) et cas atomiques `Arrange / Act / Assert` (`TC-xxx`) ordonnés en progression *Red → Green → Refactor* avec génération 1-clic depuis les règles `RG-xxx`.
 4. **Couverture 360° & Export BDD/TDD** (`QA Coverage Auditor & Export Lead`) : audit croisé Métier + UX ↔ Tests (`QaCoherenceAnalyzer`) et export sur disque (sans HTML) de `features/*.feature`, `fixtures/*.json`, `fixtures_bundle.json`, `specification_bdd_tdd.md`, `specification_qa.json` et `prompt_tdd_agent.md`.
+
+Dans **Jeux d’essais**, **Gherkin BDD** et **Suites TDD**, faites glisser la poignée entre la liste et le détail pour ajuster leur largeur, même en lecture seule. Chaque étape mémorise son réglage ; un double-clic rétablit la largeur initiale. Quand l’espace est trop étroit, les volets restent empilés.
 
 ## Persistance par dossier & intégration Git
 
@@ -378,9 +396,11 @@ Sous **Design → Pour le concepteur frontend**, trois ateliers interactifs stru
 - **Portée Domaine applicatif & Applicatif Front** (`FrontendApplicationScopeSelector`) : chaque artefact peut être partagé à tous les fronts du domaine applicatif ou rattaché à un applicatif précis (`Front Web` / `App Mobile`) recensé dans **Applicatifs**.
 - **Promotion 1-clic non destructive `Spec UX → Design`** (`FrontendDesignPromoter`) : importe la graine visuelle (`UxVisualThemeSeed`), fusionne les écrans (`UxScreenSpec`) et promeut la navigation (`UxNavigationSpec` → shell principal, routes typées avec extraction des `:pathParams`, liaisons écrans et guards initiaux Auth/RBAC) sans écraser les enrichissements techniques existants (jalons `ContractStage`, liens Figma, captures, `props`, `testKey`, guards et notes).
 - **Design System & Composants UI** (`DesignSystemComponentsView`) : définition des tokens (`primaryHex`, `secondaryHex`, `neutralHex`, typographie, unité d’espacement, densité, cible WCAG `AA`/`AAA`), lien vers la librairie Figma et catalogue d’atomes/molécules/organismes/templates typés (`props`, `variants`, `emittedEvents`, `testKeyPattern`).
-- **Écrans, Vues & Formulaires** (`FrontendScreensViewsView`) : découpage technique en 4 sous-onglets (**Composition & Zones** liées aux composants UI et contrats, **Formulaires & Règles** reliés aux `ValueObjectSpec` et `RG-xxx`, **4 États & Responsive** `loading`/`empty`/`error`/`data`, et **Maquettes & Figma**).
+- **Écrans, Vues & Formulaires** (`FrontendScreensViewsView`) : découpage technique en 4 sous-onglets (**Composition & Zones** liées aux composants UI et contrats, **Formulaires & Règles** reliés aux `ValueObjectSpec` et `RG-xxx`, **4 États & Responsive** `loading`/`empty`/`error`/`data`, et **Maquettes & Figma**, dont le compteur inclut les captures locales et la référence Figma enregistrée).
+  La poignée entre la liste des écrans et le détail redimensionne les deux panneaux ; un double-clic rétablit la largeur initiale.
 - **Navigation, Shell & Guards** (`FrontendNavigationGuardsView`, `FrontendNavigationSpec`) : atelier agnostique Web/Mobile en 4 onglets (**Shells & Layouts** responsives Desktop/Tablette/Mobile, **Routes & Paramètres** hiérarchiques `path`/`query` reliés aux `ValueObjectSpec` et écrans, **Guards & Matrice d’accès** interactive Routes × Guards avec protection anti-open-redirect, et **Deep Links & Erreurs** 404/403/401/500), accompagné d’un bandeau temps réel de diagnostics de cohérence (`FrontendNavigationDiagnostics`) et d’un mode IA dédié (`FrontendDesignWorkspaceMode.navigationAndGuards`).
 - **Maquettes locales & Liens Figma structurés** (`FigmaNodeReference`, `FrontendMockupStore`) : extraction automatique de `fileKey` et `nodeId` depuis les URLs Figma (`?node-id=12-34` → `12:34`), statut de synchronisation (*Brouillon*, *Prêt pour dev*, *À mettre à jour*), captures externalisées sous `<workspace>/domains/mockups/` et analyse visuelle en 1 clic par l’agent IA (`FrontendDesignAiAgent`, nourri des ADR Acceptés).
+- **Lecture d’une frame Figma dans l’atelier Écrans et formulaires** : dans **Maquettes & Figma**, collez le lien d’une frame (`node-id`), cliquez sur **Appliquer**, puis sur **Lire la maquette**. SpecForge charge le PNG via l’API REST Figma, sans serveur MCP. Utilisez un [jeton personnel Figma](https://developers.figma.com/docs/rest-api/personal-access-tokens/) avec `file_content:read` et un compte ayant accès au fichier. Après la première lecture réussie, le jeton est conservé dans `.local/figma_token.enc` avec une clé dans le coffre sécurisé du système. Il est propre au workspace et à cette installation, et n’est jamais joint au chat. Si Figma signale que le jeton est expiré, révoqué ou invalide, SpecForge le retire et demande une nouvelle saisie au prochain essai. Un refus lié aux droits du fichier conserve le jeton ; **Remplacer le jeton** permet de le changer manuellement. **Joindre au chat IA** ajoute le PNG au brouillon de l’écran ; il n’est transmis au fournisseur IA et enregistré dans la conversation qu’à l’envoi. L’aperçu ne modifie ni Figma ni la galerie locale.
 - **Pont direct vers Build & Figma MCP** : suivi des 4 jalons sur les **Composants UI**, **Écrans & Vues**, **Routes Front** et **Guards Navigation** dans **Build → Prompts agentiques**, génération de prompts unitaires par composant/écran/route/guard et injection automatique dans les prompts `frontPresentation`, `frontNavigation` et `boilerplate`.
 
 ## Atelier BFF
@@ -493,11 +513,35 @@ Chaque `SpecFeatureSpec` (`FEAT-01` MVP, `FEAT-02` Lot 2…) conserve sa propre 
    - Les 4 indicateurs d'étapes (`Conception`, `Validation`, `Code`, `Livraison`) ne sont jamais rétrogradés automatiquement : des badges explicites (`Nouveau`, `Δ Modifié`, `⇄ Impacté`), un bandeau des artefacts supprimés à décommissionner, un filtre rapide *Évolués* et une sélection en 1 clic signalent les écarts depuis le jalon actif.
    - Dans **Sélection des Prompts IA**, le sélecteur de mode (**Auto selon jalon**, **Delta `vN → vN+1`**, **Complet from scratch**) injecte automatiquement dans les prompts concernés la section **Évolution Inter-Itérations & Consignes de Migration** (changelog structuré, impacts amont, migrations de persistance et adaptation non régressive des tests unitaires).
 
+## Clôture d’une feature et d’un projet
+
+Un projet décrit un changement ; les domaines applicatifs décrivent le SI. La page **Livrables › Clôturer** (carte **Clôturer la feature** du menu Spec) reverse donc ce qui est livré dans les domaines, puis fige la feature en quatre étapes (`FeatureClosureEngine`, `FeatureClosureView`) :
+
+1. **Constater** : chaque exigence, règle active, objet métier et écran est **Livré**, **Reporté** ou **Abandonné**. « Livré » est proposé sur preuve : tests liés réussis, contrat livré depuis la reprise de l’objet, ou élément déjà « Existant ». Un test en échec doit être tranché à la main.
+2. **Domaines** : objets livrés absents des domaines, écarts avec la spec, objets non livrés déjà présents et contrats partagés avec un autre travail en cours. Chaque alerte se corrige ou s’accepte.
+3. **Restes** : les éléments reportés deviennent des demandes du backlog de build ; les demandes ouvertes cochées passent à **Résolue**.
+4. **Confirmer** : les contrats livrés sont marqués, un jalon est figé dans chaque domaine touché et le constat (`FeatureClosureRecord`) est enregistré dans `feature.json` (`closures`). Après une erreur, la feature reste ouverte et relancer ne crée aucun doublon.
+
+**Abandonner** demande un motif, ne crée pas de jalon et passe les demandes cochées à **Rejetée**. **Rouvrir** remet la feature en cours et conserve l’historique des constats, sans défaire les jalons ni les demandes.
+
+- Les statuts **Livrée** et **Abandonnée** ne s’obtiennent que par la clôture. Une feature livrée reste prise en compte par les analyses ; une feature abandonnée en est exclue.
+- La page rappelle l’avancement du projet et mène aux features qui restent à clore ; la saisie de chacune est conservée. Un projet est clos quand toutes ses features sont closes ou archivées, dont une au moins livrée ou abandonnée. Il est alors rangé dans **Projets clos** sur la page des projets.
+- Chaque étape indique ce qu’il y reste à faire. Éléments, alertes et demandes sont réunis en **groupes repliables** : au départ, parmi les éléments et les alertes, seuls sont ouverts les groupes où une décision est attendue. **À confirmer seulement** et **Tout déplier / Tout replier** complètent l’étape Constater. L’état des groupes est conservé avec la saisie.
+- Les jalons conservent aussi les règles de gestion des contrats, les éléments non livrés à leur date et la feature d’origine. Un jalon ne devient la référence des évolutions que si tout le domaine est livré, sauf choix contraire.
+- L’onglet **Features livrées** d’un domaine (*Architecture du SI › Domaines*) liste les features qui y ont livré un objet, tous projets confondus, d’après ses jalons de clôture. Chaque ligne ouvre, dans le projet d’origine, le **Besoin métier**, les **Parcours et écrans**, les **Scénarios de test** ou le constat ; **Retour** ramène au domaine. Supprimer un jalon de clôture retire la livraison correspondante de la liste.
+- Une feature close est en **lecture seule**, pour l’utilisateur, l’IA et le serveur MCP, jusqu’à sa réouverture (`ClosedFeatureGuard`). Ses étapes et ses conversations restent consultables. Les résultats de tests peuvent encore être importés, et ses objets dispatchés vers les domaines.
+- Une version antérieure de SpecForge lit ces statuts comme « À cadrer » : mettez toute l’équipe à jour avant la première clôture d’un workspace partagé.
+
 ## Party Mode & Advanced Elicitation transverses (tous ateliers)
+
+Dans **Besoin métier**, le focus inclut aussi les personas et les cas d’usage. Dans **BDD/TDD**, une même sélection peut contenir plusieurs scénarios Gherkin ou plusieurs cas de test TDD, même s’ils appartiennent à un seul fichier ou à une seule suite. Les diagnostics des revues **Métier**, **UX**, **BDD/TDD** et **FinOps** sont également ciblables dans la portée du chat actif.
+
+Dans **Sécurité by design**, la sélection peut combiner des contrôles, des failles de conception, des données sensibles et des points d’entrée, même entre onglets. Un point d’entrée affiché dans plusieurs catégories ne compte qu’une fois. **Lancer l’analyse complète** reste une action à l’échelle du projet.
 
 Depuis la barre compacte au-dessus du champ de saisie de **tous les chats IA** (Spec 9 étapes, UX, QA, FinOps/Cost, Portfolio, Audit 360°, Règle détaillée `RG-xxx`, ADR, Context Map/C4, Modèles & Contrats, Couche Domain, Use Cases/Sagas, Inbound, Outbound, Value Objects, Conception Frontend, Applicatifs & Services, Capacités, Glossaire & Gouvernance, Run/Backlog et Découpage User Stories), deux déclencheurs ouvrent le dialogue dédié plein écran (`WorkshopCollabDialog`) :
 - **Party Mode** : table ronde multi-personas (2 à N intervenants présélectionnés selon l'atelier + personas personnalisés partagés avec `ThreeAmigosView`, 1 à 3 tours de table, cadre d'élicitation optionnel, questionnaires interactifs `VibeAskUserCard` et synthèse Facilitateur en plan d'actions cochables).
 - **Advanced Elicitation** : challenge ciblé par 1 à 3 lentilles expertes parmi **10 lentilles intégrées** (*Red Team*, *Pre-Mortem J+90*, *Edge-Case Hunter*, *Ambiguity Killer*, *First Principles*, *Avocat du Diable*, *STRIDE / Sécurité & PII*, *Jour 2 / Résilience*, *5 Pourquoi*, *Conflits de parties prenantes*) + lentilles personnalisées, avec constats sourcés par sévérité, enchaînement multi-lentilles (`+ Lentille`) et escalade 1-clic vers **Party Mode**.
+- **Focus IA partagé** : cliquez sur l’icône de cible d’un élément pour l’ajouter ou le retirer du focus. Le clic sur le libellé ouvre toujours sa fiche ; dans **Applications** et **Urbanisme SI / Context Map**, le clic sur la carte continue de gérer le focus. Le bandeau **Focus IA** affiche les éléments ciblés sous forme de puces : retirez-les une par une ou cliquez sur **Tout retirer**. Le chat natif, **Party Mode** et **Élicitation** utilisent la même sélection. Sans sélection, chaque atelier conserve son contexte habituel. Le focus suit la portée active (projet, domaine, application ou étape), et les sessions collaboratives sont distinctes par sélection. Le focus guide l’IA : ce n’est pas un verrou d’écriture. Les fiches à périmètre unique et les assistants de génération globale (comme le découpage complet d’une feature en User Stories) conservent leur portée.
 - **Garde-fou lecture seule & Handoff natif** : les agents collaboratifs ne disposent que d'outils strictement en lecture seule (`WorkshopCollabAiEngine.isStrictlyReadOnlyTool`) et n'appliquent aucune mutation directe ; les décisions cochées sont transmises via **Appliquer via l'agent** au chat natif de l'atelier (réutilisant les patchs typés et l'historique Undo/Redo existants).
 - **Persistance locale (`.local/`)** : les sessions et presets personnalisés sont stockés hors Git dans `<workspace>/.local/workshop_collab/` (`LocalWorkshopCollabStore`).
 

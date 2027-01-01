@@ -12,8 +12,10 @@ import '../../../ai/frontend_design_ai.dart';
 import '../../../models/collab/workshop_collab_target.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../services/spec_forge_controller.dart';
+import '../../collab/workshop_collab_launcher_bar.dart';
 import '../../collab/workshop_collab_target_factory.dart';
 import '../../spec_ai_context_dialog.dart';
+import '../../spec_chat_focus.dart';
 import '../../spec_chat_widgets.dart';
 
 /// Conversation IA avec l'Architecte Frontend Clean Architecture & Design System,
@@ -32,6 +34,8 @@ class FrontendDesignChatPane extends StatefulWidget {
     this.pasteAttachments,
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
+    this.draftAttachment,
+    this.onClearDraftAttachment,
     super.key,
   });
 
@@ -65,6 +69,12 @@ class FrontendDesignChatPane extends StatefulWidget {
   /// Lecteur optionnel d'images du presse-papiers lors d'un `Ctrl+V`.
   final Future<List<VibeChatAttachment>> Function()? pasteClipboardMedia;
 
+  /// Pièce jointe proposée au composeur par la vue de l'écran actif.
+  final VibeChatAttachment? draftAttachment;
+
+  /// Retire la pièce jointe proposée lorsque le composeur l'envoie ou la retire.
+  final VoidCallback? onClearDraftAttachment;
+
   @override
   State<FrontendDesignChatPane> createState() => _FrontendDesignChatPaneState();
 }
@@ -75,6 +85,17 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
 
   SpecForgeController get _controller => widget.controller;
   String get _keyPrefix => 'frontend-chat-${widget.mode.name}';
+  bool get _usesScreenFocus =>
+      widget.mode == FrontendDesignWorkspaceMode.screensAndForms;
+
+  Set<String>? get _scopedScreenIds {
+    if (!_usesScreenFocus) return null;
+    final items = SpecChatFocus.read(context).items;
+    return items.isEmpty ? null : items.keys.toSet();
+  }
+
+  String Function(String)? get _applyViewFocus =>
+      _usesScreenFocus ? null : SpecChatFocus.read(context).addToPrompt;
 
   @override
   void dispose() {
@@ -126,9 +147,54 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
         mode: widget.mode,
         targetApplicationId: widget.targetApplicationId,
         focusedScreenId: widget.focusedScreenId,
+        scopedScreenIds: _scopedScreenIds,
         text: text,
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
+        applyFocus: _applyViewFocus,
+      ),
+    );
+  }
+
+  WorkshopCollabLauncherConfig _workshopConfig(String subtitle) {
+    final controller = _controller;
+    final domain = widget.domain;
+    final mode = widget.mode;
+    final appId = widget.targetApplicationId;
+    final focusedId = widget.focusedScreenId;
+    final focus = SpecChatFocus.watch(context);
+    final usesScreenFocus = _usesScreenFocus;
+    final ids = <String>{
+      if (usesScreenFocus) ...focus.items.keys,
+      if (usesScreenFocus && focus.items.isEmpty && focusedId != null) focusedId,
+    };
+    final scopedScreenIds = ids.isEmpty ? null : ids;
+    final scopeSuffix = ids.isEmpty
+        ? ''
+        : ':screens:${(ids.toList()..sort()).map(Uri.encodeComponent).join(',')}';
+    return WorkshopCollabTargetFactory.build(
+      controller: controller,
+      scopeKey: 'frontend_design:${domain.id}:${mode.name}:'
+          '${appId ?? 'all'}$scopeSuffix',
+      workshopKind: SpecWorkshopKind.frontendDesign,
+      title: 'Conception Frontend · ${domain.name}',
+      subtitle: usesScreenFocus && focus.items.isNotEmpty
+          ? '$subtitle · ${focus.items.values.join(', ')}'
+          : subtitle,
+      useViewFocus: !usesScreenFocus,
+      contextInspectionBuilder: () => controller.inspectFrontendDesignAiContext(
+        domainId: domain.id,
+        mode: mode,
+        targetApplicationId: appId,
+        scopedScreenIds: scopedScreenIds,
+      ),
+      onApplyToNativeAgent: (prompt) => controller.sendFrontendDesignMessage(
+        domainId: domain.id,
+        mode: mode,
+        targetApplicationId: appId,
+        text: prompt,
+        scopedScreenIds: scopedScreenIds,
+        applyFocus: usesScreenFocus ? null : focus.addToPrompt,
       ),
     );
   }
@@ -253,11 +319,13 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                             mode: widget.mode,
                             targetApplicationId: widget.targetApplicationId,
                             focusedScreenId: widget.focusedScreenId,
+                            scopedScreenIds: _scopedScreenIds,
                           );
                       if (inspection != null) {
                         showSpecAiContextDialog(
                           context,
                           inspection: inspection,
+                          useViewFocus: !_usesScreenFocus,
                         );
                       }
                     },
@@ -341,8 +409,10 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                             mode: widget.mode,
                             targetApplicationId: widget.targetApplicationId,
                             focusedScreenId: widget.focusedScreenId,
+                            scopedScreenIds: _scopedScreenIds,
                             messageId: message.id,
                             answers: answers,
+                            applyFocus: _applyViewFocus,
                           ),
                       onAskMore: (answers) =>
                           _controller.submitFrontendDesignAskUserAnswers(
@@ -350,9 +420,11 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                             mode: widget.mode,
                             targetApplicationId: widget.targetApplicationId,
                             focusedScreenId: widget.focusedScreenId,
+                            scopedScreenIds: _scopedScreenIds,
                             messageId: message.id,
                             answers: answers,
                             askMore: true,
+                            applyFocus: _applyViewFocus,
                           ),
                       onSkipAskUser: () =>
                           _controller.skipFrontendDesignAskUser(
@@ -360,13 +432,16 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                             mode: widget.mode,
                             targetApplicationId: widget.targetApplicationId,
                             focusedScreenId: widget.focusedScreenId,
+                            scopedScreenIds: _scopedScreenIds,
                             messageId: message.id,
+                            applyFocus: _applyViewFocus,
                           ),
                       onRetry: () => _controller.retryLastFrontendDesignTurn(
                         domainId: widget.domain.id,
                         mode: widget.mode,
                         targetApplicationId: widget.targetApplicationId,
                         focusedScreenId: widget.focusedScreenId,
+                        scopedScreenIds: _scopedScreenIds,
                       ),
                     );
                   },
@@ -374,21 +449,8 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
-          workshopCollab: WorkshopCollabTargetFactory.build(
-            controller: _controller,
-            scopeKey:
-                'frontend_design:${widget.domain.id}:${widget.mode.name}:${widget.targetApplicationId ?? 'all'}',
-            workshopKind: SpecWorkshopKind.frontendDesign,
-            title: 'Conception Frontend · ${widget.domain.name}',
-            subtitle: widget.mode.name,
-            contextInspectionBuilder: () =>
-                _controller.inspectFrontendDesignAiContext(
-                  domainId: widget.domain.id,
-                  mode: widget.mode,
-                  targetApplicationId: widget.targetApplicationId,
-                  focusedScreenId: widget.focusedScreenId,
-                ),
-            onApplyToNativeAgent: (prompt) async => _send(prompt),
+          workshopCollab: _workshopConfig(
+            SpecChatFocus.read(context).items.isEmpty ? subtitle : scopeSubtitle,
           ),
           keyPrefix: prefix,
           sending: busy,
@@ -401,6 +463,8 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
           pasteAttachments: widget.pasteAttachments,
           hasClipboardMedia: widget.hasClipboardMedia,
           pasteClipboardMedia: widget.pasteClipboardMedia,
+          draftAttachment: widget.draftAttachment,
+          onClearDraftAttachment: widget.onClearDraftAttachment,
         ),
       ],
     );

@@ -36,6 +36,7 @@ mixin _SpecForgeRunRequestsMixin
   /// Valide, persiste et publie le catalogue Backlog de build [updated]
   /// (backlog Build actif).
   Future<void> updateBuildBacklogCatalog(RunCatalog updated) async {
+    _requireEditablePage();
     updated.validate();
     if (_buildBacklogCatalog == updated) return;
     final active = activeBacklogFor(RequestsBacklogScope.build);

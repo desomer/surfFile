@@ -283,6 +283,17 @@ class SpecForgeProject {
   int get totalFeatureCount =>
       initiatives.fold<int>(0, (sum, init) => sum + init.features.length);
 
+  /// Vrai si toutes les features sont closes ou archivées et qu'au moins une est
+  /// close. Une initiative archivée ne retient pas la clôture.
+  bool get isClosed {
+    final statuses = <SpecPortfolioStatus>[
+      for (final init in initiatives)
+        if (init.status != SpecPortfolioStatus.archived)
+          for (final feature in init.features) feature.status,
+    ];
+    return statuses.any((s) => s.isClosed) && !statuses.any((s) => s.isOpen);
+  }
+
   /// Vrai lorsque le projet ne contient encore que l'initiative et la feature initiales par défaut.
   bool get hasSingleDefaultFeature =>
       initiatives.length == 1 &&

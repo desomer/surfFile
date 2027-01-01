@@ -38,6 +38,7 @@ import '../ai/reverse_spec_import_ai.dart';
 import '../ai/business_rule_detail_ai.dart';
 import '../ai/run_recurring_tasks_ai.dart';
 import '../ai/run_requests_ai.dart';
+import '../ai/security_design_ai.dart';
 import '../ai/three_amigos_ai.dart';
 import '../ai/user_story_slicing_ai.dart';
 import '../ai/workshop_collab_ai.dart';
@@ -74,6 +75,7 @@ import '../models/domain_iteration_snapshot.dart';
 import '../models/domain_outbound_mappings.dart';
 import '../models/domain_layer_spec.dart';
 import '../models/enterprise_rate_card.dart';
+import '../models/feature_closure.dart';
 import '../models/front_nocode_bridge_config.dart';
 import '../models/glossary_governance.dart';
 import '../models/hybrid_search_models.dart';
@@ -119,6 +121,7 @@ import 'brief_document_structure_extractor.dart';
 import 'ai_provider_settings_controller.dart';
 import 'business_object_operations.dart';
 import 'business_objects_workspace_cache.dart';
+import 'closed_feature_guard.dart';
 import 'company_glossary_store.dart';
 import 'context_map_moderation_tracker.dart';
 import 'project_wizard_moderation_tracker.dart';
@@ -133,6 +136,7 @@ import 'example_mapping_operations.dart';
 import 'exporters/adr_markdown_exporter.dart';
 import 'exporters/qa_tdd_prompt_exporter.dart';
 import 'business_object_replace_engine.dart';
+import 'feature_closure_engine.dart';
 import 'feature_object_sync_engine.dart';
 import 'frontend_design_promoter.dart';
 import 'frontend_mockup_store.dart';
@@ -169,6 +173,7 @@ part 'spec_forge_controller/qa_chat_mixin.dart';
 part 'spec_forge_controller/cost_chat_mixin.dart';
 part 'spec_forge_controller/project_mixin.dart';
 part 'spec_forge_controller/portfolio_audit_mixin.dart';
+part 'spec_forge_controller/security_design_mixin.dart';
 part 'spec_forge_controller/design_domains_mixin.dart';
 part 'spec_forge_controller/design_orchestration_mixin.dart';
 part 'spec_forge_controller/design_systems_mixin.dart';
@@ -178,6 +183,7 @@ part 'spec_forge_controller/glossary_mixin.dart';
 part 'spec_forge_controller/architecture_adr_mixin.dart';
 part 'spec_forge_controller/run_tasks_mixin.dart';
 part 'spec_forge_controller/run_requests_mixin.dart';
+part 'spec_forge_controller/feature_closure_mixin.dart';
 part 'spec_forge_controller/run_requests_ai_mixin.dart';
 part 'spec_forge_controller/three_amigos_mixin.dart';
 part 'spec_forge_controller/workshop_collab_mixin.dart';
@@ -353,7 +359,44 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   SpecWorkspaceMetadata? _workspaceMetadata;
   List<SpecWorkspaceEntry> _recentWorkspaces = const <SpecWorkspaceEntry>[];
 
-  SpecForgeProject? _project;
+  SpecForgeProject? _projectValue;
+  SpecForgeProject? get _project => _projectValue;
+
+  /// Toute écriture du projet ouvert passe ici : une feature close y garde son
+  /// contenu, quelle que soit l'origine de la modification.
+  set _project(SpecForgeProject? next) => _projectValue = next == null
+      ? null
+      : ClosedFeatureGuard.restore(_projectValue, next).project;
+
+  /// Remplace le projet sans protéger ses features closes : relecture du disque,
+  /// clôture ou réouverture.
+  void _replaceProject(SpecForgeProject next) => _projectValue = next;
+
+  /// Compte les modifications refusées sur une feature close, pour que
+  /// l'interface les signale.
+  final ValueNotifier<int> closedFeatureRefusals = ValueNotifier<int>(0);
+
+  /// Signale les actions refusées sur une page hors rôle.
+  final ValueNotifier<int> readOnlyPageRefusals = ValueNotifier<int>(0);
+
+  /// Vrai si la feature active est close, donc en lecture seule.
+  bool get isActiveFeatureLocked =>
+      _project?.activeFeature.status.isClosed ?? false;
+
+  /// Signale un refus et retourne vrai si la feature active est close.
+  bool _refuseIfActiveFeatureLocked() {
+    if (!isActiveFeatureLocked) return false;
+    closedFeatureRefusals.value++;
+    return true;
+  }
+
+  /// Lève [ClosedFeatureLockedException] si [updated] modifie une feature close.
+  /// Destiné aux agents (IA, MCP), qui doivent savoir que rien n'a été écrit.
+  void ensureClosedFeaturesUntouched(SpecForgeProject updated) {
+    final blocked = ClosedFeatureGuard.restore(_project, updated).blocked;
+    if (blocked.isNotEmpty) throw ClosedFeatureLockedException(blocked);
+  }
+
   List<SpecProjectSummary> _recentProjects = const <SpecProjectSummary>[];
   final Map<String, ({DateTime updatedAt, SpecForgeProject project})>
   _workspaceProjectsCache =
@@ -453,6 +496,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   bool _summarizingBrief = false;
   String _briefSummaryStatus = '';
   bool _sendingProjectAudit = false;
+  bool _sendingSecurityDesign = false;
   bool _sendingAdr = false;
   bool _sendingArchitectureChat = false;
   bool _sendingDomainManagementChat = false;
@@ -682,6 +726,8 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     _searchIndexService = null;
     _businessObjectsCache.dispose();
     _isSavingNotifier.dispose();
+    closedFeatureRefusals.dispose();
+    readOnlyPageRefusals.dispose();
     super.dispose();
   }
 
@@ -1080,6 +1126,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   }) async {
     updated.validate();
     if (_domainCatalog == updated) return;
+    _requireEditablePage();
     for (final environment in _domainCatalog.environments.where(
       (item) => item.status == LogicalEnvironmentStatus.archived,
     )) {
@@ -1113,6 +1160,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   /// Annule la dernière modification structurelle du catalogue Design / Urbanisme.
   Future<void> undoDomainCatalog() async {
     if (_isSending || _domainCatalogUndoStack.isEmpty) return;
+    _requireEditablePage();
     final previous = _domainCatalogUndoStack.removeLast();
     _domainCatalogRedoStack.add(_domainCatalog);
     final restored = _preserveDomainCatalogChats(
@@ -1132,6 +1180,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   /// Rétablit la dernière modification annulée du catalogue Design / Urbanisme.
   Future<void> redoDomainCatalog() async {
     if (_isSending || _domainCatalogRedoStack.isEmpty) return;
+    _requireEditablePage();
     final next = _domainCatalogRedoStack.removeLast();
     _domainCatalogUndoStack.add(_domainCatalog);
     final restored = _preserveDomainCatalogChats(
@@ -1425,6 +1474,23 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   /// Prisme actif (`Product` / `Architect` / `Dev` + niveau) transmis aux chats IA.
   SpecForgePrism get prism => _prism;
 
+  /// Résout la lecture seule locale imposée par le rôle dans le nouveau menu.
+  bool Function()? isActivePageReadOnlyForRole;
+
+  bool get _isPageReadOnly => isActivePageReadOnlyForRole?.call() ?? false;
+
+  bool _refusePageEdit() {
+    if (!_isPageReadOnly) return false;
+    readOnlyPageRefusals.value++;
+    return true;
+  }
+
+  void _requireEditablePage() {
+    if (_isPageReadOnly) {
+      throw StateError('Cette page est en lecture seule pour le rôle actif.');
+    }
+  }
+
   /// Met à jour le projet manuellement (avec support Undo/Redo et sauvegarde automatique).
   Future<void> updateProject(
     SpecForgeProject updated, {
@@ -1432,6 +1498,11 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   }) async {
     final current = _project;
     if (current == null || current == updated) return;
+    _requireEditablePage();
+    final guarded = ClosedFeatureGuard.restore(current, updated);
+    if (guarded.blocked.isNotEmpty) closedFeatureRefusals.value++;
+    updated = guarded.project;
+    if (current == updated) return;
     if (recordUndo) {
       _pushUndo(current);
     }
@@ -1454,6 +1525,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return false;
+    _requireEditablePage();
     final targetId = (projectId != null && projectId.trim().isNotEmpty)
         ? projectId.trim()
         : _project?.id;
@@ -1507,6 +1579,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   }
 
   Future<void> _persistProject(SpecForgeProject project) async {
+    project = ClosedFeatureGuard.restore(_project, project).project;
     final gen = ++_saveGeneration;
     _isSavingNotifier.value = true;
     try {
@@ -1546,6 +1619,7 @@ class SpecForgeController extends _SpecForgeControllerBase
         _SpecForgeCostChatMixin,
         _SpecForgeProjectMixin,
         _SpecForgePortfolioAuditMixin,
+        _SpecForgeSecurityDesignMixin,
         _SpecForgeDesignDomainsMixin,
         _SpecForgeDesignOrchestrationMixin,
         _SpecForgeDesignSystemsMixin,
@@ -1555,6 +1629,7 @@ class SpecForgeController extends _SpecForgeControllerBase
         _SpecForgeArchitectureAdrMixin,
         _SpecForgeRunTasksMixin,
         _SpecForgeRunRequestsMixin,
+        _SpecForgeFeatureClosureMixin,
         _SpecForgeRunRequestsAiMixin,
         _SpecForgeThreeAmigosMixin,
         _SpecForgeWorkshopCollabMixin,
@@ -1590,6 +1665,15 @@ class SpecForgeController extends _SpecForgeControllerBase
 
   /// Clé de persistance de la largeur du panneau gauche des Écrans UX.
   static const String uxScreensMasterPanelKey = 'ux.screens_master_width';
+
+  /// Clé de persistance de la largeur de la liste des jeux d'essais QA.
+  static const String qaFixturesMasterPanelKey = 'qa.fixtures_master_width';
+
+  /// Clé de persistance de la largeur de la liste des fonctionnalités Gherkin.
+  static const String qaGherkinMasterPanelKey = 'qa.gherkin_master_width';
+
+  /// Clé de persistance de la largeur de la liste des suites TDD.
+  static const String qaTddMasterPanelKey = 'qa.tdd_master_width';
 
   /// Clé de persistance de la largeur du panneau liste des ADR.
   static const String adrMasterPanelKey = 'design.adr_master_width';

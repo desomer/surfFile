@@ -9,6 +9,8 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _NoopAiService implements SpecAiService {
   @override
   Stream<GeminiStreamEvent> streamTurn({
@@ -809,6 +811,7 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
+            menuModeController: classicMenu(),
             controller: seededController,
             mcpServerController: mcpController,
             restoreLastProject: false,

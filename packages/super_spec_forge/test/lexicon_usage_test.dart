@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 void main() {
   group('LexiconUsageAnalyzer', () {
     test(
@@ -966,7 +968,7 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
-            home: SpecForgeShell(controller: controller),
+            home: SpecForgeShell(menuModeController: classicMenu(), controller: controller),
           ),
         );
         await tester.pumpAndSettle();

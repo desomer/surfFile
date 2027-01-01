@@ -216,6 +216,92 @@ void main() {
   );
 
   testWidgets(
+    'Le focus IA des Value Objects est indépendant de la fiche et de la portée',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 950);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = await _createController(
+        DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_sales',
+              domainCode: 'sales',
+              name: 'Ventes',
+              valueObjects: [
+                ValueObjectSpec(
+                  id: 'vo_order',
+                  technicalName: 'OrderCode',
+                  name: 'Code commande',
+                ),
+                ValueObjectSpec(
+                  id: 'vo_sku',
+                  technicalName: 'SkuCode',
+                  name: 'Code produit',
+                ),
+              ],
+            ),
+          ],
+          sharedValueObjects: [
+            ValueObjectSpec(
+              id: 'vo_country',
+              technicalName: 'CountryCode',
+              name: 'Code pays',
+            ),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ValueObjectsCatalogView(
+              controller: controller,
+              initialDomainId: 'dom_sales',
+              onBack: () {},
+              onManageDomains: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final skuRow = find.byKey(const ValueKey('vo-list-item-SkuCode'));
+      final skuCheck = find.descendant(
+        of: skuRow,
+        matching: find.byIcon(Icons.center_focus_weak_outlined),
+      );
+      await tester.tap(skuCheck);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('vo-detail-vo_order')), findsOneWidget);
+      expect(find.text('Focus IA (1)'), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(of: skuRow, matching: find.text('SkuCode')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('vo-detail-vo_sku')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: skuRow,
+          matching: find.byIcon(Icons.center_focus_strong_rounded),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Shared Kernel (1)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Focus IA ('), findsNothing);
+      expect(find.byIcon(Icons.center_focus_weak_outlined), findsNothing);
+      await tester.tap(find.text('Ventes (2)'));
+      await tester.pumpAndSettle();
+      expect(skuCheck, findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'ContractEntryView affiche les suggestions Primitive Obsession et promeut un attribut en VO',
     (tester) async {
       tester.view.physicalSize = const Size(1600, 950);

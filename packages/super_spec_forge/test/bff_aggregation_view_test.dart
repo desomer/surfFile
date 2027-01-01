@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 const _bff = Microservice(
   id: 'svc_bff',
   domainId: 'dom_shop',
@@ -548,7 +550,7 @@ void main() {
       root.deleteSync(recursive: true);
     });
     await tester.pumpWidget(
-      MaterialApp(home: SpecForgeShell(controller: controller)),
+      MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
     );
     await tester.pumpAndSettle();
     Finder key(String value) => find.byKey(ValueKey(value));

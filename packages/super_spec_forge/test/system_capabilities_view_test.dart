@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemoryProjectStore extends SpecProjectStore {
   _MemoryProjectStore() : super(Directory('memory_cap_store'));
 
@@ -312,6 +314,7 @@ void main() {
       expect(cartCap.code, 'gestion-panier');
       expect(cartCap.owner, 'Squad Checkout');
       expect(cartCap.linkedSystemIds, ['svc_stripe']);
+      expect(find.byIcon(Icons.center_focus_weak_outlined), findsNothing);
 
       // Ajout d'une sous-capability
       await tester.tap(
@@ -335,6 +338,22 @@ void main() {
         orders.capabilities.single.subCapabilities.single.code,
         'calcul-remises',
       );
+      final cartSub = orders.capabilities.single.subCapabilities.single;
+      final subRow = find.byKey(
+        ValueKey('system-subcapability-card-${cartSub.id}'),
+      );
+      await tester.tap(
+        find.descendant(
+          of: subRow,
+          matching: find.byIcon(Icons.center_focus_weak_outlined),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Focus IA (1)'),
+        findsOneWidget,
+      );
+      expect(subRow, findsOneWidget);
 
       // 3. Découverte & proposition IA sélectionnable (décochage d'une sous-capability)
       await tester.tap(
@@ -376,6 +395,8 @@ void main() {
       expect(payCap.subCapabilities.map((s) => s.code), ['capture-paiement']);
 
       // 4. Édition via le chat IA dédié
+      await tester.tap(find.text('Tout retirer'));
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('system-capabilities-chat-quick-0')),
       );
@@ -528,7 +549,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(controller: controller)),
+        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
       );
       await tester.pumpAndSettle();
 

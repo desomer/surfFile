@@ -77,7 +77,9 @@ abstract final class ProjectAuditMarkdownExporter {
       '| --- | --- | --- | --- | :---: | :---: | :---: | :---: | ---: |',
     );
     for (final f in report.featureSummaries) {
-      final statusSuffix = f.isArchived ? ' *(archivée)*' : '';
+      final statusSuffix = f.isArchived && !f.effectiveStatus.isClosed
+          ? ' *(archivée)*'
+          : '';
       buf.writeln(
         '| ${_esc(f.initiativeDisplayLabel)} '
         '| ${_esc(f.displayLabel)}$statusSuffix '

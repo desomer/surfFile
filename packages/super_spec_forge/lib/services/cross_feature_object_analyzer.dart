@@ -184,9 +184,9 @@ class SiblingFeatureObjectLink {
   /// Impacts aval relevés sur les livrables `RG`, `UX` et `QA` de la feature sœur.
   final List<CrossFeatureDownstreamImpact> downstreamImpacts;
 
-  /// Vrai lorsque la feature sœur est au statut [SpecPortfolioStatus.validated].
+  /// Vrai lorsque la feature sœur est validée ou livrée ([SpecPortfolioStatus.isSettled]).
   bool get isSiblingValidated =>
-      effectiveStatus == SpecPortfolioStatus.validated;
+      effectiveStatus.isSettled;
 
   /// Vrai lorsqu'une alerte de gouvernance doit être remontée (rupture face à une
   /// feature validée ou impact aval sur `RG`/`UX`/`QA`).
@@ -625,9 +625,9 @@ abstract final class CrossFeatureObjectAnalyzer {
     BusinessObjectSpec? syncBaselineObject,
   }) {
     final isSourceValidated =
-        sourceFeature.effectiveStatus == SpecPortfolioStatus.validated;
+        sourceFeature.effectiveStatus.isSettled;
     final isTargetValidated =
-        targetFeature.effectiveStatus == SpecPortfolioStatus.validated;
+        targetFeature.effectiveStatus.isSettled;
     final acc = _ComparisonAccumulator(
       activeFeature: targetFeature,
       activeObj: targetObj,
@@ -838,7 +838,7 @@ abstract final class CrossFeatureObjectAnalyzer {
   }
 
   static bool _isArchived(SpecFeatureSpec feature) =>
-      feature.effectiveStatus == SpecPortfolioStatus.archived;
+      feature.effectiveStatus.isExcluded;
 
   static FeatureCrossObjectReport _buildIsolatedReport(
     SpecFeatureSpec feature,
@@ -898,9 +898,9 @@ abstract final class CrossFeatureObjectAnalyzer {
     required _PortfolioAnalysisIndex portfolioIndex,
   }) {
     final isSiblingValidated =
-        siblingFeature.effectiveStatus == SpecPortfolioStatus.validated;
+        siblingFeature.effectiveStatus.isSettled;
     final isActiveValidated =
-        activeFeature.effectiveStatus == SpecPortfolioStatus.validated;
+        activeFeature.effectiveStatus.isSettled;
     final syncBaseObj = activeFeature.syncBaselineFor(activeObj.id)?.baseObject;
     final siblingSyncBase = siblingFeature.syncBaselineFor(siblingObj.id);
     final siblingSyncedFromActiveObj =
@@ -997,7 +997,7 @@ abstract final class CrossFeatureObjectAnalyzer {
     final baseline = feature.syncBaselineFor(activeObj.id);
     if (baseline != null) {
       final isValidated =
-          feature.effectiveStatus == SpecPortfolioStatus.validated;
+          feature.effectiveStatus.isSettled;
       final acc = _ComparisonAccumulator(
         activeFeature: feature,
         activeObj: activeObj,
@@ -2659,7 +2659,7 @@ class _PortfolioAnalysisIndex {
     for (final init in initiatives) {
       for (final feat in init.features) {
         count++;
-        if (feat.effectiveStatus != SpecPortfolioStatus.archived) {
+        if (!feat.effectiveStatus.isExcluded) {
           entries.add((initiative: init, feature: feat));
         }
       }

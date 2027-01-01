@@ -19,10 +19,12 @@ import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_prism_scope.dart';
+import 'qa_master_detail_split.dart';
 
 /// Vue Maître / Détail permettant de concevoir, filtrer, générer depuis les
 /// JSON Schemas et inspecter/éditer les jeux de données QA ([QaFixtureSpec]).
@@ -319,13 +321,12 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                               );
 
                         if (constraints.maxWidth >= 720) {
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(width: 270, child: masterPane),
-                              const VerticalDivider(width: 1),
-                              Expanded(child: detailPane),
-                            ],
+                          return QaMasterDetailSplit(
+                            controller: widget.controller,
+                            panelKey:
+                                SpecForgeController.qaFixturesMasterPanelKey,
+                            master: masterPane,
+                            detail: detailPane,
                           );
                         }
 
@@ -733,6 +734,7 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                         artifactId: fixture.id,
                         registry: moderation,
                       ),
+                      SpecChatFocusToggle(itemId: fixture.id),
                       _FixtureBadge(
                         icon: fixture.expectedValid
                             ? Icons.check_circle_outline_rounded

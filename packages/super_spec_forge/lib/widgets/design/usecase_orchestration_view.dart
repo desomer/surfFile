@@ -23,6 +23,7 @@ import '../../services/design_evolution_analyzer.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_focus_highlight.dart';
@@ -616,7 +617,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                   ? 38.0
                   : available * _chatFraction.clamp(minFrac, maxFrac);
 
-              return SpecChatSplitRow(
+              final split = SpecChatSplitRow(
                 key: _splitKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -775,6 +776,18 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                   ),
                 ],
               );
+              return SpecChatFocusScope(
+                scopeId: domain.id,
+                items: {
+                  for (final item in spec.cartography)
+                    item.id: item.boundedContext,
+                  for (final item in spec.useCases)
+                    item.id: '${item.code} · ${item.title}',
+                  for (final item in spec.sagas)
+                    item.id: '${item.code} · ${item.title}',
+                },
+                child: split,
+              );
             },
           ),
         ),
@@ -844,6 +857,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                                     ),
                                   ),
                                 ),
+                                SpecChatFocusToggle(itemId: item.id),
                                 IconButton(
                                   tooltip: 'Modifier',
                                   icon: const Icon(Icons.edit_outlined, size: 18),
@@ -2789,6 +2803,7 @@ class _UseCaseCard extends StatelessWidget {
                                   background: colors.secondaryContainer,
                                   foreground: colors.onSecondaryContainer,
                                 ),
+                                SpecChatFocusToggle(itemId: useCase.id),
                                 _PillBadge(
                                   label: useCase.cqrsType.label,
                                   background: isQuery
@@ -3402,6 +3417,7 @@ class _SagaCard extends StatelessWidget {
                                   background: colors.tertiaryContainer,
                                   foreground: colors.onTertiaryContainer,
                                 ),
+                                SpecChatFocusToggle(itemId: saga.id),
                                 _PillBadge(
                                   label: saga.coordinationMode.label,
                                   background: colors.secondaryContainer,

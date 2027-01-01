@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/run/run_recurring_task.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Couleur sémantique associée à chaque branche IT d'Ishikawa.
 Color ishikawaCategoryColor(ItIshikawaCategory category, ColorScheme colors) =>
@@ -242,13 +243,17 @@ class _ItIshikawaDiagramViewState extends State<ItIshikawaDiagramView> {
               children: [
                 OutlinedButton.icon(
                   key: const ValueKey('ishikawa-edit-problem-btn'),
-                  onPressed: _editProblemEffect,
+                  onPressed: SpecForgePrismScope.of(context).canEdit
+                      ? _editProblemEffect
+                      : null,
                   icon: const Icon(Icons.edit_outlined, size: 16),
                   label: const Text('Problème cible'),
                 ),
                 FilledButton.icon(
                   key: const ValueKey('ishikawa-add-action-btn'),
-                  onPressed: () => _addAction(),
+                  onPressed: SpecForgePrismScope.of(context).canEdit
+                      ? () => _addAction()
+                      : null,
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: const Text('Ajouter une action'),
                 ),
@@ -392,7 +397,9 @@ class _ItIshikawaDiagramViewState extends State<ItIshikawaDiagramView> {
                       height: 168,
                       child: InkWell(
                         key: const ValueKey('ishikawa-head-card'),
-                        onTap: _editProblemEffect,
+                        onTap: SpecForgePrismScope.of(context).canEdit
+                            ? _editProblemEffect
+                            : null,
                         borderRadius: BorderRadius.circular(16),
                         child: Container(
                           padding: const EdgeInsets.all(14),
@@ -489,7 +496,9 @@ class _ItIshikawaDiagramViewState extends State<ItIshikawaDiagramView> {
             trailing: IconButton(
               tooltip: 'Modifier le problème cible',
               icon: const Icon(Icons.edit_outlined),
-              onPressed: _editProblemEffect,
+              onPressed: SpecForgePrismScope.of(context).canEdit
+                  ? _editProblemEffect
+                  : null,
             ),
           ),
         ),
@@ -527,7 +536,9 @@ class _ItIshikawaDiagramViewState extends State<ItIshikawaDiagramView> {
                             ),
                           ),
                           TextButton.icon(
-                            onPressed: () => _addAction(category: category),
+                            onPressed: SpecForgePrismScope.of(context).canEdit
+                                ? () => _addAction(category: category)
+                                : null,
                             icon: const Icon(Icons.add_rounded, size: 16),
                             label: const Text('Action'),
                           ),
@@ -600,12 +611,16 @@ class _ItIshikawaDiagramViewState extends State<ItIshikawaDiagramView> {
           IconButton(
             tooltip: 'Modifier',
             icon: const Icon(Icons.edit_outlined, size: 16),
-            onPressed: () => _editAction(node),
+            onPressed: SpecForgePrismScope.of(context).canEdit
+                ? () => _editAction(node)
+                : null,
           ),
           IconButton(
             tooltip: 'Supprimer',
             icon: const Icon(Icons.delete_outline_rounded, size: 16),
-            onPressed: () => _deleteAction(node),
+            onPressed: SpecForgePrismScope.of(context).canEdit
+                ? () => _deleteAction(node)
+                : null,
           ),
         ],
       ),
@@ -669,13 +684,17 @@ class _ItIshikawaDiagramViewState extends State<ItIshikawaDiagramView> {
                 tooltip: 'Modifier l’action',
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.edit_outlined, size: 18),
-                onPressed: () => _editAction(node),
+                onPressed: SpecForgePrismScope.of(context).canEdit
+                    ? () => _editAction(node)
+                    : null,
               ),
               IconButton(
                 tooltip: 'Supprimer l’action',
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                onPressed: () => _deleteAction(node),
+                onPressed: SpecForgePrismScope.of(context).canEdit
+                    ? () => _deleteAction(node)
+                    : null,
               ),
             ],
           ),
@@ -810,7 +829,7 @@ class _IshikawaBranchCard extends StatelessWidget {
                   ),
                   iconSize: 16,
                   icon: Icon(Icons.add_circle_outline_rounded, color: catColor),
-                  onPressed: onAdd,
+                  onPressed: SpecForgePrismScope.of(context).canEdit ? onAdd : null,
                 ),
               ],
             ),
@@ -894,7 +913,9 @@ class _IshikawaBranchCard extends StatelessWidget {
                                   ],
                                   const Spacer(),
                                   InkWell(
-                                    onTap: () => onEdit(node),
+                                    onTap: SpecForgePrismScope.of(context).canEdit
+                                        ? () => onEdit(node)
+                                        : null,
                                     child: Icon(
                                       Icons.edit_outlined,
                                       size: 13,
@@ -903,7 +924,9 @@ class _IshikawaBranchCard extends StatelessWidget {
                                   ),
                                   const SizedBox(width: 4),
                                   InkWell(
-                                    onTap: () => onDelete(node),
+                                    onTap: SpecForgePrismScope.of(context).canEdit
+                                        ? () => onDelete(node)
+                                        : null,
                                     child: Icon(
                                       Icons.close_rounded,
                                       size: 13,

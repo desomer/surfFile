@@ -9,6 +9,7 @@ import '../../models/architecture_decision_record.dart';
 import '../../models/domain_catalog.dart';
 import '../../services/event_storming_operations.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../workspace/event_storming/event_storming_step_column.dart'
     show EventStormPostItColors;
 
@@ -293,18 +294,12 @@ class ApplicatifCard extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       if (onToggleSelect != null)
-        IconButton(
+        SpecChatFocusButton(
           key: ValueKey('$keyPrefix-focus-btn-${service.id}'),
-          tooltip: isSelected
-              ? 'Retirer ${service.name} du focus IA'
-              : 'Cibler ${service.name} dans le focus IA',
-          iconSize: 18,
-          onPressed: onToggleSelect,
-          icon: Icon(
-            isSelected
-                ? Icons.center_focus_strong_rounded
-                : Icons.center_focus_weak_outlined,
-          ),
+          label: service.name,
+          selected: isSelected,
+          onToggle: onToggleSelect!,
+          compact: false,
         ),
       Tooltip(
         message: service.isActive ? 'Désactiver' : 'Activer',

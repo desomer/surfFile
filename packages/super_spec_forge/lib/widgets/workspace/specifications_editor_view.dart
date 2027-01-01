@@ -13,6 +13,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../implementation_state_widgets.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -1201,6 +1202,7 @@ class _RequirementsTab extends StatelessWidget {
                                     crossAxisAlignment:
                                         WrapCrossAlignment.center,
                                     children: [
+                                      SpecChatFocusToggle(itemId: req.id),
                                       Text(
                                         req.title,
                                         style: const TextStyle(
@@ -2260,6 +2262,7 @@ class _NfrTab extends StatelessWidget {
                               runSpacing: 4,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
+                                SpecChatFocusToggle(itemId: enf.id),
                                 Text(
                                   '${enf.code} · ${enf.title} (${enf.category.label})',
                                 ),

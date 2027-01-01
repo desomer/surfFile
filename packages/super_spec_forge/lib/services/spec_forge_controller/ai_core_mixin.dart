@@ -30,6 +30,8 @@ const String _portfolioContextKey = 'portfolio';
 
 const String _projectAuditContextKey = 'project_audit';
 
+const String _securityDesignContextKey = 'security_design';
+
 const String _glossaryContextKey = 'glossary';
 
 const String _glossaryGovernanceContextKey = 'glossary_governance';
@@ -260,6 +262,7 @@ mixin _SpecForgeAiCoreMixin
       onHybridSearchWorkspace: hybridSearchWorkspace,
       onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
       onUpdateProject: (updated) async {
+        ensureClosedFeaturesUntouched(updated);
         _pushUndo(readWorkingProject());
         writeWorkingProject(updated);
         _project = updated;

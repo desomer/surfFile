@@ -26,15 +26,29 @@ mixin _SpecForgeCostChatMixin
 
   /// Navigue vers l'étape Coûts [targetStage], valide optionnellement l'étape courante
   /// et amorce l'agent spécialisé de [targetStage] si [autoKickoffIfEmpty] vaut `true`.
+  /// [navigationOnly] change uniquement l'étape affichée.
   Future<void> goToCostStage(
     CostForgeStage targetStage, {
     bool validateCurrent = false,
     bool autoKickoffIfEmpty = false,
+    bool navigationOnly = false,
   }) async {
     final current = _project;
     if (current == null) return;
     final mode = _effectiveCostModeFor(current);
     final currentCost = _readScopedCostSpec(current, mode);
+    if (navigationOnly || _isPageReadOnly) {
+      if (currentCost.currentStage == targetStage) return;
+      final next = _writeScopedCostSpec(
+        current,
+        mode,
+        currentCost.copyWith(currentStage: targetStage),
+      );
+      _project = next;
+      notifyListeners();
+      await _persistProject(next);
+      return;
+    }
     final movedCost = currentCost.moveToStage(
       targetStage,
       validateCurrentStage: validateCurrent,
@@ -89,6 +103,7 @@ mixin _SpecForgeCostChatMixin
     bool requestsMoreQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool includeBriefDocuments = false,
+    String Function(String)? applyFocus,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
@@ -113,7 +128,7 @@ mixin _SpecForgeCostChatMixin
     await _runCostAgentTurn(
       stage: stage,
       userDisplayText: effectiveDisplay,
-      promptInput: effectiveDisplay,
+      promptInput: applyFocus?.call(effectiveDisplay) ?? effectiveDisplay,
       attachments: effectiveAttachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
@@ -126,7 +141,9 @@ mixin _SpecForgeCostChatMixin
     Map<String, Object?> answers, {
     bool usedDefaults = false,
     bool askMore = false,
+    String Function(String)? applyFocus,
   }) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (current == null || _isSending) return;
     final mode = _effectiveCostModeFor(current);
@@ -158,18 +175,23 @@ mixin _SpecForgeCostChatMixin
     final displaySummary = askMore
         ? '$formattedSummary\n(+ questions complémentaires demandées)'
         : formattedSummary;
+    final prompt = _buildAskUserPromptInput(formattedSummary, answers);
 
     await _runCostAgentTurn(
       stage: stage,
       userDisplayText: displaySummary,
-      promptInput: _buildAskUserPromptInput(formattedSummary, answers),
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
     );
   }
 
   /// Ignore un questionnaire Coûts en appliquant ses valeurs par défaut pour passer à la génération.
-  Future<void> skipCostAskUser(String messageId) async {
+  Future<void> skipCostAskUser(
+    String messageId, {
+    String Function(String)? applyFocus,
+  }) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (current == null || _isSending) return;
     final mode = _effectiveCostModeFor(current);
@@ -201,7 +223,7 @@ mixin _SpecForgeCostChatMixin
     await _runCostAgentTurn(
       stage: stage,
       userDisplayText: 'Valeurs par défaut appliquées.',
-      promptInput: formatted,
+      promptInput: applyFocus?.call(formatted) ?? formatted,
       afterAskUserReply: true,
       forceFollowUpQuestions: false,
     );
@@ -239,6 +261,7 @@ mixin _SpecForgeCostChatMixin
 
   /// Efface l'historique conversationnel de l'étape Coûts active (ou de [stage]) du wizard Coûts.
   Future<void> clearCostStageChat([CostForgeStage? stage]) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (current == null || _isSending) return;
     final mode = _effectiveCostModeFor(current);
@@ -270,9 +293,14 @@ mixin _SpecForgeCostChatMixin
     required bool forceFollowUpQuestions,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
   }) async {
+    if (_refusePageEdit()) return;
     final initialProject = _project;
     if (initialProject == null) return;
     final turnScopeMode = _effectiveCostModeFor(initialProject);
+    if (turnScopeMode == CostWorkspaceScopeMode.activeFeature &&
+        _refuseIfActiveFeatureLocked()) {
+      return;
+    }
     final initialCost = _readScopedCostSpec(initialProject, turnScopeMode);
 
     final userMessage = SpecChatMessage(

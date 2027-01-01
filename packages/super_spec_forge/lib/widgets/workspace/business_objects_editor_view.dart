@@ -24,7 +24,6 @@ import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
-import '../../models/spec_initiative.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/business_object_diff_analyzer.dart';
 import '../../services/business_object_operations.dart';
@@ -35,6 +34,7 @@ import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../implementation_state_widgets.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -905,7 +905,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         final hasSiblingObjects = project.allFeatures.any(
           (f) =>
               f.id != project.activeFeatureId &&
-              f.effectiveStatus != SpecPortfolioStatus.archived &&
+              !f.effectiveStatus.isExcluded &&
               f.businessObjects.isNotEmpty,
         );
         final hasDesignContracts = widget.controller.domainCatalog.domains.any(
@@ -3445,6 +3445,7 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
                     color: colors.onSurfaceVariant,
                   ),
                 ),
+                SpecChatFocusToggle(itemId: obj.id),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Column(

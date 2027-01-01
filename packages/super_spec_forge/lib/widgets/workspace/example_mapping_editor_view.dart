@@ -19,6 +19,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../services/example_mapping_operations.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
@@ -574,6 +575,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                               color: palette.redBadgeFg,
                             ),
                           expertToggle,
+                          SpecChatFocusToggle(itemId: story.id),
                         ],
                       ),
                       const SizedBox(height: 6),

@@ -40,7 +40,7 @@ abstract final class UserStorySlicingEngine {
 
     final specStatus =
         (specStages.isNotEmpty && specValidatedCount == specStages.length) ||
-            feature.status == SpecPortfolioStatus.validated && hasSpecContent
+            feature.status.isSettled && hasSpecContent
         ? FeaturePillarStatus.validated
         : (hasSpecContent
               ? FeaturePillarStatus.partial

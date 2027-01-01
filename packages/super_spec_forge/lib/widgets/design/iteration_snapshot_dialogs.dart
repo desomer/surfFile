@@ -1230,11 +1230,14 @@ class _ManageIterationSnapshotsDialogState
                     itemBuilder: (_, index) {
                       final snap = snapshots[index];
                       final isActive = snap.id == activeId;
+                      final undelivered =
+                          snap.undeliveredArtifacts?.length ?? 0;
                       final countsLabel =
                           '${snap.models.length} modèle(s) · '
                           '${snap.valueObjects.length} VO · '
                           '${snap.useCases.length} UC · '
-                          '${snap.sagas.length} Saga(s)';
+                          '${snap.sagas.length} Saga(s)'
+                          '${undelivered == 0 ? '' : ' · $undelivered non livré(s)'}';
 
                       return Container(
                         key: ValueKey('manage-snapshot-card-${snap.id}'),

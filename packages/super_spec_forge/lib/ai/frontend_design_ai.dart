@@ -598,6 +598,7 @@ RÈGLES DE FUSION DÉTERMINISTES :
     required FrontendDesignWorkspaceMode mode,
     String? targetApplicationId,
     String? focusedScreenId,
+    Set<String>? scopedScreenIds,
     required List<SpecChatMessage> history,
     required String userInput,
     required BusinessObjectModelPreferences modelPreferences,
@@ -643,6 +644,32 @@ RÈGLES DE FUSION DÉTERMINISTES :
       )
       ..writeln()
       ..writeln(modelPreferences.toPromptDirective());
+
+    final currentFrontend = domain.frontendDesign ?? FrontendDesignSpec.empty;
+    final screens = scopedScreenIds == null
+        ? currentFrontend.screens
+        : currentFrontend
+              .screensForApplication(effectiveAppId)
+              .where((screen) => scopedScreenIds.contains(screen.id))
+              .toList();
+    if (scopedScreenIds != null) {
+      buf
+        ..writeln()
+        ..writeln('PÉRIMÈTRE DE L’ATELIER (ÉCRANS CHOISIS) :')
+        ..writeln(
+          '- Limite l’analyse et les actions proposées aux écrans listés '
+          'ci-dessous. Les autres éléments du domaine servent de référence.',
+        );
+      for (final screen in screens) {
+        buf.writeln('- ${screen.code} ${screen.name} (id: ${screen.id})');
+      }
+      if (screens.length < scopedScreenIds.length) {
+        buf.writeln(
+          '- Des écrans choisis ne sont plus disponibles dans ce périmètre. '
+          'Ne les remplace pas par d’autres écrans.',
+        );
+      }
+    }
 
     final glossaryBlock = SpecPromptBuilder.companyGlossaryBlock(
       companyGlossary,
@@ -722,12 +749,11 @@ RÈGLES DE FUSION DÉTERMINISTES :
     }
 
     // État courant de la spécification Frontend du domaine (JSON sans dupliquer les chats).
-    final currentFrontend = domain.frontendDesign ?? FrontendDesignSpec.empty;
     final frontendSnapshotJson = const JsonEncoder.withIndent('  ').convert(
       <String, Object?>{
         'tokens': currentFrontend.tokens.toJson(),
         'components': [for (final c in currentFrontend.components) c.toJson()],
-        'screens': [for (final s in currentFrontend.screens) s.toJson()],
+        'screens': [for (final s in screens) s.toJson()],
         'navigation': currentFrontend.navigation.toJson(),
       },
     );
@@ -738,12 +764,9 @@ RÈGLES DE FUSION DÉTERMINISTES :
       )
       ..writeln(frontendSnapshotJson);
 
-    final trimmedFocusId = focusedScreenId?.trim();
-    final focusedScreen = (trimmedFocusId == null || trimmedFocusId.isEmpty)
-        ? null
-        : currentFrontend.screens
-              .where((s) => s.id == trimmedFocusId)
-              .firstOrNull;
+    final focusedScreen = scopedScreenIds == null
+        ? currentFrontend.screenById(focusedScreenId)
+        : null;
     if (focusedScreen != null) {
       final stageStates = [
         for (final stage in ContractStage.values)

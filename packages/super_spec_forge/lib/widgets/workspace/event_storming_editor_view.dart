@@ -18,6 +18,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../services/exporters/event_storming_dsl_codec.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
@@ -729,6 +730,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                           ),
                         ),
                       ),
+                      SpecChatFocusToggle(itemId: doc.id),
                       if (doc.openHotspotCount > 0)
                         Tooltip(
                           message:

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/run/run_recurring_task.dart';
 import '../../models/run/run_request.dart';
+import '../spec_chat_focus.dart';
 
 /// Tableau Kanban interactif par statut de cycle de vie.
 class RunRequestsKanbanView extends StatefulWidget {
@@ -452,13 +453,20 @@ class _RunRequestsKanbanViewState extends State<RunRequestsKanbanView> {
                   ),
                 ],
               ),
-              Text(
-                req.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      req.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  SpecChatFocusToggle(itemId: req.id),
+                ],
               ),
               Wrap(
                 spacing: 4,

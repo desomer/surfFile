@@ -18,6 +18,8 @@ import '../../models/domain_contracts.dart';
 import '../../models/domain_outbound_mappings.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
 import 'domain_inbound_endpoints_editor.dart'
@@ -751,7 +753,7 @@ class _DomainOutboundMappingsEditorState
             config: SuperCodeConfig(
               binding: _source,
               errorBinding: _error,
-              readOnly: _saving,
+              readOnly: _saving || !SpecForgePrismScope.of(context).canEdit,
               style: SuperCodeStyle(
                 theme: theme.brightness == Brightness.dark
                     ? SuperCodeTheme.monokaiSublime
@@ -1262,12 +1264,12 @@ class _DomainOutboundMappingsEditorState
         final routePath = DomainOutboundMappings.openApiPathOf(node);
         final detail = widget.document.detailsFor(node.id);
         return Row(
-          spacing: 8,
           children: [
+            SpecChatFocusToggle(itemId: node.id),
             PopupMenuButton<String>(
               key: ValueKey('outbound-method-${node.path}'),
               tooltip: 'Modifier la méthode / opération',
-              enabled: !_saving,
+              enabled: !_saving && SpecForgePrismScope.of(context).canEdit,
               initialValue: method,
               itemBuilder: (_) => [
                 for (final m in choices)
@@ -1278,6 +1280,7 @@ class _DomainOutboundMappingsEditorState
               },
               child: HttpMethodBadge(method: method, showDropdownIcon: true),
             ),
+            const SizedBox(width: 8),
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
@@ -1382,7 +1385,9 @@ class _DomainOutboundMappingsEditorState
 
         return InkWell(
           key: ValueKey('edit-outbound-${node.path}'),
-          onTap: _saving ? null : () => _editMeta(node),
+          onTap: _saving || !SpecForgePrismScope.of(context).canEdit
+              ? null
+              : () => _editMeta(node),
           child: Row(
             spacing: 6,
             children: [

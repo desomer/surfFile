@@ -367,9 +367,10 @@ Règles de fusion :
         final initPriority = rawInit['priority'] != null
             ? RequirementPriority.fromJson(rawInit['priority'])
             : (existingInit?.priority ?? RequirementPriority.must);
-        final initStatus = rawInit['status'] != null
-            ? SpecPortfolioStatus.fromJson(rawInit['status'])
-            : (existingInit?.status ?? SpecPortfolioStatus.draft);
+        final initStatus = SpecPortfolioStatus.fromAiProposal(
+          rawInit['status'],
+          current: existingInit?.status,
+        );
 
         final mergedFeatures = <SpecFeatureSpec>[
           if (existingInit != null)
@@ -430,9 +431,10 @@ Règles de fusion :
             final featPriority = rawFeat['priority'] != null
                 ? RequirementPriority.fromJson(rawFeat['priority'])
                 : (prevFeat?.priority ?? RequirementPriority.must);
-            final featStatus = rawFeat['status'] != null
-                ? SpecPortfolioStatus.fromJson(rawFeat['status'])
-                : (prevFeat?.status ?? SpecPortfolioStatus.draft);
+            final featStatus = SpecPortfolioStatus.fromAiProposal(
+              rawFeat['status'],
+              current: prevFeat?.status,
+            );
             final featDisabledStages = rawFeat.containsKey('disabledSpecStages')
                 ? SpecFeatureSpec.parseDisabledSpecStages(
                     rawFeat['disabledSpecStages'],

@@ -12,9 +12,9 @@ Référence visuelle : maquette « Menu proposition A » du canevas « SuperSpec
 - **L'ancien menu reste disponible** derrière une préférence jusqu'au dernier lot.
 - **Chaque lot est livrable seul**, avec ses tests.
 
-## 2. Inventaire des 57 cartes
+## 2. Inventaire des 58 cartes
 
-### 40 cartes actives
+### 41 cartes actives
 
 | Identifiant | Libellé actuel | Nouvelle place |
 |---|---|---|
@@ -27,6 +27,7 @@ Référence visuelle : maquette « Menu proposition A » du canevas « SuperSpec
 | `qa_wizard` | Wizard BDD / Gherkin & TDD | Spécifier › Scénarios de test |
 | `project_audit` | Revue & Audit projet / évolution | Évaluer › Cohérence et décision |
 | `si_impact` | Impact sur le SI | Évaluer › Impact sur le SI |
+| `security_by_design` | Sécurité by design | Évaluer › Sécurité by design |
 | `cost_wizard` | Estimation de coût IT | Évaluer › Estimation des coûts |
 | `promote_to_design` | Promouvoir les objets métier | Concevoir › Dispatcher les objets métier |
 | `models_contracts` | Modèles & Contrats | Concevoir › Modèles et contrats |
@@ -122,7 +123,7 @@ Chats par étape et leur taille réglable, ateliers collaboratifs, boutons Aide,
 ### État d'avancement
 
 - **Fait, dans le nouveau menu uniquement :** catalogue (lot 1, sans le regroupement des trois fonctions de navigation existantes), recherche, fil d'Ariane et feuille de route (lot 2), menu et interrupteur (lot 3), accueil et aide (lot 4), Assistant et Affichage (lot 5), relais (lot 6).
-- **Interrupteur :** Prisme › « Nouveau menu », désactivé par défaut et mémorisé.
+- **Interrupteur :** Prisme › « Nouveau menu », activé par défaut (désactivé jusqu'au lot 7) et mémorisé.
 - **Écarts avec la maquette :** « Concevoir » et « Construire » ne sont jamais « Terminé », faute de critère sûr ; les réglages IA restent un bouton à côté de l'Assistant ; tant que le relais n'a jamais servi, il ne change pas la prochaine action.
 - **Ajouté ensuite :** « Reste à faire » dans Spécifier (décisions regroupées, constats d'audit triés, périmètre des écrans). L'accueil lit désormais l'avancement de toutes les features et ces décisions. L'audit projet (Go / No-Go, constats acquittés) est maintenant enregistré sur disque ; il ne l'était pas.
 - **Carte d'avancement :** dans Spécifier, une ligne par feature et une case par étape, avec les écrans et les tests. Une décision attendue prime sur une étape validée ; une étape désactivée ou une feature sans écran ne compte pas.

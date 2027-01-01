@@ -8,6 +8,8 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_portfolio_store'));
 
@@ -242,7 +244,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -587,6 +589,93 @@ void main() {
   );
 
   testWidgets(
+    'Initiatives & Features : le statut d’une feature livrée ne se change pas à la main',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final now = DateTime.utc(2026, 6, 1);
+      final store = _MemorySpecProjectStore();
+      await store.saveProject(
+        SpecForgeProject(
+          id: 'proj_closed_ui',
+          name: 'FleetClosed',
+          initialIdea: 'Gestion de flotte',
+          createdAt: now,
+          updatedAt: now,
+          activeFeatureId: 'feat_a',
+          initiatives: [
+            SpecInitiative(
+              id: 'init_1',
+              code: 'INIT-01',
+              name: 'Socle',
+              features: [
+                SpecFeatureSpec.create(
+                  id: 'feat_a',
+                  code: 'FEAT-01',
+                  name: 'Réserver',
+                  description: 'En production.',
+                ).copyWith(status: SpecPortfolioStatus.delivered),
+                SpecFeatureSpec.create(
+                  id: 'feat_b',
+                  code: 'FEAT-02',
+                  name: 'Libérer',
+                  description: 'En cours.',
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        workspaceStore: SpecWorkspaceStore(),
+        aiService: _FakePortfolioAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+      await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(SpecLinksView.initiativesLabel));
+      await tester.pumpAndSettle();
+      expect(find.text('Livrée'), findsWidgets);
+
+      DropdownButton<SpecPortfolioStatus> statusField() => tester.widget(
+        find.byType(DropdownButton<SpecPortfolioStatus>),
+      );
+      Future<void> openEditor() async {
+        final edit = find.byKey(const ValueKey('portfolio-edit-feature-btn'));
+        await tester.ensureVisible(edit);
+        await tester.pumpAndSettle();
+        await tester.tap(edit);
+        await tester.pumpAndSettle();
+      }
+
+      await openEditor();
+      expect(statusField().onChanged, isNull);
+      expect(statusField().items!.map((i) => i.value), [
+        SpecPortfolioStatus.delivered,
+      ]);
+      await tester.tap(find.text('Annuler').last);
+      await tester.pumpAndSettle();
+
+      await controller.selectActiveFeature('feat_b');
+      await tester.pumpAndSettle();
+      await openEditor();
+      expect(statusField().onChanged, isNotNull);
+      expect(
+        statusField().items!.map((i) => i.value),
+        SpecPortfolioStatus.assignableValues,
+      );
+    },
+  );
+
+  testWidgets(
     'Initiatives & Features : choix par feature des étapes optionnelles (Event Storming & Example Mapping) répercuté dans le Wizard Spec',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
@@ -638,7 +727,7 @@ void main() {
       addTearDown(controller.dispose);
       await controller.initialize();
 
-      await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
+      await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
       await tester.pumpAndSettle();
 
       // 1. Ouvre la page Initiatives & Features.
@@ -1283,7 +1372,7 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -1525,6 +1614,7 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           prismController: prismController,
@@ -2074,6 +2164,7 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           persistPrism: false,
@@ -2175,7 +2266,7 @@ void main() {
   );
 
   testWidgets(
-    'ProjectInitiativesView : hiérarchie visuelle renforcée entre l’en-tête INIT- et les tuiles FEAT-',
+    'ProjectInitiativesView : hiérarchie des tuiles INIT-/FEAT- et focus IA indépendant de la navigation',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -2260,6 +2351,18 @@ void main() {
       );
       expect(initHeaderFinder, findsOneWidget);
       expect(featTileFinder, findsOneWidget);
+      final activeFeatureId = controller.project!.activeFeatureId;
+      for (final tile in [initHeaderFinder, featTileFinder]) {
+        await tester.tap(
+          find.descendant(
+            of: tile,
+            matching: find.byIcon(Icons.center_focus_weak_outlined),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('Focus IA (2)'), findsOneWidget);
+      expect(controller.project!.activeFeatureId, activeFeatureId);
 
       // Le titre de l'initiative est séparé du badge INIT-01 et typographiquement plus grand que celui de la feature.
       final initTitleText = tester.widget<Text>(
@@ -2424,6 +2527,7 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           persistPrism: false,

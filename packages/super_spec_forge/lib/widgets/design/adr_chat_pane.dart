@@ -13,7 +13,9 @@ import '../../models/domain_catalog.dart';
 import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_stage_quick_actions.dart';
 
 /// Construit les actions rapides contextuelles du chat IA de l'atelier ADR
@@ -284,6 +286,13 @@ class AdrChatPane extends StatefulWidget {
 class _AdrChatPaneState extends State<AdrChatPane> {
   static const String _keyPrefix = 'adr-chat';
 
+  static const _focusAuditPrompt =
+      'Audite les ADR cochés : relève les contradictions, les doublons et les '
+      'arbitrages nécessaires.';
+  static const _focusChallengePrompt =
+      'Challenge les ADR cochés : complète les options, les compromis négatifs '
+      'et les risques, en conservant leurs identifiants et numéros.';
+
   final ScrollController _scroll = ScrollController();
   int _lastCount = 0;
 
@@ -358,9 +367,13 @@ class _AdrChatPaneState extends State<AdrChatPane> {
     bool requestsMoreQuestions = false,
   }) {
     if (_controller.isSending) return;
+    final request = SpecChatFocus.read(context).request(
+      text,
+      requestsMoreQuestions: requestsMoreQuestions,
+    );
     unawaited(
       _controller.sendAdrMessage(
-        text,
+        request,
         focusedDomainId: widget.focusedDomain?.id,
         focusedAdrId: widget.selectedAdr?.id,
         activeScopeFilter: widget.activeScopeFilter,
@@ -387,9 +400,12 @@ class _AdrChatPaneState extends State<AdrChatPane> {
     }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final busy = _controller.isSending;
+    final busy = _controller.isSending || !SpecForgePrismScope.of(context).canEdit;
     final sendingThis = _controller.isSendingAdr;
-    final prompts = _quickPrompts();
+    final hasFocus = SpecChatFocus.watch(context).items.isNotEmpty;
+    final prompts = hasFocus
+        ? const [_focusAuditPrompt, _focusChallengePrompt]
+        : _quickPrompts();
     final filterLabel = widget.focusedDomain != null
         ? 'Domaine applicatif : ${widget.focusedDomain!.name}'
         : switch (widget.activeScopeFilter) {
@@ -401,7 +417,7 @@ class _AdrChatPaneState extends State<AdrChatPane> {
                   : 'Transverse (Workspace)',
           };
     final selectedAdr = widget.selectedAdr;
-    final scopeSubtitle = selectedAdr != null
+    final scopeSubtitle = !hasFocus && selectedAdr != null
         ? '${selectedAdr.code} (${_selectedAdrScopeBadge(selectedAdr)})'
         : filterLabel;
 
@@ -630,28 +646,46 @@ class _AdrChatPaneState extends State<AdrChatPane> {
                   },
                 ),
         ),
-        SpecChatQuickActionsBar(
-          barKey: const ValueKey('$_keyPrefix-quick-actions'),
-          sending: busy,
-          actions: buildAdrQuickActions(
-            adrCatalog: _controller.adrCatalog,
-            domainCatalog: _controller.domainCatalog,
-            focusedDomain: widget.focusedDomain,
-            selectedAdr: widget.selectedAdr,
-            activeScopeFilter: widget.activeScopeFilter,
-            activeKindFilter: widget.activeKindFilter,
-            onSendPrompt: _send,
-          ),
-        ),
         SpecChatComposer(
+          quickActions: SpecChatQuickActionsBar(
+            barKey: const ValueKey('$_keyPrefix-quick-actions'),
+            sending: busy,
+            actions: hasFocus
+                ? [
+                    SpecChatQuickAction(
+                      id: 'adr-qa-audit-focus',
+                      label: 'Auditer le focus',
+                      tooltip: _focusAuditPrompt,
+                      icon: Icons.fact_check_outlined,
+                      onPressed: () => _send(_focusAuditPrompt),
+                    ),
+                    SpecChatQuickAction(
+                      id: 'adr-qa-challenge-focus',
+                      label: 'Challenger le focus',
+                      tooltip: _focusChallengePrompt,
+                      icon: Icons.psychology_outlined,
+                      onPressed: () => _send(_focusChallengePrompt),
+                    ),
+                  ]
+                : buildAdrQuickActions(
+                    adrCatalog: _controller.adrCatalog,
+                    domainCatalog: _controller.domainCatalog,
+                    focusedDomain: widget.focusedDomain,
+                    selectedAdr: selectedAdr,
+                    activeScopeFilter: widget.activeScopeFilter,
+                    activeKindFilter: widget.activeKindFilter,
+                    onSendPrompt: _send,
+                  ),
+          ),
           conversationUsages: messages.map((m) => m.usage),
           workshopCollab: WorkshopCollabTargetFactory.build(
             controller: _controller,
-            scopeKey:
-                'adr:${widget.selectedAdr?.id ?? widget.focusedDomain?.id ?? 'workspace'}',
+            scopeKey: hasFocus
+                ? 'adr:catalog:${widget.activeScopeFilter?.name ?? 'all'}:${widget.focusedDomain?.id ?? ''}'
+                : 'adr:${selectedAdr?.id ?? widget.focusedDomain?.id ?? 'workspace'}',
             workshopKind: SpecWorkshopKind.adr,
-            title: widget.selectedAdr != null
-                ? '${widget.selectedAdr!.code} — ${widget.selectedAdr!.title}'
+            title: !hasFocus && selectedAdr != null
+                ? '${selectedAdr.code} — ${selectedAdr.title}'
                 : 'Décisions d’architecture (ADR)',
             subtitle: scopeSubtitle,
             contextInspectionBuilder: () => _controller.inspectAdrAiContext(

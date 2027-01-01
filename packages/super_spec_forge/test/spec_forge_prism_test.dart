@@ -9,6 +9,8 @@ import 'package:super_spec_forge/widgets/design/domain_contracts_editor.dart';
 import 'package:super_spec_forge/widgets/spec_split_handle.dart';
 import 'package:super_spec_forge/widgets/workspace/business_objects/business_object_tree_tooltip_card.dart';
 
+import 'classic_menu.dart';
+
 void main() {
   late Directory tempDir;
 
@@ -156,6 +158,7 @@ void main() {
         addTearDown(prismController.dispose);
         await tester.pumpWidget(
           SuperSpecForgeApp(
+            menuModeController: classicMenu(),
             controller: controller,
             prismController: prismController,
             restoreLastProject: false,
@@ -262,6 +265,7 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
+            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
           ),
@@ -993,6 +997,7 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
+            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             persistPrism: false,
@@ -2085,11 +2090,7 @@ void main() {
               child: SpecForgePageVisibilityScope(
                 controller: visibilityController,
                 child: Scaffold(
-                  body: ReviewExportView(
-                    controller: controller,
-                    onContinueToUxWizard: () {},
-                    onContinueToQaWizard: () {},
-                  ),
+                  body: ReviewExportView(controller: controller),
                 ),
               ),
             ),
@@ -2097,7 +2098,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Product · Intermédiaire · Normal : 2 onglets métier, BDD/Gherkin visible, pas de Promouvoir vers Design.
+        // 1. Product · Intermédiaire · Normal : 2 onglets métier, pas de Promouvoir vers Design.
         expect(find.byKey(const ValueKey('spec-review-coherence-tab')), findsOneWidget);
         expect(find.byKey(const ValueKey('spec-review-md-tab')), findsOneWidget);
         expect(find.text('Dossier de spécification'), findsOneWidget);
@@ -2105,8 +2106,6 @@ void main() {
         expect(find.byKey(const ValueKey('spec-review-yaml-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-schema-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-json-tab')), findsNothing);
-        expect(find.byKey(const ValueKey('spec-review-continue-to-ux-btn')), findsOneWidget);
-        expect(find.byKey(const ValueKey('spec-review-continue-to-qa-btn')), findsOneWidget);
         expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-close-stage-btn')), findsOneWidget);
 
@@ -2148,16 +2147,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Convention technique de nommage'), findsOneWidget);
 
-        // 2. Passage en Product · Expert · Normal : onglet JSON Schema & Seed + bouton BDD/TDD apparaissent.
+        // 2. Passage en Product · Expert · Normal : l'onglet JSON Schema & Seed apparaît.
         prismController.setRoleLevel(SpecForgeRoleLevel.expert);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('spec-review-schema-tab')), findsOneWidget);
-        expect(find.byKey(const ValueKey('spec-review-continue-to-qa-btn')), findsOneWidget);
         expect(find.byKey(const ValueKey('spec-review-yaml-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-json-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
 
-        // 3. Passage en Architect · Intermédiaire · Normal : tous les onglets & actions techniques visibles, pas de méta Expert.
+        // 3. Architect · Intermédiaire · Normal : exports techniques, pas de méta Expert.
         prismController.setPrism(
           const SpecForgePrism(
             role: SpecForgeRole.architect,
@@ -2189,7 +2187,6 @@ void main() {
         expect(find.byKey(const ValueKey('spec-review-yaml-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-schema-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-json-tab')), findsNothing);
-        expect(find.byKey(const ValueKey('spec-review-continue-to-qa-btn')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
 
         // 5. Mode Lecteur sur Architect · Normal : masque Promouvoir vers Design et Clôturer l'étape.
@@ -2549,6 +2546,7 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
+            menuModeController: classicMenu(),
             controller: controller,
             prismController: prismController,
             restoreLastProject: false,

@@ -159,6 +159,27 @@ abstract final class UxSuperDesignerPreviewService {
     return SandboxedApplicationStore.appearanceFileFor(dir).exists();
   }
 
+  /// Exporte la maquette partagée Écrans/Documents telle qu'elle est enregistrée.
+  static Future<Directory> exportSavedPreview({
+    required Directory workspaceRoot,
+    required SpecForgeProject project,
+    required Directory exportDirectory,
+  }) async {
+    final source = resolveSandboxDirectory(
+      workspaceRoot: workspaceRoot,
+      project: project,
+    );
+    if (!await SandboxedApplicationStore.appearanceFileFor(source).exists()) {
+      throw const FileSystemException(
+        'Aucune maquette enregistrée. Ouvrez d’abord un aperçu depuis Écrans ou Documents.',
+      );
+    }
+    final target = Directory(
+      '${exportDirectory.path}${Platform.pathSeparator}super_designer_app',
+    );
+    return SandboxedApplicationStore().exportSnapshot(source, target);
+  }
+
   /// Prépare (ou régénère selon [regenerateScope] / [regenerate]) le sandbox d'aperçu
   /// pour [screen] et retourne la [UxSuperDesignerPreviewSession] prête à monter dans
   /// [SuperDesignerApp].

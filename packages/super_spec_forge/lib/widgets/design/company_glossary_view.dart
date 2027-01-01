@@ -20,6 +20,7 @@ import '../collab/workshop_collab_launcher_bar.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_chat_focus.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import '../workspace/lexicon_usage_widgets.dart';
@@ -330,7 +331,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
         );
     }
 
-    return Column(
+    final workspace = Column(
       key: const ValueKey('company-glossary-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -472,6 +473,11 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
         ),
       ],
     );
+    return SpecChatFocusScope(
+      scopeId: widget.controller.workspaceDirectory.path,
+      items: {for (final term in glossary.terms) term.id: term.term},
+      child: workspace,
+    );
   }
 
   Widget _buildHeader(
@@ -532,18 +538,22 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
               IconButton(
                 tooltip: 'Annuler (Glossaire)',
                 icon: const Icon(Icons.undo_rounded, size: 18),
-                onPressed: widget.controller.canUndoGlossary
+                onPressed: SpecForgePrismScope.of(context).canEdit &&
+                        widget.controller.canUndoGlossary
                     ? widget.controller.undoCompanyGlossary
                     : null,
               ),
               IconButton(
                 tooltip: 'Rétablir (Glossaire)',
                 icon: const Icon(Icons.redo_rounded, size: 18),
-                onPressed: widget.controller.canRedoGlossary
+                onPressed: SpecForgePrismScope.of(context).canEdit &&
+                        widget.controller.canRedoGlossary
                     ? widget.controller.redoCompanyGlossary
                     : null,
               ),
-              if (hasActiveProject && glossary.terms.isNotEmpty)
+              if (SpecForgePrismScope.of(context).canEdit &&
+                  hasActiveProject &&
+                  glossary.terms.isNotEmpty)
                 OutlinedButton.icon(
                   key: const ValueKey('company-glossary-sync-project-btn'),
                   onPressed: () => _syncToActiveProject(context, glossary),
@@ -558,7 +568,9 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
               ),
               FilledButton.icon(
                 key: const ValueKey('company-glossary-add-term-btn'),
-                onPressed: () => _editTermDialog(context),
+                onPressed: SpecForgePrismScope.of(context).canEdit
+                    ? () => _editTermDialog(context)
+                    : null,
                 icon: const Icon(Icons.add_rounded, size: 16),
                 label: const Text('Nouveau terme'),
               ),
@@ -938,11 +950,13 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
     BuildContext context,
     CompanyGlossary glossary,
   ) async {
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
     await showDialog<void>(
       context: context,
       builder: (ctx) => _GlossaryImportExportDialog(
         controller: widget.controller,
         glossary: glossary,
+        canEdit: canEdit,
         pickAttachments: widget.pickAttachments,
       ),
     );
@@ -1345,6 +1359,7 @@ class _CompanyGlossaryTermCard extends StatelessWidget {
                         runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          SpecChatFocusToggle(itemId: term.id),
                           Text(
                             term.term,
                             style: theme.textTheme.titleMedium?.copyWith(
@@ -1781,7 +1796,11 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
       _pendingAttachments.clear();
       _attachmentError = null;
     });
-    widget.controller.sendGlossaryMessage(text, attachments: attachments);
+    widget.controller.sendGlossaryMessage(
+      text,
+      attachments: attachments,
+      applyFocus: SpecChatFocus.read(context).addToPrompt,
+    );
   }
 
   @override
@@ -1794,6 +1813,7 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isSendingThis = widget.controller.isSendingGlossary;
+    final focus = SpecChatFocus.watch(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1859,6 +1879,7 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
                         ? null
                         : () => widget.controller.sendGlossaryMessage(
                             'Pose-moi 2 à 4 questions de clarification (via askUser avec valeurs par défaut) pour affiner et harmoniser les termes du glossaire.',
+                            applyFocus: focus.addToPrompt,
                           ),
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
@@ -1929,18 +1950,26 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
                       sending: widget.controller.isSending,
                       aiService: widget.controller.aiService,
                       onSubmitAskUser: (answers) => widget.controller
-                          .submitGlossaryAskUserAnswers(msg.id, answers),
+                          .submitGlossaryAskUserAnswers(
+                            msg.id,
+                            answers,
+                            applyFocus: focus.addToPrompt,
+                          ),
                       onAskMore: (answers) async {
                         await widget.controller.submitGlossaryAskUserAnswers(
                           msg.id,
                           answers,
+                          applyFocus: focus.addToPrompt,
                         );
                         await widget.controller.sendGlossaryMessage(
                           'Pose-moi des questions complémentaires de clarification si nécessaire.',
+                          applyFocus: focus.addToPrompt,
                         );
                       },
-                      onSkipAskUser: () =>
-                          widget.controller.skipGlossaryAskUser(msg.id),
+                      onSkipAskUser: () => widget.controller.skipGlossaryAskUser(
+                        msg.id,
+                        applyFocus: focus.addToPrompt,
+                      ),
                       onRetry: widget.controller.retryLastGlossaryTurn,
                     );
                   },
@@ -1974,6 +2003,7 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
               ],
             ),
           ),
+        const SpecChatFocusSummary(keyPrefix: 'company-glossary-chat'),
         Container(
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
@@ -1987,7 +2017,10 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
               contextInspectionBuilder: () =>
                   widget.controller.inspectGlossaryAiContext(),
               onApplyToNativeAgent: (prompt) =>
-                  widget.controller.sendGlossaryMessage(prompt),
+                  widget.controller.sendGlossaryMessage(
+                    prompt,
+                    applyFocus: focus.addToPrompt,
+                  ),
             ),
             sending: widget.controller.isSending,
             keyPrefix: 'company-glossary-chat',
@@ -2030,11 +2063,13 @@ class _GlossaryImportExportDialog extends StatefulWidget {
   const _GlossaryImportExportDialog({
     required this.controller,
     required this.glossary,
+    required this.canEdit,
     this.pickAttachments,
   });
 
   final SpecForgeController controller;
   final CompanyGlossary glossary;
+  final bool canEdit;
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
 
   @override
@@ -2343,7 +2378,7 @@ class _GlossaryImportExportDialogState
                             key: const ValueKey(
                               'company-glossary-apply-import',
                             ),
-                            onPressed: _preview == null
+                            onPressed: !widget.canEdit || _preview == null
                                 ? null
                                 : () async {
                                     await widget.controller

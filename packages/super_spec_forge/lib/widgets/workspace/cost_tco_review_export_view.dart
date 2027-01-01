@@ -24,6 +24,8 @@ import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
+import '../spec_forge_prism_scope.dart';
 import 'cost_calculation_help_dialog.dart';
 import 'markdown_viewer_dialog.dart';
 
@@ -33,6 +35,7 @@ class CostTcoReviewExportView extends StatefulWidget {
   /// Crée la vue de synthèse TCO et d'export connectée au [controller].
   const CostTcoReviewExportView({
     required this.controller,
+    this.buildFocusedWorkspace,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
     super.key,
@@ -40,6 +43,9 @@ class CostTcoReviewExportView extends StatefulWidget {
 
   /// Contrôleur principal.
   final SpecForgeController controller;
+
+  /// Assemble le volet IA avec la revue, ses risques et ses diagnostics ciblables.
+  final SpecChatFocusWorkspaceBuilder? buildFocusedWorkspace;
 
   /// Constructeur optionnel pour remplacer la WebView dans le visualisateur Markdown (tests).
   final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
@@ -102,7 +108,7 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return DefaultTabController(
+    final workspace = DefaultTabController(
       key: const ValueKey('cost-tco-review-export-view'),
       length: 5,
       child: Column(
@@ -185,6 +191,13 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
         ],
       ),
     );
+    return widget.buildFocusedWorkspace?.call(workspace, {
+          for (final risk in spec.riskItems)
+            risk.id: '${risk.code} · ${risk.title}',
+          for (final issue in allIssues)
+            issue.id: '${issue.code} · ${issue.title}',
+        }) ??
+        workspace;
   }
 
   Widget _buildExecutiveSummaryTab(
@@ -458,12 +471,12 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
               Wrap(
                 spacing: 8,
                 children: [
-                  OutlinedButton.icon(
+                  if (SpecForgePrismScope.of(context).canEdit) OutlinedButton.icon(
                     onPressed: () => widget.controller.seedCostFromProject(),
                     icon: const Icon(Icons.warning_amber_rounded, size: 16),
                     label: const Text('Importer Hotspots Event Storming'),
                   ),
-                  FilledButton.tonalIcon(
+                  if (SpecForgePrismScope.of(context).canEdit) FilledButton.tonalIcon(
                     key: const ValueKey('cost-add-risk-btn'),
                     onPressed: () => _openRiskDialog(context, spec),
                     icon: const Icon(Icons.add_rounded, size: 16),
@@ -545,6 +558,7 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          SpecChatFocusToggle(itemId: r.id),
                           Text(
                             '${r.code} — ${r.title} (${r.probabilityPct.toStringAsFixed(0)} %)',
                             style: const TextStyle(fontWeight: FontWeight.w700),
@@ -566,12 +580,12 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
+                            if (SpecForgePrismScope.of(context).canEdit) IconButton(
                               icon: const Icon(Icons.edit_outlined, size: 18),
                               onPressed: () =>
                                   _openRiskDialog(context, spec, existing: r),
                             ),
-                            IconButton(
+                            if (SpecForgePrismScope.of(context).canEdit) IconButton(
                               icon: const Icon(
                                 Icons.delete_outline_rounded,
                                 size: 18,
@@ -638,9 +652,15 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
               '${issue.description}'
               '${issue.suggestion.isNotEmpty ? '\nAction : ${issue.suggestion}' : ''}',
             ),
-            trailing: TextButton(
-              onPressed: () => widget.controller.goToCostStage(issue.stage),
-              child: Text(issue.stage.shortLabel),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SpecChatFocusToggle(itemId: issue.id),
+                TextButton(
+                  onPressed: () => widget.controller.goToCostStage(issue.stage),
+                  child: Text(issue.stage.shortLabel),
+                ),
+              ],
             ),
           ),
         );

@@ -26,6 +26,7 @@ import '../../services/exporters/spec_markdown_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_prism_scope.dart';
+import '../spec_chat_focus.dart';
 import '../spec_split_handle.dart';
 import '../rename_project_dialog.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -581,7 +582,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         ? SpecPortfolioWizardStep.initiatives
         : visibleSteps.firstOrNull ?? _currentStep;
 
-    return KeyedSubtree(
+    final workspace = KeyedSubtree(
       key: const ValueKey('spec-project-initiatives-view'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -887,6 +888,18 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         ],
       ),
     );
+    return SpecChatFocusScope(
+      scopeId: (project.id, effectiveStep),
+      items: {
+        if (showAiChatPane && effectiveStep == SpecPortfolioWizardStep.initiatives)
+          for (final initiative in project.initiatives) ...{
+            initiative.id: 'Initiative : ${initiative.name}',
+            for (final feature in initiative.features)
+              feature.id: 'Feature : ${feature.displayLabel}',
+          },
+      },
+      child: workspace,
+    );
   }
 
   Widget _buildProjectHeader(
@@ -897,7 +910,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
   ) {
     final allFeats = project.allFeatures;
     final validatedCount = allFeats
-        .where((f) => f.effectiveStatus == SpecPortfolioStatus.validated)
+        .where((f) => f.effectiveStatus.isSettled)
         .length;
     final inProgressCount = allFeats
         .where((f) => f.effectiveStatus == SpecPortfolioStatus.inProgress)
@@ -1203,6 +1216,14 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                         SpecPortfolioStatus.draft,
                         SpecPortfolioStatus.inProgress,
                         SpecPortfolioStatus.validated,
+                        for (final closed in const [
+                          SpecPortfolioStatus.delivered,
+                          SpecPortfolioStatus.abandoned,
+                        ])
+                          if (project.allFeatures.any(
+                            (f) => f.status == closed,
+                          ))
+                            closed,
                       ]) ...[
                         FilterChip(
                           visualDensity: VisualDensity.compact,
@@ -1249,7 +1270,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                 final isInitiativeHighlighted =
                     isInitiativeInspected || containsActiveFeature;
                 final isInitValidated =
-                    init.effectiveStatus == SpecPortfolioStatus.validated;
+                    init.effectiveStatus.isSettled;
                 final isDark = theme.brightness == Brightness.dark;
                 final validatedGreen = isDark
                     ? Colors.green.shade400
@@ -1342,6 +1363,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                                       ),
                                     ),
                                   ),
+                                  SpecChatFocusToggle(itemId: init.id),
                                   const SizedBox(width: 4),
                                   if (init.code.trim().isNotEmpty) ...[
                                     Container(
@@ -1511,7 +1533,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         ? Colors.green.shade400
         : Colors.green.shade600;
     final isInitValidated =
-        initiative.effectiveStatus == SpecPortfolioStatus.validated;
+        initiative.effectiveStatus.isSettled;
     final prism = SpecForgePrismScope.of(context);
     final isLight = prism.infoLevel.isLight;
     final canEdit = prism.canEdit;
@@ -1782,11 +1804,11 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                     borderRadius: BorderRadius.circular(12),
                     side: BorderSide(
                       color:
-                          feat.effectiveStatus == SpecPortfolioStatus.validated
+                          feat.effectiveStatus.isSettled
                           ? validatedGreen
                           : colors.outlineVariant,
                       width:
-                          feat.effectiveStatus == SpecPortfolioStatus.validated
+                          feat.effectiveStatus.isSettled
                           ? 1.5
                           : 1,
                     ),
@@ -1880,7 +1902,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         ? Colors.green.shade400
         : Colors.green.shade600;
     final isFeatureValidated =
-        feature.effectiveStatus == SpecPortfolioStatus.validated;
+        feature.effectiveStatus.isSettled;
     final prism = SpecForgePrismScope.of(context);
     final isLight = prism.infoLevel.isLight;
     final canEdit = prism.canEdit;
@@ -2018,13 +2040,11 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                               if (widget.onGenerateUserStories != null)
                                 Tooltip(
                                   message:
-                                      feature.effectiveStatus ==
-                                          SpecPortfolioStatus.validated
+                                      feature.effectiveStatus.isSettled
                                       ? 'Découper ${feature.displayLabel} (Spec · UX · Gherkin BDD) en User Stories dans le Backlog de Build'
                                       : 'Lancer le Wizard User Stories pour ${feature.displayLabel} (Feature encore partielle)',
                                   child:
-                                      feature.effectiveStatus ==
-                                          SpecPortfolioStatus.validated
+                                      feature.effectiveStatus.isSettled
                                       ? FilledButton.icon(
                                           key: const ValueKey(
                                             'portfolio-feature-generate-user-stories-btn',
@@ -2496,6 +2516,7 @@ class _FeatureTreeTile extends StatelessWidget {
           children: [
             Row(
               children: [
+                SpecChatFocusToggle(itemId: feature.id),
                 if (featureCode.isNotEmpty) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -3181,6 +3202,13 @@ class _WizardLaunchCard extends StatelessWidget {
   }
 }
 
+/// Statuts proposés à la saisie ; un statut de clôture n'est montré que s'il est
+/// déjà en place, car il ne s'obtient que par la clôture.
+List<SpecPortfolioStatus> _statusChoices(SpecPortfolioStatus current) =>
+    current.isClosed
+    ? <SpecPortfolioStatus>[current]
+    : SpecPortfolioStatus.assignableValues;
+
 class _StatusBadge extends StatelessWidget {
   const _StatusBadge({
     required this.status,
@@ -3210,7 +3238,12 @@ class _StatusBadge extends StatelessWidget {
         colors.onPrimaryContainer,
         null,
       ),
-      SpecPortfolioStatus.archived => (
+      SpecPortfolioStatus.delivered => (
+        colors.secondaryContainer,
+        colors.onSecondaryContainer,
+        null,
+      ),
+      SpecPortfolioStatus.archived || SpecPortfolioStatus.abandoned => (
         colors.surfaceContainerHighest,
         colors.onSurfaceVariant,
         null,
@@ -3476,12 +3509,14 @@ class _PortfolioInitiativeDialogState
                         border: OutlineInputBorder(),
                       ),
                       items: [
-                        for (final s in SpecPortfolioStatus.values)
+                        for (final s in _statusChoices(_status))
                           DropdownMenuItem(value: s, child: Text(s.label)),
                       ],
-                      onChanged: (val) {
-                        if (val != null) setState(() => _status = val);
-                      },
+                      onChanged: _status.isClosed
+                          ? null
+                          : (val) {
+                              if (val != null) setState(() => _status = val);
+                            },
                     ),
                   ),
                 ],
@@ -3738,12 +3773,14 @@ class _PortfolioFeatureDialogState extends State<_PortfolioFeatureDialog> {
                   border: OutlineInputBorder(),
                 ),
                 items: [
-                  for (final s in SpecPortfolioStatus.values)
+                  for (final s in _statusChoices(_status))
                     DropdownMenuItem(value: s, child: Text(s.label)),
                 ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _status = val);
-                },
+                onChanged: _status.isClosed
+                    ? null
+                    : (val) {
+                        if (val != null) setState(() => _status = val);
+                      },
               ),
               const SizedBox(height: 14),
               Material(

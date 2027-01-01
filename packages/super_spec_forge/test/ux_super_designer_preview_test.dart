@@ -126,6 +126,135 @@ void main() {
   });
 
   test(
+    'exportSavedPreview copies edited screens, A4 documents and repositories without rebuilding',
+    () async {
+      final baseProject = _buildSampleUxProject();
+      final project = baseProject.copyWith(
+        uxSpec: baseProject.uxSpec.copyWith(
+          documents: [
+            UxDocumentSpec(
+              id: 'doc_invoice',
+              code: 'DOC-001',
+              name: 'Facture',
+              primaryObjectId: 'obj_order',
+              defaultFileName: 'facture.pdf',
+            ),
+          ],
+        ),
+      );
+      final session = await UxSuperDesignerPreviewService.prepareSession(
+        workspaceRoot: tempDir,
+        project: project,
+        screen: project.uxSpec.screens.last,
+      );
+      final source = session.applicationDirectory;
+      final store = SandboxedApplicationStore.appearanceStoreFor(source);
+      final initial = await store.load();
+      final docPage = initial.pageCatalog.pages.singleWhere(
+        (page) => page.pageType == EditorPageType.a4Document,
+      );
+      final screenPage = initial.pageCatalog.pages.singleWhere(
+        (page) => page.path == '/commandes',
+      );
+      final screenSlice = await store.loadPage(screenPage.id);
+      final docSlice = await store.loadPage(docPage.id);
+      final document = docSlice.components[docPage.id]! as A4PageConfig;
+      await store.save(
+        screenSlice
+            .mergeInto(docSlice.mergeInto(initial.copyWith(mode: ThemeMode.dark)))
+            .withStyle(screenPage.id, const ContainerStyle(padding: 23))
+            .withComponent(
+              docPage.id,
+              document.copyWith(defaultFileName: 'facture-retouchee.pdf'),
+            ),
+      );
+      const addedRepoId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      final sourceRepos = SandboxedApplicationStore.repositoryStoreFor(source);
+      try {
+        await sourceRepos.createWithId(
+          'retouches',
+          id: addedRepoId,
+          initialDocument: {'status': 'validé'},
+        );
+      } finally {
+        sourceRepos.dispose();
+      }
+
+      final sep = Platform.pathSeparator;
+      final target = Directory('${tempDir.path}${sep}Handoff UX');
+      Future<Directory> exportTo(Directory directory) =>
+          UxSuperDesignerPreviewService.exportSavedPreview(
+            workspaceRoot: tempDir,
+            project: project,
+            exportDirectory: directory,
+          );
+
+      final exported = await exportTo(target);
+      expect(exported.path, '${target.path}${sep}super_designer_app');
+      expect(
+        await File('${target.path}${sep}specification_ux.md').exists(),
+        isFalse,
+      );
+      await expectLater(exportTo(target), throwsA(isA<FileSystemException>()));
+      await expectLater(
+        exportTo(Directory('${source.path}${sep}nested')),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await Directory('${source.path}${sep}nested').exists(), isFalse);
+
+      final moved = await exported.rename('${tempDir.path}${sep}Moved handoff');
+      final copyStore = SandboxedApplicationStore.appearanceStoreFor(moved);
+      final copyAppearance = await copyStore.load();
+      expect(copyAppearance.mode, ThemeMode.dark);
+      expect(copyAppearance.pageCatalog, initial.pageCatalog);
+      final copiedScreen = await copyStore.loadPage(screenPage.id);
+      expect(
+        copiedScreen.mergeInto(copyAppearance).styles[screenPage.id]?.padding,
+        23,
+      );
+      final copiedDoc =
+          (await copyStore.loadPage(docPage.id)).components[docPage.id]!
+              as A4PageConfig;
+      expect(copiedDoc.defaultFileName, 'facture-retouchee.pdf');
+
+      final copyRepos = SandboxedApplicationStore.repositoryStoreFor(moved);
+      try {
+        expect(await copyRepos.readDocument(addedRepoId), {'status': 'validé'});
+      } finally {
+        copyRepos.dispose();
+      }
+      final inspection = await session.applicationStore.inspectDirectory(moved);
+      final bridge = inspection.manifest!.resolveSpecBridgeDirectory(moved)!;
+      expect(bridge.parent.path, moved.path);
+      final bundle = await const SpecBridgeFolderStore().loadBundle(bridge);
+      expect(bundle.manifest, session.specBridgeBundle.manifest);
+      expect(
+        await session.applicationStore.loadActiveApplicationPath(),
+        source.path,
+      );
+    },
+  );
+
+  test('exportSavedPreview does not generate a missing preview', () async {
+    final target = Directory('${tempDir.path}${Platform.pathSeparator}export');
+    await expectLater(
+      UxSuperDesignerPreviewService.exportSavedPreview(
+        workspaceRoot: tempDir,
+        project: _buildSampleUxProject(),
+        exportDirectory: target,
+      ),
+      throwsA(
+        isA<FileSystemException>().having(
+          (error) => error.message,
+          'message',
+          contains('Aucune maquette enregistrée'),
+        ),
+      ),
+    );
+    expect(await target.exists(), isFalse);
+  });
+
+  test(
     'UxSuperDesignerPreviewService provisions flat project sandbox, preserves edits, and regenerates on demand',
     () async {
       final project = _buildSampleUxProject();

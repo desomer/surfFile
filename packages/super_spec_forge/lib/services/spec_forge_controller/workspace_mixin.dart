@@ -591,6 +591,62 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     notifyListeners();
   }
 
+  /// Retire [path] de l'historique des workspaces récents. Le workspace actif
+  /// ne peut pas être retiré.
+  ///
+  /// Si [deleteDirectory] vaut `true`, le dossier est aussi supprimé
+  /// récursivement du disque, à condition qu'il contienne un `workspace.json`
+  /// (garde-fou contre la suppression d'un dossier quelconque).
+  Future<void> removeRecentWorkspace(
+    String path, {
+    bool deleteDirectory = false,
+  }) async {
+    if (_sameWorkspacePath(path, _store.rootDirectory.path)) {
+      throw StateError('Impossible de retirer le workspace actif.');
+    }
+    if (deleteDirectory) {
+      final dir = Directory(path);
+      if (await dir.exists()) {
+        if (!await SpecWorkspaceStore.metadataFileFor(dir).exists()) {
+          throw FileSystemException(
+            'Suppression refusée : le dossier ne contient pas de workspace.json.',
+            path,
+          );
+        }
+        await dir.delete(recursive: true);
+      }
+    }
+    await _workspaceStore.removeRecentWorkspace(path);
+    await refreshRecentWorkspaces();
+  }
+
+  /// Retire de l'historique les workspaces récents dont le dossier n'existe plus.
+  ///
+  /// Retourne le nombre d'entrées retirées.
+  Future<int> removeMissingRecentWorkspaces() async {
+    var removed = 0;
+    for (final entry in _recentWorkspaces) {
+      if (_sameWorkspacePath(entry.path, _store.rootDirectory.path)) continue;
+      if (await Directory(entry.path).exists()) continue;
+      await _workspaceStore.removeRecentWorkspace(entry.path);
+      removed++;
+    }
+    if (removed > 0) await refreshRecentWorkspaces();
+    return removed;
+  }
+
+  static bool _sameWorkspacePath(String a, String b) {
+    String norm(String p) {
+      var s = p.trim().replaceAll('\\', '/');
+      while (s.length > 1 && s.endsWith('/')) {
+        s = s.substring(0, s.length - 1);
+      }
+      return Platform.isWindows ? s.toLowerCase() : s;
+    }
+
+    return norm(a) == norm(b);
+  }
+
   /// Recharge depuis le disque l'ensemble du workspace actif (projets, glossaire,
   /// dictionnaire, domaines, grille tarifaire, ADR et métadonnées).
   ///
@@ -626,7 +682,7 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     if (previousProjectId != null) {
       final reloaded = await _store.loadProject(previousProjectId);
       if (reloaded != null) {
-        _project = reloaded;
+        _replaceProject(reloaded);
         notifyListeners();
         return;
       }
@@ -636,7 +692,7 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
       if (lastId != null) {
         final loaded = await _store.loadProject(lastId);
         if (loaded != null) {
-          _project = loaded;
+          _replaceProject(loaded);
           notifyListeners();
         }
       }
@@ -858,6 +914,7 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     _sendingFrontendDesignKey = null;
     _sendingPortfolio = false;
     _sendingProjectAudit = false;
+    _sendingSecurityDesign = false;
     _sendingAdr = false;
     _sendingArchitectureChat = false;
     _sendingRun = false;
@@ -917,7 +974,7 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
       if (lastId != null) {
         final loaded = await _store.loadProject(lastId);
         if (loaded != null) {
-          _project = loaded;
+          _replaceProject(loaded);
         }
       }
     }
@@ -1014,8 +1071,8 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
       _workshopCollabIndex = const <WorkshopCollabSessionIndexEntry>[];
     }
     try {
-      _workshopCollabCustomPresets =
-          await _localWorkshopCollabStore.loadCustomPresets();
+      _workshopCollabCustomPresets = await _localWorkshopCollabStore
+          .loadCustomPresets();
     } catch (_) {
       _workshopCollabCustomPresets = WorkshopCollabCustomPresets.empty;
     }

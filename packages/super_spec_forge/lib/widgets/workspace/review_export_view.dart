@@ -19,6 +19,7 @@ import '../../services/exporters/spec_markdown_exporter.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/spec_coherence_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../spec_forge_prism_scope.dart';
 import 'json_schema_viewer_dialog.dart';
 import 'markdown_viewer_dialog.dart';
@@ -29,8 +30,7 @@ class ReviewExportView extends StatefulWidget {
   /// Crée la vue connectée au [controller].
   const ReviewExportView({
     required this.controller,
-    this.onContinueToUxWizard,
-    this.onContinueToQaWizard,
+    this.buildFocusedWorkspace,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
     super.key,
@@ -39,11 +39,8 @@ class ReviewExportView extends StatefulWidget {
   /// Contrôleur principal.
   final SpecForgeController controller;
 
-  /// Callback optionnel permettant d'enchaîner directement vers le Wizard UX & Parcours.
-  final VoidCallback? onContinueToUxWizard;
-
-  /// Callback optionnel permettant d'enchaîner directement vers le Wizard BDD / Gherkin & TDD.
-  final VoidCallback? onContinueToQaWizard;
+  /// Assemble le volet IA avec la revue et ses diagnostics ciblables.
+  final SpecChatFocusWorkspaceBuilder? buildFocusedWorkspace;
 
   /// Constructeur optionnel pour remplacer la WebView dans le visualisateur Markdown (tests).
   final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
@@ -271,7 +268,6 @@ class _ReviewExportViewState extends State<ReviewExportView>
               descriptor: SpecForgePageVisibilityCatalog.specWizard,
               notionId: SpecWizardNotions.stageEventStorming,
             );
-        final showQaHandoff = widget.onContinueToQaWizard != null && !isLight;
 
         final localIssues = _resolveLocalIssues(
           project,
@@ -316,7 +312,7 @@ class _ReviewExportViewState extends State<ReviewExportView>
             (showSchemaTab ? 1 : 0);
         final tabController = _ensureTabController(tabCount);
 
-        return Column(
+        final workspace = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
@@ -341,23 +337,6 @@ class _ReviewExportViewState extends State<ReviewExportView>
                       const SpecForgeNotionsHelpButton(
                         stage: SpecForgeStage.reviewExport,
                       ),
-                      if (widget.onContinueToUxWizard != null)
-                        FilledButton.tonalIcon(
-                          key: const ValueKey('spec-review-continue-to-ux-btn'),
-                          onPressed: widget.onContinueToUxWizard,
-                          icon: const Icon(
-                            Icons.design_services_rounded,
-                            size: 16,
-                          ),
-                          label: const Text('Poursuivre vers le Wizard UX'),
-                        ),
-                      if (showQaHandoff)
-                        OutlinedButton.icon(
-                          key: const ValueKey('spec-review-continue-to-qa-btn'),
-                          onPressed: widget.onContinueToQaWizard,
-                          icon: const Icon(Icons.science_rounded, size: 16),
-                          label: const Text('BDD / TDD'),
-                        ),
                       if (canEdit)
                         Tooltip(
                           message: isStageValidated
@@ -636,6 +615,11 @@ class _ReviewExportViewState extends State<ReviewExportView>
             ),
           ],
         );
+        return widget.buildFocusedWorkspace?.call(workspace, {
+              for (final issue in allIssues)
+                issue.id: '${issue.code} · ${issue.title}',
+            }) ??
+            workspace;
       },
     );
   }
@@ -849,6 +833,7 @@ class _CoherenceTab extends StatelessWidget {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    SpecChatFocusToggle(itemId: issue.id),
                     expertToggle,
                     if (canJump)
                       TextButton(

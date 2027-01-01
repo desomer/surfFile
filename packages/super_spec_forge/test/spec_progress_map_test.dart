@@ -220,7 +220,7 @@ void main() {
       await tapAndSettle(tester, 'nav-collapse-btn');
       expect(
         find.byTooltip(
-          'Spécifier · En cours · 1 décision à prendre sur le projet',
+          'Spécifier · Étape actuelle · En cours · 1 décision à prendre sur le projet',
         ),
         findsOneWidget,
       );

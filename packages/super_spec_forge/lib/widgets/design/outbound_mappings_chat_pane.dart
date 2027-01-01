@@ -13,6 +13,7 @@ import '../../models/domain_outbound_mappings.dart';
 import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
 
 /// Conversation avec l'Architecte Outbound & Anti-Corruption Layer pour
@@ -62,6 +63,10 @@ class _OutboundMappingsChatPaneState extends State<OutboundMappingsChatPane> {
   int _lastCount = 0;
 
   SpecForgeController get _controller => widget.controller;
+
+  String? _focusedCallId(SpecChatFocus focus) => focus.items.isEmpty
+      ? widget.focusedCallId
+      : (focus.items.length == 1 ? focus.items.keys.first : null);
 
   @override
   void dispose() {
@@ -123,11 +128,12 @@ class _OutboundMappingsChatPaneState extends State<OutboundMappingsChatPane> {
     bool requestsMoreQuestions = false,
   }) {
     if (_controller.isSending) return;
+    final focus = SpecChatFocus.read(context);
     unawaited(
       _controller.sendOutboundMappingsMessage(
         widget.domain.id,
-        text,
-        focusedCallId: widget.focusedCallId,
+        focus.request(text, requestsMoreQuestions: requestsMoreQuestions),
+        focusedCallId: _focusedCallId(focus),
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
       ),
@@ -156,12 +162,19 @@ class _OutboundMappingsChatPaneState extends State<OutboundMappingsChatPane> {
             .length ??
         0;
     final doc = widget.domain.outboundMappings ?? DomainOutboundMappings.empty;
-    final focused = doc.callById(widget.focusedCallId);
+    final focus = SpecChatFocus.watch(context);
+    final focusedId = _focusedCallId(focus);
+    final focused = doc.callById(focusedId);
     final subtitle = focused != null
         ? 'Focus : ${DomainOutboundMappings.methodOf(focused)} '
               '${DomainOutboundMappings.openApiPathOf(focused)}'
         : '$extServicesCount système(s) ext. · $outboundPortsCount port(s) sortant(s)';
-    final prompts = _quickPrompts();
+    final prompts = focus.items.isEmpty
+        ? _quickPrompts()
+        : const [
+            'Complète les contrats externes et les règles de mapping Aller, Retour et Erreurs des appels cochés.',
+            'Vérifie les politiques de résilience et la couverture des champs obligatoires des appels cochés.',
+          ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -232,7 +245,7 @@ class _OutboundMappingsChatPaneState extends State<OutboundMappingsChatPane> {
                       final inspection = _controller
                           .inspectOutboundMappingsAiContext(
                             widget.domain.id,
-                            focusedCallId: widget.focusedCallId,
+                            focusedCallId: focusedId,
                           );
                       if (inspection != null) {
                         showSpecAiContextDialog(
@@ -355,7 +368,7 @@ class _OutboundMappingsChatPaneState extends State<OutboundMappingsChatPane> {
             contextInspectionBuilder: () =>
                 _controller.inspectOutboundMappingsAiContext(
                   widget.domain.id,
-                  focusedCallId: widget.focusedCallId,
+                  focusedCallId: focusedId,
                 ),
             onApplyToNativeAgent: (prompt) async => _send(prompt),
           ),

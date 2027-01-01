@@ -16,6 +16,7 @@ import '../../models/domain_outbound_mappings.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../services/spec_forge_controller.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
 import '../spec_split_handle.dart';
 import 'capability_links_dialog.dart';
 import 'design_domain_breadcrumb.dart';
@@ -428,7 +429,7 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
       ],
     );
 
-    return LayoutBuilder(
+    final workspace = LayoutBuilder(
       builder: (context, constraints) {
         final collapsed = _chatFraction <= 0;
         const minChatWidth = 260.0;
@@ -527,6 +528,22 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
           ],
         );
       },
+    );
+    return SpecChatFocusScope(
+      scopeId: (
+        widget.controller.workspaceDirectory.path,
+        widget.controller.project?.id,
+        selected.id,
+        selectedServiceId,
+      ),
+      items: {
+        for (final node in document.calls)
+          if (document.detailsFor(node.id).matchesService(selectedServiceId))
+            node.id:
+                '${DomainOutboundMappings.methodOf(node)} '
+                '${DomainOutboundMappings.openApiPathOf(node)}',
+      },
+      child: workspace,
     );
   }
 }

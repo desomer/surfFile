@@ -12,6 +12,7 @@ import '../../models/domain_catalog.dart';
 import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
 
 /// Conversation unifiée avec l'Architecte Domaines Applicatifs pour concevoir,
@@ -109,16 +110,24 @@ class _DomainManagementChatPaneState extends State<DomainManagementChatPane> {
     });
   }
 
+  // Le patch IA peut omettre le domaine d'un applicatif ou environnement.
+  String? _implicitDomainId(SpecChatFocus focus) => switch (focus.items.length) {
+    0 => widget.selectedDomain?.id,
+    1 => focus.items.keys.single,
+    _ => null,
+  };
+
   void _send(
     String text, {
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool requestsMoreQuestions = false,
   }) {
     if (_controller.isSending) return;
+    final focus = SpecChatFocus.read(context);
     unawaited(
       _controller.sendDomainManagementMessage(
-        text,
-        selectedDomainId: widget.selectedDomain?.id,
+        focus.request(text, requestsMoreQuestions: requestsMoreQuestions),
+        selectedDomainId: _implicitDomainId(focus),
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
       ),
@@ -137,9 +146,17 @@ class _DomainManagementChatPaneState extends State<DomainManagementChatPane> {
     final colors = theme.colorScheme;
     final busy = _controller.isSending;
     final sendingThis = _controller.isSendingDomainManagementChat;
-    final prompts = _quickPrompts(catalog);
+    final focus = SpecChatFocus.watch(context);
+    final hasFocus = focus.items.isNotEmpty;
+    final implicitDomainId = _implicitDomainId(focus);
+    final prompts = hasFocus
+        ? const [
+            'Audite les domaines cochés : vérifie leur cohésion métier et leurs recoupements.',
+            'Affine le périmètre et la description des domaines cochés, puis propose les ajustements pertinents.',
+          ]
+        : _quickPrompts(catalog);
     final selected = widget.selectedDomain;
-    final subtitle = selected != null
+    final subtitle = !hasFocus && selected != null
         ? 'Focus : ${selected.name}'
         : '${catalog.domains.length} domaine(s) applicatif(s)';
 
@@ -210,7 +227,7 @@ class _DomainManagementChatPaneState extends State<DomainManagementChatPane> {
                     onPressed: () {
                       final inspection = _controller
                           .inspectDomainManagementAiContext(
-                            selectedDomainId: selected?.id,
+                            selectedDomainId: implicitDomainId,
                           );
                       showSpecAiContextDialog(
                         context,
@@ -323,18 +340,18 @@ class _DomainManagementChatPaneState extends State<DomainManagementChatPane> {
             controller: _controller,
             scopeKey: 'domain_management',
             workshopKind: SpecWorkshopKind.domainManagement,
-            title: selected != null
+            title: !hasFocus && selected != null
                 ? 'Domaines applicatifs · ${selected.name}'
                 : 'Domaines applicatifs',
             contextInspectionBuilder: () => _controller
                 .inspectDomainManagementAiContext(
-                  selectedDomainId: selected?.id,
+                  selectedDomainId: implicitDomainId,
                 ),
             onApplyToNativeAgent: (prompt) async => _send(prompt),
           ),
           keyPrefix: _keyPrefix,
           sending: busy,
-          hintText: selected != null
+          hintText: !hasFocus && selected != null
               ? 'Retravailler les domaines ou « ${selected.name} »…'
               : 'Créer, fusionner, scinder ou auditer les domaines applicatifs…',
           onSend: (text, attachments) => _send(text, attachments: attachments),

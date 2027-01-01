@@ -139,6 +139,7 @@ mixin _SpecForgeSpecChatMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool includeBriefDocuments = false,
     SpecForgeStage? stageOverride,
+    String Function(String)? applyFocus,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
@@ -162,7 +163,7 @@ mixin _SpecForgeSpecChatMixin
     await _runAgentTurn(
       stage: stage,
       userDisplayText: effectiveDisplay,
-      promptInput: effectiveDisplay,
+      promptInput: applyFocus?.call(effectiveDisplay) ?? effectiveDisplay,
       attachments: effectiveAttachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
@@ -203,6 +204,7 @@ mixin _SpecForgeSpecChatMixin
     bool usedDefaults = false,
     bool askMore = false,
     SpecForgeStage? stageOverride,
+    String Function(String)? applyFocus,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
@@ -231,11 +233,12 @@ mixin _SpecForgeSpecChatMixin
     final displaySummary = askMore
         ? '$formattedSummary\n(+ questions complémentaires demandées)'
         : formattedSummary;
+    final prompt = _buildAskUserPromptInput(formattedSummary, answers);
 
     await _runAgentTurn(
       stage: stage,
       userDisplayText: displaySummary,
-      promptInput: _buildAskUserPromptInput(formattedSummary, answers),
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
     );
@@ -245,6 +248,7 @@ mixin _SpecForgeSpecChatMixin
   Future<void> skipAskUser(
     String messageId, {
     SpecForgeStage? stageOverride,
+    String Function(String)? applyFocus,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
@@ -273,7 +277,7 @@ mixin _SpecForgeSpecChatMixin
     await _runAgentTurn(
       stage: stage,
       userDisplayText: 'Valeurs par défaut appliquées.',
-      promptInput: formatted,
+      promptInput: applyFocus?.call(formatted) ?? formatted,
       afterAskUserReply: true,
       forceFollowUpQuestions: false,
     );
@@ -705,6 +709,10 @@ mixin _SpecForgeSpecChatMixin
   }) async {
     final initialProject = _project;
     if (initialProject == null) return;
+    // Le lexique appartient au projet, pas à la feature.
+    if (stage != SpecForgeStage.lexicon && _refuseIfActiveFeatureLocked()) {
+      return;
+    }
 
     final userMessage = SpecChatMessage(
       id: 'msg_${shortid.generate()}',
@@ -1239,6 +1247,7 @@ mixin _SpecForgeSpecChatMixin
     final initialRule = businessRuleById(ruleId);
     final initialProject = _project;
     if (initialRule == null || initialProject == null) return;
+    if (_refuseIfActiveFeatureLocked()) return;
 
     String buildPrompt({required bool afterReply}) {
       final project = _project ?? initialProject;

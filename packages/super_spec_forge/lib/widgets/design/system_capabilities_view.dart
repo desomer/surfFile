@@ -17,6 +17,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/system_capability.dart';
 import '../../services/capability_links_resolver.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'capability_ai_proposal_dialog.dart';
@@ -714,6 +715,15 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
     );
   }
 
+  String _capabilityFocusId(SystemCapability capability) =>
+      Uri.encodeComponent(capability.id);
+
+  // Les identifiants des sous-fonctions ne sont uniques que sous leur parent.
+  String _subCapabilityFocusId(
+    SystemCapability parent,
+    SystemSubCapability sub,
+  ) => '${_capabilityFocusId(parent)}/${Uri.encodeComponent(sub.id)}';
+
   Widget _buildContent(BuildContext context) {
     final catalog = widget.controller.domainCatalog;
     final liveService =
@@ -887,7 +897,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                             availableWidth - minWorkspaceWidth,
                           ));
 
-              return SpecChatSplitRow(
+              final split = SpecChatSplitRow(
                 key: _splitKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1000,6 +1010,23 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                     ),
                   ),
                 ],
+              );
+              return SpecChatFocusScope(
+                scopeId: (
+                  widget.controller.workspaceDirectory.path,
+                  widget.controller.project?.id,
+                  widget.domain.id,
+                  liveService.id,
+                ),
+                items: {
+                  for (final cap in capabilities) ...{
+                    _capabilityFocusId(cap): cap.name,
+                    for (final sub in cap.subCapabilities)
+                      _subCapabilityFocusId(cap, sub):
+                          '${cap.name} › ${sub.name}',
+                  },
+                },
+                child: split,
               );
             },
           ),
@@ -1325,6 +1352,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                         size: 20,
                       ),
                     ),
+                    SpecChatFocusToggle(itemId: _capabilityFocusId(cap)),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1663,6 +1691,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
             ),
           ),
           const SizedBox(width: 8),
+          SpecChatFocusToggle(itemId: _subCapabilityFocusId(parent, sub)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

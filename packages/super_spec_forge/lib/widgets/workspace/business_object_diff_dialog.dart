@@ -10,7 +10,6 @@ import '../../models/business_object_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/feature_object_sync_baseline.dart';
 import '../../models/spec_forge_project.dart';
-import '../../models/spec_initiative.dart';
 import '../../services/business_object_diff_analyzer.dart';
 import '../../services/feature_object_sync_engine.dart';
 import '../../services/spec_forge_controller.dart';
@@ -524,7 +523,7 @@ class _BusinessObjectDiffDialogState extends State<BusinessObjectDiffDialog> {
       final clean = rawFeatureId?.trim() ?? '';
       if (clean.isEmpty || clean == liveProject.activeFeatureId) return false;
       final feat = liveProject.featureById(clean);
-      return feat != null && feat.effectiveStatus != SpecPortfolioStatus.archived;
+      return feat != null && !feat.effectiveStatus.isExcluded;
     }
 
     bool isValidDesignDomain(String? rawDomainId) {

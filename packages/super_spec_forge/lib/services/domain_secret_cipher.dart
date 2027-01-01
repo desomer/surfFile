@@ -21,9 +21,10 @@ class FlutterDomainSecretKeyStorage implements DomainSecretKeyStorage {
   /// Crée l'adaptateur, injectable pour les tests.
   FlutterDomainSecretKeyStorage({
     this._storage = const FlutterSecureStorage(),
+    this._keyName = 'super_spec_forge.domain_catalog.aes256gcm',
   });
 
-  static const String _keyName = 'super_spec_forge.domain_catalog.aes256gcm';
+  final String _keyName;
   final FlutterSecureStorage _storage;
 
   @override

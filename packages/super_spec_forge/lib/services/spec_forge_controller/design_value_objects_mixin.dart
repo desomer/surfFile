@@ -365,11 +365,13 @@ mixin _SpecForgeDesignValueObjectsMixin
 
   /// Capture un nouveau jalon d'itération ([DomainIterationSnapshot]) pour [domainId],
   /// l'active optionnellement comme baseline et consigne l'opération dans le journal d'audit.
+  /// [origin] désigne la feature dont la clôture crée le jalon.
   Future<DomainIterationSnapshot> createDomainIterationSnapshot(
     String domainId, {
     required String label,
     String notes = '',
     bool activateAsBaseline = true,
+    SnapshotOrigin? origin,
   }) async {
     final domain = _domainCatalog.domains
         .where((d) => d.id == domainId)
@@ -396,6 +398,7 @@ mixin _SpecForgeDesignValueObjectsMixin
       createdAt: now,
       domain: domain,
       catalog: _domainCatalog,
+      origin: origin,
     );
     final updatedDomain = domain.copyWith(
       iterationSnapshots: [...domain.iterationSnapshots, snapshot],
@@ -996,6 +999,7 @@ mixin _SpecForgeDesignValueObjectsMixin
     required ValueObjectScope scope,
     String? domainId,
   }) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _lastSentAiContexts.remove(
       _valueObjectsContextKey(scope: scope, domainId: domainId),
@@ -1013,6 +1017,7 @@ mixin _SpecForgeDesignValueObjectsMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (_refusePageEdit()) return;
     final initialDomain = scope == ValueObjectScope.domain
         ? _domainCatalog.domains.where((d) => d.id == domainId).firstOrNull
         : null;

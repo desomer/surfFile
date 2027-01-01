@@ -24,6 +24,7 @@ import '../../services/exporters/qa_tdd_prompt_exporter.dart';
 import '../../services/qa_coherence_analyzer.dart';
 import '../../services/qa_test_report_importer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../spec_forge_prism_scope.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'qa_agent_prompt_dialog.dart';
@@ -33,6 +34,7 @@ class QaReviewExportView extends StatefulWidget {
   /// Crée la vue d'audit et d'export QA connectée au [controller].
   const QaReviewExportView({
     required this.controller,
+    this.buildFocusedWorkspace,
     this.onContinueToProjectAudit,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
@@ -41,6 +43,9 @@ class QaReviewExportView extends StatefulWidget {
 
   /// Contrôleur principal.
   final SpecForgeController controller;
+
+  /// Assemble le volet IA avec la revue et ses diagnostics ciblables.
+  final SpecChatFocusWorkspaceBuilder? buildFocusedWorkspace;
 
   /// Callback optionnel permettant d'enchaîner directement vers la Revue & Audit projet.
   final VoidCallback? onContinueToProjectAudit;
@@ -135,7 +140,7 @@ class _QaReviewExportViewState extends State<QaReviewExportView> {
     final tabCount =
         2 + (showTddPromptTab ? 1 : 0) + (showTechnicalExports ? 2 : 0);
 
-    return KeyedSubtree(
+    final workspace = KeyedSubtree(
       key: const ValueKey('qa-review-export-view'),
       child: DefaultTabController(
         key: ValueKey('qa-review-export-tabs-$tabCount'),
@@ -344,6 +349,10 @@ class _QaReviewExportViewState extends State<QaReviewExportView> {
         ),
       ),
     );
+    return widget.buildFocusedWorkspace?.call(workspace, {
+          for (final issue in allIssues) issue.id: '${issue.code} · ${issue.title}',
+        }) ??
+        workspace;
   }
 
   String _reportPath = '';
@@ -1067,6 +1076,7 @@ class _QaCoherenceIssueCard extends StatelessWidget {
                       spacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        SpecChatFocusToggle(itemId: issue.id),
                         expertToggle,
                         if (canJumpToStage || cardIsExpert)
                           TextButton(

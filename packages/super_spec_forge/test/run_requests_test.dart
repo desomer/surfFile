@@ -33,6 +33,8 @@ import 'package:super_spec_forge/widgets/run/run_request_editor_view.dart';
 import 'package:super_spec_forge/widgets/run/run_requests_view.dart';
 import 'package:super_spec_forge/widgets/spec_forge_shell.dart';
 
+import 'classic_menu.dart';
+
 class _FakeRunRequestsAiService implements SpecAiService {
   String? lastPrompt;
 
@@ -791,7 +793,7 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
-            home: SpecForgeShell(controller: controller),
+            home: SpecForgeShell(menuModeController: classicMenu(), controller: controller),
           ),
         );
         await tester.pumpAndSettle();
@@ -1047,7 +1049,7 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
-            home: SpecForgeShell(controller: controller),
+            home: SpecForgeShell(menuModeController: classicMenu(), controller: controller),
           ),
         );
         await tester.pumpAndSettle();
@@ -1828,6 +1830,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
+        final ai = _FakeRunRequestsAiService();
         final controller = SpecForgeController(
           store: _MemorySpecProjectStore(),
           glossaryStore: _MemoryCompanyGlossaryStore(),
@@ -1836,6 +1839,7 @@ void main() {
           adrCatalogStore: _MemoryAdrCatalogStore(),
           domainCatalogStore: _MemoryDomainCatalogStore(_sampleDomainCatalog()),
           runCatalogStore: _MemoryRunCatalogStore(),
+          aiService: ai,
         );
         addTearDown(controller.dispose);
         await controller.initialize(restoreLastProject: false);
@@ -1875,6 +1879,19 @@ void main() {
           findsNothing,
         );
 
+        final req3 = controller.runCatalog.requests.firstWhere(
+          (r) => r.code == 'REQ-003',
+        );
+        final kanbanFocus = find.descendant(
+          of: find.byKey(ValueKey('kanban-card-${req3.id}')),
+          matching: find.byIcon(Icons.center_focus_weak_outlined),
+        );
+        await tester.ensureVisible(kanbanFocus);
+        await tester.tap(kanbanFocus);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('run-requests-kanban-view')), findsOneWidget);
+        expect(find.text('Focus IA (1)'), findsOneWidget);
+
         // L'IA réinitialise les filtres et ouvre la Matrice en mode Impact Business × Risque
         final resMatrix = RunRequestsToolExecutor.executeControlUi(
           call: VibeToolCall(
@@ -1897,6 +1914,11 @@ void main() {
         );
         expect(find.textContaining('6 affichée(s)'), findsOneWidget);
         expect(find.text('Risque : High'), findsOneWidget);
+        final matrixFocus = find.descendant(
+          of: find.byKey(ValueKey('matrix-item-${req3.id}')),
+          matching: find.byIcon(Icons.center_focus_strong_rounded),
+        );
+        expect(matrixFocus, findsOneWidget);
 
         // L'IA revient en Liste & Fiche et sélectionne REQ-006
         final resDetail = RunRequestsToolExecutor.executeControlUi(
@@ -1920,6 +1942,14 @@ void main() {
           find.byKey(ValueKey('run-request-detail-${req6.id}')),
           findsOneWidget,
         );
+        await tester.tap(find.byKey(const ValueKey('run-requests-chat-quick-0')));
+        await tester.pumpAndSettle();
+        expect(ai.lastPrompt, contains('PÉRIMÈTRE ACTUEL DU FOCUS IA'));
+        expect(
+          ai.lastPrompt,
+          contains('- ${req3.code} · ${req3.title} (id: ${req3.id})'),
+        );
+        expect(ai.lastPrompt, isNot(contains('(id: ${req6.id})')));
       },
     );
 
@@ -2125,7 +2155,7 @@ void main() {
         );
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(controller: controller)),
+          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
         );
         await tester.pumpAndSettle();
 

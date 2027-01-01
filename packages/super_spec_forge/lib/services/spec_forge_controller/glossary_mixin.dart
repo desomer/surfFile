@@ -97,6 +97,7 @@ mixin _SpecForgeGlossaryMixin
     CompanyGlossary updated, {
     bool recordUndo = true,
   }) async {
+    _requireEditablePage();
     updated.validate();
     if (updated == _companyGlossary) return;
     if (recordUndo) {
@@ -117,6 +118,7 @@ mixin _SpecForgeGlossaryMixin
 
   /// Annule la dernière modification du glossaire d'entreprise.
   Future<void> undoCompanyGlossary() async {
+    _requireEditablePage();
     if (_glossaryUndoStack.isEmpty) return;
     final previous = _glossaryUndoStack.removeLast();
     _glossaryRedoStack.add(_companyGlossary);
@@ -127,6 +129,7 @@ mixin _SpecForgeGlossaryMixin
 
   /// Rétablit la dernière modification annulée du glossaire d'entreprise.
   Future<void> redoCompanyGlossary() async {
+    _requireEditablePage();
     if (_glossaryRedoStack.isEmpty) return;
     final next = _glossaryRedoStack.removeLast();
     _glossaryUndoStack.add(_companyGlossary);
@@ -259,6 +262,7 @@ mixin _SpecForgeGlossaryMixin
   Future<void> sendGlossaryMessage(
     String text, {
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    String Function(String)? applyFocus,
   }) async {
     if (_isSending) return;
     final trimmed = text.trim();
@@ -268,7 +272,7 @@ mixin _SpecForgeGlossaryMixin
         : 'Analyse les pièces jointes et propose les termes à intégrer au glossaire d’entreprise.';
     await _runGlossaryTurn(
       userDisplayText: effectiveText,
-      promptInput: effectiveText,
+      promptInput: applyFocus?.call(effectiveText) ?? effectiveText,
       attachments: attachments,
       afterAskUserReply: false,
     );
@@ -279,7 +283,9 @@ mixin _SpecForgeGlossaryMixin
     String messageId,
     Map<String, Object?> answers, {
     bool usedDefaults = false,
+    String Function(String)? applyFocus,
   }) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     final idx = _glossaryChatMessages.indexWhere((m) => m.id == messageId);
     if (idx < 0) return;
@@ -298,15 +304,20 @@ mixin _SpecForgeGlossaryMixin
 
     final summary =
         'Arbitrage enregistré :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    final prompt = _buildAskUserPromptInput(summary, answers);
     await _runGlossaryTurn(
       userDisplayText: summary,
-      promptInput: _buildAskUserPromptInput(summary, answers),
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       afterAskUserReply: true,
     );
   }
 
   /// Ignore un questionnaire dans le chat du glossaire en appliquant les valeurs par défaut.
-  Future<void> skipGlossaryAskUser(String messageId) async {
+  Future<void> skipGlossaryAskUser(
+    String messageId, {
+    String Function(String)? applyFocus,
+  }) async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     final idx = _glossaryChatMessages.indexWhere((m) => m.id == messageId);
     if (idx < 0) return;
@@ -328,7 +339,7 @@ mixin _SpecForgeGlossaryMixin
         'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}';
     await _runGlossaryTurn(
       userDisplayText: 'Valeurs par défaut appliquées.',
-      promptInput: summary,
+      promptInput: applyFocus?.call(summary) ?? summary,
       afterAskUserReply: true,
     );
   }
@@ -360,6 +371,7 @@ mixin _SpecForgeGlossaryMixin
 
   /// Efface l'historique du chat IA dédié au glossaire d'entreprise.
   Future<void> clearGlossaryChat() async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _glossaryChatMessages = const <SpecChatMessage>[];
     _lastSentAiContexts.remove(_glossaryContextKey);
@@ -376,6 +388,7 @@ mixin _SpecForgeGlossaryMixin
     GlossaryGovernanceCatalog updated, {
     bool recordUndo = true,
   }) async {
+    _requireEditablePage();
     updated.validate();
     if (updated == _glossaryGovernance) return;
     if (recordUndo) {
@@ -433,6 +446,7 @@ mixin _SpecForgeGlossaryMixin
 
   /// Annule la dernière modification de la Gouvernance Glossaire.
   Future<void> undoGlossaryGovernance() async {
+    _requireEditablePage();
     if (_glossaryGovernanceUndoStack.isEmpty) return;
     final previous = _glossaryGovernanceUndoStack.removeLast();
     _glossaryGovernanceRedoStack.add(_glossaryGovernance);
@@ -443,6 +457,7 @@ mixin _SpecForgeGlossaryMixin
 
   /// Rétablit la dernière modification annulée de la Gouvernance Glossaire.
   Future<void> redoGlossaryGovernance() async {
+    _requireEditablePage();
     if (_glossaryGovernanceRedoStack.isEmpty) return;
     final next = _glossaryGovernanceRedoStack.removeLast();
     _glossaryGovernanceUndoStack.add(_glossaryGovernance);
@@ -665,10 +680,18 @@ mixin _SpecForgeGlossaryMixin
     ];
 
     if (!changed) return false;
-    final updatedProject = project.copyWith(
-      initiatives: updatedInitiatives,
-      updatedAt: DateTime.now().toUtc(),
+    final guarded = ClosedFeatureGuard.restore(
+      project,
+      project.copyWith(
+        initiatives: updatedInitiatives,
+        updatedAt: DateTime.now().toUtc(),
+      ),
     );
+    if (guarded.blocked.isNotEmpty) {
+      closedFeatureRefusals.value++;
+      return false;
+    }
+    final updatedProject = guarded.project;
 
     if (isActive) {
       await updateProject(updatedProject);
@@ -861,6 +884,7 @@ mixin _SpecForgeGlossaryMixin
   Future<void> sendGlossaryGovernanceMessage(
     String text, {
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    String Function(String)? applyFocus,
   }) async {
     if (_isSending) return;
     final trimmed = text.trim();
@@ -870,7 +894,7 @@ mixin _SpecForgeGlossaryMixin
         : 'Audite les pièces jointes et les objets du workspace pour détecter les synonymes toxiques.';
     await _runGlossaryGovernanceTurn(
       userDisplayText: effectiveText,
-      promptInput: effectiveText,
+      promptInput: applyFocus?.call(effectiveText) ?? effectiveText,
       attachments: attachments,
       afterAskUserReply: false,
     );
@@ -881,6 +905,7 @@ mixin _SpecForgeGlossaryMixin
     String messageId,
     Map<String, Object?> answers, {
     bool usedDefaults = false,
+    String Function(String)? applyFocus,
   }) async {
     if (_isSending) return;
     final idx = _glossaryGovernanceChatMessages.indexWhere(
@@ -904,15 +929,19 @@ mixin _SpecForgeGlossaryMixin
 
     final summary =
         'Arbitrage enregistré :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    final prompt = _buildAskUserPromptInput(summary, answers);
     await _runGlossaryGovernanceTurn(
       userDisplayText: summary,
-      promptInput: _buildAskUserPromptInput(summary, answers),
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       afterAskUserReply: true,
     );
   }
 
   /// Ignore un questionnaire dans le chat de Gouvernance Glossaire en appliquant les valeurs par défaut.
-  Future<void> skipGlossaryGovernanceAskUser(String messageId) async {
+  Future<void> skipGlossaryGovernanceAskUser(
+    String messageId, {
+    String Function(String)? applyFocus,
+  }) async {
     if (_isSending) return;
     final idx = _glossaryGovernanceChatMessages.indexWhere(
       (m) => m.id == messageId,
@@ -939,7 +968,7 @@ mixin _SpecForgeGlossaryMixin
         'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}';
     await _runGlossaryGovernanceTurn(
       userDisplayText: 'Valeurs par défaut appliquées.',
-      promptInput: summary,
+      promptInput: applyFocus?.call(summary) ?? summary,
       afterAskUserReply: true,
     );
   }
@@ -971,6 +1000,7 @@ mixin _SpecForgeGlossaryMixin
 
   /// Efface l'historique du chat IA dédié à la Gouvernance Glossaire.
   Future<void> clearGlossaryGovernanceChat() async {
+    if (_refusePageEdit()) return;
     if (_isSending) return;
     _glossaryGovernanceChatMessages = const <SpecChatMessage>[];
     _lastSentAiContexts.remove(_glossaryGovernanceContextKey);
@@ -986,6 +1016,7 @@ mixin _SpecForgeGlossaryMixin
     required bool afterAskUserReply,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
   }) async {
+    if (_refusePageEdit()) return;
     final baseCatalog = _glossaryGovernance;
     final userMessage = SpecChatMessage(
       id: 'ggmsg_${shortid.generate()}',
@@ -1193,6 +1224,7 @@ mixin _SpecForgeGlossaryMixin
     required bool afterAskUserReply,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
   }) async {
+    if (_refusePageEdit()) return;
     final baseGlossary = _companyGlossary;
     final userMessage = SpecChatMessage(
       id: 'cgmsg_${shortid.generate()}',

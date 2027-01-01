@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
+import 'package:super_spec_forge/widgets/spec_chat_focus.dart';
 
 class _FakeInboundAiService implements SpecAiService {
   _FakeInboundAiService(this.responseJson);
@@ -545,7 +546,7 @@ graphql:
   });
 
   group('InboundEntryPointsView — liste DSL+TreeView et fiche détaillée', () {
-    Future<SpecForgeController> createController() async {
+    Future<SpecForgeController> createController({SpecAiService? aiService}) async {
       final initialEndpoints = DomainInboundEndpoints.parse('''
 pricing:
   GET /root/price:
@@ -600,6 +601,7 @@ body:
       final controller = SpecForgeController(
         store: _MemorySpecProjectStore(),
         domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        aiService: aiService,
       );
       await controller.updateDomainCatalog(catalog);
       return controller;
@@ -615,7 +617,8 @@ body:
           tester.view.resetDevicePixelRatio();
         });
 
-        final controller = await createController();
+        final ai = _FakeInboundAiService('{"message":"Routes examinées."}');
+        final controller = await createController(aiService: ai);
         final navController = InboundEntryPointsNavigationController();
 
         await tester.pumpWidget(
@@ -654,11 +657,43 @@ body:
         );
         expect(openPriceFinder, findsOneWidget);
 
+        final postPrice = controller.domainCatalog.domains.single
+            .inboundEndpoints!.endpoints
+            .firstWhere((node) => DomainInboundEndpoints.methodOf(node) == 'POST');
+        final postCheckbox = find.descendant(
+          of: find.byWidgetPredicate(
+            (widget) => widget is SpecChatFocusToggle && widget.itemId == postPrice.id,
+          ),
+          matching: find.byType(SpecChatFocusButton),
+        );
+        await tester.tap(postCheckbox);
+        await tester.pumpAndSettle();
+        expect(navController.level, 0);
+        expect(find.text('Focus IA (1)'), findsOneWidget);
+
         // Clic sur le nom de la route -> ouverture de la fiche détaillée
         await tester.tap(openPriceFinder);
         await tester.pumpAndSettle();
 
         expect(navController.level, 1);
+
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-endpoints-chat-context-btn')),
+        );
+        await tester.pumpAndSettle();
+        final preview = tester.widget<SelectableText>(
+          find.byKey(const ValueKey('spec-ai-context-content')),
+        ).textSpan!.toPlainText();
+        expect(preview, contains('- POST /root/price (id: ${postPrice.id})'));
+        expect('PÉRIMÈTRE ACTUEL DU FOCUS IA'.allMatches(preview), hasLength(1));
+        await tester.tap(find.byKey(const ValueKey('spec-ai-context-close-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('inbound-endpoints-chat-quick-0')));
+        await tester.pumpAndSettle();
+        expect(ai.lastPrompt, contains('- POST /root/price (id: ${postPrice.id})'));
+        await tester.tap(find.text('Tout retirer'));
+        await tester.pumpAndSettle();
+        expect(find.text('Focus : GET /root/price'), findsOneWidget);
 
         // Vérification des 4 onglets principaux (fidèles à la capture)
         expect(find.byKey(const ValueKey('inbound-tab-definition')), findsOneWidget);

@@ -23,17 +23,17 @@ enum SpecForgeMenuMode {
   /// Indique si le nouveau menu est actif.
   bool get isLifecycle => this == SpecForgeMenuMode.lifecycle;
 
-  /// Résout un mode depuis son [id], avec repli sur [classic].
+  /// Résout un mode depuis son [id], avec repli sur [lifecycle].
   static SpecForgeMenuMode fromId(String? id) =>
-      id == lifecycle.id ? lifecycle : classic;
+      id == classic.id ? classic : lifecycle;
 }
 
-/// Contrôleur réactif et persistant du menu affiché ([SpecForgeMenuMode.classic]
-/// par défaut).
+/// Contrôleur réactif et persistant du menu affiché
+/// ([SpecForgeMenuMode.lifecycle] par défaut).
 class SpecForgeMenuModeController extends ValueNotifier<SpecForgeMenuMode> {
   /// Crée le contrôleur ; [persist] active `SharedPreferences`.
   SpecForgeMenuModeController({
-    SpecForgeMenuMode initialMode = SpecForgeMenuMode.classic,
+    SpecForgeMenuMode initialMode = SpecForgeMenuMode.lifecycle,
     this.persist = true,
   }) : super(initialMode);
 

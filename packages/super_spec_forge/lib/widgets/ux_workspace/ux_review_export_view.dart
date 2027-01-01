@@ -13,10 +13,12 @@ import '../../models/spec_forge_project.dart';
 import '../../models/ux/ux_coherence_issue.dart';
 import '../../models/ux/ux_forge_stage.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
-import '../../services/exporters/ux_design_md_exporter.dart';
 import '../../services/exporters/ux_markdown_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/ux_coherence_analyzer.dart';
+import '../../services/ux_project_aggregator.dart';
+import '../../services/ux_super_designer_preview_service.dart';
+import '../spec_chat_focus.dart';
 import '../workspace/json_schema_viewer_dialog.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'ux_stage_close_button.dart';
@@ -26,6 +28,7 @@ class UxReviewExportView extends StatelessWidget {
   /// Crée la vue connectée au [controller].
   const UxReviewExportView({
     required this.controller,
+    this.buildFocusedWorkspace,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
     super.key,
@@ -33,6 +36,9 @@ class UxReviewExportView extends StatelessWidget {
 
   /// Contrôleur principal.
   final SpecForgeController controller;
+
+  /// Assemble le volet IA avec la revue et ses diagnostics ciblables.
+  final SpecChatFocusWorkspaceBuilder? buildFocusedWorkspace;
 
   /// Constructeur optionnel pour remplacer la WebView dans le visualisateur Markdown (tests).
   final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
@@ -63,35 +69,69 @@ class UxReviewExportView extends StatelessWidget {
         .toList();
     final allIssues = <UxCoherenceIssue>[...localIssues, ...aiIssues];
 
-    final bundle = SpecSuperDesignerExporter.toBundle(
+    final bundle = SpecSuperDesignerExporter.toRepositoriesBundle(
       project,
       modelPreferencesOverride: controller.modelPreferences,
+      seedCount: 1,
     );
     final uxMarkdown = UxMarkdownExporter.export(project);
-    final designMd =
-        bundle.designMarkdown ?? UxDesignMdExporter.export(project);
-    final sdPrompt =
-        bundle.superDesignerChatPrompt ??
-        SpecSuperDesignerExporter.toSuperDesignerChatPrompt(project);
+    final designMd = SpecSuperDesignerExporter.toDesignMarkdown(project);
+    final sdPrompt = SpecSuperDesignerExporter.toSuperDesignerChatPrompt(
+      project,
+    );
     final bundlePreview = const JsonEncoder.withIndent('  ').convert({
       'repositoriesJsonSchemas': bundle.repositoriesJsonSchemas,
       'repositoriesSeedData': bundle.repositoriesSeedData,
     });
     final uxJson = const JsonEncoder.withIndent('  ')
         .convert(project.uxSpec.toJson());
-    final initialAppearance =
-        bundle.initialAppearance ??
-        SpecSuperDesignerExporter.buildInitialAppearance(project);
+    final previewDirectory =
+        UxSuperDesignerPreviewService.resolveSandboxDirectory(
+          workspaceRoot: controller.store.rootDirectory,
+          project: rawProject,
+        );
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final sep = Platform.pathSeparator;
     final exportDirPath =
         '${controller.store.rootDirectory.path}${sep}exports$sep${_safeName(project.id)}';
+    final exportDirectory = Directory(exportDirPath);
+    final projectStem = _safeName(project.name);
 
-    return DefaultTabController(
+    Widget markdownDeliverable({
+      required String keySuffix,
+      required String fileStem,
+      required String title,
+      required String content,
+    }) {
+      return _UxExportCodeTab(
+        content: content,
+        filename: '$fileStem.md',
+        copyButtonKey: ValueKey('ux-review-copy-$keySuffix'),
+        colors: colors,
+        extraActions: [
+          FilledButton.tonalIcon(
+            key: ValueKey('ux-review-open-$keySuffix-viewer'),
+            onPressed: () => showSpecMarkdownViewerDialog(
+              context,
+              markdown: content,
+              title: '$title — ${project.name}',
+              filenameStem: '${projectStem}_${_safeName(fileStem)}',
+              exportDirectory: exportDirectory,
+              openInBrowser: markdownBrowserLauncher,
+              surfaceBuilder: markdownViewerSurfaceBuilder,
+            ),
+            icon: const Icon(Icons.preview_rounded, size: 16),
+            label: const Text('Ouvrir le visualisateur'),
+          ),
+        ],
+      );
+    }
+
+    final workspace = DefaultTabController(
       key: const ValueKey('ux-review-export-view'),
-      length: 6,
+      length: 3,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -147,13 +187,13 @@ class UxReviewExportView extends StatelessWidget {
                     ),
                     FilledButton.icon(
                       key: const ValueKey('ux-export-all-btn'),
-                      onPressed: () => _exportAllDialog(
+                      onPressed: () => _exportMockupsDialog(
                         context,
-                        project: project,
+                        project: rawProject,
                         defaultExportDir: exportDirPath,
                       ),
                       icon: const Icon(Icons.save_alt_rounded, size: 16),
-                      label: const Text('Exporter UX & SuperDesigner'),
+                      label: const Text('Exporter les maquettes'),
                     ),
                   ],
                 ),
@@ -165,14 +205,8 @@ class UxReviewExportView extends StatelessWidget {
             tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: 'Cohérence UX (${allIssues.length})'),
-              const Tab(text: 'Prompt SuperDesigner'),
-              Tab(
-                text:
-                    'JSON Schema & Repositories (${bundle.repositoriesSeedData.length})',
-              ),
-              const Tab(text: 'Spécification UX (.md)'),
-              const Tab(text: 'Charte DESIGN.md'),
-              const Tab(text: 'Aperçu SuperDesigner'),
+              const Tab(text: 'Livrables'),
+              const Tab(text: 'Catalogue exporté'),
             ],
           ),
           Expanded(
@@ -182,101 +216,66 @@ class UxReviewExportView extends StatelessWidget {
                   issues: allIssues,
                   onJumpToStage: (stage) => controller.goToUxStage(stage),
                 ),
-                _UxExportCodeTab(
-                  content: sdPrompt,
-                  filename: 'prompt_super_designer.md',
-                  copyButtonKey: const ValueKey('ux-review-copy-sd-prompt'),
-                  colors: colors,
-                  extraActions: [
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('ux-review-open-sd-prompt-viewer'),
-                      onPressed: () => showSpecMarkdownViewerDialog(
-                        context,
-                        markdown: sdPrompt,
-                        title: 'Prompt Chat SuperDesigner — ${project.name}',
-                        filenameStem:
-                            '${_safeName(project.name)}_prompt_super_designer',
-                        exportDirectory: Directory(exportDirPath),
-                        openInBrowser: markdownBrowserLauncher,
-                        surfaceBuilder: markdownViewerSurfaceBuilder,
-                      ),
-                      icon: const Icon(Icons.preview_rounded, size: 16),
-                      label: const Text('Ouvrir le visualisateur'),
+                _UxDeliverablesTab(
+                  documents: {
+                    'Prompt SuperDesigner': markdownDeliverable(
+                      keySuffix: 'sd-prompt',
+                      fileStem: 'prompt_super_designer',
+                      title: 'Prompt Chat SuperDesigner',
+                      content: sdPrompt,
                     ),
-                  ],
-                ),
-                _UxExportCodeTab(
-                  content: bundlePreview,
-                  filename: 'json_schemas/*.schema.json + repositories/*.json',
-                  copyButtonKey: const ValueKey('ux-review-copy-repos-bundle'),
-                  colors: colors,
-                  extraActions: [
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('ux-review-open-repos-schema-viewer'),
-                      onPressed: () => showSpecJsonSchemaViewerDialog(
-                        context,
-                        bundle: bundle,
-                        title: 'JSON Schema & Repositories — ${project.name}',
-                        filenameStem:
-                            '${_safeName(project.name)}_repositories_schema',
-                        exportDirectory: Directory(exportDirPath),
-                        openInBrowser: markdownBrowserLauncher,
-                        htmlSurfaceBuilder: markdownViewerSurfaceBuilder,
-                      ),
-                      icon: const Icon(Icons.schema_outlined, size: 16),
-                      label: const Text('Ouvrir le visualisateur'),
+                    'JSON Schema & Repositories (${bundle.repositoriesSeedData.length})':
+                        _UxExportCodeTab(
+                          content: bundlePreview,
+                          filename:
+                              'json_schemas/*.schema.json + repositories/*.json',
+                          copyButtonKey: const ValueKey(
+                            'ux-review-copy-repos-bundle',
+                          ),
+                          colors: colors,
+                          extraActions: [
+                            FilledButton.tonalIcon(
+                              key: const ValueKey(
+                                'ux-review-open-repos-schema-viewer',
+                              ),
+                              onPressed: () => showSpecJsonSchemaViewerDialog(
+                                context,
+                                bundle: bundle,
+                                title:
+                                    'JSON Schema & Repositories — ${project.name}',
+                                filenameStem: '${projectStem}_repositories_schema',
+                                exportDirectory: exportDirectory,
+                                openInBrowser: markdownBrowserLauncher,
+                                htmlSurfaceBuilder: markdownViewerSurfaceBuilder,
+                              ),
+                              icon: const Icon(Icons.schema_outlined, size: 16),
+                              label: const Text('Ouvrir le visualisateur'),
+                            ),
+                          ],
+                        ),
+                    'Spécification UX (.md)': markdownDeliverable(
+                      keySuffix: 'ux-md',
+                      fileStem: 'specification_ux',
+                      title: 'Spécification UX',
+                      content: uxMarkdown,
                     ),
-                  ],
-                ),
-                _UxExportCodeTab(
-                  content: uxMarkdown,
-                  filename: 'specification_ux.md',
-                  copyButtonKey: const ValueKey('ux-review-copy-ux-md'),
-                  colors: colors,
-                  extraActions: [
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('ux-review-open-ux-md-viewer'),
-                      onPressed: () => showSpecMarkdownViewerDialog(
-                        context,
-                        markdown: uxMarkdown,
-                        title: 'Spécification UX — ${project.name}',
-                        filenameStem:
-                            '${_safeName(project.name)}_specification_ux',
-                        exportDirectory: Directory(exportDirPath),
-                        openInBrowser: markdownBrowserLauncher,
-                        surfaceBuilder: markdownViewerSurfaceBuilder,
-                      ),
-                      icon: const Icon(Icons.preview_rounded, size: 16),
-                      label: const Text('Ouvrir le visualisateur'),
+                    'Spécification UX (.json)': _UxExportCodeTab(
+                      content: uxJson,
+                      filename: 'specification_ux.json',
+                      copyButtonKey: const ValueKey('ux-review-copy-ux-json'),
+                      colors: colors,
                     ),
-                  ],
-                ),
-                _UxExportCodeTab(
-                  content: designMd,
-                  filename: 'DESIGN.md',
-                  copyButtonKey: const ValueKey('ux-review-copy-design-md'),
-                  colors: colors,
-                  extraActions: [
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('ux-review-open-design-md-viewer'),
-                      onPressed: () => showSpecMarkdownViewerDialog(
-                        context,
-                        markdown: designMd,
-                        title: 'DESIGN.md — ${project.name}',
-                        filenameStem: '${_safeName(project.name)}_design',
-                        exportDirectory: Directory(exportDirPath),
-                        openInBrowser: markdownBrowserLauncher,
-                        surfaceBuilder: markdownViewerSurfaceBuilder,
-                      ),
-                      icon: const Icon(Icons.preview_rounded, size: 16),
-                      label: const Text('Ouvrir le visualisateur'),
+                    'Charte DESIGN.md': markdownDeliverable(
+                      keySuffix: 'design-md',
+                      fileStem: 'DESIGN',
+                      title: 'DESIGN.md',
+                      content: designMd,
                     ),
-                  ],
+                  },
                 ),
-                _SuperDesignerPreviewTab(
-                  project: project,
-                  appearance: initialAppearance,
-                  uxJson: uxJson,
+                _SavedCatalogTab(
+                  key: ValueKey(previewDirectory.path),
+                  directory: previewDirectory,
                 ),
               ],
             ),
@@ -284,32 +283,65 @@ class UxReviewExportView extends StatelessWidget {
         ],
       ),
     );
+    final buildFocused = buildFocusedWorkspace;
+    if (buildFocused == null) return workspace;
+
+    // L'export reste consolidé, mais le chat peut être limité à la feature.
+    Object signature(UxCoherenceIssue issue) => (
+      issue.source,
+      issue.stage,
+      issue.code,
+      issue.targetRef,
+      issue.title,
+      issue.description,
+    );
+    final featureIssues =
+        controller.uxScopeMode == UxWorkspaceScopeMode.activeFeature &&
+            rawProject.totalFeatureCount > 1
+        ? {
+            for (final issue in UxCoherenceAnalyzer.analyze(
+              rawProject,
+              companyGlossary: controller.companyGlossary,
+            ))
+              signature(issue),
+            for (final issue in rawProject.uxSpec.coherenceIssues)
+              if (issue.source == 'ai') signature(issue),
+          }
+        : null;
+    return buildFocused(workspace, {
+      for (final issue in allIssues)
+        if (featureIssues == null || featureIssues.contains(signature(issue)))
+          issue.id: '${issue.code} · ${issue.title}',
+    });
   }
 
-  Future<void> _exportAllDialog(
+  Future<void> _exportMockupsDialog(
     BuildContext context, {
     required SpecForgeProject project,
     required String defaultExportDir,
   }) async {
-    final result = await showDialog<({String path, bool includeSandboxedApp})>(
+    final path = await showDialog<String>(
       context: context,
       builder: (_) => _UxExportOptionsDialog(defaultDir: defaultExportDir),
     );
 
-    if (result == null || result.path.trim().isEmpty) return;
+    if (path == null || !context.mounted) return;
 
-    final dir = Directory(result.path.trim());
-    await SpecSuperDesignerExporter.exportUxAndSuperDesignerDirectory(
-      project,
-      dir,
-      includeSandboxedApp: result.includeSandboxedApp,
-      modelPreferencesOverride: controller.modelPreferences,
-    );
-
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Exports UX enregistrés dans ${dir.path}')),
+    String message;
+    try {
+      final dir = await UxSuperDesignerPreviewService.exportSavedPreview(
+        workspaceRoot: controller.store.rootDirectory,
+        project: project,
+        exportDirectory: Directory(path),
       );
+      message = 'Maquettes exportées dans ${dir.path}';
+    } on FileSystemException catch (error) {
+      message = 'Export impossible : ${error.message}';
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -336,7 +368,6 @@ class _UxExportOptionsDialogState extends State<_UxExportOptionsDialog> {
   late final TextEditingController _pathCtrl = TextEditingController(
     text: widget.defaultDir,
   );
-  bool _includeSandboxedApp = true;
 
   @override
   void dispose() {
@@ -347,7 +378,7 @@ class _UxExportOptionsDialogState extends State<_UxExportOptionsDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Exporter les livrables UX & SuperDesigner'),
+      title: const Text('Exporter les maquettes SuperDesigner'),
       content: SizedBox(
         width: double.maxFinite,
         child: Column(
@@ -357,6 +388,7 @@ class _UxExportOptionsDialogState extends State<_UxExportOptionsDialog> {
             TextField(
               key: const ValueKey('ux-export-dir-field'),
               controller: _pathCtrl,
+              onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 labelText: 'Dossier de destination',
                 border: OutlineInputBorder(),
@@ -364,23 +396,9 @@ class _UxExportOptionsDialogState extends State<_UxExportOptionsDialog> {
             ),
             const SizedBox(height: 10),
             Text(
-              'Fichiers générés : prompt_super_designer.md, json_schemas/*.schema.json, repositories/*.json, repositories_bundle.json, schema_light.yaml, DESIGN.md, specification_ux.md et specification_ux.json.',
+              'Les maquettes enregistrées dans Écrans et Documents seront copiées dans super_designer_app, avec leurs retouches et leurs données, sans régénération.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 8),
-            CheckboxListTile(
-              key: const ValueKey('ux-export-sandbox-checkbox'),
-              contentPadding: EdgeInsets.zero,
-              value: _includeSandboxedApp,
-              onChanged: (v) =>
-                  setState(() => _includeSandboxedApp = v ?? true),
-              title: const Text(
-                'Générer / mettre à jour l’application sandboxée super_designer (pages + DESIGN.md + repositories)',
-              ),
-              subtitle: const Text(
-                'Crée ou synchronise super_designer_app/ avec le catalogue de pages, la charte DESIGN.md et les repositories JSON.',
               ),
             ),
           ],
@@ -394,10 +412,9 @@ class _UxExportOptionsDialogState extends State<_UxExportOptionsDialog> {
         ),
         FilledButton(
           key: const ValueKey('ux-export-confirm-btn'),
-          onPressed: () => Navigator.pop(context, (
-            path: _pathCtrl.text,
-            includeSandboxedApp: _includeSandboxedApp,
-          )),
+          onPressed: _pathCtrl.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, _pathCtrl.text.trim()),
           child: const Text('Exporter'),
         ),
       ],
@@ -489,14 +506,77 @@ class _UxCoherenceTab extends StatelessWidget {
                   ),
               ],
             ),
-            trailing: TextButton(
-              key: ValueKey('ux-coherence-jump-${issue.id}'),
-              onPressed: () => onJumpToStage(issue.stage),
-              child: Text('Voir ${issue.stage.shortLabel}'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SpecChatFocusToggle(itemId: issue.id),
+                TextButton(
+                  key: ValueKey('ux-coherence-jump-${issue.id}'),
+                  onPressed: () => onJumpToStage(issue.stage),
+                  child: Text('Voir ${issue.stage.shortLabel}'),
+                ),
+              ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+class _UxDeliverablesTab extends StatefulWidget {
+  const _UxDeliverablesTab({required this.documents});
+
+  final Map<String, Widget> documents;
+
+  @override
+  State<_UxDeliverablesTab> createState() => _UxDeliverablesTabState();
+}
+
+class _UxDeliverablesTabState extends State<_UxDeliverablesTab> {
+  int _selected = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final documents = widget.documents.entries.toList();
+    final selected = documents[_selected];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: DropdownButton<int>(
+                key: const ValueKey('ux-review-deliverable-selector'),
+                isExpanded: true,
+                value: _selected,
+                items: [
+                  for (var i = 0; i < documents.length; i++)
+                    DropdownMenuItem(
+                      value: i,
+                      child: Text(
+                        documents[i].key,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (index) {
+                  if (index != null) setState(() => _selected = index);
+                },
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: KeyedSubtree(
+            key: ValueKey(selected.key),
+            child: selected.value,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -579,296 +659,87 @@ class _UxExportCodeTab extends StatelessWidget {
   }
 }
 
-class _SuperDesignerPreviewTab extends StatefulWidget {
-  const _SuperDesignerPreviewTab({
-    required this.project,
-    required this.appearance,
-    required this.uxJson,
-  });
+class _SavedCatalogTab extends StatefulWidget {
+  const _SavedCatalogTab({required this.directory, super.key});
 
-  final SpecForgeProject project;
-  final Appearance appearance;
-  final String uxJson;
+  final Directory directory;
 
   @override
-  State<_SuperDesignerPreviewTab> createState() =>
-      _SuperDesignerPreviewTabState();
+  State<_SavedCatalogTab> createState() => _SavedCatalogTabState();
 }
 
-class _SuperDesignerPreviewTabState extends State<_SuperDesignerPreviewTab> {
-  bool _jsonExpanded = true;
+class _SavedCatalogTabState extends State<_SavedCatalogTab> {
+  late final _catalog = _loadCatalog();
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final catalog = widget.appearance.pageCatalog;
-    final pages = catalog.pages;
-    final partition = EditorPageGraph.partitionForPages(
-      appearance: widget.appearance,
-      loadedPageIds: <String>{for (final page in pages) page.id},
+  Future<EditorPageCatalog?> _loadCatalog() async {
+    final directory = widget.directory;
+    final inspection = await SandboxedApplicationStore().inspectDirectory(
+      directory,
     );
-    final routePaths = <String>[for (final page in pages) page.path];
-    final declaredRouteCount = widget.project.uxSpec.navigation.routes.length;
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          key: const ValueKey('ux-super-designer-summary-card'),
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Synthèse de l’apparence initiale SuperDesigner',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    _SummaryMetricBadge(
-                      icon: Icons.layers_outlined,
-                      label: 'Pages du catalogue',
-                      value: '${pages.length}',
-                      colors: colors,
-                    ),
-                    _SummaryMetricBadge(
-                      icon: Icons.alt_route_rounded,
-                      label: 'Routes UX',
-                      value: '$declaredRouteCount',
-                      colors: colors,
-                    ),
-                    _SummaryMetricBadge(
-                      icon: Icons.widgets_outlined,
-                      label: 'Composants',
-                      value: '${widget.appearance.components.length}',
-                      colors: colors,
-                    ),
-                    _SummaryMetricBadge(
-                      icon: Icons.palette_outlined,
-                      label: 'Styles',
-                      value: '${widget.appearance.styles.length}',
-                      colors: colors,
-                    ),
-                  ],
-                ),
-                if (routePaths.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    'Routes générées : ${routePaths.join(' · ')}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Catalogue de pages (${pages.length})',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (pages.isEmpty)
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'Aucune page générée dans EditorPageCatalog pour l’instant. Définissez des routes (étape 2) ou des écrans (étape 3) pour pré-générer les squelettes SuperDesigner.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ),
-          )
-        else
-          for (final page in pages)
-            _SuperDesignerPageCard(
-              page: page,
-              isHome: catalog.homePageId == page.id,
-              slice: partition.pages[page.id],
-              hasRootComponent: widget.appearance.components.containsKey(
-                page.id,
-              ),
-            ),
-        const SizedBox(height: 16),
-        Card(
-          key: const ValueKey('ux-super-designer-json-card'),
-          elevation: 0,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: colors.outlineVariant),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                color: colors.surfaceContainerLow,
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    InkWell(
-                      key: const ValueKey('ux-toggle-ux-json-btn'),
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () =>
-                          setState(() => _jsonExpanded = !_jsonExpanded),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 4,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              _jsonExpanded
-                                  ? Icons.expand_less_rounded
-                                  : Icons.expand_more_rounded,
-                              size: 18,
-                              color: colors.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                'specification_ux.json',
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('ux-review-copy-ux-json'),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: () async {
-                        await Clipboard.setData(
-                          ClipboardData(text: widget.uxJson),
-                        );
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Copié dans le presse-papiers'),
-                            ),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.copy_rounded, size: 15),
-                      label: const Text('Copier'),
-                    ),
-                  ],
-                ),
-              ),
-              if (_jsonExpanded)
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 420),
-                  child: Scrollbar(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
-                      child: SelectableText(
-                        widget.uxJson,
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 13,
-                          height: 1.45,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
+    if (!inspection.hasAppearance) return null;
+    if (inspection.manifest == null) {
+      throw const FormatException('Manifeste de la maquette invalide.');
+    }
+    // L'inspection du catalogue ne doit pas migrer ni réécrire l'apparence.
+    final file = SandboxedApplicationStore.appearanceFileFor(directory);
+    final decoded = jsonDecode(await file.readAsString());
+    if (decoded is! Map<String, Object?>) {
+      throw const FormatException('Apparence de la maquette invalide.');
+    }
+    return decoded.containsKey('pageCatalog')
+        ? EditorPageCatalog.fromJson(decoded['pageCatalog'])
+        : const EditorPageCatalog.empty();
   }
-}
-
-class _SummaryMetricBadge extends StatelessWidget {
-  const _SummaryMetricBadge({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.colors,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final ColorScheme colors;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colors.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 17, color: colors.primary),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  value,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
+    return FutureBuilder<EditorPageCatalog?>(
+      future: _catalog,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final catalog = snapshot.data;
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(
+              'Maquettes incluses dans l’export',
+              style: theme.textTheme.titleMedium,
             ),
-          ),
-        ],
-      ),
+            const SizedBox(height: 8),
+            if (snapshot.hasError)
+              Text(
+                'Impossible de lire le catalogue : ${snapshot.error}',
+                style: TextStyle(color: theme.colorScheme.error),
+              )
+            else if (catalog == null)
+              const Text(
+                'Aucune maquette enregistrée. Ouvrez d’abord un aperçu depuis Écrans ou Documents.',
+              )
+            else ...[
+              const Text(
+                'Les pages enregistrées ci-dessous seront copiées au prochain export, sans régénération.',
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Catalogue de pages (${catalog.pages.length})',
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              if (catalog.pages.isEmpty)
+                const Text('Aucune page enregistrée dans le catalogue.')
+              else
+                for (final page in catalog.pages)
+                  _SuperDesignerPageCard(
+                    page: page,
+                    isHome: catalog.homePageId == page.id,
+                  ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -877,23 +748,15 @@ class _SuperDesignerPageCard extends StatelessWidget {
   const _SuperDesignerPageCard({
     required this.page,
     required this.isHome,
-    required this.slice,
-    required this.hasRootComponent,
   });
 
   final EditorPageConfig page;
   final bool isHome;
-  final EditorPageAppearanceSlice? slice;
-  final bool hasRootComponent;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final componentCount =
-        slice?.components.length ?? (hasRootComponent ? 1 : 0);
-    final styleCount = slice?.styles.length ?? 0;
-
     return Card(
       key: ValueKey('ux-super-designer-page-card-${page.id}'),
       elevation: 0,
@@ -968,13 +831,6 @@ class _SuperDesignerPageCard extends StatelessWidget {
                       ),
                       Text(
                         '• ${page.pageType.label}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                      Text(
-                        '• $componentCount composants'
-                        '${styleCount > 0 ? ' ($styleCount styles)' : ''}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),

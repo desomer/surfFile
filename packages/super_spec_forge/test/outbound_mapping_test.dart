@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
+import 'package:super_spec_forge/widgets/spec_chat_focus.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_outbound_store'));
@@ -461,7 +462,7 @@ github:
 
   group('OutboundMappingView — Chat IA, Double Arbre Modèle ↔ API & Systèmes', () {
     Future<({SpecForgeController controller, _FakeOutboundAiService ai})>
-    buildFixture() async {
+    buildFixture({DomainOutboundMappings? outboundMappings}) async {
       var contracts = DomainContracts.parse(
         'models:\n  Order: model\n  PaymentResult: xresponsedto\n',
       );
@@ -543,6 +544,7 @@ github:
             domainCode: 'sales',
             name: 'Ventes',
             contracts: contracts,
+            outboundMappings: outboundMappings,
             useCaseOrchestration: UseCaseOrchestrationSpec(
               useCases: [
                 ApplicationUseCaseSpec(
@@ -632,6 +634,13 @@ github:
         // L'appel généré apparaît dans le TreeView avec le badge Stripe et 2 ACL
         expect(find.text('/v1/payment_intents'), findsOneWidget);
         expect(find.text('2 ACL'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(SpecChatFocusToggle),
+            matching: find.byType(SpecChatFocusButton),
+          ),
+          findsNothing,
+        );
 
         // Clic sur la route pour ouvrir la fiche Niveau 1 et son Double Arbre
         await tester.tap(
@@ -691,6 +700,73 @@ github:
 
         nav.dispose();
         controller.dispose();
+      },
+    );
+
+    testWidgets(
+      'le focus des appels sortants reste indépendant de la fiche ouverte',
+      (tester) async {
+        tester.view.physicalSize = const Size(1680, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final document = DomainOutboundMappings.parse(
+          'stripe:\n  POST /v1/payment_intents:\n  GET /v1/payment_intents:\n',
+        );
+        final (:controller, :ai) = await buildFixture(outboundMappings: document);
+        final nav = OutboundMappingNavigationController();
+        addTearDown(controller.dispose);
+        addTearDown(nav.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OutboundMappingView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+                navigationController: nav,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final getCall = document.calls.firstWhere(
+          (node) => DomainOutboundMappings.methodOf(node) == 'GET',
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byWidgetPredicate(
+              (widget) => widget is SpecChatFocusToggle && widget.itemId == getCall.id,
+            ),
+            matching: find.byType(SpecChatFocusButton),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(nav.level, 0);
+        await tester.tap(
+          find.byKey(
+            const ValueKey('open-outbound-stripe.POST /v1/payment_intents'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(nav.level, 1);
+        expect(
+          find.text('Focus IA (1)'),
+          findsOneWidget,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('outbound-mappings-chat-input')),
+          'Vérifie le mapping.',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('outbound-mappings-chat-send')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          ai.lastPrompt,
+          contains('- GET /v1/payment_intents (id: ${getCall.id})'),
+        );
       },
     );
 

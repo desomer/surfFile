@@ -12,6 +12,7 @@ import '../../../models/domain_catalog.dart';
 import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../../services/context_map_moderation_tracker.dart';
+import '../../spec_chat_focus.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../../spec_stage_quick_actions.dart';
 import '../../spec_wizard_stepper.dart' show WizardStepBadge;
@@ -926,24 +927,11 @@ class ContextMapFocusToggleButton extends StatelessWidget {
   final double iconSize;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return IconButton(
-      key: ValueKey('cm-focus-btn-${item.focusKey}'),
-      tooltip: isFocused
-          ? 'Retirer « ${item.label} » du focus IA'
-          : 'Cibler « ${item.label} » dans le focus IA',
-      visualDensity: VisualDensity.compact,
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-      iconSize: iconSize,
-      color: isFocused ? colors.primary : colors.onSurfaceVariant,
-      onPressed: onToggle,
-      icon: Icon(
-        isFocused
-            ? Icons.center_focus_strong_rounded
-            : Icons.center_focus_weak_outlined,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SpecChatFocusButton(
+    key: ValueKey('cm-focus-btn-${item.focusKey}'),
+    label: item.label,
+    selected: isFocused,
+    iconSize: iconSize,
+    onToggle: onToggle,
+  );
 }

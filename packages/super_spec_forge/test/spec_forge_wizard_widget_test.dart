@@ -11,6 +11,8 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemoryModelDictionaryStore extends ModelDictionaryStore {
   _MemoryModelDictionaryStore() : super(Directory('memory_store'));
 
@@ -271,7 +273,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -399,6 +401,7 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           pickAttachments: () async => [
@@ -510,7 +513,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -624,7 +627,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -787,7 +790,7 @@ Facture:
     );
     addTearDown(controller.dispose);
     await tester.pumpWidget(
-      SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+      SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Design'));
@@ -1165,7 +1168,7 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -2104,7 +2107,7 @@ Facture:
     );
 
     await tester.pumpWidget(
-      SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+      SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
     );
     await tester.pumpAndSettle();
 
@@ -2467,7 +2470,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -2512,7 +2515,7 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -2619,6 +2622,7 @@ Facture:
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           markdownViewerSurfaceBuilder: (context, htmlFile, registerJs) {
@@ -2779,7 +2783,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -2917,7 +2921,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -3018,7 +3022,7 @@ Facture:
       );
       await controller.openProject(controller.project!.id);
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -3097,7 +3101,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -3563,7 +3567,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -4048,7 +4052,7 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -4114,7 +4118,7 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -4687,7 +4691,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -4888,7 +4892,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -4964,7 +4968,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -5125,7 +5129,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -5310,7 +5314,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -5512,7 +5516,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -5542,7 +5546,7 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -5602,7 +5606,7 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
       await controller.updateDomainCatalog(
@@ -5710,7 +5714,7 @@ Facture:
       expect(controller.project!.currentStage, SpecForgeStage.businessObjects);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -6045,7 +6049,7 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -6465,7 +6469,7 @@ Facture:
       await controller.openProject(controller.project!.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -6658,7 +6662,7 @@ Facture:
 
       // 3. Renommage du projet actif reflété dans l'AppBar + Undo/Redo.
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 

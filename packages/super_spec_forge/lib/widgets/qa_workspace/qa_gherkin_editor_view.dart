@@ -19,6 +19,7 @@ import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/exporters/gherkin_feature_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
@@ -26,6 +27,7 @@ import '../spec_forge_prism_scope.dart';
 import 'qa_bdd_step_catalog_pane.dart';
 import 'qa_bdd_tdd_help_dialog.dart';
 import 'qa_fixture_line.dart';
+import 'qa_master_detail_split.dart';
 import 'qa_test_run_badge.dart';
 
 /// Vue Maître / Détail permettant d'éditer les fonctionnalités Gherkin BDD
@@ -648,13 +650,13 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                               );
 
                         if (constraints.maxWidth >= 740) {
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(width: 265, child: masterPane),
-                              const VerticalDivider(width: 1),
-                              Expanded(child: detailPane),
-                            ],
+                          return QaMasterDetailSplit(
+                            controller: widget.controller,
+                            panelKey:
+                                SpecForgeController.qaGherkinMasterPanelKey,
+                            defaultMasterWidth: 265.0,
+                            master: masterPane,
+                            detail: detailPane,
                           );
                         }
 
@@ -977,6 +979,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                         backgroundColor: colors.primaryContainer,
                         foregroundColor: colors.onPrimaryContainer,
                       ),
+                      SpecChatFocusToggle(itemId: feature.id),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 7,
@@ -1722,6 +1725,12 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          SpecChatFocusToggle(
+                            itemId: SpecChatFocus.nestedItemId(
+                              feature.id,
+                              scenario.id,
+                            ),
+                          ),
                           expertToggle,
                           if (cardCanEdit) ...[
                             IconButton(

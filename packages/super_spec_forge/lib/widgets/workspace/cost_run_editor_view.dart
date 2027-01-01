@@ -14,6 +14,8 @@ import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
+import '../spec_forge_prism_scope.dart';
 import 'cost_calculation_help_dialog.dart';
 import 'cost_scope_widgets.dart';
 
@@ -41,6 +43,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
 
   @override
   Widget build(BuildContext context) {
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
     final project = widget.controller.effectiveCostProject;
     if (project == null) return const SizedBox.shrink();
 
@@ -116,7 +119,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                   const CostCalculationHelpButton(
                     stage: CostForgeStage.runOpex,
                   ),
-                  OutlinedButton.icon(
+                  if (canEdit) OutlinedButton.icon(
                     key: const ValueKey('cost-seed-run-btn'),
                     onPressed: () async {
                       final seeded =
@@ -136,7 +139,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                     icon: const Icon(Icons.cloud_sync_outlined, size: 16),
                     label: const Text('Ajouter socle Run'),
                   ),
-                  PopupMenuButton<CostRunCategory>(
+                  if (canEdit) PopupMenuButton<CostRunCategory>(
                     tooltip: 'Ajouter un poste type rapide',
                     onSelected: (cat) => _addQuickPreset(spec, cat),
                     itemBuilder: (_) => [
@@ -148,7 +151,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                       label: const Text('Presets rapides'),
                     ),
                   ),
-                  FilledButton.icon(
+                  if (canEdit) FilledButton.icon(
                     key: const ValueKey('cost-add-run-btn'),
                     onPressed: () => _openRunDialog(context, spec),
                     icon: const Icon(Icons.add_rounded, size: 16),
@@ -164,7 +167,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
             report: mutualReport,
             projectCostHasItems:
                 spec.runItems.isNotEmpty || spec.wbsItems.isNotEmpty,
-            onConsolidateFromFeatures: mutualReport.hasPerFeatureCosts
+            onConsolidateFromFeatures: canEdit && mutualReport.hasPerFeatureCosts
                 ? () async {
                     final result = await widget.controller
                         .consolidateFeatureCostsToProject();
@@ -332,7 +335,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                       child: ListTile(
                         leading: Switch(
                           value: item.enabled,
-                          onChanged: (val) {
+                          onChanged: !canEdit ? null : (val) {
                             final next = [
                               for (final r in spec.runItems)
                                 if (r.id == item.id)
@@ -350,6 +353,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
+                            SpecChatFocusToggle(itemId: item.id),
                             Text(
                               '${item.code} — ${item.name}',
                               style: TextStyle(
@@ -392,13 +396,13 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                               ],
                             ),
                             const SizedBox(width: 6),
-                            IconButton(
+                            if (canEdit) IconButton(
                               tooltip: 'Modifier',
                               icon: const Icon(Icons.edit_outlined, size: 18),
                               onPressed: () =>
                                   _openRunDialog(context, spec, existing: item),
                             ),
-                            IconButton(
+                            if (canEdit) IconButton(
                               tooltip: 'Supprimer',
                               icon: const Icon(
                                 Icons.delete_outline_rounded,

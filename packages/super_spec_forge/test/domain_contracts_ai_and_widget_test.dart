@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
+import 'package:super_spec_forge/widgets/spec_chat_focus.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory.systemTemp);
@@ -539,10 +540,31 @@ void main() {
         }
 
         // 4. Envoi d'un tour IA via l'action rapide « Compléter DTOs »
+        final address = doc.groups.first.children.firstWhere(
+          (n) => n.name == 'CustomerAddress',
+        );
+        for (final id in [customer.id, address.id]) {
+          final focusButton = find.descendant(
+            of: find.byWidgetPredicate(
+              (widget) => widget is SpecChatFocusToggle && widget.itemId == id,
+            ),
+            matching: find.byType(SpecChatFocusButton),
+          );
+          await tester.tap(focusButton);
+          await tester.pumpAndSettle();
+        }
+        expect(find.textContaining('Focus IA (2)'), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('domain-contracts-qa-dtos')));
         await tester.pumpAndSettle();
 
         expect(fakeAi.prompts, hasLength(1));
+        expect(
+          fakeAi.prompts.single,
+          contains(
+            '- models.CustomerProfile (id: ${customer.id})\n'
+            '- models.CustomerAddress (id: ${address.id})',
+          ),
+        );
         expect(
           fakeAi.offeredToolNames.first,
           containsAll(<String>[

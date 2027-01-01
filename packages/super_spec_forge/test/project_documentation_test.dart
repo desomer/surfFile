@@ -6,6 +6,8 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _FakeSummaryAiService implements SpecAiService {
   _FakeSummaryAiService({required this.responseMarkdown});
 
@@ -491,6 +493,7 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           markdownViewerSurfaceBuilder: (context, htmlFile, registerJs) {
@@ -673,6 +676,7 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
+          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
         ),

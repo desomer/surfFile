@@ -254,6 +254,30 @@ mixin _SpecForgeAiInspectionMixin
     );
   }
 
+  /// Inspecte le contexte IA du chat « Sécurité by design ».
+  SpecAiContextInspection? inspectSecurityDesignAiContext() {
+    final current = _project;
+    if (current == null) return null;
+    return _buildInspection(
+      scopeKey: _securityDesignContextKey,
+      title: 'Architecte sécurité IA',
+      systemInstruction: SecurityDesignAiAgent.systemInstruction,
+      staticGuide: SecurityDesignAiAgent.staticGuide,
+      prompt: SecurityDesignAiAgent.buildTurnPrompt(
+        project: current,
+        catalog: _domainCatalog,
+        history: current.projectAudit.securityChatMessages,
+        userInput: _previewPlaceholderUserInput,
+        questioningLevel: _questioningLevel,
+        afterAskUserReply: false,
+      ),
+      tools: _previewToolDeclarations(
+        toolNames: SecurityDesignAiAgent.toolNames,
+        allowedToolNames: SecurityDesignAiAgent.toolNames,
+      ),
+    );
+  }
+
   /// Inspecte le contexte IA complet d'une session Three Amigos pour [requestId].
   SpecAiContextInspection? inspectThreeAmigosAiContext({
     required String requestId,
@@ -797,6 +821,7 @@ mixin _SpecForgeAiInspectionMixin
     required FrontendDesignWorkspaceMode mode,
     String? targetApplicationId,
     String? focusedScreenId,
+    Set<String>? scopedScreenIds,
   }) {
     final domain = _domainCatalog.domains
         .where((d) => d.id == domainId)
@@ -808,6 +833,7 @@ mixin _SpecForgeAiInspectionMixin
       mode: mode,
       targetApplicationId: targetApplicationId,
       focusedScreenId: focusedScreenId,
+      scopedScreenIds: scopedScreenIds,
       history: frontendDesignChat(domainId: domainId, mode: mode),
       userInput: _previewPlaceholderUserInput,
       modelPreferences: _modelPreferences,

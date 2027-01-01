@@ -11,6 +11,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/ux/ux_forge_stage.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_forge_prism_scope.dart';
 import 'spec_forge_tooltip.dart';
 
 /// Description immuable d'une action rapide proposée au-dessus de la saisie du chat IA.
@@ -70,7 +71,9 @@ class SpecChatQuickActionsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (actions.isEmpty) return const SizedBox.shrink();
+    if (actions.isEmpty || !SpecForgePrismScope.of(context).canEdit) {
+      return const SizedBox.shrink();
+    }
     final colors = Theme.of(context).colorScheme;
     return Container(
       key: barKey,

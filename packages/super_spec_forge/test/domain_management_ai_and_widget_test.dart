@@ -494,6 +494,15 @@ void main() {
               ],
             },
           },
+          <String, Object?>{
+            'message': 'Périmètre confirmé.',
+            'askUser': null,
+            'specPatch': <String, Object?>{
+              'environments': [
+                {'environmentCode': 'recette', 'name': 'Recette ciblée'},
+              ],
+            },
+          },
         ]);
 
         final initialCatalog = DomainCatalog(
@@ -538,6 +547,7 @@ void main() {
         );
         expect(find.text('Architecte Domaines'), findsOneWidget);
         expect(find.text('Focus : Support & Back-office'), findsOneWidget);
+        expect(find.byType(Checkbox), findsNothing);
 
         // Repli puis ré-ouverture du panneau de chat.
         await tester.tap(
@@ -600,6 +610,89 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(controller.domainManagementChatMessages, isEmpty);
+
+        final analytics = find.ancestor(
+          of: find.text('Analytics & Reporting'),
+          matching: find.byType(ListTile),
+        );
+        final analyticsFocus = find.descendant(
+          of: analytics,
+          matching: find.byIcon(Icons.center_focus_weak_outlined),
+        );
+        final support = find.byKey(const ValueKey('domain-item-dom_support'));
+        await tester.tap(analyticsFocus);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ListTile>(support).selected, isTrue);
+        expect(
+          find.text('Focus IA (1)'),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.descendant(
+            of: support,
+            matching: find.byIcon(Icons.center_focus_weak_outlined),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: analytics,
+            matching: find.text('Analytics & Reporting'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<ListTile>(analytics).selected, isTrue);
+        expect(find.textContaining('Focus IA (2)'), findsOneWidget);
+
+        await tester.tap(
+          find.descendant(
+            of: analytics,
+            matching: find.byIcon(Icons.center_focus_strong_rounded),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('domain-management-chat-context-btn')),
+        );
+        await tester.pumpAndSettle();
+        final preview = tester.widget<SelectableText>(
+          find.byKey(const ValueKey('spec-ai-context-content')),
+        );
+        const directive = 'PÉRIMÈTRE ACTUEL DU FOCUS IA';
+        final previewText = preview.textSpan!.toPlainText();
+        expect(directive.allMatches(previewText), hasLength(1));
+        expect(
+          previewText,
+          contains('- Support & Back-office (id: dom_support)'),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('spec-ai-context-close-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey('domain-management-chat-quick-0')),
+        );
+        await tester.pumpAndSettle();
+        expect(fakeAi.prompts, hasLength(2));
+        expect(
+          fakeAi.prompts.last,
+          contains(
+            'prioritaire sur la fiche affichée) :\n'
+            '- Support & Back-office (id: dom_support)\n'
+            'Limite le travail',
+          ),
+        );
+        expect(
+          controller.domainCatalog.environments.single.domainId,
+          'dom_support',
+        );
+
+        await tester.tap(find.text('Tout retirer'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Focus IA ('), findsNothing);
+        expect(find.text('Focus : Analytics & Reporting'), findsOneWidget);
       },
     );
 
@@ -778,14 +871,26 @@ void main() {
           findsOneWidget,
         );
 
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('domain-tab-audit')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('domain-tab-audit')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('domain-audit-list')), findsOneWidget);
 
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('domain-tab-adr')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('domain-tab-adr')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('domain-adr-list')), findsOneWidget);
 
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('domain-tab-environments')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('domain-tab-environments')));
         await tester.pumpAndSettle();
         expect(

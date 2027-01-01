@@ -167,13 +167,14 @@ class SpecPendingDecisions {
       .where((decision) => decision.featureIds.contains(featureId))
       .toList(growable: false);
 
-  /// Features ni archivées, ni rattachées à une initiative archivée.
+  /// Features encore ouvertes : ni closes, ni archivées, ni rattachées à une
+  /// initiative archivée.
   static List<SpecFeatureSpec> activeFeaturesOf(SpecForgeProject project) =>
       <SpecFeatureSpec>[
         for (final initiative in project.initiatives)
-          if (initiative.status != SpecPortfolioStatus.archived)
+          if (!initiative.status.isExcluded)
             for (final feature in initiative.features)
-              if (feature.status != SpecPortfolioStatus.archived) feature,
+              if (feature.status.isOpen) feature,
       ];
 
   /// Clé de regroupement d'une question, sans tenir compte de la casse, des

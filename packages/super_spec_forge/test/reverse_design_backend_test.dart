@@ -11,6 +11,8 @@ import 'package:super_spec_forge/services/exporters/prompt_generator/model_promp
 import 'package:super_spec_forge/services/exporters/prompt_generator/prompt_json_schema_builder.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_store'));
 
@@ -969,7 +971,7 @@ void main() {
         addTearDown(controller.dispose);
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 

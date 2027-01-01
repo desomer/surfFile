@@ -10,6 +10,7 @@ import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_chat_focus.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_stage_quick_actions.dart';
 
@@ -84,6 +85,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
     final sending = widget.controller.isSending;
     final sendingPortfolio = widget.controller.isSendingPortfolio;
     final prism = SpecForgePrismScope.of(context);
+    final applyFocus = SpecChatFocus.watch(context).addToPrompt;
     final showContextInspector = SpecForgePageVisibilityScope.isNotionVisible(
       context,
       descriptor: SpecForgePageVisibilityCatalog.initiatives,
@@ -153,6 +155,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                                 '',
                                 requestsMoreQuestions: true,
                                 prism: prism,
+                                applyFocus: applyFocus,
                               ),
                         icon: const Icon(Icons.quiz_outlined),
                       ),
@@ -251,44 +254,56 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                         sending: sending,
                         aiService: widget.controller.aiService,
                         onSubmitAskUser: (answers) => widget.controller
-                            .submitPortfolioAskUserAnswers(msg.id, answers),
+                            .submitPortfolioAskUserAnswers(
+                              msg.id,
+                              answers,
+                              applyFocus: applyFocus,
+                            ),
                         onAskMore: (answers) async {
                           await widget.controller.submitPortfolioAskUserAnswers(
                             msg.id,
                             answers,
+                            applyFocus: applyFocus,
                           );
                           if (!widget.controller.isSending) {
                             await widget.controller.sendPortfolioMessage(
                               '',
                               requestsMoreQuestions: true,
+                              applyFocus: applyFocus,
                             );
                           }
                         },
-                        onSkipAskUser: () =>
-                            widget.controller.skipPortfolioAskUser(msg.id),
+                        onSkipAskUser: () => widget.controller.skipPortfolioAskUser(
+                          msg.id,
+                          applyFocus: applyFocus,
+                        ),
                         onRetry: widget.controller.retryLastPortfolioTurn,
                       );
                     },
                   ),
           ),
-          if (project.briefDocuments.isNotEmpty)
-            SpecChatQuickActionsBar(
-              barKey: const ValueKey('$portfolioChatKeyPrefix-quick-actions'),
-              sending: sending,
-              actions: [
-                ?buildBriefDirectQuickAction(
-                  project: project,
-                  actionId: '$portfolioChatKeyPrefix-brief-direct-action',
-                  stageDescription:
-                      'analyser le brief et structurer Initiatives & Features',
-                  onPressed: () => widget.controller.sendPortfolioMessage(
-                    'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter ou affiner le découpage en Initiatives et Features.',
-                    prism: prism,
-                  ),
-                ),
-              ],
-            ),
           SpecChatComposer(
+            quickActions: project.briefDocuments.isEmpty
+                ? null
+                : SpecChatQuickActionsBar(
+                    barKey: const ValueKey(
+                      '$portfolioChatKeyPrefix-quick-actions',
+                    ),
+                    sending: sending,
+                    actions: [
+                      ?buildBriefDirectQuickAction(
+                        project: project,
+                        actionId: '$portfolioChatKeyPrefix-brief-direct-action',
+                        stageDescription:
+                            'analyser le brief et structurer Initiatives & Features',
+                        onPressed: () => widget.controller.sendPortfolioMessage(
+                          'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter ou affiner le découpage en Initiatives et Features.',
+                          prism: prism,
+                          applyFocus: applyFocus,
+                        ),
+                      ),
+                    ],
+                  ),
             conversationUsages: messages.map((m) => m.usage),
             briefDocuments: project.briefDocuments,
             attachBriefDirectly: _attachBriefDirectly,
@@ -302,7 +317,11 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
               contextInspectionBuilder: () =>
                   widget.controller.inspectPortfolioAiContext(prism: prism),
               onApplyToNativeAgent: (prompt) =>
-                  widget.controller.sendPortfolioMessage(prompt, prism: prism),
+                  widget.controller.sendPortfolioMessage(
+                    prompt,
+                    prism: prism,
+                    applyFocus: applyFocus,
+                  ),
             ),
             keyPrefix: portfolioChatKeyPrefix,
             sending: sending,
@@ -313,6 +332,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                   text,
                   attachments: attachments,
                   prism: prism,
+                  applyFocus: applyFocus,
                 ),
             onSendWithBrief: (text, attachments, includeBrief) => widget
                 .controller
@@ -321,6 +341,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                   attachments: attachments,
                   includeBriefDocuments: includeBrief,
                   prism: prism,
+                  applyFocus: applyFocus,
                 ),
             onStop: widget.controller.stopAiGeneration,
             pickAttachments: widget.pickAttachments,
@@ -339,6 +360,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
     ColorScheme colors,
     bool sending,
   ) {
+    final applyFocus = SpecChatFocus.read(context).addToPrompt;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -387,6 +409,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                       : () => widget.controller.sendPortfolioMessage(
                           'Analyse l’idée du projet et propose un découpage structuré en Initiatives (INIT-xx) et Features fonctionnelles verticales (FEAT-xx) avec priorités MoSCoW et lot MVP.',
                           prism: SpecForgePrismScope.of(context),
+                          applyFocus: applyFocus,
                         ),
                   icon: const Icon(Icons.bolt_rounded, size: 18),
                   label: const Text('Proposer le découpage initial'),
@@ -406,6 +429,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                     ? null
                     : () => widget.controller.sendPortfolioMessage(
                         'Organise les features entre un socle MVP indispensable (Must) et des lots ultérieurs (Should / Could).',
+                        applyFocus: applyFocus,
                       ),
               ),
               ActionChip(
@@ -415,6 +439,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                     ? null
                     : () => widget.controller.sendPortfolioMessage(
                         'Identifie les features trop volumineuses et découpe-les en tranches verticales autonomes.',
+                        applyFocus: applyFocus,
                       ),
               ),
             ],

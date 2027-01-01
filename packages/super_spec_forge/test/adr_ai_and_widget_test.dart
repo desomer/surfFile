@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_adr_store'));
 
@@ -711,7 +713,7 @@ void main() {
         await controller.initialize();
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(controller: controller)),
+          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
         );
         await tester.pumpAndSettle();
 
@@ -769,6 +771,10 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('domain-item-dom_orders')));
         await tester.pumpAndSettle();
 
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('domain-tab-adr')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('domain-tab-adr')));
         await tester.pumpAndSettle();
 
@@ -840,7 +846,7 @@ void main() {
         await controller.initialize();
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(controller: controller)),
+          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
         );
         await tester.pumpAndSettle();
 
@@ -1256,6 +1262,30 @@ void main() {
           equals(AdrArchitectAiAgent.adrWorkspaceToolNames),
         );
         expect(find.byKey(const ValueKey('adr-detail-adr_1')), findsOneWidget);
+
+        final focusButton = find.descendant(
+          of: find.byKey(const ValueKey('adr-item-adr_2')),
+          matching: find.byIcon(Icons.center_focus_weak_outlined),
+        );
+        await tester.tap(focusButton);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('adr-detail-adr_1')), findsOneWidget);
+        expect(
+          find.text('Focus IA (1)'),
+          findsOneWidget,
+        );
+
+        ai.toolCallOnFirstRound = null;
+        await tester.tap(find.byKey(const ValueKey('adr-qa-audit-focus')));
+        await tester.pumpAndSettle();
+        expect(
+          ai.lastPrompt,
+          contains(
+            'prioritaire sur la fiche affichée) :\n'
+            '- ADR-0002 — Saga chorégraphiée Commandes (id: adr_2)\n'
+            'Limite le travail',
+          ),
+        );
       },
     );
 

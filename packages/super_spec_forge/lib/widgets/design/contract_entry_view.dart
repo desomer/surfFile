@@ -28,6 +28,7 @@ import '../../services/spec_forge_controller.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../../services/value_object_primitive_detector.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import '../workspace/attribute_constraints_editor.dart';
 import '../workspace/business_objects/business_object_inspector_panes.dart';
@@ -809,10 +810,11 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     final document = _effectiveDocument;
     final entry = _effectiveEntry;
     final details = document.details[entry.id] ?? ContractDetails.defaults;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildHeader(theme, colors, details),
+        _buildHeader(theme, colors, details, canEdit),
         const Divider(height: 1, thickness: 1),
         Expanded(
           child: _SplitPane(
@@ -904,7 +906,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                           leading: _buildTree(theme, colors),
                           trailing: KeyedSubtree(
                             key: const ValueKey('contract-model-inspector'),
-                            child: _buildInspector(),
+                            child: _buildInspector(canEdit),
                           ),
                         ),
                         ContractUsagesTab(
@@ -917,7 +919,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                           onOpenUseCase: widget.onOpenUseCase,
                         ),
                         _buildRepositoryTab(),
-                        _buildYamlSourceTab(colors, theme),
+                        _buildYamlSourceTab(colors, theme, canEdit),
                       ],
                     ),
                   ),
@@ -934,6 +936,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     ThemeData theme,
     ColorScheme colors,
     ContractDetails details,
+    bool canEdit,
   ) {
     final document = _effectiveDocument;
     final entry = _effectiveEntry;
@@ -1060,7 +1063,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                 keyPrefix: 'contract-stage-${entry.id}',
                 states: details.states,
                 iconSize: 16,
-                onStageTap: (stage) {
+                onStageTap: !canEdit ? null : (stage) {
                   final nextStates = Map<ContractStage, ContractStatus>.from(
                     details.states,
                   )..[stage] = nextContractStatus(details.states[stage]);
@@ -1086,7 +1089,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                     context,
                     report: evolutionReport,
                     baselineLabel: domainEvolution.baseline?.label,
-                    onApplyRecommendedVersion: (v) => unawaited(
+                    onApplyRecommendedVersion: !canEdit ? null : (v) => unawaited(
                       widget.controller.applyDesignArtifactVersionBump(
                         domainId: widget.domainId,
                         kind: DesignArtifactKind.model,
@@ -1096,7 +1099,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                     ),
                   ),
                 ),
-              if (evolutionReport != null && evolutionReport.needsVersionBump)
+              if (canEdit && evolutionReport != null && evolutionReport.needsVersionBump)
                 SemVerBumpActionChip(
                   key: ValueKey('contract-semver-bump-${entry.id}'),
                   report: evolutionReport,
@@ -1674,7 +1677,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     );
   }
 
-  Widget _buildInspector() {
+  Widget _buildInspector(bool canEdit) {
     final nested = _buildNestedInspector();
     if (nested != null) return nested;
     final object = _model.object;
@@ -1688,18 +1691,21 @@ class _ContractEntryViewState extends State<ContractEntryView> {
         object: object,
         attribute: attribute,
         attributePath: path,
+        readOnly: !canEdit,
         onBackToObject: _clearSelection,
-        onEditAttribute: () => _editAttribute(
+        onEditAttribute: !canEdit ? null : () => _editAttribute(
           parentPath: path.sublist(0, path.length - 1),
           existing: attribute,
         ),
-        onAddChildAttribute: attribute.type == BusinessAttributeType.object
+        onAddChildAttribute: canEdit && attribute.type == BusinessAttributeType.object
             ? () => _editAttribute(parentPath: path)
             : null,
-        onDeleteAttribute: () => _deleteAttribute(path),
+        onDeleteAttribute: canEdit ? () => _deleteAttribute(path) : null,
         onExtractToSeparateObject: null,
         availableValueObjects: _resolvedValueObjects,
-        onPromoteToValueObject: () => _promoteAttribute(attribute, path),
+        onPromoteToValueObject: canEdit
+            ? () => _promoteAttribute(attribute, path)
+            : null,
         onOpenReferencedObject: widget.onOpenEntry == null
             ? null
             : (target) => widget.onOpenEntry!(target.id),
@@ -1727,10 +1733,10 @@ class _ContractEntryViewState extends State<ContractEntryView> {
           : null,
       inheritedAttributes: inheritedResolved,
       availableValueObjects: _resolvedValueObjects,
-      onEditDescription: _editDescription,
-      onAddAttribute: _editAttribute,
-      onEditAttribute: (attribute) => _editAttribute(existing: attribute),
-      onDeleteAttribute: (attribute) => _deleteAttribute([attribute.id]),
+      onEditDescription: canEdit ? _editDescription : null,
+      onAddAttribute: canEdit ? _editAttribute : null,
+      onEditAttribute: !canEdit ? null : (attribute) => _editAttribute(existing: attribute),
+      onDeleteAttribute: !canEdit ? null : (attribute) => _deleteAttribute([attribute.id]),
     );
   }
 
@@ -1896,8 +1902,9 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     );
   }
 
-  Widget _buildYamlSourceTab(ColorScheme colors, ThemeData theme) {
+  Widget _buildYamlSourceTab(ColorScheme colors, ThemeData theme, bool canEdit) {
     final isDark = theme.brightness == Brightness.dark;
+    _codeEditorConfig.readOnly = !canEdit;
     _codeEditorConfig.style = SuperCodeStyle(
       theme: isDark ? SuperCodeTheme.atomOneDark : SuperCodeTheme.atomOneLight,
       fontSize: 13.5,
@@ -1911,7 +1918,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
+          if (canEdit) Wrap(
             spacing: 8,
             runSpacing: 8,
             alignment: WrapAlignment.spaceBetween,
@@ -2006,10 +2013,10 @@ class _ModelInspector extends StatelessWidget {
   final List<({BusinessAttribute attribute, String sourceTechnicalName})>
   inheritedAttributes;
   final List<ResolvedValueObject> availableValueObjects;
-  final VoidCallback onEditDescription;
-  final VoidCallback onAddAttribute;
-  final ValueChanged<BusinessAttribute> onEditAttribute;
-  final ValueChanged<BusinessAttribute> onDeleteAttribute;
+  final VoidCallback? onEditDescription;
+  final VoidCallback? onAddAttribute;
+  final ValueChanged<BusinessAttribute>? onEditAttribute;
+  final ValueChanged<BusinessAttribute>? onDeleteAttribute;
 
   @override
   Widget build(BuildContext context) {
@@ -2181,12 +2188,16 @@ class _ModelInspector extends StatelessWidget {
                   IconButton(
                     tooltip: 'Modifier ${attribute.name}',
                     icon: const Icon(Icons.edit_outlined, size: 16),
-                    onPressed: () => onEditAttribute(attribute),
+                    onPressed: onEditAttribute == null
+                        ? null
+                        : () => onEditAttribute!(attribute),
                   ),
                   IconButton(
                     tooltip: 'Supprimer ${attribute.name}',
                     icon: const Icon(Icons.close_rounded, size: 16),
-                    onPressed: () => onDeleteAttribute(attribute),
+                    onPressed: onDeleteAttribute == null
+                        ? null
+                        : () => onDeleteAttribute!(attribute),
                   ),
                 ],
               ),

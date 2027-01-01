@@ -11,6 +11,7 @@ import '../../models/collab/elicitation_lens.dart';
 import '../../models/collab/workshop_collab_session.dart';
 import '../../models/collab/workshop_collab_target.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../spec_forge_tooltip.dart';
 import 'workshop_collab_dialog.dart';
 
@@ -22,6 +23,7 @@ class WorkshopCollabLauncherConfig {
   const WorkshopCollabLauncherConfig({
     required this.controller,
     required this.target,
+    this.useViewFocus = true,
     this.readOnlyOverride,
   });
 
@@ -30,6 +32,9 @@ class WorkshopCollabLauncherConfig {
 
   /// Descripteur de l'atelier cible (contexte, presets, callback de handoff).
   final WorkshopCollabTarget target;
+
+  /// Désactivé si l'atelier transmet déjà la sélection dans son contexte typé.
+  final bool useViewFocus;
 
   /// Surcharge optionnelle du mode lecture seule.
   final bool? readOnlyOverride;
@@ -55,12 +60,50 @@ class WorkshopCollabLauncherBar extends StatelessWidget {
   /// Préfixe des clés de widgets.
   final String keyPrefix;
 
+  Future<void> _open(
+    BuildContext context,
+    WorkshopCollabMode mode, {
+    required WorkshopCollabTarget target,
+    ElicitationLens? quickLaunchLens,
+  }) async {
+    if (!context.mounted || config.controller.isSending) {
+      return;
+    }
+    await showWorkshopCollabDialog(
+      context,
+      controller: config.controller,
+      target: target,
+      initialMode: mode,
+      quickLaunchLens: quickLaunchLens,
+      readOnlyOverride: config.readOnlyOverride,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final controller = config.controller;
-    final target = config.target;
+    final focus = SpecChatFocus.watch(context);
+    final base = config.target;
+    final target = !config.useViewFocus || focus.items.isEmpty
+        ? base
+        : WorkshopCollabTarget(
+            scopeKey: focus.scopeKey(base.scopeKey),
+            workshopKind: base.workshopKind,
+            title: base.title,
+            subtitle: [
+              if (base.subtitle.isNotEmpty) base.subtitle,
+              focus.items.values.join(', '),
+            ].join(' · '),
+            supportsNativeApply: base.supportsNativeApply,
+            contextInspectionBuilder: () =>
+                focus.inspection(base.contextInspectionBuilder()),
+            onApplyToNativeAgent: base.onApplyToNativeAgent,
+            codebaseRootsResolver: base.codebaseRootsResolver,
+            recommendedParticipantIds: base.recommendedParticipantIds,
+            recommendedLensIds: base.recommendedLensIds,
+          );
 
     return ListenableBuilder(
       listenable: controller,
@@ -105,13 +148,7 @@ class WorkshopCollabLauncherBar extends StatelessWidget {
                 onPressed: disabled
                     ? null
                     : () => unawaited(
-                        showWorkshopCollabDialog(
-                          context,
-                          controller: controller,
-                          target: target,
-                          initialMode: WorkshopCollabMode.partyMode,
-                          readOnlyOverride: config.readOnlyOverride,
-                        ),
+                        _open(context, WorkshopCollabMode.partyMode, target: target),
                       ),
               ),
             ),
@@ -122,31 +159,18 @@ class WorkshopCollabLauncherBar extends StatelessWidget {
               tooltip:
                   'Advanced Elicitation : challenger cet atelier avec une lentille experte',
               onSelected: (value) {
-                if (value == '__open_all__') {
-                  unawaited(
-                    showWorkshopCollabDialog(
-                      context,
-                      controller: controller,
-                      target: target,
-                      initialMode: WorkshopCollabMode.elicitation,
-                      readOnlyOverride: config.readOnlyOverride,
-                    ),
-                  );
-                  return;
-                }
-                final lens = ElicitationCatalog.byId(
-                  value,
-                  customLenses:
-                      controller.workshopCollabCustomPresets.customLenses,
-                );
                 unawaited(
-                  showWorkshopCollabDialog(
+                  _open(
                     context,
-                    controller: controller,
+                    WorkshopCollabMode.elicitation,
                     target: target,
-                    initialMode: WorkshopCollabMode.elicitation,
-                    quickLaunchLens: lens,
-                    readOnlyOverride: config.readOnlyOverride,
+                    quickLaunchLens: value == '__open_all__'
+                        ? null
+                        : ElicitationCatalog.byId(
+                            value,
+                            customLenses: controller
+                                .workshopCollabCustomPresets.customLenses,
+                          ),
                   ),
                 );
               },

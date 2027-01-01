@@ -14,11 +14,13 @@ import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/ux_project_aggregator.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
 import '../spec_focus_highlight.dart';
 import 'ux_feature_scope_widgets.dart';
 
@@ -424,13 +426,17 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
                   children: [
                     OutlinedButton.icon(
                       key: const ValueKey('ux-seed-routes-from-modules-btn'),
-                      onPressed: () => _seedRoutesFromModules(project),
+                      onPressed: SpecForgePrismScope.of(context).canEdit
+                          ? () => _seedRoutesFromModules(project)
+                          : null,
                       icon: const Icon(Icons.auto_fix_high_outlined, size: 17),
                       label: const Text('Générer depuis les modules'),
                     ),
                     FilledButton.icon(
                       key: const ValueKey('ux-add-route-btn'),
-                      onPressed: () => _openRouteDialog(context, project),
+                      onPressed: SpecForgePrismScope.of(context).canEdit
+                          ? () => _openRouteDialog(context, project)
+                          : null,
                       icon: const Icon(Icons.add_rounded, size: 18),
                       label: const Text('+ Nouvelle route'),
                     ),
@@ -676,6 +682,7 @@ class _RouteTreeTile extends StatelessWidget {
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      SpecChatFocusToggle(itemId: route.id),
                       ?moderationBadge,
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -791,7 +798,9 @@ class _RouteTreeTile extends StatelessWidget {
                   tooltip: 'Modifier la route',
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.edit_outlined, size: 18),
-                  onPressed: onEdit,
+                  onPressed: SpecForgePrismScope.of(context).canEdit
+                      ? onEdit
+                      : null,
                 ),
                 IconButton(
                   key: ValueKey('ux-delete-route-btn-${route.id}'),
@@ -802,7 +811,9 @@ class _RouteTreeTile extends StatelessWidget {
                     size: 18,
                     color: colors.error,
                   ),
-                  onPressed: onDelete,
+                  onPressed: SpecForgePrismScope.of(context).canEdit
+                      ? onDelete
+                      : null,
                 ),
               ],
             ),

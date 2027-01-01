@@ -4,9 +4,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
+
+import 'classic_menu.dart';
 
 class _MemoryModelDictionaryStore extends ModelDictionaryStore {
   _MemoryModelDictionaryStore() : super(Directory('memory_qa_store'));
@@ -228,6 +231,7 @@ void _configureDesktopViewport(WidgetTester tester) {
 SpecForgeController _createController({
   _MemorySpecProjectStore? store,
   SpecAiService? aiService,
+  SpecWorkspaceStore? workspaceStore,
 }) {
   return SpecForgeController(
     store: store ?? _MemorySpecProjectStore(),
@@ -235,6 +239,7 @@ SpecForgeController _createController({
     modelDictionaryStore: _MemoryModelDictionaryStore(),
     domainCatalogStore: _MemoryDomainCatalogStore(),
     aiService: aiService ?? _FakeQaSpecAiService(),
+    workspaceStore: workspaceStore,
   );
 }
 
@@ -409,7 +414,113 @@ SpecForgeProject _buildSampleProject({
 
 void main() {
   testWidgets(
-    '1. Navigation inter-wizards : SpecLinksView, steppers et passerelle du Wizard Métier',
+    'La séparation liste/détail QA se redimensionne et se mémorise en lecture seule',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues({});
+      final store = _MemorySpecProjectStore();
+      final workspaceStore = SpecWorkspaceStore();
+      final controller = _createController(
+        store: store,
+        workspaceStore: workspaceStore,
+      );
+      addTearDown(controller.dispose);
+
+      final project = _buildSampleProject();
+      store.seedProject(
+        project.copyWith(
+          qaSpec: QaForgeSpec(
+            fixtures: QaAutoSeeder.seedFixturesFromSchema(project),
+            features: QaAutoSeeder.seedFeaturesFromSpecAndUx(project),
+            tddSuites: QaAutoSeeder.seedTddSuitesFromRules(project),
+          ),
+        ),
+      );
+      await controller.openProject(project.id);
+
+      final handle = find.byKey(const ValueKey('qa-master-split-handle'));
+      for (final (view, panelKey, breakpoint, defaultWidth) in [
+        (
+          QaFixturesEditorView(controller: controller),
+          SpecForgeController.qaFixturesMasterPanelKey,
+          720.0,
+          270.0,
+        ),
+        (
+          QaGherkinEditorView(controller: controller),
+          SpecForgeController.qaGherkinMasterPanelKey,
+          740.0,
+          265.0,
+        ),
+        (
+          QaTddEditorView(controller: controller),
+          SpecForgeController.qaTddMasterPanelKey,
+          720.0,
+          270.0,
+        ),
+      ]) {
+        Future<void> pumpView(double width) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: width,
+                    child: SpecForgePrismScope.override(
+                      prism: const SpecForgePrism(
+                        interactionMode: SpecForgeInteractionMode.reader,
+                      ),
+                      child: view,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+
+        double masterWidth() => tester.getTopLeft(handle).dx;
+
+        await pumpView(breakpoint);
+        expect(masterWidth(), defaultWidth);
+
+        await tester.drag(handle, const Offset(60, 0));
+        await tester.pumpAndSettle();
+        expect(masterWidth(), defaultWidth + 60);
+        expect(
+          (await workspaceStore.loadPanelWidths())[panelKey],
+          defaultWidth + 60,
+        );
+
+        await pumpView(breakpoint - 1);
+        expect(handle, findsNothing);
+        await pumpView(breakpoint);
+        expect(masterWidth(), defaultWidth + 60);
+
+        await tester.drag(handle, const Offset(200, 0));
+        await tester.pumpAndSettle();
+        expect(breakpoint - tester.getTopRight(handle).dx, 360.0);
+        await tester.drag(handle, const Offset(-300, 0));
+        await tester.pumpAndSettle();
+        expect(masterWidth(), 180.0);
+
+        await tester.tap(handle);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(handle);
+        await tester.pumpAndSettle();
+        expect(masterWidth(), defaultWidth);
+        expect((await workspaceStore.loadPanelWidths())[panelKey], isNull);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    '1. Navigation QA : SpecLinksView, revue métier et steppers UX/QA',
     (WidgetTester tester) async {
       _configureDesktopViewport(tester);
 
@@ -418,7 +529,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -508,7 +619,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('qa-wizard-stepper')), findsOneWidget);
 
-      // 1d. Bascule QA -> Wizard Métier (Étape 6 ReviewExportView) puis handoff spec-review-continue-to-qa-btn.
+      // 1d. Retour de la revue métier vers BDD/TDD par le menu, sans clôture.
       await tester.tap(
         find.byKey(const ValueKey('qa-switch-to-spec-wizard-btn')),
       );
@@ -518,18 +629,30 @@ void main() {
         find.byKey(const ValueKey('spec-forge-qa-wizard-view')),
         findsNothing,
       );
-      expect(find.byType(ReviewExportView), findsOneWidget);
+      final review = find.byType(ReviewExportView);
+      expect(review, findsOneWidget);
+      for (final label in ['Poursuivre vers le Wizard UX', 'BDD / TDD']) {
+        expect(
+          find.descendant(of: review, matching: find.text(label)),
+          findsNothing,
+        );
+      }
 
-      final specContinueToQaBtn = find.byKey(
-        const ValueKey('spec-review-continue-to-qa-btn'),
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
-      expect(specContinueToQaBtn, findsOneWidget);
-      await tester.tap(specContinueToQaBtn);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        findsOneWidget,
+      );
+
+      await tester.tap(qaLinkCard);
       await tester.pumpAndSettle();
 
       expect(
         controller.project!.stageStateFor(SpecForgeStage.reviewExport).status,
-        SpecStageStatus.validated,
+        seeded.stageStateFor(SpecForgeStage.reviewExport).status,
       );
       expect(
         find.byKey(const ValueKey('spec-forge-qa-wizard-view')),
@@ -537,20 +660,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('qa-wizard-stepper')), findsOneWidget);
 
-      // 1e. Bascules inter-wizards bidirectionnelles entre les 3 steppers.
-      await tester.tap(
-        find.byKey(const ValueKey('qa-switch-to-spec-wizard-btn')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(ReviewExportView), findsOneWidget);
-
-      await tester.tap(specContinueToQaBtn);
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('spec-forge-qa-wizard-view')),
-        findsOneWidget,
-      );
-
+      // 1e. Les bascules entre UX et QA restent disponibles.
       await tester.tap(
         find.byKey(const ValueKey('qa-switch-to-ux-wizard-btn')),
       );
@@ -590,7 +700,7 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -826,7 +936,7 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -939,7 +1049,7 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -1526,7 +1636,7 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -1674,6 +1784,126 @@ void main() {
       );
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Le focus BDD et TDD cible les tests sans changer de fiche', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1800, 1300);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final store = _MemorySpecProjectStore();
+    final ai = _FakeQaSpecAiService();
+    final controller = _createController(store: store, aiService: ai);
+    addTearDown(controller.dispose);
+    final project = _buildSampleProject(
+      qaSpec: QaForgeSpec(
+        currentStage: QaForgeStage.gherkinFeatures,
+        features: [
+          GherkinFeatureSpec(
+            id: 'bdd',
+            code: 'BDD-001',
+            title: 'Devis',
+            scenarios: [
+              GherkinScenarioSpec(id: 's1', code: 'SCN-001', title: 'Accepté'),
+              GherkinScenarioSpec(id: 's2', code: 'SCN-002', title: 'Refusé'),
+            ],
+          ),
+        ],
+        tddSuites: [
+          TddTestSuiteSpec(
+            id: 'suite',
+            code: 'TDD-001',
+            name: 'Montant',
+            cases: [
+              TddTestCaseSpec(id: 'c1', code: 'TC-001', title: 'Positif'),
+              TddTestCaseSpec(id: 'c2', code: 'TC-002', title: 'Nul', order: 2),
+            ],
+          ),
+        ],
+      ),
+    );
+    store.seedProject(project);
+    await controller.openProject(project.id);
+    await tester.pumpWidget(
+      SuperSpecForgeApp(
+        menuModeController: classicMenu(),
+        controller: controller,
+        restoreLastProject: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Finder key(String value) => find.byKey(ValueKey(value));
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(key('spec-link-qa_wizard'));
+    final openedScenario = controller.focusedScenarioId;
+    await tap(key('spec-chat-focus-toggle-bdd/s2'));
+    await tap(key('spec-chat-focus-toggle-bdd/s1'));
+    expect(controller.focusedScenarioId, openedScenario);
+    expect(find.text('Focus IA (2)'), findsOneWidget);
+
+    void expectScenarioFocus(String prompt) {
+      expect(prompt, contains('SCN-001 · Accepté (BDD-001) (id: bdd/s1)'));
+      expect(prompt, contains('SCN-002 · Refusé (BDD-001) (id: bdd/s2)'));
+    }
+
+    await tester.enterText(key('qa-chat-input'), 'Compare ces scénarios.');
+    await tap(key('qa-chat-send'));
+    expectScenarioFocus(ai.receivedPrompts.single);
+    expect(
+      controller.project!.qaSpec
+          .stageStateFor(QaForgeStage.gherkinFeatures)
+          .messages
+          .first
+          .text,
+      'Compare ces scénarios.',
+    );
+
+    await tap(key('qa-chat-party-mode-btn'));
+    final dialog = find.byType(WorkshopCollabDialog);
+    final party = tester.widget<WorkshopCollabDialog>(dialog);
+    expectScenarioFocus(party.target.contextInspectionBuilder()!.preview.prompt);
+    expect(party.target.scopeKey, endsWith(':focus:bdd%2Fs1,bdd%2Fs2'));
+    await tap(key('workshop-collab-close-btn'));
+
+    await tap(key('qa-chat-elicitation-menu-btn'));
+    await tap(find.text('Toutes les lentilles (10+) & multi-sélection…'));
+    final elicitation = tester.widget<WorkshopCollabDialog>(dialog);
+    expect(elicitation.initialMode, WorkshopCollabMode.elicitation);
+    expect(elicitation.target.scopeKey, party.target.scopeKey);
+    expectScenarioFocus(
+      elicitation.target.contextInspectionBuilder()!.preview.prompt,
+    );
+    await tap(key('workshop-collab-close-btn'));
+
+    await controller.goToQaStage(QaForgeStage.tddSuites);
+    await tester.pumpAndSettle();
+    expect(key('qa-chat-focus-bar'), findsNothing);
+    await tap(key('spec-chat-focus-toggle-suite/c1'));
+    await tap(key('spec-chat-focus-toggle-suite/c2'));
+    expect(key('qa-chat-focus-chip-suite/c1'), findsOneWidget);
+    expect(key('qa-chat-focus-chip-suite/c2'), findsOneWidget);
+    await tap(key('qa-chat-focus-clear'));
+    expect(key('qa-chat-focus-bar'), findsNothing);
+
+    await controller.goToQaStage(QaForgeStage.qaReviewExport);
+    await tester.pumpAndSettle();
+    final diagnostic = QaCoherenceAnalyzer.analyze(controller.project!).first;
+    await tap(key('spec-chat-focus-toggle-${diagnostic.id}'));
+    expect(key('qa-chat-focus-chip-${diagnostic.id}'), findsOneWidget);
+    await tap(key('qa-chat-party-mode-btn'));
+    final review = tester.widget<WorkshopCollabDialog>(dialog);
+    final prompt = review.target.contextInspectionBuilder()!.preview.prompt;
+    expect(prompt, contains('${diagnostic.title} (id: ${diagnostic.id})'));
+    expect(prompt, isNot(contains('(id: suite/c1)')));
+    await tap(key('workshop-collab-close-btn'));
   });
 
   testWidgets('Un scénario et un cas TDD affichent leur jeu d’essai, son '

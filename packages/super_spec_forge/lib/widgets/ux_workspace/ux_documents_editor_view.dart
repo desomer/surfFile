@@ -17,11 +17,13 @@ import '../../models/ux/ux_forge_stage.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../../services/ux_project_aggregator.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
 import 'ux_stage_close_button.dart';
@@ -573,14 +575,17 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                   if (a4RoutesCount > 0)
                     OutlinedButton.icon(
                       key: const ValueKey('ux-seed-docs-from-routes-btn'),
-                      onPressed: () =>
-                          _seedDocumentsFromA4Routes(context, project),
+                      onPressed: SpecForgePrismScope.of(context).canEdit
+                          ? () => _seedDocumentsFromA4Routes(context, project)
+                          : null,
                       icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
                       label: const Text('Créer depuis routes A4'),
                     ),
                   FilledButton.icon(
                     key: const ValueKey('ux-add-document-btn'),
-                    onPressed: () => _openDocumentMetaDialog(context, project),
+                    onPressed: SpecForgePrismScope.of(context).canEdit
+                        ? () => _openDocumentMetaDialog(context, project)
+                        : null,
                     icon: const Icon(Icons.add_rounded, size: 16),
                     label: const Text('+ Nouveau document'),
                   ),
@@ -792,6 +797,7 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                             ? colors.onPrimary
                             : colors.onSecondaryContainer,
                       ),
+                      SpecChatFocusToggle(itemId: doc.id),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -818,17 +824,19 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                           size: 16,
                           color: colors.primary,
                         ),
-                        onPressed: () {
-                          widget.controller.focusUxItem(
-                            journeyId: widget.controller.focusedJourneyId,
-                            routeId: doc.routeId.isNotEmpty
-                                ? doc.routeId
-                                : widget.controller.focusedRouteId,
-                            screenId: widget.controller.focusedScreenId,
-                            documentId: doc.id,
-                          );
-                          _openSuperDesignerPreview(context, project, doc);
-                        },
+                        onPressed: SpecForgePrismScope.of(context).canEdit
+                            ? () {
+                                widget.controller.focusUxItem(
+                                  journeyId: widget.controller.focusedJourneyId,
+                                  routeId: doc.routeId.isNotEmpty
+                                      ? doc.routeId
+                                      : widget.controller.focusedRouteId,
+                                  screenId: widget.controller.focusedScreenId,
+                                  documentId: doc.id,
+                                );
+                                _openSuperDesignerPreview(context, project, doc);
+                              }
+                            : null,
                       ),
                     ],
                   ),
@@ -982,8 +990,9 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                           'Ouvrir la feuille A4 interactive dans SuperDesigner (aperçu live, édition visuelle, export PDF et Vibe IA)',
                       child: FilledButton.tonalIcon(
                         key: const ValueKey('ux-doc-preview-super-designer-btn'),
-                        onPressed: () =>
-                            _openSuperDesignerPreview(context, project, doc),
+                        onPressed: SpecForgePrismScope.of(context).canEdit
+                            ? () => _openSuperDesignerPreview(context, project, doc)
+                            : null,
                         icon: const Icon(Icons.preview_rounded, size: 16),
                         label: const Text('Aperçu SuperDesigner'),
                         style: FilledButton.styleFrom(
@@ -993,11 +1002,9 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                     ),
                     OutlinedButton.icon(
                       key: const ValueKey('ux-edit-doc-meta-btn'),
-                      onPressed: () => _openDocumentMetaDialog(
-                        context,
-                        project,
-                        existing: doc,
-                      ),
+                      onPressed: SpecForgePrismScope.of(context).canEdit
+                          ? () => _openDocumentMetaDialog(context, project, existing: doc)
+                          : null,
                       icon: const Icon(Icons.edit_outlined, size: 16),
                       label: const Text('Métadonnées'),
                       style: OutlinedButton.styleFrom(
@@ -1008,7 +1015,9 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                       tooltip: 'Supprimer ce document',
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      onPressed: () => _deleteDocument(context, project, doc),
+                      onPressed: SpecForgePrismScope.of(context).canEdit
+                          ? () => _deleteDocument(context, project, doc)
+                          : null,
                     ),
                   ],
                 ),

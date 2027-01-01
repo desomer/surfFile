@@ -386,6 +386,11 @@ abstract final class ElicitationCatalog {
       preMortemId,
       ambiguityKillerId,
     ],
+    SpecWorkshopKind.securityDesign => const <String>[
+      securityStrideId,
+      redTeamId,
+      edgeCasesId,
+    ],
     SpecWorkshopKind.ux ||
     SpecWorkshopKind.frontendDesign => const <String>[
       edgeCasesId,

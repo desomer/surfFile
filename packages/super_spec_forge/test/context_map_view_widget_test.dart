@@ -45,6 +45,8 @@ import 'package:super_spec_forge/widgets/spec_forge_prism_scope.dart';
 import 'package:super_spec_forge/widgets/spec_forge_shell.dart';
 import 'package:super_spec_forge/widgets/spec_split_handle.dart';
 
+import 'classic_menu.dart';
+
 class _MemProjectStore extends SpecProjectStore {
   _MemProjectStore(super.rootDirectory);
 
@@ -2041,7 +2043,7 @@ google_pub_sub:
       await controller.initialize(restoreLastProject: false);
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(controller: controller)),
+        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
       );
       await tester.pumpAndSettle();
 
@@ -3387,7 +3389,7 @@ google_pub_sub:
         expect(controller.project, isNull);
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(controller: controller)),
+          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
         );
         await tester.pumpAndSettle();
 

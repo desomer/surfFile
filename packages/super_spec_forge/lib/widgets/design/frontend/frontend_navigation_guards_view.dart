@@ -20,6 +20,7 @@ import '../../../models/frontend_design_spec.dart';
 import '../../../models/ux/ux_navigation_spec.dart';
 import '../../../services/frontend_navigation_diagnostics.dart';
 import '../../../services/spec_forge_controller.dart';
+import '../../spec_chat_focus.dart';
 import '../../spec_split_handle.dart';
 import '../contract_entry_view.dart' show ContractPhaseStatusStrip;
 import '../design_domain_breadcrumb.dart';
@@ -2023,6 +2024,21 @@ class _FrontendNavigationGuardsViewState
   }) {
     final colors = Theme.of(context).colorScheme;
     final spec = widget.controller.frontendDesignForDomain(domain.id);
+    final nav = spec.navigation;
+    Widget withFocus(Widget child) => SpecChatFocusScope(
+      scopeId: (domain.id, effectiveAppId),
+      items: {
+        for (final shell in nav.shellsForApplication(effectiveAppId))
+          shell.id: 'Shell : ${shell.technicalName}',
+        for (final route in nav.routesForApplication(effectiveAppId))
+          route.id: 'Route : ${route.path}',
+        for (final guard in nav.guardsForApplication(effectiveAppId))
+          guard.id: 'Guard : ${guard.technicalName}',
+        for (final link in nav.deepLinksForApplication(effectiveAppId))
+          link.id: 'Deep link : ${link.uriPattern}',
+      },
+      child: child,
+    );
     final chatPane = FrontendDesignChatPane(
       key: ValueKey('front-nav-chat-${domain.id}'),
       controller: widget.controller,
@@ -2044,7 +2060,7 @@ class _FrontendNavigationGuardsViewState
     );
 
     if (_chatFraction <= 0) {
-      return SpecChatSplitRow(
+      final split = SpecChatSplitRow(
         children: [
           Container(
             key: const ValueKey('front-nav-chat-collapsed'),
@@ -2074,9 +2090,10 @@ class _FrontendNavigationGuardsViewState
           Expanded(child: rightPane),
         ],
       );
+      return withFocus(split);
     }
 
-    return LayoutBuilder(
+    final split = LayoutBuilder(
       builder: (context, bounds) {
         final totalWidth = bounds.maxWidth;
         const minChat = 260.0;
@@ -2116,6 +2133,7 @@ class _FrontendNavigationGuardsViewState
         );
       },
     );
+    return withFocus(split);
   }
 
   Widget _buildNavigationWorkbench(
@@ -2427,6 +2445,7 @@ class _FrontendNavigationGuardsViewState
                               Row(
                                 spacing: 8,
                                 children: [
+                                  SpecChatFocusToggle(itemId: shell.id),
                                   Icon(
                                     Icons.view_quilt_outlined,
                                     color: colors.primary,
@@ -2666,6 +2685,7 @@ class _FrontendNavigationGuardsViewState
                                   Row(
                                     spacing: 6,
                                     children: [
+                                      SpecChatFocusToggle(itemId: route.id),
                                       Icon(
                                         route.isPublic
                                             ? Icons.lock_open_outlined
@@ -3035,6 +3055,7 @@ class _FrontendNavigationGuardsViewState
                           Row(
                             spacing: 8,
                             children: [
+                              SpecChatFocusToggle(itemId: guard.id),
                               _InfoPill(label: 'P${guard.priority}'),
                               Icon(
                                 Icons.shield_outlined,
@@ -3292,6 +3313,7 @@ class _FrontendNavigationGuardsViewState
                     key: ValueKey('deeplink-card-${link.id}'),
                     margin: EdgeInsets.zero,
                     child: ListTile(
+                      leading: SpecChatFocusToggle(itemId: link.id),
                       title: Text(
                         '${link.name} — ${link.uriPattern}',
                         style: theme.textTheme.labelLarge,

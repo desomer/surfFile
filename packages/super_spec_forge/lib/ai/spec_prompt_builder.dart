@@ -111,7 +111,7 @@ abstract final class SpecPromptBuilder {
     final siblingFeatures = <SpecFeatureSpec>[
       for (final f in project.allFeatures)
         if (f.id != project.activeFeatureId &&
-            f.effectiveStatus != SpecPortfolioStatus.archived &&
+            !f.effectiveStatus.isExcluded &&
             f.businessObjects.isNotEmpty)
           f,
     ];
@@ -1460,7 +1460,7 @@ class _SiblingObjectPromptGroup {
     SpecFeatureSpec feature,
     BusinessObjectSpec object,
   ) {
-    final isVal = feature.effectiveStatus == SpecPortfolioStatus.validated;
+    final isVal = feature.effectiveStatus.isSettled;
     final group = _SiblingObjectPromptGroup._(object, isVal);
     group._register(feature, object);
     return group;
@@ -1482,7 +1482,7 @@ class _SiblingObjectPromptGroup {
           _technicalNamesLower.contains(technicalNameLower));
 
   void addDefinition(SpecFeatureSpec feature, BusinessObjectSpec object) {
-    final isVal = feature.effectiveStatus == SpecPortfolioStatus.validated;
+    final isVal = feature.effectiveStatus.isSettled;
     if (isVal && !_canonicalIsValidated) {
       canonicalObject = object;
       _canonicalIsValidated = true;
@@ -1507,9 +1507,9 @@ class _SiblingObjectPromptGroup {
   List<BusinessAttribute> get mergedAttributes {
     final orderedDefs = <(SpecFeatureSpec, BusinessObjectSpec)>[
       for (final entry in _definitions)
-        if (entry.$1.effectiveStatus == SpecPortfolioStatus.validated) entry,
+        if (entry.$1.effectiveStatus.isSettled) entry,
       for (final entry in _definitions)
-        if (entry.$1.effectiveStatus != SpecPortfolioStatus.validated) entry,
+        if (!entry.$1.effectiveStatus.isSettled) entry,
     ];
     final seenNamesLower = <String>{};
     final merged = <BusinessAttribute>[];

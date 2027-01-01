@@ -87,7 +87,7 @@ class FeatureAuditSummary {
   /// Statut effectif dans le portefeuille.
   final SpecPortfolioStatus effectiveStatus;
 
-  /// Vrai si la feature (ou son initiative) est archivée.
+  /// Vrai si la feature (ou son initiative) est archivée ou abandonnée.
   final bool isArchived;
 
   /// Nombre de personas définis.
@@ -346,8 +346,8 @@ abstract final class ProjectAuditAnalyzer {
     for (final initiative in project.initiatives) {
       for (final feature in initiative.features) {
         final isArchived =
-            initiative.status == SpecPortfolioStatus.archived ||
-            feature.status == SpecPortfolioStatus.archived;
+            initiative.status.isExcluded ||
+            feature.status.isExcluded;
 
         final featureFindings = <ProjectAuditFinding>[];
         if (!isArchived) {
@@ -759,8 +759,8 @@ abstract final class ProjectAuditAnalyzer {
         );
       }
       for (final feat in init.features) {
-        if (init.status == SpecPortfolioStatus.archived ||
-            feat.status == SpecPortfolioStatus.archived) {
+        if (init.status.isExcluded ||
+            feat.status.isExcluded) {
           continue;
         }
         final normFeatCode = feat.code.trim().toUpperCase();

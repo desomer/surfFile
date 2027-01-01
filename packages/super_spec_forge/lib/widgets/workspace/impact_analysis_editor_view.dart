@@ -12,6 +12,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../services/impact_analysis_engine.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_chat_focus.dart';
 import '../implementation_state_widgets.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -1078,6 +1079,7 @@ class _ImpactFindingCard extends StatelessWidget {
                               children: [
                                 ?moderationBadge,
                                 ?stateChip,
+                                SpecChatFocusToggle(itemId: finding.id),
                                 if (finding.code.isNotEmpty)
                                   Text(
                                     finding.code,
@@ -1332,6 +1334,7 @@ class _ArchitectureSimilarityCard extends StatelessWidget {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 ?moderationBadge,
+                                SpecChatFocusToggle(itemId: similarity.id),
                                 if (similarity.code.isNotEmpty)
                                   Text(
                                     similarity.code,

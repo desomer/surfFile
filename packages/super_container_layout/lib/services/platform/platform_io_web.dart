@@ -197,6 +197,18 @@ class Directory extends FileSystemEntity {
   Future<Directory> create({bool recursive = false}) =>
       throw UnsupportedError('Accès disque indisponible sur Web.');
 
+  /// Création d'un sous-dossier temporaire non supportée sur Web.
+  Future<Directory> createTemp([String? prefix]) =>
+      throw UnsupportedError('Accès disque indisponible sur Web.');
+
+  /// Résolution de liens non supportée sur Web.
+  Future<String> resolveSymbolicLinks() =>
+      throw UnsupportedError('Accès disque indisponible sur Web.');
+
+  /// Renommage de dossier non supporté sur Web.
+  Future<Directory> rename(String newPath) =>
+      throw UnsupportedError('Accès disque indisponible sur Web.');
+
   /// Création synchrone non supportée sur Web.
   void createSync({bool recursive = false}) =>
       throw UnsupportedError('Accès disque indisponible sur Web.');

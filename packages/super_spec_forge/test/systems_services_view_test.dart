@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+import 'classic_menu.dart';
+
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_sys_store'));
 
@@ -288,7 +290,7 @@ void main() {
       await controller.initialize();
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(controller: controller)),
+        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
       );
       await tester.pumpAndSettle();
 
@@ -609,7 +611,7 @@ void main() {
       await controller.initialize();
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(controller: controller)),
+        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
       );
       await tester.pumpAndSettle();
 
@@ -977,7 +979,7 @@ void main() {
       await controller.initialize();
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(controller: controller)),
+        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
       );
       await tester.pumpAndSettle();
 

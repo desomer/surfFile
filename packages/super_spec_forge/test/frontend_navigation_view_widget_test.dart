@@ -245,6 +245,15 @@ void main() {
       // 2. Onglet Routes & Paramètres : ajout d'un paramètre query
       await tester.tap(find.byKey(const ValueKey('front-nav-tab-routes')));
       await tester.pumpAndSettle();
+      for (final route in promotedNav.routes) {
+        final focusButton = find.descendant(
+          of: find.byKey(ValueKey('route-tile-${route.id}')),
+          matching: find.byIcon(Icons.center_focus_weak_outlined),
+        );
+        await tester.tap(focusButton);
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('Focus IA (2)'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('front-nav-add-param-btn')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -264,6 +273,7 @@ void main() {
       // 3. Onglet Guards & Matrice : toggle checkbox dans la matrice Routes x Guards
       await tester.tap(find.byKey(const ValueKey('front-nav-tab-guards')));
       await tester.pumpAndSettle();
+      expect(find.textContaining('Focus IA (2)'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('front-nav-access-matrix')),
         findsOneWidget,

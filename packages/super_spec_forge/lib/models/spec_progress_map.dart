@@ -149,7 +149,7 @@ class SpecProgressGroup {
       countOf(SpecProgressState.notApplicable);
 }
 
-/// Avancement de toutes les features non archivées d'un projet.
+/// Avancement des features d'un projet, sans les archivées ni les abandonnées.
 @immutable
 class SpecProgressMap {
   SpecProgressMap._(List<SpecProgressGroup> groups)
@@ -159,10 +159,10 @@ class SpecProgressMap {
   factory SpecProgressMap.of(SpecForgeProject project) =>
       SpecProgressMap._(<SpecProgressGroup>[
         for (final initiative in project.initiatives)
-          if (initiative.status != SpecPortfolioStatus.archived)
+          if (!initiative.status.isExcluded)
             if (<SpecProgressRow>[
                   for (final feature in initiative.features)
-                    if (feature.status != SpecPortfolioStatus.archived)
+                    if (!feature.status.isExcluded)
                       SpecProgressRow(
                         feature: feature,
                         cells: <SpecProgressCell>[
@@ -188,11 +188,11 @@ class SpecProgressMap {
   int get featuresCount =>
       groups.fold(0, (total, group) => total + group.rows.length);
 
-  /// Nombre de features dont le statut affiché est « Validée ».
+  /// Nombre de features validées ou livrées.
   int get validatedFeaturesCount => groups
       .expand((group) => group.rows)
       .where(
-        (row) => row.feature.effectiveStatus == SpecPortfolioStatus.validated,
+        (row) => row.feature.effectiveStatus.isSettled,
       )
       .length;
 
@@ -211,7 +211,9 @@ class SpecProgressMap {
   ) {
     final stage = step.stage;
     // Les compteurs de la feature ignorent déjà les étapes désactivées.
+    // Une feature livrée n'attend plus de décision.
     final decisions = switch (step) {
+      _ when feature.status.isClosed => 0,
       SpecProgressStep.exampleMapping => feature.openQuestionsCount,
       SpecProgressStep.impactAnalysis => feature.pendingImpactsCount,
       _ => 0,

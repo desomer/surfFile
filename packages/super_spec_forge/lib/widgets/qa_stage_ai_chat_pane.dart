@@ -9,8 +9,10 @@ import '../models/qa/qa_forge_stage.dart';
 import '../models/spec_forge_page_visibility.dart';
 import '../services/spec_forge_controller.dart';
 import 'collab/workshop_collab_target_factory.dart';
+import 'feature_closure_view.dart' show ClosedFeatureChatNotice;
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_chat_focus.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_stage_quick_actions.dart';
 
@@ -80,6 +82,19 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
     });
   }
 
+  Future<void> _send(
+    String text, {
+    bool requestsMoreQuestions = false,
+    List<VibeChatAttachment> attachments = const [],
+    bool includeBriefDocuments = false,
+  }) => widget.controller.sendQaUserMessage(
+    text,
+    requestsMoreQuestions: requestsMoreQuestions,
+    attachments: attachments,
+    includeBriefDocuments: includeBriefDocuments,
+    applyFocus: SpecChatFocus.read(context).addToPrompt,
+  );
+
   @override
   Widget build(BuildContext context) {
     final project = widget.controller.project;
@@ -96,6 +111,8 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isLocked = widget.controller.isActiveFeatureLocked;
+    final isBusy = widget.controller.isSending || isLocked;
     final isSendingThisStage =
         widget.controller.isSendingQa &&
         widget.controller.sendingQaStage == stage;
@@ -131,7 +148,7 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
           stepNumber: stepNumber,
           totalSteps: totalSteps,
           stageState: stageState,
-          isSending: widget.controller.isSending,
+          isSending: isBusy,
           briefDocuments: project.briefDocuments,
           attachBriefDirectly: _attachBriefDirectly,
           onToggleAttachBriefDirectly: (next) =>
@@ -140,12 +157,14 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
           onCycleChatSize: widget.onCycleChatSize,
           onClearChat: widget.controller.clearQaStageChat,
           onShowContext: () {
-            final inspection = widget.controller.inspectQaStageAiContext(stage);
+            final inspection = SpecChatFocus.read(context).inspection(
+              widget.controller.inspectQaStageAiContext(stage),
+            );
             if (inspection != null) {
               showSpecAiContextDialog(context, inspection: inspection);
             }
           },
-          onAskMore: () => widget.controller.sendQaUserMessage(
+          onAskMore: () => _send(
             '',
             requestsMoreQuestions: true,
           ),
@@ -160,7 +179,7 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
           child: messages.isEmpty && !isSendingThisStage
               ? _EmptyQaStageChatPlaceholder(
                   stage: stage,
-                  isSending: widget.controller.isSending,
+                  isSending: isBusy,
                   onStart: () => widget.controller.kickoffQaStageIfEmpty(stage),
                 )
               : ListView.builder(
@@ -185,18 +204,25 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
                     return SpecChatMessageTile(
                       keyPrefix: qaChatKeyPrefix,
                       message: msg,
-                      sending: widget.controller.isSending,
+                      sending: isBusy,
                       aiService: widget.controller.aiService,
                       onSubmitAskUser: (answers) => widget.controller
-                          .submitQaAskUserAnswers(msg.id, answers),
+                          .submitQaAskUserAnswers(
+                            msg.id,
+                            answers,
+                            applyFocus: SpecChatFocus.read(context).addToPrompt,
+                          ),
                       onAskMore: (answers) =>
                           widget.controller.submitQaAskUserAnswers(
                             msg.id,
                             answers,
                             askMore: true,
+                            applyFocus: SpecChatFocus.read(context).addToPrompt,
                           ),
-                      onSkipAskUser: () =>
-                          widget.controller.skipQaAskUser(msg.id),
+                      onSkipAskUser: () => widget.controller.skipQaAskUser(
+                        msg.id,
+                        applyFocus: SpecChatFocus.read(context).addToPrompt,
+                      ),
                       onRetry: () => widget.controller.retryLastFailedQaTurn(),
                     );
                   },
@@ -237,7 +263,7 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
-                  onPressed: widget.controller.isSending
+                  onPressed: isBusy
                       ? null
                       : () => widget.controller.goToQaStage(
                           nextVisibleStage!,
@@ -253,56 +279,58 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
               ],
             ),
           ),
-        SpecChatQuickActionsBar(
-          barKey: ValueKey('$qaChatKeyPrefix-${stage.name}-quick-actions'),
-          sending: widget.controller.isSending,
-          actions: buildQaStageQuickActions(
-            project: project,
-            stage: stage,
-            onSendPrompt: (prompt) =>
-                widget.controller.sendQaUserMessage(prompt),
-            onAnalyzeWithBriefDirect: () => widget.controller.sendQaUserMessage(
-              'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter l’étape QA « ${stage.title} ».',
-            ),
-          ),
-        ),
-        SpecChatComposer(
-          conversationUsages: messages.map((m) => m.usage),
-          briefDocuments: project.briefDocuments,
-          attachBriefDirectly: _attachBriefDirectly,
-          onClearAttachBriefDirectly: () =>
-              setState(() => _attachBriefDirectly = false),
-          workshopCollab: WorkshopCollabTargetFactory.build(
-            controller: widget.controller,
-            scopeKey: 'qa:${project.id}:${project.activeFeatureId}:${stage.name}',
-            workshopKind: SpecWorkshopKind.qa,
-            title: 'QA · ${stage.title} — ${project.name}',
-            subtitle: project.activeFeature.name,
-            contextInspectionBuilder: () =>
-                widget.controller.inspectQaStageAiContext(stage),
-            onApplyToNativeAgent: (prompt) =>
-                widget.controller.sendQaUserMessage(prompt),
-          ),
-          keyPrefix: qaChatKeyPrefix,
-          sending: widget.controller.isSending,
-          hintText:
-              'Répondre, joindre ou coller (Ctrl+V) pour ${stage.agentTitle}…',
-          onSend: (text, attachments) => widget.controller.sendQaUserMessage(
-            text,
-            attachments: attachments,
-          ),
-          onSendWithBrief: (text, attachments, includeBrief) =>
-              widget.controller.sendQaUserMessage(
-                text,
-                attachments: attachments,
-                includeBriefDocuments: includeBrief,
+        if (isLocked)
+          const ClosedFeatureChatNotice()
+        else
+          SpecChatComposer(
+            quickActions: SpecChatQuickActionsBar(
+              barKey: ValueKey('$qaChatKeyPrefix-${stage.name}-quick-actions'),
+              sending: isBusy,
+              actions: buildQaStageQuickActions(
+                project: project,
+                stage: stage,
+                onSendPrompt: _send,
+                onAnalyzeWithBriefDirect: () => _send(
+                  'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter l’étape QA « ${stage.title} ».',
+                ),
               ),
-          onStop: widget.controller.stopAiGeneration,
-          pickAttachments: widget.pickAttachments,
-          pasteAttachments: widget.pasteAttachments,
-          hasClipboardMedia: widget.hasClipboardMedia,
-          pasteClipboardMedia: widget.pasteClipboardMedia,
-        ),
+            ),
+            conversationUsages: messages.map((m) => m.usage),
+            briefDocuments: project.briefDocuments,
+            attachBriefDirectly: _attachBriefDirectly,
+            onClearAttachBriefDirectly: () =>
+                setState(() => _attachBriefDirectly = false),
+            workshopCollab: WorkshopCollabTargetFactory.build(
+              controller: widget.controller,
+              scopeKey:
+                  'qa:${project.id}:${project.activeFeatureId}:${stage.name}',
+              workshopKind: SpecWorkshopKind.qa,
+              title: 'QA · ${stage.title} — ${project.name}',
+              subtitle: project.activeFeature.name,
+              contextInspectionBuilder: () =>
+                  widget.controller.inspectQaStageAiContext(stage),
+              onApplyToNativeAgent: _send,
+            ),
+            keyPrefix: qaChatKeyPrefix,
+            sending: isBusy,
+            hintText:
+                'Répondre, joindre ou coller (Ctrl+V) pour ${stage.agentTitle}…',
+            onSend: (text, attachments) => _send(
+              text,
+              attachments: attachments,
+            ),
+            onSendWithBrief: (text, attachments, includeBrief) =>
+                _send(
+                  text,
+                  attachments: attachments,
+                  includeBriefDocuments: includeBrief,
+                ),
+            onStop: widget.controller.stopAiGeneration,
+            pickAttachments: widget.pickAttachments,
+            pasteAttachments: widget.pasteAttachments,
+            hasClipboardMedia: widget.hasClipboardMedia,
+            pasteClipboardMedia: widget.pasteClipboardMedia,
+          ),
       ],
     );
   }

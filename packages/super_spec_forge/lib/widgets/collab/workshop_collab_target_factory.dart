@@ -36,10 +36,12 @@ abstract final class WorkshopCollabTargetFactory {
     bool supportsNativeApply = true,
     required SpecAiContextInspection? Function() contextInspectionBuilder,
     Future<void> Function(String consolidatedPrompt)? onApplyToNativeAgent,
+    bool useViewFocus = true,
     bool? readOnlyOverride,
   }) => WorkshopCollabLauncherConfig(
     controller: controller,
     readOnlyOverride: readOnlyOverride,
+    useViewFocus: useViewFocus,
     target: WorkshopCollabTarget(
       scopeKey: scopeKey,
       workshopKind: workshopKind,

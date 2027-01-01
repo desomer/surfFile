@@ -20,6 +20,7 @@ import '../../services/spec_design_merge_engine.dart';
 import '../../services/spec_design_promoter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../design/contract_entry_view.dart' show contractTypeColor;
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'business_object_diff_dialog.dart';
 import 'business_objects/business_object_readonly_detail_view.dart';
@@ -1155,7 +1156,9 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
               ),
               OutlinedButton.icon(
                 key: const ValueKey('promote-dialog-new-domain-btn'),
-                onPressed: _submitting ? null : _openCreateDomainDialog,
+                onPressed: _submitting || !SpecForgePrismScope.of(context).canEdit
+                    ? null
+                    : _openCreateDomainDialog,
                 icon: const Icon(Icons.add_rounded, size: 16),
                 label: const Text('Nouveau domaine applicatif'),
               ),
@@ -1167,7 +1170,9 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
                 ),
               FilledButton.icon(
                 key: const ValueKey('promote-dialog-submit-btn'),
-                onPressed: canSubmit ? _submit : null,
+                onPressed: canSubmit && SpecForgePrismScope.of(context).canEdit
+                    ? _submit
+                    : null,
                 icon: _submitting
                     ? const SizedBox(
                         width: 15,
@@ -2110,7 +2115,9 @@ class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
                     const SizedBox(width: 10),
                     OutlinedButton.icon(
                       key: ValueKey('promote-new-service-${object.id}'),
-                      onPressed: (_submitting || selectedDomain == null)
+                      onPressed: (_submitting ||
+                              selectedDomain == null ||
+                              !SpecForgePrismScope.of(context).canEdit)
                           ? null
                           : () => _openCreateServiceDialog(
                               project: project,

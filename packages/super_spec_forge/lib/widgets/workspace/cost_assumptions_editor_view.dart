@@ -14,6 +14,8 @@ import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
+import '../spec_forge_prism_scope.dart';
 import 'cost_calculation_help_dialog.dart';
 
 /// Éditeur de l'étape 1 du wizard d'estimation de coût IT : devise, mode de delivery,
@@ -43,6 +45,11 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
 
   SpecForgeController get controller => widget.controller;
 
+  bool get _canEdit => SpecForgePrismScope.of(context).canEdit;
+
+  ValueChanged<T>? _edit<T>(ValueChanged<T> action) =>
+      _canEdit ? action : null;
+
   @override
   Widget build(BuildContext context) {
     final rawProject = controller.project;
@@ -70,6 +77,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final canEdit = _canEdit;
 
     return SingleChildScrollView(
       key: const ValueKey('cost-assumptions-editor-view'),
@@ -96,7 +104,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                   const CostCalculationHelpButton(
                     stage: CostForgeStage.rateCardAssumptions,
                   ),
-                  OutlinedButton.icon(
+                  if (canEdit) OutlinedButton.icon(
                     key: const ValueKey('cost-import-enterprise-rates-btn'),
                     onPressed: () async {
                       final changed =
@@ -116,7 +124,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                     icon: const Icon(Icons.download_rounded, size: 16),
                     label: const Text('Importer Grille Entreprise'),
                   ),
-                  FilledButton.tonalIcon(
+                  if (canEdit) FilledButton.tonalIcon(
                     key: const ValueKey('cost-promote-enterprise-rates-btn'),
                     onPressed: () async {
                       await controller.promoteProjectRateCardToEnterprise();
@@ -242,11 +250,11 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                           ),
                         ),
                     ],
-                    onChanged: (next) {
+                    onChanged: _edit((CostCurrency? next) {
                       if (next != null) {
                         controller.updateCostSpec(spec.copyWith(currency: next));
                       }
-                    },
+                    }),
                   ),
                 ),
                 SizedBox(
@@ -270,13 +278,13 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                           ),
                         ),
                     ],
-                    onChanged: (next) {
+                    onChanged: _edit((CostDeliveryMode? next) {
                       if (next != null) {
                         controller.updateCostSpec(
                           spec.copyWith(deliveryMode: next),
                         );
                       }
-                    },
+                    }),
                   ),
                 ),
                 Wrap(
@@ -288,9 +296,9 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                       ChoiceChip(
                         label: Text('${h.toStringAsFixed(1)} h'),
                         selected: (spec.hoursPerDay - h).abs() < 0.05,
-                        onSelected: (_) => controller.updateCostSpec(
+                        onSelected: _edit((_) => controller.updateCostSpec(
                           spec.copyWith(hoursPerDay: h),
-                        ),
+                        )),
                       ),
                   ],
                 ),
@@ -303,9 +311,9 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                       ChoiceChip(
                         label: Text('$u'),
                         selected: spec.targetUsersCount == u,
-                        onSelected: (_) => controller.updateCostSpec(
+                        onSelected: _edit((_) => controller.updateCostSpec(
                           spec.copyWith(targetUsersCount: u),
-                        ),
+                        )),
                       ),
                   ],
                 ),
@@ -346,9 +354,9 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                 Switch(
                   key: const ValueKey('cost-ai-boost-switch'),
                   value: ai.enabled,
-                  onChanged: (val) => controller.updateCostSpec(
+                  onChanged: _edit((val) => controller.updateCostSpec(
                     spec.copyWith(aiProductivity: ai.copyWith(enabled: val)),
-                  ),
+                  )),
                 ),
               ],
             ),
@@ -361,56 +369,56 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                   _GainSliderTile(
                     label: 'Backend & Métier',
                     value: ai.backendGainPct,
-                    onChanged: (v) => controller.updateCostSpec(
+                    onChanged: _edit((v) => controller.updateCostSpec(
                       spec.copyWith(
                         aiProductivity: ai.copyWith(backendGainPct: v),
                       ),
-                    ),
+                    )),
                   ),
                   _GainSliderTile(
                     label: 'Frontend & UX',
                     value: ai.frontendUxGainPct,
-                    onChanged: (v) => controller.updateCostSpec(
+                    onChanged: _edit((v) => controller.updateCostSpec(
                       spec.copyWith(
                         aiProductivity: ai.copyWith(frontendUxGainPct: v),
                       ),
-                    ),
+                    )),
                   ),
                   _GainSliderTile(
                     label: 'Data & Intégrations',
                     value: ai.dataIntegrationGainPct,
-                    onChanged: (v) => controller.updateCostSpec(
+                    onChanged: _edit((v) => controller.updateCostSpec(
                       spec.copyWith(
                         aiProductivity: ai.copyWith(dataIntegrationGainPct: v),
                       ),
-                    ),
+                    )),
                   ),
                   _GainSliderTile(
                     label: 'QA / BDD & Tests',
                     value: ai.qaTestingGainPct,
-                    onChanged: (v) => controller.updateCostSpec(
+                    onChanged: _edit((v) => controller.updateCostSpec(
                       spec.copyWith(
                         aiProductivity: ai.copyWith(qaTestingGainPct: v),
                       ),
-                    ),
+                    )),
                   ),
                   _GainSliderTile(
                     label: 'DevSecOps & Cloud',
                     value: ai.devSecOpsGainPct,
-                    onChanged: (v) => controller.updateCostSpec(
+                    onChanged: _edit((v) => controller.updateCostSpec(
                       spec.copyWith(
                         aiProductivity: ai.copyWith(devSecOpsGainPct: v),
                       ),
-                    ),
+                    )),
                   ),
                   _GainSliderTile(
                     label: 'Pilotage & Specs',
                     value: ai.pmSpecsGainPct,
-                    onChanged: (v) => controller.updateCostSpec(
+                    onChanged: _edit((v) => controller.updateCostSpec(
                       spec.copyWith(
                         aiProductivity: ai.copyWith(pmSpecsGainPct: v),
                       ),
-                    ),
+                    )),
                   ),
                 ],
               ),
@@ -429,6 +437,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
     ReverseSpecModerationRegistry moderation,
     bool effectiveOnlyPending,
   ) {
+    final canEdit = _canEdit;
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -448,7 +457,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                FilledButton.tonalIcon(
+                if (canEdit) FilledButton.tonalIcon(
                   key: const ValueKey('cost-add-profile-btn'),
                   onPressed: () => _showProfileDialog(context, spec),
                   icon: const Icon(Icons.add_rounded, size: 16),
@@ -507,6 +516,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
+                            SpecChatFocusToggle(itemId: profile.id),
                             Text(
                               '${profile.name} (${profile.seniority})',
                               style: const TextStyle(
@@ -534,7 +544,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            IconButton(
+                            if (canEdit) IconButton(
                               tooltip: 'Modifier le profil',
                               icon: const Icon(Icons.edit_outlined, size: 18),
                               onPressed: () => _showProfileDialog(
@@ -543,7 +553,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                                 existing: profile,
                               ),
                             ),
-                            if (spec.profiles.length > 1)
+                            if (canEdit && spec.profiles.length > 1)
                               IconButton(
                                 tooltip: 'Supprimer le profil',
                                 icon: const Icon(
@@ -577,6 +587,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
     ThemeData theme,
     ColorScheme colors,
   ) {
+    final canEdit = _canEdit;
     final r = spec.transverseRatios;
     return Card(
       margin: EdgeInsets.zero,
@@ -600,41 +611,41 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                   label: 'Pilotage / Chefferie',
                   value: r.projectManagementPct,
                   max: 50,
-                  onChanged: (v) => controller.updateCostSpec(
+                  onChanged: _edit((v) => controller.updateCostSpec(
                     spec.copyWith(
                       transverseRatios: r.copyWith(projectManagementPct: v),
                     ),
-                  ),
+                  )),
                 ),
                 _GainSliderTile(
                   label: 'Architecture & DevOps',
                   value: r.architectureDevOpsPct,
                   max: 50,
-                  onChanged: (v) => controller.updateCostSpec(
+                  onChanged: _edit((v) => controller.updateCostSpec(
                     spec.copyWith(
                       transverseRatios: r.copyWith(architectureDevOpsPct: v),
                     ),
-                  ),
+                  )),
                 ),
                 _GainSliderTile(
                   label: 'Recette & QA transverse',
                   value: r.transverseQaPct,
                   max: 50,
-                  onChanged: (v) => controller.updateCostSpec(
+                  onChanged: _edit((v) => controller.updateCostSpec(
                     spec.copyWith(
                       transverseRatios: r.copyWith(transverseQaPct: v),
                     ),
-                  ),
+                  )),
                 ),
                 _GainSliderTile(
                   label: 'Contingence / Aléas',
                   value: r.contingencyPct,
                   max: 50,
-                  onChanged: (v) => controller.updateCostSpec(
+                  onChanged: _edit((v) => controller.updateCostSpec(
                     spec.copyWith(
                       transverseRatios: r.copyWith(contingencyPct: v),
                     ),
-                  ),
+                  )),
                 ),
               ],
             ),
@@ -648,7 +659,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                     final preset = spec.presetFor(size);
                     return Tooltip(
                       message:
-                          'Modifier les bornes PERT (O / M / P) de la taille ${preset.size.code}',
+                          '${canEdit ? 'Modifier les bornes' : 'Bornes'} PERT (O / M / P) de la taille ${preset.size.code}',
                       child: Material(
                         color: colors.surfaceContainerLow,
                         borderRadius: BorderRadius.circular(8),
@@ -657,8 +668,9 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                             'cost-tshirt-preset-chip-${preset.size.name}',
                           ),
                           borderRadius: BorderRadius.circular(8),
-                          onTap: () =>
-                              _showTShirtPresetDialog(context, spec, preset),
+                          onTap: canEdit
+                              ? () => _showTShirtPresetDialog(context, spec, preset)
+                              : null,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
@@ -676,12 +688,14 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                                   '(PERT ${CostCalculator.formatDays(preset.expectedDays)})',
                                   style: theme.textTheme.bodySmall,
                                 ),
-                                const SizedBox(width: 6),
-                                Icon(
-                                  Icons.edit_outlined,
-                                  size: 14,
-                                  color: colors.onSurfaceVariant,
-                                ),
+                                if (canEdit) ...[
+                                  const SizedBox(width: 6),
+                                  Icon(
+                                    Icons.edit_outlined,
+                                    size: 14,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1152,11 +1166,12 @@ class _GainSliderTile extends StatelessWidget {
 
   final String label;
   final double value;
-  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChanged;
   final double max;
 
   @override
   Widget build(BuildContext context) {
+    final change = onChanged;
     return SizedBox(
       width: 250,
       child: Column(
@@ -1185,7 +1200,7 @@ class _GainSliderTile extends StatelessWidget {
             min: 0.0,
             max: max,
             divisions: max.round(),
-            onChanged: (v) => onChanged(v.roundToDouble()),
+            onChanged: change == null ? null : (v) => change(v.roundToDouble()),
           ),
         ],
       ),

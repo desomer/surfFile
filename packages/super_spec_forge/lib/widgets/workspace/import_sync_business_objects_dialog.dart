@@ -138,7 +138,7 @@ class _ImportSyncBusinessObjectsDialogState
   static List<SpecFeatureSpec> _siblingFeaturesOf(SpecForgeProject project) => [
     for (final f in project.allFeatures)
       if (f.id != project.activeFeatureId &&
-          f.effectiveStatus != SpecPortfolioStatus.archived)
+          !f.effectiveStatus.isExcluded)
         f,
   ];
 
@@ -2159,7 +2159,13 @@ class _FeatureStatusBadge extends StatelessWidget {
         colors.outlineVariant,
         Icons.edit_note_rounded,
       ),
-      SpecPortfolioStatus.archived => (
+      SpecPortfolioStatus.delivered => (
+        colors.secondaryContainer,
+        colors.onSecondaryContainer,
+        colors.secondary,
+        Icons.flag_rounded,
+      ),
+      SpecPortfolioStatus.archived || SpecPortfolioStatus.abandoned => (
         colors.surfaceContainerHighest,
         colors.onSurfaceVariant,
         colors.outlineVariant,

@@ -54,6 +54,9 @@ enum SpecWorkshopKind {
   /// Audit Projet 360° Go / No-Go.
   projectAudit('project_audit', 'Audit Projet 360°', 'Audit'),
 
+  /// Recherche de failles de conception.
+  securityDesign('security_design', 'Sécurité by design', 'Sécurité'),
+
   /// Décisions d'architecture (ADR MADR).
   adr('adr', 'Décisions d’architecture (ADR)', 'Design'),
 
@@ -153,6 +156,7 @@ enum SpecWorkshopKind {
     SpecWorkshopKind.specBusinessObjects => const <String>['architect', 'po', 'dev'],
     SpecWorkshopKind.specReviewExport ||
     SpecWorkshopKind.projectAudit => const <String>['architect', 'qa', 'security', 'po'],
+    SpecWorkshopKind.securityDesign => const <String>['security', 'architect', 'sre', 'dev'],
     SpecWorkshopKind.ux ||
     SpecWorkshopKind.frontendDesign => const <String>['ux', 'po', 'qa'],
     SpecWorkshopKind.qa => const <String>['qa', 'dev', 'security'],

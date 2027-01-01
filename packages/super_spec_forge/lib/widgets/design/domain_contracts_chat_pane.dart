@@ -18,6 +18,7 @@ import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_chat_focus.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_stage_quick_actions.dart';
 import 'contract_entry_view.dart';
@@ -104,6 +105,7 @@ class _DomainContractsChatPaneState extends State<DomainContractsChatPane> {
         selectedServiceId: widget.selectedServiceId,
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
+        applyFocus: SpecChatFocus.read(context).addToPrompt,
       ),
     );
   }
@@ -318,7 +320,10 @@ class _DomainContractsChatPaneState extends State<DomainContractsChatPane> {
     final backendServices = _controller.domainCatalog.backendServicesForDomain(
       widget.domain.id,
     );
-    final selectedService = widget.selectedServiceId == null
+    final domainId = widget.domain.id;
+    final serviceId = widget.selectedServiceId;
+    final focus = SpecChatFocus.watch(context);
+    final selectedService = serviceId == null
         ? null
         : backendServices
               .where((s) => s.id == widget.selectedServiceId)
@@ -507,6 +512,7 @@ class _DomainContractsChatPaneState extends State<DomainContractsChatPane> {
                             message.id,
                             answers,
                             selectedServiceId: widget.selectedServiceId,
+                                        applyFocus: focus.addToPrompt,
                           ),
                       onAskMore: (answers) =>
                           _controller.submitDomainContractsAskUserAnswers(
@@ -515,12 +521,14 @@ class _DomainContractsChatPaneState extends State<DomainContractsChatPane> {
                             answers,
                             selectedServiceId: widget.selectedServiceId,
                             askMore: true,
+                            applyFocus: focus.addToPrompt,
                           ),
                       onSkipAskUser: () =>
                           _controller.skipDomainContractsAskUser(
                             widget.domain.id,
                             message.id,
                             selectedServiceId: widget.selectedServiceId,
+                            applyFocus: focus.addToPrompt,
                           ),
                       onRetry: () => _controller.retryLastDomainContractsTurn(
                         widget.domain.id,
@@ -530,24 +538,32 @@ class _DomainContractsChatPaneState extends State<DomainContractsChatPane> {
                   },
                 ),
         ),
-        SpecChatQuickActionsBar(
-          barKey: const ValueKey('$_keyPrefix-quick-actions'),
-          actions: quickActions,
-          sending: busy,
-        ),
         SpecChatComposer(
+          quickActions: SpecChatQuickActionsBar(
+            barKey: const ValueKey('$_keyPrefix-quick-actions'),
+            actions: quickActions,
+            sending: busy,
+          ),
           conversationUsages: messages.map((m) => m.usage),
           workshopCollab: WorkshopCollabTargetFactory.build(
             controller: _controller,
-            scopeKey: 'domain_contracts:${widget.domain.id}',
+            scopeKey: focus.items.isEmpty || serviceId == null
+                ? 'domain_contracts:$domainId'
+                : 'domain_contracts:$domainId:service:$serviceId',
             workshopKind: SpecWorkshopKind.domainModel,
             title: 'Modèles & Contrats · ${widget.domain.name}',
             contextInspectionBuilder: () =>
                 _controller.inspectDomainContractsAiContext(
-                  widget.domain.id,
-                  selectedServiceId: widget.selectedServiceId,
+                  domainId,
+                  selectedServiceId: serviceId,
                 ),
-            onApplyToNativeAgent: (prompt) async => _send(prompt),
+            onApplyToNativeAgent: (prompt) =>
+                _controller.sendDomainContractsMessage(
+                  domainId,
+                  prompt,
+                  selectedServiceId: serviceId,
+                  applyFocus: focus.addToPrompt,
+                ),
           ),
           keyPrefix: _keyPrefix,
           sending: busy,

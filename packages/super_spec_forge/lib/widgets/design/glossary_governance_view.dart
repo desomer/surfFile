@@ -30,6 +30,7 @@ import '../collab/workshop_collab_target_factory.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_chat_focus.dart';
 import '../spec_split_handle.dart';
 import '../workspace/hybrid_similarity_widgets.dart';
 import 'glossary_governance_guard_banner.dart';
@@ -181,7 +182,7 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return Column(
+    final workspace = Column(
       key: const ValueKey('glossary-governance-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -436,6 +437,16 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
           ),
         ),
       ],
+    );
+    return SpecChatFocusScope(
+      scopeId: widget.controller.workspaceDirectory.path,
+      items: {
+        for (final rule in catalog.rules)
+          rule.id: 'Règle : ${rule.canonicalTerm}',
+        for (final exception in catalog.exceptions)
+          exception.id: 'Exception : ${exception.termPattern}',
+      },
+      child: workspace,
     );
   }
 
@@ -1019,6 +1030,7 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
+                            SpecChatFocusToggle(itemId: ex.id),
                             Text(
                               ex.termPattern,
                               style: theme.textTheme.titleSmall?.copyWith(
@@ -2267,6 +2279,7 @@ class _RuleCard extends StatelessWidget {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      SpecChatFocusToggle(itemId: rule.id),
                       Text(
                         rule.canonicalTerm,
                         style: theme.textTheme.titleSmall?.copyWith(
@@ -3068,6 +3081,7 @@ class _GlossaryGovernanceAiChatPaneState
     await widget.controller.sendGlossaryGovernanceMessage(
       text,
       attachments: attachments,
+      applyFocus: SpecChatFocus.read(context).addToPrompt,
     );
   }
 
@@ -3130,6 +3144,7 @@ class _GlossaryGovernanceAiChatPaneState
     final colors = theme.colorScheme;
     final messages = widget.controller.glossaryGovernanceChatMessages;
     final isSendingThis = widget.controller.isSendingGlossaryGovernance;
+    final focus = SpecChatFocus.watch(context);
 
     if (messages.length != _lastCount) {
       _lastCount = messages.length;
@@ -3213,6 +3228,7 @@ class _GlossaryGovernanceAiChatPaneState
                         ? null
                         : () => widget.controller.sendGlossaryGovernanceMessage(
                             'Pose-moi 2 à 4 questions d’arbitrage (via askUser avec valeurs par défaut) pour statuer sur les synonymes toxiques ou exceptions de domaine.',
+                            applyFocus: focus.addToPrompt,
                           ),
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
@@ -3294,19 +3310,25 @@ class _GlossaryGovernanceAiChatPaneState
                           .submitGlossaryGovernanceAskUserAnswers(
                             msg.id,
                             answers,
+                            applyFocus: focus.addToPrompt,
                           ),
                       onAskMore: (answers) async {
                         await widget.controller
                             .submitGlossaryGovernanceAskUserAnswers(
                               msg.id,
                               answers,
+                              applyFocus: focus.addToPrompt,
                             );
                         await widget.controller.sendGlossaryGovernanceMessage(
                           'Pose-moi des questions complémentaires d’arbitrage sémantique si nécessaire.',
+                          applyFocus: focus.addToPrompt,
                         );
                       },
                       onSkipAskUser: () => widget.controller
-                          .skipGlossaryGovernanceAskUser(msg.id),
+                          .skipGlossaryGovernanceAskUser(
+                            msg.id,
+                            applyFocus: focus.addToPrompt,
+                          ),
                       onRetry:
                           widget.controller.retryLastGlossaryGovernanceTurn,
                     );
@@ -3341,6 +3363,7 @@ class _GlossaryGovernanceAiChatPaneState
               ],
             ),
           ),
+        const SpecChatFocusSummary(keyPrefix: 'glossary-governance-chat'),
         Container(
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
@@ -3354,7 +3377,10 @@ class _GlossaryGovernanceAiChatPaneState
               contextInspectionBuilder: () =>
                   widget.controller.inspectGlossaryGovernanceAiContext(),
               onApplyToNativeAgent: (prompt) =>
-                  widget.controller.sendGlossaryGovernanceMessage(prompt),
+                  widget.controller.sendGlossaryGovernanceMessage(
+                    prompt,
+                    applyFocus: focus.addToPrompt,
+                  ),
             ),
             sending: widget.controller.isSending,
             keyPrefix: 'glossary-governance-chat',

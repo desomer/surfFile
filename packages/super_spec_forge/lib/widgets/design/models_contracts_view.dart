@@ -18,6 +18,8 @@ import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import '../workspace/promote_business_objects_dialog.dart';
@@ -539,6 +541,7 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
   }) {
     final colors = Theme.of(context).colorScheme;
     final moderation = widget.controller.domainCatalog.reverseSpecModeration;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
     final editor = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -554,20 +557,24 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
               kinds: const <ReverseSpecArtifactKind>{
                 ReverseSpecArtifactKind.domainContract,
               },
-              onApproveAll: () => unawaited(
-                widget.controller.approveAllDesignReverseSpecArtifacts(
-                  const <ReverseSpecArtifactKind>{
-                    ReverseSpecArtifactKind.domainContract,
-                  },
-                ),
-              ),
-              onClearApproved: () => unawaited(
-                widget.controller.clearApprovedDesignReverseSpecArtifacts(
-                  const <ReverseSpecArtifactKind>{
-                    ReverseSpecArtifactKind.domainContract,
-                  },
-                ),
-              ),
+              onApproveAll: canEdit
+                  ? () => unawaited(
+                      widget.controller.approveAllDesignReverseSpecArtifacts(
+                        const <ReverseSpecArtifactKind>{
+                          ReverseSpecArtifactKind.domainContract,
+                        },
+                      ),
+                    )
+                  : null,
+              onClearApproved: canEdit
+                  ? () => unawaited(
+                      widget.controller.clearApprovedDesignReverseSpecArtifacts(
+                        const <ReverseSpecArtifactKind>{
+                          ReverseSpecArtifactKind.domainContract,
+                        },
+                      ),
+                    )
+                  : null,
             ),
           ),
         Expanded(
@@ -629,7 +636,7 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
       ],
     );
 
-    return LayoutBuilder(
+    final split = LayoutBuilder(
       builder: (context, constraints) {
         final collapsed = _chatFraction <= 0;
         const minChatWidth = 260.0;
@@ -743,6 +750,17 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
           ],
         );
       },
+    );
+    return SpecChatFocusScope(
+      scopeId: (selected.id, selectedServiceId),
+      items: {
+        for (final group in document.groups)
+          for (final entry in group.children)
+            if ((document.details[entry.id] ?? ContractDetails.defaults)
+                .matchesService(selectedServiceId))
+              entry.id: entry.path,
+      },
+      child: split,
     );
   }
 }

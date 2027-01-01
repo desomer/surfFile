@@ -20,6 +20,7 @@ import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/value_object_primitive_detector.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_chat_focus.dart';
 import '../spec_split_handle.dart';
 import '../workspace/attribute_constraints_editor.dart';
 import '../workspace/business_objects/business_object_inspector_panes.dart'
@@ -508,6 +509,13 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
             (_scope == ValueObjectScope.domain && selectedDomain == null)
             ? ValueObjectScope.shared
             : _scope;
+        final isDomainScope = effectiveScope == ValueObjectScope.domain;
+        final scopeVos = isDomainScope
+            ? [
+                for (final vo in selectedDomain!.valueObjects)
+                  if (vo.matchesService(selectedServiceId)) vo,
+              ]
+            : catalog.sharedValueObjects;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -558,11 +566,24 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
                 compact: true,
               ),
             Expanded(
-              child: _buildSplitWorkspace(
-                context,
-                catalog: catalog,
-                selectedDomain: selectedDomain,
-                effectiveScope: effectiveScope,
+              child: SpecChatFocusScope(
+                scopeId: (
+                  widget.controller.workspaceDirectory.path,
+                  widget.controller.project?.id,
+                  effectiveScope,
+                  isDomainScope ? selectedDomain?.id : null,
+                  isDomainScope ? selectedServiceId : null,
+                ),
+                items: {
+                  for (final vo in scopeVos) vo.id: vo.technicalName,
+                },
+                child: _buildSplitWorkspace(
+                  context,
+                  catalog: catalog,
+                  selectedDomain: selectedDomain,
+                  effectiveScope: effectiveScope,
+                  scopeVos: scopeVos,
+                ),
               ),
             ),
           ],
@@ -576,6 +597,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
     required DomainCatalog catalog,
     required FunctionalDomain? selectedDomain,
     required ValueObjectScope effectiveScope,
+    required List<ValueObjectSpec> scopeVos,
   }) {
     final colors = Theme.of(context).colorScheme;
     final chatPane = ValueObjectsChatPane(
@@ -596,6 +618,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
       catalog: catalog,
       selectedDomain: selectedDomain,
       effectiveScope: effectiveScope,
+      scopeVos: scopeVos,
     );
 
     if (_chatFraction <= 0) {
@@ -678,18 +701,10 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
     required DomainCatalog catalog,
     required FunctionalDomain? selectedDomain,
     required ValueObjectScope effectiveScope,
+    required List<ValueObjectSpec> scopeVos,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final selectedServiceId = effectiveScope == ValueObjectScope.domain
-        ? widget.controller.activeDesignBackendServiceIdFor(selectedDomain?.id)
-        : null;
-    final scopeVos = effectiveScope == ValueObjectScope.shared
-        ? catalog.sharedValueObjects
-        : [
-            for (final vo in selectedDomain?.valueObjects ?? const <ValueObjectSpec>[])
-              if (vo.matchesService(selectedServiceId)) vo,
-          ];
 
     final query = _searchQuery.trim().toLowerCase();
     final filteredVos = [
@@ -1005,6 +1020,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
                       ListTile(
                         dense: true,
                         onTap: () => setState(() => _selectedVoId = vo.id),
+                        trailing: SpecChatFocusToggle(itemId: vo.id),
                         leading: Icon(
                           vo.isComposite
                               ? Icons.view_module_outlined

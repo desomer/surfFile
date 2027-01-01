@@ -35,6 +35,7 @@ mixin _SpecForgePortfolioAuditMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool includeBriefDocuments = false,
     SpecForgePrism? prism,
+    String Function(String)? applyFocus,
   }) async {
     final current = _project;
     if (_isSending || current == null) return;
@@ -56,7 +57,7 @@ mixin _SpecForgePortfolioAuditMixin
               : 'Analyse les pièces jointes et découpe le projet en initiatives et features.');
     await _runPortfolioTurn(
       userDisplayText: effectiveText,
-      promptInput: effectiveText,
+      promptInput: applyFocus?.call(effectiveText) ?? effectiveText,
       attachments: effectiveAttachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
@@ -69,7 +70,9 @@ mixin _SpecForgePortfolioAuditMixin
     String messageId,
     Map<String, Object?> answers, {
     bool usedDefaults = false,
+    String Function(String)? applyFocus,
   }) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (_isSending || current == null) return;
     final messages = current.portfolioChatMessages;
@@ -89,15 +92,20 @@ mixin _SpecForgePortfolioAuditMixin
 
     final summary =
         'Arbitrage enregistré :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    final prompt = _buildAskUserPromptInput(summary, answers);
     await _runPortfolioTurn(
       userDisplayText: summary,
-      promptInput: _buildAskUserPromptInput(summary, answers),
+      promptInput: applyFocus?.call(prompt) ?? prompt,
       afterAskUserReply: true,
     );
   }
 
   /// Ignore un questionnaire dans le chat Initiatives & Features en appliquant les valeurs par défaut.
-  Future<void> skipPortfolioAskUser(String messageId) async {
+  Future<void> skipPortfolioAskUser(
+    String messageId, {
+    String Function(String)? applyFocus,
+  }) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (_isSending || current == null) return;
     final messages = current.portfolioChatMessages;
@@ -121,7 +129,7 @@ mixin _SpecForgePortfolioAuditMixin
         'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}';
     await _runPortfolioTurn(
       userDisplayText: 'Valeurs par défaut appliquées.',
-      promptInput: summary,
+      promptInput: applyFocus?.call(summary) ?? summary,
       afterAskUserReply: true,
     );
   }
@@ -152,6 +160,7 @@ mixin _SpecForgePortfolioAuditMixin
 
   /// Efface l'historique du chat IA de découpage produit du projet actif.
   Future<void> clearPortfolioChat() async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (_isSending ||
         current == null ||
@@ -169,6 +178,7 @@ mixin _SpecForgePortfolioAuditMixin
 
   /// Ajoute des documents de brief à l'étape 1 du wizard Initiatives & Features.
   Future<void> addBriefDocuments(List<VibeChatAttachment> documents) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (current == null || documents.isEmpty) return;
     final merged = List<VibeChatAttachment>.from(current.briefDocuments);
@@ -193,6 +203,7 @@ mixin _SpecForgePortfolioAuditMixin
 
   /// Supprime le document de brief situé à [index] dans le projet actif.
   Future<void> removeBriefDocumentAt(int index) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (current == null ||
         index < 0 ||
@@ -219,6 +230,13 @@ mixin _SpecForgePortfolioAuditMixin
   /// globale du dossier et persiste [SpecForgeProject.briefIndex].
   Future<({int summarizedCount, bool updatedOverview, String? error})>
   summarizeBriefDocumentsWithAi({bool forceRegenerate = false}) async {
+    if (_refusePageEdit()) {
+      return (
+        summarizedCount: 0,
+        updatedOverview: false,
+        error: 'Cette page est en lecture seule pour le rôle actif.',
+      );
+    }
     final initialProject = _project;
     if (initialProject == null || _isSending) {
       return (summarizedCount: 0, updatedOverview: false, error: null);
@@ -368,6 +386,7 @@ mixin _SpecForgePortfolioAuditMixin
 
   /// Met à jour le texte de brief ([SpecForgeProject.initialIdea]) du projet actif.
   Future<void> updateProjectBriefText(String briefText) async {
+    if (_refusePageEdit()) return;
     final current = _project;
     if (current == null) return;
     final normalized = briefText.trim();
@@ -386,6 +405,7 @@ mixin _SpecForgePortfolioAuditMixin
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecForgePrism? prism,
   }) async {
+    if (_refusePageEdit()) return;
     final initialProject = _project;
     if (initialProject == null) return;
 
@@ -913,6 +933,52 @@ mixin _SpecForgePortfolioAuditMixin
     await _persistProject(next);
   }
 
+  /// Outils de lecture communs aux revues transversales du projet.
+  VibeAppToolRegistry _buildProjectReviewRegistry(Set<String> toolNames) =>
+      _customToolRegistry ??
+      SpecForgeToolRegistry.build(
+        readProject: () => _project,
+        readCompanyGlossary: () => _companyGlossary,
+        readGlossaryGovernance: () => _glossaryGovernance,
+        readDomainCatalog: () => _domainCatalog,
+        readModelPreferences: () => _modelPreferences,
+        readAdrCatalog: () => _adrCatalog,
+        readRunCatalog: () => _runCatalog,
+        readBuildCatalog: () => requestsCatalogFor(RequestsBacklogScope.build),
+        readWorkshopCollabIndex: () => _workshopCollabIndex,
+        readWorkshopCollabCache: () => _workshopCollabSessionsCache,
+        readContextMapFocus: () => contextMapFocusSnapshot,
+        readArchitecturePlanSnapshot: () => architecturePlanSnapshot,
+        readWorkspaceProjects: () => _recentProjects,
+        onHybridSearchWorkspace: hybridSearchWorkspace,
+        onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
+        onRenameWorkspaceProject: ({projectId, required newName}) async {
+          final targetId = projectId ?? _project?.id ?? '';
+          final prevName = (_project?.id == targetId)
+              ? (_project?.name ?? '')
+              : (_recentProjects
+                        .where((p) => p.id == targetId)
+                        .firstOrNull
+                        ?.name ??
+                    '');
+          final ok = await renameProject(
+            projectId: targetId,
+            name: newName,
+          );
+          return (
+            renamed: ok,
+            previousName: prevName,
+            newName: newName.trim(),
+            projectId: targetId,
+          );
+        },
+        onRunUxCoherenceAudit: UxCoherenceAnalyzer.analyze,
+        onRunQaCoherenceAudit: QaCoherenceAnalyzer.analyze,
+        onUpdateProject: (_) async {},
+        onNavigateStage: (_) async {},
+        toolNames: toolNames,
+      );
+
   Future<void> _runProjectAuditTurn({
     required String userDisplayText,
     required String promptInput,
@@ -968,50 +1034,9 @@ mixin _SpecForgePortfolioAuditMixin
     );
 
     final turnToolTraces = <VibeToolTrace>[];
-    final registry =
-        _customToolRegistry ??
-        SpecForgeToolRegistry.build(
-          readProject: () => _project,
-          readCompanyGlossary: () => _companyGlossary,
-          readGlossaryGovernance: () => _glossaryGovernance,
-          readDomainCatalog: () => _domainCatalog,
-          readModelPreferences: () => _modelPreferences,
-          readAdrCatalog: () => _adrCatalog,
-          readRunCatalog: () => _runCatalog,
-          readBuildCatalog: () => requestsCatalogFor(RequestsBacklogScope.build),
-          readWorkshopCollabIndex: () => _workshopCollabIndex,
-          readWorkshopCollabCache: () => _workshopCollabSessionsCache,
-          readContextMapFocus: () => contextMapFocusSnapshot,
-          readArchitecturePlanSnapshot: () => architecturePlanSnapshot,
-          readWorkspaceProjects: () => _recentProjects,
-          onHybridSearchWorkspace: hybridSearchWorkspace,
-          onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
-          onRenameWorkspaceProject: ({projectId, required newName}) async {
-            final targetId = projectId ?? _project?.id ?? '';
-            final prevName = (_project?.id == targetId)
-                ? (_project?.name ?? '')
-                : (_recentProjects
-                          .where((p) => p.id == targetId)
-                          .firstOrNull
-                          ?.name ??
-                      '');
-            final ok = await renameProject(
-              projectId: targetId,
-              name: newName,
-            );
-            return (
-              renamed: ok,
-              previousName: prevName,
-              newName: newName.trim(),
-              projectId: targetId,
-            );
-          },
-          onRunUxCoherenceAudit: UxCoherenceAnalyzer.analyze,
-          onRunQaCoherenceAudit: QaCoherenceAnalyzer.analyze,
-          onUpdateProject: (_) async {},
-          onNavigateStage: (_) async {},
-          toolNames: ProjectAuditAiAgent.toolNames,
-        );
+    final registry = _buildProjectReviewRegistry(
+      ProjectAuditAiAgent.toolNames,
+    );
 
     try {
       for (var attempt = 0; attempt < 2; attempt++) {

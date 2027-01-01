@@ -13,6 +13,7 @@ import '../../models/run/run_requests_ui_state.dart';
 import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
+import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
 
 /// Conversation avec l'Assistant Demandes / Backlog (Run ou Build) pour qualifier des
@@ -61,6 +62,10 @@ class _RunRequestsChatPaneState extends State<RunRequestsChatPane> {
 
   SpecForgeController get _controller => widget.controller;
 
+  String? _focusedRequestId(SpecChatFocus focus) => focus.items.isEmpty
+      ? widget.selectedRequest?.id
+      : (focus.items.length == 1 ? focus.items.keys.first : null);
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -106,10 +111,11 @@ class _RunRequestsChatPaneState extends State<RunRequestsChatPane> {
     bool requestsMoreQuestions = false,
   }) {
     if (_controller.isSending) return;
+    final focus = SpecChatFocus.read(context);
     unawaited(
       _controller.sendRunRequestsMessage(
-        text,
-        focusedRequestId: widget.selectedRequest?.id,
+        focus.request(text, requestsMoreQuestions: requestsMoreQuestions),
+        focusedRequestId: _focusedRequestId(focus),
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
         scope: widget.backlogScope,
@@ -129,11 +135,21 @@ class _RunRequestsChatPaneState extends State<RunRequestsChatPane> {
     final colors = theme.colorScheme;
     final busy = _controller.isSending;
     final sendingThis = _controller.isSendingRequestsFor(scope);
-    final prompts = _quickPrompts();
-    final selected = widget.selectedRequest;
+    final focus = SpecChatFocus.watch(context);
+    final focusedId = _focusedRequestId(focus);
+    final catalog = _controller.requestsCatalogFor(scope);
+    final selected = focus.items.isEmpty
+        ? widget.selectedRequest
+        : catalog.requestById(focusedId);
+    final prompts = focus.items.isEmpty
+        ? _quickPrompts()
+        : const [
+            'Affine la qualification (impact, complexité et risque) des demandes cochées.',
+            'Précise les critères d’acceptation et les prochaines actions des demandes cochées.',
+          ];
     final scopeSubtitle = selected != null
         ? '${selected.code} · ${selected.title}'
-        : '${scope.label} (${_controller.requestsCatalogFor(scope).requests.length})';
+        : '${scope.label} (${catalog.requests.length})';
 
     return Column(
       key: const ValueKey('run-requests-chat-pane'),
@@ -207,7 +223,7 @@ class _RunRequestsChatPaneState extends State<RunRequestsChatPane> {
                     onPressed: () {
                       final inspection = _controller
                           .inspectRunRequestsAiContext(
-                            focusedRequestId: widget.selectedRequest?.id,
+                            focusedRequestId: focusedId,
                             scope: scope,
                           );
                       showSpecAiContextDialog(context, inspection: inspection);
@@ -320,15 +336,16 @@ class _RunRequestsChatPaneState extends State<RunRequestsChatPane> {
           conversationUsages: messages.map((m) => m.usage),
           workshopCollab: WorkshopCollabTargetFactory.build(
             controller: _controller,
-            scopeKey:
-                'run_requests:${scope.id}:${widget.selectedRequest?.id ?? 'backlog'}',
+            scopeKey: focus.items.isEmpty
+                ? 'run_requests:${scope.id}:${focusedId ?? 'backlog'}'
+                : 'run_requests:${scope.id}:backlog:${_controller.activeBacklogFor(scope).id}',
             workshopKind: SpecWorkshopKind.runRequests,
             title: selected != null
                 ? '${selected.code} — ${selected.title}'
                 : 'Backlog ${scope.label}',
             contextInspectionBuilder: () =>
                 _controller.inspectRunRequestsAiContext(
-                  focusedRequestId: widget.selectedRequest?.id,
+                  focusedRequestId: focusedId,
                   scope: scope,
                 ),
             onApplyToNativeAgent: (prompt) async => _send(prompt),
