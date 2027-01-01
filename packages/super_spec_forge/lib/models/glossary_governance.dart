@@ -136,7 +136,7 @@ enum GlossaryModelingScope {
   /// Noms d'attributs, sous-attributs et relations dans les projets Spec.
   specAttributes('Attributs & relations (Spec)', 'Attributs Spec'),
 
-  /// Modèles, contrats et champs DSL dans Design › Modèles & Contrats.
+  /// Modèles, contrats et champs DSL dans Concevoir › Modèles et contrats.
   designContractsModels('Modèles & contrats DSL (Design)', 'Contrats Design'),
 
   /// Value Objects et leurs propriétés (Shared Kernel & domaines Design).

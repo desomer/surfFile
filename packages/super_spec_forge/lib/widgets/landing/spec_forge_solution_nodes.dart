@@ -97,7 +97,7 @@ enum SpecForgeSolutionDestination {
   /// Espace Spec › Initiatives & Features.
   specInitiatives('initiatives'),
 
-  /// Espace Spec › Wizard de spécification (ou Projets si aucun projet actif).
+  /// Espace Spécifier › Besoin métier (ou Projets si aucun projet actif).
   specWizard('wizard'),
 
   /// Espace Spec › Reverse Spec (audit métier du code source).
@@ -115,7 +115,7 @@ enum SpecForgeSolutionDestination {
   /// Espace Spec › Wizard UX & Parcours.
   specUxWizard('ux_wizard'),
 
-  /// Espace Spec › Wizard BDD / Gherkin & TDD.
+  /// Espace Spécifier › Scénarios de test.
   specQaWizard('qa_wizard'),
 
   /// Espace Spec › Revue & Audit projet 360° Go / No-Go.
@@ -130,7 +130,7 @@ enum SpecForgeSolutionDestination {
   /// Espace Spec › Promouvoir vers Design.
   specPromoteToDesign('promote_to_design'),
 
-  /// Espace Design › Modèles & Contrats DDD.
+  /// Espace Concevoir › Modèles et contrats DDD.
   designModelsContracts('models_contracts'),
 
   /// Espace Design › Gouvernance Glossaire anti-synonymes toxiques.
@@ -142,7 +142,7 @@ enum SpecForgeSolutionDestination {
   /// Espace Design › Points d'entrée entrants (OpenAPI / AsyncAPI).
   designInboundEntryPoints('inbound_entry_points'),
 
-  /// Espace Design › Urbanisation & Context Map (Capability, Context Map, C4).
+  /// Espace Architecture du SI › Urbanisation (Capability, Context Map, C4).
   designContextMap('context_map'),
 
   /// Espace Design › Plan interactif du SI en poupées russes.
@@ -151,7 +151,7 @@ enum SpecForgeSolutionDestination {
   /// Espace Design › Design System & Composants UI.
   designFrontDesignSystem('front_design_system'),
 
-  /// Espace Design › Écrans, Vues & Formulaires Frontend.
+  /// Espace Concevoir › Écrans et formulaires Frontend.
   designFrontPresentation('front_presentation'),
 
   /// Espace Design › Registre des ADR (MADR).
@@ -172,10 +172,10 @@ enum SpecForgeSolutionDestination {
   /// Espace Build › Pont Front NoCode (SuperDesigner).
   buildFrontNoCode('front_nocode'),
 
-  /// Espace Run › Demandes & Triage Run.
+  /// Espace Demandes et exploitation › Demandes Run.
   runRequests('run_requests'),
 
-  /// Espace Run › Tâches récurrentes & Ishikawa IT.
+  /// Espace Demandes et exploitation › Tâches récurrentes.
   runRecurringTasks('run_recurring_tasks'),
 
   /// Espace Spec › Recherche multi-projets & sémantique SQLite hybride.

@@ -6,7 +6,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _FakeSummaryAiService implements SpecAiService {
   _FakeSummaryAiService({required this.responseMarkdown});
@@ -441,7 +441,7 @@ void main() {
   });
 
   group('SpecLinksView, SpecForgeShell & ProjectDocumentationView (UI)', () {
-    testWidgets('affiche la carte Documentation dans Projets / Évolutions et navigue vers les specs FEAT et dossiers par jalon', (
+    testWidgets('affiche la carte Documentation dans Accueil › Mes projets et navigue vers les specs FEAT et dossiers par jalon', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
@@ -493,7 +493,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           markdownViewerSurfaceBuilder: (context, htmlFile, registerJs) {
@@ -510,12 +509,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. La carte « Documentation » est bien présente dans la section Projets / Évolutions
-      final searchCard = find.byKey(const ValueKey('spec-link-project_search'));
+      // 1. La carte « Documentation » est présente dans Livrables.
+      openMenuSection(tester, SpecForgeNavSection.deliver);
+      await tester.pumpAndSettle();
       final docCard = find.byKey(
-        const ValueKey('spec-link-project_documentation'),
+        const ValueKey('nav-link-project_documentation'),
       );
-      expect(searchCard, findsOneWidget);
       expect(docCard, findsOneWidget);
       expect(
         find.descendant(
@@ -531,12 +530,6 @@ void main() {
         ),
         findsOneWidget,
       );
-      // Positionnée à droite de « Recherche de projet / évolution » sur la même rangée.
-      expect(
-        tester.getTopLeft(docCard).dx,
-        greaterThan(tester.getTopLeft(searchCard).dx),
-      );
-
       // 2. Ouverture de la vue Documentation -> affiche directement la WebView
       await tester.tap(docCard);
       final initialHtml = await waitForHtmlMatching(
@@ -547,10 +540,7 @@ void main() {
         find.byKey(const ValueKey('project-documentation-view')),
         findsOneWidget,
       );
-      expect(
-        find.text('Spec › Gestion de budget IT › Documentation du projet'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Documentation du projet'));
       expect(
         find.byKey(const ValueKey('doc-webview-pane')),
         findsOneWidget,
@@ -676,15 +666,16 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
         ),
       );
       await tester.pumpAndSettle();
 
+      openMenuSection(tester, SpecForgeNavSection.deliver);
+      await tester.pumpAndSettle();
       final docCard = find.byKey(
-        const ValueKey('spec-link-project_documentation'),
+        const ValueKey('nav-link-project_documentation'),
       );
       expect(docCard, findsOneWidget);
       expect(

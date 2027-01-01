@@ -384,7 +384,7 @@ class FunctionalDomain {
   /// Spécification Frontend (Design System, composants UI, écrans & maquettes) du domaine.
   final FrontendDesignSpec? frontendDesign;
 
-  /// Configuration du pont **Build › Front NoCode** vers `super_designer`
+  /// Configuration du pont **Construire › Application no code** vers `super_designer`
   /// (dossier cible et liens écrans ↔ objets métier / repositories).
   final FrontNoCodeBridgeConfig? frontNoCodeBridge;
 

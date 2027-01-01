@@ -138,15 +138,9 @@ void main() {
         await store.saveProject(_project());
         await controller.openProject('carte');
       });
-      final menu = SpecForgeMenuModeController(
-        initialMode: SpecForgeMenuMode.lifecycle,
-        persist: false,
-      );
-      addTearDown(menu.dispose);
       await tester.pumpWidget(
         SuperSpecForgeApp(
           controller: controller,
-          menuModeController: menu,
           restoreLastProject: false,
           persistPrism: false,
           persistPageVisibility: false,

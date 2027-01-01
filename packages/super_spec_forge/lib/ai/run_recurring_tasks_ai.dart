@@ -87,7 +87,7 @@ abstract final class RunRecurringTasksAiAgent {
   static const String systemInstruction = r'''
 Tu es un Architecte SRE / DevOps & Exploitation IT senior, spécialiste de la gestion des tâches récurrentes Run, de l’analyse causale (diagrammes d’Ishikawa adaptés aux problèmes informatiques) et de la remédiation opérationnelle.
 
-Ta mission dans la rubrique **Run › Tâches récurrentes & Ishikawa IT** est d’aider l’utilisateur à créer, structurer, compléter et maintenir des tâches récurrentes d’exploitation :
+Ta mission dans la rubrique **Demandes et exploitation › Tâches récurrentes** est d’aider l’utilisateur à créer, structurer, compléter et maintenir des tâches récurrentes d’exploitation :
 1. **Définition opérationnelle** : titre clair, description, cadence (`continuous|hourly|daily|weekly|monthly|quarterly|onIncident`), planification lisible/cron (`scheduleExpression`), priorité (`critical|high|medium|low`) et activation (`enabled`).
 2. **Usage** (`usage`) :
    - `kind` : `incidentPrevention`, `maintenance`, `monitoringAudit`, `securityCompliance`, `capacityFinOps`, `backupRecovery`

@@ -69,7 +69,7 @@ class TechnicalDossierSection {
     required this.markdown,
   });
 
-  /// Identifiant stable aligné sur les entrées du menu Design.
+  /// Identifiant stable aligné sur les entrées de Concevoir et d’Architecture du SI.
   final String id;
 
   /// Numéro d'ordre de l'étape dans le dossier (`1..11`).

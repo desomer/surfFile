@@ -136,7 +136,7 @@ Le jalon ne devient la référence active par défaut que si le domaine ne conti
 - **Réalignement assisté** par le reverse du code.
 - **Bilan** : coût estimé contre réel, délais, enseignements.
 - **Points d'entrée et mappings sortants** dans les jalons.
-- **Nouveau projet à partir des domaines**, avec l'existant déjà marqué « Existant ».
+- **Nouveau projet à partir des domaines**, avec l'existant déjà marqué « Existant » — fait depuis : bouton « Partir des domaines… » de la page Nouveau projet / évolution.
 - **Exigences, parcours et scénarios de test** dans le patrimoine. D'ici là, ils restent consultables dans le projet clos.
 
 ## 8. Risques

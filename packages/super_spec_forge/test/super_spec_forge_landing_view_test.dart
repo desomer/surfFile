@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_store'));
@@ -64,7 +64,6 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             persistThemeSettings: false,
@@ -79,86 +78,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Sur Spec : la carte lien est positionnée horizontalement à droite de la citation,
-        // sans les raccourcis One-Pager et Playbook.
-        final specBanner = find.byKey(const ValueKey('spec-quote-banner'));
-        final specLink = find.byKey(const ValueKey('spec-quote-landing-link'));
-        expect(specBanner, findsOneWidget);
-        expect(specLink, findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('spec-quote-one-pager-link')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-quote-playbook-link')),
-          findsNothing,
-        );
-        expect(
-          tester.getTopLeft(specLink).dx,
-          greaterThanOrEqualTo(tester.getTopRight(specBanner).dx),
-        );
-
-        // Vérifie la présence du lien landing et l'absence de One-Pager/Playbook
-        // sur les 4 autres onglets porteurs d'une citation.
-        for (final entry
-            in <(String label, String linkKey, String onePagerKey, String playbookKey)>[
-              (
-                'Design',
-                'design-quote-landing-link',
-                'design-quote-one-pager-link',
-                'design-quote-playbook-link',
-              ),
-              (
-                'Build',
-                'build-quote-landing-link',
-                'build-quote-one-pager-link',
-                'build-quote-playbook-link',
-              ),
-              (
-                'Test',
-                'test-quote-landing-link',
-                'test-quote-one-pager-link',
-                'test-quote-playbook-link',
-              ),
-              (
-                'Run',
-                'run-quote-landing-link',
-                'run-quote-one-pager-link',
-                'run-quote-playbook-link',
-              ),
-            ]) {
-          await tester.tap(
-            find.descendant(
-              of: find.byKey(const ValueKey('spec-forge-nav-rail')),
-              matching: find.text(entry.$1),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(find.byKey(ValueKey(entry.$2)), findsOneWidget);
-          expect(find.byKey(ValueKey(entry.$3)), findsNothing);
-          expect(find.byKey(ValueKey(entry.$4)), findsNothing);
-        }
-
-        // Retour sur Spec et ouverture de la landing page depuis le lien.
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(const ValueKey('spec-forge-nav-rail')),
-            matching: find.text('Spec'),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        await tester.tap(specLink);
+        openMenuPage(tester, 'landing');
         await tester.pumpAndSettle();
 
         expect(
           find.byKey(const ValueKey('spec-forge-landing-view')),
           findsOneWidget,
         );
-        expect(
-          find.text('SpecForge · Présentation produit'),
-          findsOneWidget,
-        );
+        expect(breadcrumbOf(tester), endsWith('Découvrir SpecForge'));
         // L'accroche de l'onglet « Découvrir » est affichée par défaut.
         expect(
           find.byKey(const ValueKey('landing-overview-diagram-view')),
@@ -219,10 +146,9 @@ void main() {
           find.byKey(const ValueKey('spec-forge-landing-view')),
           findsNothing,
         );
-        expect(specBanner, findsOneWidget);
 
         // Réouverture et navigation vers Démarrer un projet via le CTA.
-        await tester.tap(specLink);
+        openMenuPage(tester, 'landing');
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('landing-hero-primary-cta')),
@@ -232,7 +158,7 @@ void main() {
           find.byKey(const ValueKey('spec-forge-landing-view')),
           findsNothing,
         );
-        expect(find.text('Spec › Nouveau projet / évolution'), findsOneWidget);
+        expect(breadcrumbOf(tester), endsWith('Mes projets'));
       },
     );
 
@@ -303,7 +229,6 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             persistThemeSettings: false,
@@ -343,9 +268,7 @@ void main() {
         }
 
         // Ouverture de la landing puis clic sur les boutons One-Pager et Playbook intégrés.
-        await tester.tap(
-          find.byKey(const ValueKey('spec-quote-landing-link')),
-        );
+        openMenuPage(tester, 'landing');
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('landing-open-one-pager-btn')),
@@ -625,7 +548,6 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             persistThemeSettings: false,
@@ -641,7 +563,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Ouvrir la page de présentation puis l'onglet Solution.
-        await tester.tap(find.byKey(const ValueKey('spec-quote-landing-link')));
+        openMenuPage(tester, 'landing');
         await tester.pumpAndSettle();
         final solutionTab = find.byKey(const ValueKey('landing-tab-solution'));
         await tester.ensureVisible(solutionTab);
@@ -674,14 +596,9 @@ void main() {
 
         // Réouvrir la landing, onglet Solution, puis cliquer le raccourci
         // "Studio de maquettes interactives" sur le bloc Persona Product.
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(const ValueKey('spec-forge-nav-rail')),
-            matching: find.text('Spec'),
-          ),
-        );
+        openMenuSection(tester, SpecForgeNavSection.specify);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('spec-quote-landing-link')));
+        openMenuPage(tester, 'landing');
         await tester.pumpAndSettle();
         await tester.ensureVisible(solutionTab);
         await tester.pumpAndSettle();
@@ -709,7 +626,7 @@ void main() {
           find.byKey(const ValueKey('spec-forge-landing-view')),
           findsNothing,
         );
-        expect(find.textContaining('Front NoCode'), findsWidgets);
+        expect(breadcrumbOf(tester), endsWith('Application no code'));
       },
     );
 
@@ -1059,7 +976,7 @@ void main() {
           findsNothing,
         );
 
-        // Réinitialisation du filtre et clic sur le raccourci Build › Front NoCode.
+        // Réinitialisation du filtre et clic sur le raccourci Construire › Application no code.
         await tester.tap(find.byKey(const ValueKey('nocode-filter-all')));
         await tester.pumpAndSettle();
 
@@ -1501,7 +1418,6 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             persistThemeSettings: false,
@@ -1516,7 +1432,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('spec-quote-landing-link')));
+        openMenuPage(tester, 'landing');
         await tester.pumpAndSettle();
 
         // Ouvre Architecture puis clique sur le connecteur MCP.

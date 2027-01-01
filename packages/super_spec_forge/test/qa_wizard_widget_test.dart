@@ -9,7 +9,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemoryModelDictionaryStore extends ModelDictionaryStore {
   _MemoryModelDictionaryStore() : super(Directory('memory_qa_store'));
@@ -529,25 +529,17 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
       // 1a. Sans projet actif : la carte Wizard BDD / Gherkin & TDD affiche un SnackBar.
-      expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
-        findsOneWidget,
-      );
-      final qaLinkCard = find.byKey(const ValueKey('spec-link-qa_wizard'));
-      expect(qaLinkCard, findsOneWidget);
-      expect(find.text(SpecLinksView.qaWizardLabel), findsOneWidget);
-
-      await tester.tap(qaLinkCard);
+      openMenuPage(tester, 'qa_wizard');
       await tester.pumpAndSettle();
 
       expect(
         find.text(
-          'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
+          'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Accueil › Mes projets',
         ),
         findsOneWidget,
       );
@@ -573,7 +565,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Ouverture directe depuis la carte SpecLinksView avec projet actif.
-      await tester.tap(find.byKey(const ValueKey('spec-link-qa_wizard')));
+      openMenuPage(tester, 'qa_wizard');
       await tester.pumpAndSettle();
 
       expect(
@@ -590,12 +582,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('spec-forge-appbar-back-btn')));
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
 
       // 1c. Le bandeau UX permet toujours d'ouvrir BDD/TDD sans clôturer la revue.
-      await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
+      openMenuPage(tester, 'ux_wizard');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('ux-review-export-view')),
@@ -643,11 +635,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
 
-      await tester.tap(qaLinkCard);
+      openMenuPage(tester, 'qa_wizard');
       await tester.pumpAndSettle();
 
       expect(
@@ -700,11 +692,11 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-qa_wizard')));
+      openMenuPage(tester, 'qa_wizard');
       await tester.pumpAndSettle();
 
       // 2a. Étape 1 : seed des fixtures depuis les JSON Schemas, filtre par catégorie et inspection du payload JSON.
@@ -936,11 +928,11 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-qa_wizard')));
+      openMenuPage(tester, 'qa_wizard');
       await tester.pumpAndSettle();
 
       // Navigation vers l'étape 3 (Suites TDD Unitaires) via qa-step-tile-tddSuites.
@@ -1049,11 +1041,12 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
+      await collapseMenu(tester);
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-qa_wizard')));
+      openMenuPage(tester, 'qa_wizard');
       await tester.pumpAndSettle();
 
       expect(
@@ -1636,11 +1629,12 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
+      await collapseMenu(tester);
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-qa_wizard')));
+      openMenuPage(tester, 'qa_wizard');
       await tester.pumpAndSettle();
 
       // 6a. Étape 2 : Gherkin BDD
@@ -1828,12 +1822,12 @@ void main() {
     await controller.openProject(project.id);
     await tester.pumpWidget(
       SuperSpecForgeApp(
-        menuModeController: classicMenu(),
         controller: controller,
         restoreLastProject: false,
       ),
     );
     await tester.pumpAndSettle();
+    await collapseMenu(tester);
 
     Finder key(String value) => find.byKey(ValueKey(value));
     Future<void> tap(Finder finder) async {
@@ -1842,7 +1836,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(key('spec-link-qa_wizard'));
+    openMenuPage(tester, 'qa_wizard');
+    await tester.pumpAndSettle();
     final openedScenario = controller.focusedScenarioId;
     await tap(key('spec-chat-focus-toggle-bdd/s2'));
     await tap(key('spec-chat-focus-toggle-bdd/s1'));

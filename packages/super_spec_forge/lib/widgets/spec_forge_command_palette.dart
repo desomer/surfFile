@@ -1,4 +1,4 @@
-/// Recherche globale `Ctrl+K` du nouveau menu
+/// Recherche globale `Ctrl+K` du menu
 /// ([showSpecForgeCommandPalette], [SpecForgeCommand]).
 library;
 

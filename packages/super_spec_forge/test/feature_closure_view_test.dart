@@ -95,7 +95,6 @@ void main() {
 
   Future<SpecForgeController> open(
     WidgetTester tester, {
-    SpecForgeMenuMode mode = SpecForgeMenuMode.lifecycle,
     Size size = const Size(1500, 1100),
     bool promoted = true,
   }) async {
@@ -148,12 +147,9 @@ void main() {
       );
     });
     addTearDown(controller.dispose);
-    final menu = SpecForgeMenuModeController(initialMode: mode, persist: false);
-    addTearDown(menu.dispose);
     await tester.pumpWidget(
       SuperSpecForgeApp(
         controller: controller,
-        menuModeController: menu,
         restoreLastProject: false,
         persistPrism: false,
         persistPageVisibility: false,
@@ -442,13 +438,6 @@ void main() {
     expect(key('closure-remaining-f2'), findsNothing);
     await setStatus('f1', SpecPortfolioStatus.delivered);
     expect(find.text('Projet clos'), findsOneWidget);
-  });
-
-  testWidgets('accessible depuis le menu historique', (tester) async {
-    await open(tester, mode: SpecForgeMenuMode.classic);
-    await tap(tester, 'spec-link-feature_closure');
-    expect(key('spec-appbar-feature-switcher'), findsOneWidget);
-    expect(key('feature-closure-view'), findsOneWidget);
   });
 
   testWidgets('accessible depuis la recherche', (tester) async {

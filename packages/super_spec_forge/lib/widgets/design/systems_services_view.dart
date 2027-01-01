@@ -98,7 +98,7 @@ class SystemsServicesNavigationController extends ChangeNotifier {
     _openServiceId = null;
   }
 
-  /// Remonte d'un niveau dans [SystemsServicesView], ou revient au menu Design
+  /// Remonte d'un niveau dans [SystemsServicesView], ou revient à la rubrique du menu
   /// si l'écran est déjà au niveau 0.
   void goBack() {
     _backCallback?.call();
@@ -133,7 +133,7 @@ class SystemsServicesView extends StatefulWidget {
   /// Contrôleur principal portant le catalogue des domaines et le projet actif.
   final SpecForgeController controller;
 
-  /// Revient au menu Design.
+  /// Revient à la rubrique du menu.
   final VoidCallback onBack;
 
   /// Ouvre la gestion des domaines lorsqu'aucun domaine n'est défini.

@@ -2,32 +2,30 @@
 
 Application Flutter Desktop et bibliothèque Dart de conception de cahier des charges, d'objets métiers et de règles de gestion à partir d'une idée, guidée par un wizard multi-étapes d'agents IA spécialisés.
 
-La barre d’application indique la page visible (`Spec › Nouveau projet`), l’étape et le projet dans le wizard (`Lexique métier — Atlas`), ou la sélection dans Design (`Modèles & Contrats › Client`). Le workspace actif reste affiché à droite.
+Le fil d’Ariane de la barre d’application situe la page ouverte : projet, rubrique, page, puis étape du wizard (`Atlas › Spécifier › Besoin métier › Lexique métier`) ou élément sélectionné (`Concevoir › Modèles et contrats › Client`).
 
-Dans le prisme de la barre d’application, sous **Mode d’utilisation**, la bascule
+Dans **Affichage › Réglages avancés** (barre d’application), la bascule
 **Chat AI** masque ou réaffiche les chats IA de gauche, leur rail replié et leur
 séparateur. Le contenu principal occupe alors toute la largeur disponible.
 Les chats restent visibles par défaut ; le réglage est mémorisé localement,
 indépendamment du mode Lecteur/Éditeur et des réglages de visibilité par page.
 
-La bascule **Nouveau menu** du même prisme remplace les onglets Spec / Design /
-Build / Test / Run par un menu suivant la vie du projet. Les deux menus ouvrent
-les mêmes pages et le choix est mémorisé localement. Le nouveau menu est actif
-par défaut ; désactivez la bascule pour retrouver les anciens onglets.
+Le menu suit la vie du projet : **Mon projet**, **Entreprise**, puis
+**Application**. Il se réduit à ses icônes sur une fenêtre étroite ou avec le
+bouton en bas du menu.
 
 Chaque étape du projet (Cadrer, Spécifier, Évaluer, Concevoir, Construire) a sa
 teinte, reprise dans le menu, le fil d’Ariane, le filet de la barre et l’accueil.
 **Étape actuelle** signale où en est la feature active, quelle que soit la page
 ouverte.
 
-Dans le nouveau menu, les pages secondaires pour le rôle actif restent
-cliquables et portent un œil « Lecture seule pour ce rôle ». Les rôles
-prioritaires reprennent ceux de l’ancien menu ; Light, Normal, Expert et le
-niveau métier ne changent pas l’accès en édition. Une entrée grisée reste
+Dans le menu, les pages secondaires pour le rôle actif restent
+cliquables et portent un œil « Lecture seule pour ce rôle ». Light, Normal,
+Expert et le niveau métier ne changent pas l’accès en édition. Une entrée grisée reste
 indisponible (« Sans objet », par exemple). Ce réglage local ne constitue pas
 un système d’autorisation par compte.
 
-Le nouveau menu ajoute :
+Le menu propose :
 - **Recherche `Ctrl+K`** : pages, étapes, anciens noms et contenus indexés du workspace.
 - **Accueil** : prochaine action et avancement déduits des étapes suivies, raccourcis par rôle, pages récentes. Quand toutes les demandes de build d’une feature sont terminées, l’action devient **Clôturer la feature**, puis **Projet clos** quand il n’en reste aucune ouverte.
 - **Cadrer** : la citation d’Alberto Brandolini et son illustration figurent en bas de la rubrique, sauf en mode Light.
@@ -64,7 +62,7 @@ au brouillon sans envoi automatique. Les annotations sont temporaires et
 effacées au changement de page, de preview ou de taille, sans modifier les
 spécifications ni les fichiers de l'application.
 
-Accessible depuis **Spécifier › Parcours et écrans** ou la carte **Wizard UX & Parcours** du menu Spec, ce second wizard exploite directement le `SpecForgeProject` actif (personas, capacités fonctionnelles, exigences, objets métiers et règles `RG-xxx`) et permet un enrichissement additif non destructif (`additive_safe`) des objets/attributs métiers et des règles `RG-xxx` :
+Accessible depuis **Spécifier › Parcours et écrans**, ce second wizard exploite directement le `SpecForgeProject` actif (personas, capacités fonctionnelles, exigences, objets métiers et règles `RG-xxx`) et permet un enrichissement additif non destructif (`additive_safe`) des objets/attributs métiers et des règles `RG-xxx` :
 
 1. **Parcours utilisateurs & Flows** (`User Journey Architect`) : parcours bout-en-bout (`JRN-xxx`), étapes séquentielles, embranchements et critères de succès par persona et canal cible.
 2. **Architecture & Navigation** (`Information Architect`) : arborescence des routes typées (`EditorPageType`) et matrice d'accès par rôle.
@@ -79,7 +77,7 @@ Dans la revue UX, **Clôturer l’étape** enregistre la validation pour la feat
 
 ## Wizard BDD / Gherkin & TDD (4 étapes en aval)
 
-Accessible depuis **Spécifier › Scénarios de test**, la carte **Wizard BDD / Gherkin & TDD** du menu Spec ou le bouton **BDD / TDD** du bandeau UX, ce troisième wizard couvre aussi bien les projets Backend/API sans UI que les projets Full-Stack avec écrans UX :
+Accessible depuis **Spécifier › Scénarios de test** ou le bouton **BDD / TDD** du bandeau UX, ce troisième wizard couvre aussi bien les projets Backend/API sans UI que les projets Full-Stack avec écrans UX :
 
 1. **Jeux de données & Cas aux limites** (`Test Strategist & Fixture Designer`) : fixtures déterministes (`FIX-xxx`) nominales, valeurs aux bornes JSON Schema, cas d'erreur et habilitations, avec génération 1-clic depuis les schémas.
 2. **Features Gherkin BDD (`.feature`)** (`BDD & Gherkin Architect`) : fonctionnalités (`BDD-xxx`), `Contexte`, `Scénario` et `Plan du Scénario` + table `Exemples` en français par défaut (`# language: fr` + sélecteur `FR / EN`), tags normalisés (`@exf`, `@rg`, `@jrn`, `@scr`) et génération 1-clic depuis les capacités fonctionnelles et parcours UX.
@@ -103,7 +101,7 @@ systèmes, sauf les scripts `.bat` et `.cmd` qui utilisent CRLF. Les fichiers
 binaires restent inchangés et un fichier `.gitattributes` existant est conservé.
 Les fichiers déjà enregistrés dans Git ne sont pas renormalisés automatiquement.
 
-Le badge **Outils** (ou **Git** dans le rail classique) compte les fichiers
+Le badge **Outils** compte les fichiers
 avec des changements Git locaux, y compris les fichiers non suivis. Il se
 rafraîchit à l'ouverture du workspace, après une sauvegarde et toutes les
 10 secondes tant que la fenêtre est visible, même sans le focus. Le suivi
@@ -188,7 +186,7 @@ son nom est conservé sauf collision, et ses chemins internes restent inchangés
 
 ## Espace Design (4 volets par rôle)
 
-L'onglet **Design** organise ses entrées sous quatre en-têtes repliables alignés sur les profils Build (`BuildTechStackProfile`) :
+Les pages de conception suivent quatre volets, alignés sur les profils de stacks (`BuildTechStackProfile`) :
 1. **Pour l’urbaniste & architecte** : *Gestion des domaines applicatifs*, *Applicatifs*, *Décisions d’architecture (ADR)* et *Cartes des flux système*.
 2. **Pour le concepteur backend** : *Modèles & Contrats*, *Catalogue des Value Objects*, *Mapping sortant*, *Cas d’usage & orchestration*, *Points d’entrée entrants* et *Adaptateurs d’infrastructure*.
 3. **Pour le concepteur frontend** : *Écrans, Vues & Formulaires* (`frontPresentation`), *Navigation, Shell & Guards* (`frontNavigation`), *Design System & Composants UI*, *Gestion d’état & Flux UI* (`frontState`), *Contrats API, DTOs & Cache client* (`frontData`) et *Capacités natives, Sécurité & Offline* (`frontPlatform`).
@@ -198,7 +196,7 @@ Les trois en-têtes concepteurs (Backend, Frontend, BFF) — séparés visuellem
 
 ## Gestion des domaines applicatifs
 
-L'onglet **Design → Gestion des domaines applicatifs** permet de gérer les domaines
+La page **Architecture du SI › Domaines** permet de gérer les domaines
 applicatifs, leurs environnements logiques, les applicatifs (microservices,
 fronts Web/Mobile, BFF, monolithes, applications externes et outils open-source),
 les variables de configuration et les secrets. Les codes sont validés en `kebab-case`, les
@@ -214,13 +212,13 @@ append-only au niveau de l'application. L'authentification, les rôles
 DevOps/SRE, l'adresse IP et le User-Agent ne sont pas disponibles dans cette
 application locale et ne sont donc pas simulés.
 
-Dans **Design → Modèles & Contrats**, cliquez sur le domaine applicatif en bleu dans le
+Dans **Concevoir › Modèles et contrats**, cliquez sur le domaine applicatif en bleu dans le
 fil d’Ariane, puis sur le badge du domaine applicatif voulu. Les badges proviennent du
 catalogue du workspace actif. Si le catalogue est vide, le bouton
 **Gestion des domaines applicatifs** de la page permet d’en créer. Les segments du modèle
-et de sa version ne sont affichés que lorsque sa fiche est ouverte. Dans le
-fil d’Ariane, l’icône de grille revient au menu Design et la flèche remonte
-d’un niveau : de la fiche à la liste, puis de la liste au menu Design.
+et de sa version ne sont affichés que lorsque sa fiche est ouverte. Dans la
+barre, la flèche remonte d’un niveau : de la fiche à la liste, puis de la liste
+à la rubrique **Concevoir**.
 
 Le volet **Modèles métiers** (SuperCode) commence avec quatre rubriques vides :
 `models`, `components`, `dto` et `message`. Saisissez des entrées indentées
@@ -289,7 +287,7 @@ de la couche Domain avec édition manuelle complète : **RG**, **Invariants**,
 et **Persistence policy** (port sortant Repository, frontière transactionnelle,
 concurrence, suppression et méthodes du port).
 
-L'onglet **Design → Cas d’usage & orchestration** reprend le même fil d’Ariane
+La page **Concevoir › Cas d’usage** reprend le même fil d’Ariane
 contextualisé par le domaine applicatif en cours (partagé avec **Gestion des domaines applicatifs**
 et **Modèles & Contrats**) et combine un chat IA dédié à gauche
 (`UseCaseOrchestrationAiAgent` — DDD, CQRS & Saga, nourri automatiquement par
@@ -301,7 +299,7 @@ et les contrats/couches Domain du domaine) avec un atelier à 3 onglets à droit
 
 ## Reverse engineering métier d’un dépôt
 
-Dans **Design → Applicatifs**, le bouton **Reverse engineering**, à côté
+Dans **Architecture du SI › Applications**, le bouton **Reverse engineering**, à côté
 de **Découvrir via l’IA**, et la page dédiée **Spec → Promouvoir vers Design →
 Reverse spec** ouvrent un **wizard guidé en 3 étapes (Stepper)** :
 1. **Prompt d’audit IA** : configuration du dossier de sortie des JSON
@@ -361,7 +359,7 @@ développer.
 
 ## Décisions d’architecture (ADR)
 
-Accessible depuis **Design → Pour l’urbaniste & architecte → Décisions d’architecture (ADR)**
+Accessible depuis **Architecture du SI › Décisions d'architecture**
 ainsi que depuis le **4e onglet `ADR`** de **Gestion des domaines applicatifs**, la rubrique ADR
 permet de formaliser le *« pourquoi »* des choix structurants au format MADR
 (`ADR-0001`, …) :
@@ -374,7 +372,7 @@ permet de formaliser le *« pourquoi »* des choix structurants au format MADR
 - **Impacts sur les applicatifs existants (`AdrSystemImpact`)** : qualification
   intra- ou inter-domaines (type d’impact, criticité, rupture/indisponibilité, actions requises),
   tableau MADR dédié et affichage croisé (badge + détail) directement sur les cartes de
-  **Design → Applicatifs**.
+  **Architecture du SI › Applications**.
 - **MADR enrichi & exécutable** : critères de décision (`decisionDrivers`), schéma Mermaid,
   règles impératives Build (`enforcementRules`), critères de vérification (`verificationCriteria`),
   plan d’action interactif (`implementationSteps`), impact FinOps (`costImpact`), axes qualité
@@ -397,7 +395,7 @@ permet de formaliser le *« pourquoi »* des choix structurants au format MADR
 
 ## Conception Frontend (Design System, Écrans, Maquettes & Figma MCP)
 
-Sous **Design → Pour le concepteur frontend**, trois ateliers interactifs structurent le pont technique entre **Spec › Wizard UX & Parcours** (`UxForgeSpec`) et la génération **Build** des applications Web et Mobiles (`FrontendDesignSpec`) :
+Sous **Concevoir › Front**, trois ateliers interactifs structurent le pont technique entre **Spec › Wizard UX & Parcours** (`UxForgeSpec`) et la génération **Build** des applications Web et Mobiles (`FrontendDesignSpec`) :
 - **Portée Domaine applicatif & Applicatif Front** (`FrontendApplicationScopeSelector`) : chaque artefact peut être partagé à tous les fronts du domaine applicatif ou rattaché à un applicatif précis (`Front Web` / `App Mobile`) recensé dans **Applicatifs**.
 - **Promotion 1-clic non destructive `Spec UX → Design`** (`FrontendDesignPromoter`) : importe la graine visuelle (`UxVisualThemeSeed`), fusionne les écrans (`UxScreenSpec`) et promeut la navigation (`UxNavigationSpec` → shell principal, routes typées avec extraction des `:pathParams`, liaisons écrans et guards initiaux Auth/RBAC) sans écraser les enrichissements techniques existants (jalons `ContractStage`, liens Figma, captures, `props`, `testKey`, guards et notes).
 - **Design System & Composants UI** (`DesignSystemComponentsView`) : définition des tokens (`primaryHex`, `secondaryHex`, `neutralHex`, typographie, unité d’espacement, densité, cible WCAG `AA`/`AAA`), lien vers la librairie Figma et catalogue d’atomes/molécules/organismes/templates typés (`props`, `variants`, `emittedEvents`, `testKeyPattern`).
@@ -427,7 +425,7 @@ Un BFF s'importe avec le Reverse API Backend, par le scénario MCP **Audit BFF**
 
 ## Reverse Design Front (Web & mobile)
 
-**Design → Reverse Design → Reverse Front** récupère un front existant (Nuxt, Vue, Next.js, React, Angular, SvelteKit, Flutter, React Native, ou une autre technologie avec un guide générique) dans la conception Frontend d'un domaine :
+**Outils › Importer un front existant** récupère un front existant (Nuxt, Vue, Next.js, React, Angular, SvelteKit, Flutter, React Native, ou une autre technologie avec un guide générique) dans la conception Frontend d'un domaine :
 - **Audit** : le prompt (`buildReverseDesignFrontPrompt`) demande à un agent de lire le projet et d'écrire `index.json`, `screens.json` et `navigation.json` sous `reverse-design-front/`. La technologie choisie (`ReverseFrontFramework`) change seulement le guide de lecture du code (`reverse_front_reading_guides.dart`) ; le format JSON et l'import n'en dépendent pas. Pour en ajouter une, il suffit d'un guide et d'une valeur d'énumération.
 - **Contenu** : écrans, zones, formulaires, états, routes, guards, shells et **appels API de chaque écran** (`FrontendScreenDesignSpec.apiCalls`). Les composants et les styles ne sont pas audités. Les routes serveur du projet front (`server/api/` de Nuxt, `route.ts` de Next.js, `+server.ts` de SvelteKit…) sont signalées comme un BFF probable, à importer avec le Reverse API Backend.
 - **Contrôle** (`ReverseDesignFrontBundleLoader`, `ReverseEvidenceVerifier.verifyFront`) : erreurs localisées, références croisées et preuves comparées au code.
@@ -438,7 +436,7 @@ Un BFF s'importe avec le Reverse API Backend, par le scénario MCP **Audit BFF**
 
 ## Suivi Build par domaine
 
-L'onglet **Build** du `NavigationRail` s'ouvre sur une page d'actions dédiée
+La rubrique **Construire** s'ouvre sur une page d'actions dédiée
 (`BuildLinksView`), à l'image de **Spec** et **Design**, proposant deux entrées :
 - **Gestion des Stack technique** (`BuildTechStacksView`) : éditeur complet des profils de stacks techniques, arborescences cibles, règles Markdown (avec bascule **Aperçu** / **Édition**) et **Documentation IA** ;
 - **Génération des prompts agentiques** (`BuildDesignItemsView`) : affiche, pour le
@@ -520,7 +518,7 @@ Chaque `SpecFeatureSpec` (`FEAT-01` MVP, `FEAT-02` Lot 2…) conserve sa propre 
 
 ## Clôture d’une feature et d’un projet
 
-Un projet décrit un changement ; les domaines applicatifs décrivent le SI. La page **Livrables › Clôturer** (carte **Clôturer la feature** du menu Spec) reverse donc ce qui est livré dans les domaines, puis fige la feature en quatre étapes (`FeatureClosureEngine`, `FeatureClosureView`) :
+Un projet décrit un changement ; les domaines applicatifs décrivent le SI. La page **Livrables › Clôturer** reverse donc ce qui est livré dans les domaines, puis fige la feature en quatre étapes (`FeatureClosureEngine`, `FeatureClosureView`) :
 
 1. **Constater** : chaque exigence, règle active, objet métier et écran est **Livré**, **Reporté** ou **Abandonné**. « Livré » est proposé sur preuve : tests liés réussis, contrat livré depuis la reprise de l’objet, ou élément déjà « Existant ». Un test en échec doit être tranché à la main.
 2. **Domaines** : objets livrés absents des domaines, écarts avec la spec, objets non livrés déjà présents et contrats partagés avec un autre travail en cours. Chaque alerte se corrige ou s’accepte.
@@ -536,6 +534,15 @@ Un projet décrit un changement ; les domaines applicatifs décrivent le SI. La 
 - L’onglet **Features livrées** d’un domaine (*Architecture du SI › Domaines*) liste les features qui y ont livré un objet, tous projets confondus, d’après ses jalons de clôture. Chaque ligne ouvre, dans le projet d’origine, le **Besoin métier**, les **Parcours et écrans**, les **Scénarios de test** ou le constat ; **Retour** ramène au domaine. Supprimer un jalon de clôture retire la livraison correspondante de la liste.
 - Une feature close est en **lecture seule**, pour l’utilisateur, l’IA et le serveur MCP, jusqu’à sa réouverture (`ClosedFeatureGuard`). Ses étapes et ses conversations restent consultables. Les résultats de tests peuvent encore être importés, et ses objets dispatchés vers les domaines.
 - Une version antérieure de SpecForge lit ces statuts comme « À cadrer » : mettez toute l’équipe à jour avant la première clôture d’un workspace partagé.
+
+### Nouveau projet à partir des domaines
+
+Le bouton **Partir des domaines…** de la page **Nouveau projet / évolution** ouvre le cycle suivant : il reprend des objets métier des domaines et leurs règles de gestion dans un nouveau projet (`DomainProjectBuilder`).
+
+- Un objet **livré**, ou **présent dans le code** (étape « Code » terminée, par exemple après un reverse), est marqué **Existant**, ainsi que ses règles. Les autres restent **À créer**. Cocher un domaine ne retient que son existant.
+- Les objets référencés dans le même domaine sont repris avec la sélection, pour conserver les références.
+- Deux objets de même nom technique ne peuvent pas être repris ensemble. Deux règles distinctes de même code sont gardées : la seconde est renumérotée.
+- Les domaines ne sont pas modifiés. Un objet repris et inchangé n’apparaît pas dans les **Objets métier non dispatchés** ; une fois modifié, passez-le à **À modifier** et promouvez-le : il met à jour son contrat d’origine.
 
 ## Party Mode & Advanced Elicitation transverses (tous ateliers)
 

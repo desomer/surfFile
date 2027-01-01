@@ -963,7 +963,7 @@ class _ReverseMcpPromptDialog extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Pensez à démarrer le serveur MCP et à activer « Automatisation Reverse Spec & Backend » dans l’onglet MCP pour les imports, le rejeu et le CRUD.',
+                      'Pensez à démarrer le serveur MCP et à activer « Automatisation Reverse Spec & Backend » dans Outils › Connexion aux agents IA pour les imports, le rejeu et le CRUD.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),

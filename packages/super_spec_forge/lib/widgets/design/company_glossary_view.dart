@@ -1,4 +1,4 @@
-/// Sous-vue de l'onglet Spec dédiée au Glossaire d'entreprise global ([CompanyGlossaryView]).
+/// Sous-vue dédiée au Glossaire d'entreprise global ([CompanyGlossaryView]).
 library;
 
 import 'dart:async';

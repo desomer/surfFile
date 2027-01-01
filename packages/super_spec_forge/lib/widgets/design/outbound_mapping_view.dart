@@ -58,13 +58,13 @@ class OutboundMappingNavigationController extends ChangeNotifier {
     _level = 0;
   }
 
-  /// Remonte d'un niveau ou revient au menu Design.
+  /// Remonte d'un niveau ou revient à la rubrique du menu.
   void goBack() {
     _backCallback?.call();
   }
 }
 
-/// Vue principale *Design › Mapping sortant* :
+/// Vue principale *Concevoir › Sorties* :
 /// - À gauche : Chat IA « Architecte Outbound & ACL »
 /// - Niveau 0 : DSL YAML (`POST /v1/...`, `PUBLISH ...`) + `SuperTreeView` filtrable
 /// - Niveau 1 : Fiche complète avec **Double arbre côte-à-côte** Modèle ↔ API
@@ -91,7 +91,7 @@ class OutboundMappingView extends StatefulWidget {
   /// Contrôleur principal.
   final SpecForgeController controller;
 
-  /// Retour au menu Design.
+  /// Retour à la rubrique du menu.
   final VoidCallback onBack;
 
   /// Ouvre la gestion des domaines si aucun domaine n'existe.

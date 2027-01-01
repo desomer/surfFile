@@ -130,6 +130,7 @@ import 'cost_coherence_analyzer.dart';
 import 'cost_project_aggregator.dart';
 import 'design_evolution_analyzer.dart';
 import 'domain_catalog_store.dart';
+import 'domain_project_builder.dart';
 import 'enterprise_rate_card_store.dart';
 import 'event_storming_operations.dart';
 import 'example_mapping_operations.dart';
@@ -1115,6 +1116,8 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   List<SpecStorageLoadFailure> get storageLoadFailures =>
       <SpecStorageLoadFailure>[
         ?_projectLoadFailure,
+        for (final failure in _store.unreadableProjects)
+          if (failure.path != _projectLoadFailure?.path) failure,
         for (final store in _guardedStores) ?store.loadFailure,
       ];
 
@@ -1496,7 +1499,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   /// Prisme actif (`Product` / `Architect` / `Dev` + niveau) transmis aux chats IA.
   SpecForgePrism get prism => _prism;
 
-  /// Résout la lecture seule locale imposée par le rôle dans le nouveau menu.
+  /// Résout la lecture seule locale imposée par le rôle dans le menu.
   bool Function()? isActivePageReadOnlyForRole;
 
   bool get _isPageReadOnly => isActivePageReadOnlyForRole?.call() ?? false;
@@ -1605,7 +1608,18 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     final gen = ++_saveGeneration;
     _isSavingNotifier.value = true;
     try {
-      await _store.saveProject(project);
+      try {
+        await _store.saveProject(project);
+        _projectLoadFailure = null;
+      } on SpecStorageReadException catch (error) {
+        _projectLoadFailure = SpecStorageLoadFailure.fromError(
+          error,
+          label: 'Projet',
+          rootDirectory: _store.rootDirectory,
+        );
+        notifyListeners();
+        rethrow;
+      }
       _scheduleSearchIndexProjectSync(project);
       _workspaceProjectsCache[project.id] = (
         updatedAt: project.updatedAt,

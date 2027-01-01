@@ -117,7 +117,7 @@ class FrontendScreensViewsView extends StatefulWidget {
   /// Contrôleur principal portant le catalogue des domaines et le projet actif.
   final SpecForgeController controller;
 
-  /// Callback optionnel de retour au menu Design.
+  /// Callback optionnel de retour à la rubrique du menu.
   final VoidCallback? onBack;
 
   /// Callback optionnel ouvrant la gestion des domaines.

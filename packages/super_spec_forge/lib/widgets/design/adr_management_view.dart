@@ -92,7 +92,7 @@ class AdrManagementView extends StatefulWidget {
   /// Ordre de tri initial de la liste des ADR (les plus récents d'abord par défaut).
   final AdrSortOrder initialSortOrder;
 
-  /// Callback de retour au menu Design.
+  /// Callback de retour à la rubrique du menu.
   final VoidCallback? onBack;
 
   /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.

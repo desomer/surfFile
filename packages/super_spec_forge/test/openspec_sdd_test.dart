@@ -6,7 +6,7 @@ import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 import 'package:yaml/yaml.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_openspec_store'));
@@ -1149,7 +1149,6 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             pickDirectory: (_) async => tempExportRoot.path,
@@ -1157,15 +1156,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Design'));
+        openMenuSection(tester, SpecForgeNavSection.deliver);
         await tester.pumpAndSettle();
 
-        final openSpecCard = find.byKey(const ValueKey('design-link-openspec'));
+        final openSpecCard = find.byKey(const ValueKey('nav-link-openspec'));
         expect(openSpecCard, findsOneWidget);
         expect(
           find.descendant(
             of: openSpecCard,
-            matching: find.text('Dossier technique & OpenSpec'),
+            matching: find.text('Dossier technique'),
           ),
           findsOneWidget,
         );
@@ -1175,13 +1174,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('openspec-sdd-view')), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(AppBar),
-            matching: find.text('Design › Dossier technique & OpenSpec'),
-          ),
-          findsOneWidget,
-        );
+        expect(breadcrumbOf(tester), endsWith('Dossier technique'));
 
         // Sélecteur d'applicatif dans le fil d'Ariane (comme Modèles & Contrats).
         final serviceCrumb = find.byKey(const ValueKey('design-service-crumb'));
@@ -1461,7 +1454,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey('spec-forge-design-view')),
+          find.byKey(const ValueKey('nav-section-title')),
           findsOneWidget,
         );
       },

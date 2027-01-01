@@ -9,7 +9,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _NoopAiService implements SpecAiService {
   @override
@@ -811,7 +811,6 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: seededController,
             mcpServerController: mcpController,
             restoreLastProject: false,
@@ -828,18 +827,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Vérifie que le bouton MCP existe et est placé au-dessus de Git.
-        final mcpRailBtn = find.byKey(const ValueKey('spec-forge-rail-mcp-btn'));
-        final gitRailBtn = find.byKey(const ValueKey('spec-forge-rail-git-btn'));
-        expect(mcpRailBtn, findsOneWidget);
-        expect(gitRailBtn, findsOneWidget);
-        expect(
-          tester.getTopLeft(mcpRailBtn).dy,
-          lessThan(tester.getTopLeft(gitRailBtn).dy),
-        );
-
-        // Clique sur le lien MCP du rail
-        await tester.tap(mcpRailBtn);
+        openMenuPage(tester, 'mcp_server');
         await tester.pumpAndSettle();
 
         expect(

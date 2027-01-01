@@ -8,7 +8,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_portfolio_store'));
@@ -225,9 +225,6 @@ class _FakePortfolioAiService implements SpecAiService {
   }
 }
 
-Finder _appBarText(String title) =>
-    find.descendant(of: find.byType(AppBar), matching: find.text(title));
-
 void main() {
   testWidgets(
     'Parcours complet : Menu Spec -> Projets -> Initiatives & Features (découpage IA + CRUD) -> ouverture des 4 Wizards -> Retour hiérarchique & sélecteur AppBar',
@@ -244,19 +241,12 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      // 1. La carte « Initiatives & Features » est présente dans le menu Spec juste après « Projets ».
-      expect(
-        find.byKey(const ValueKey('spec-link-initiatives')),
-        findsOneWidget,
-      );
-      expect(find.text(SpecLinksView.initiativesLabel), findsOneWidget);
-
       // 2. Création d'un projet depuis Projets via « Créer & découper en Initiatives / Features ».
-      await tester.tap(find.byKey(const ValueKey('spec-link-projects')));
+      openMenuPage(tester, 'projects');
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField).at(0), 'AutoFleet');
@@ -279,10 +269,7 @@ void main() {
         find.byKey(const ValueKey('spec-project-initiatives-view')),
         findsOneWidget,
       );
-      expect(
-        _appBarText('Spec › AutoFleet › Initiatives & Features'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Brief et découpage'));
 
       // 4. Lancement du découpage produit via le Chat IA depuis l'étape 1 (Brief).
       expect(
@@ -345,18 +332,16 @@ void main() {
       await tester.tap(specCard);
       await tester.pumpAndSettle();
 
-      expect(
-        _appBarText(
-          'Cadrage & Acteurs — FEAT-02 · Réservations collaborateurs (AutoFleet)',
-        ),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Cadrage & Acteurs'));
       expect(
         find.byKey(const ValueKey('spec-appbar-feature-switcher')),
         findsOneWidget,
       );
 
       // 7. Changement rapide de feature active directement depuis le menu de l'AppBar.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('spec-appbar-feature-switcher')),
+      );
       await tester.tap(
         find.byKey(const ValueKey('spec-appbar-feature-switcher')),
       );
@@ -369,18 +354,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.project!.activeFeatureId, 'feat_parc');
-      expect(
-        _appBarText('Cadrage & Acteurs — FEAT-01 · Parc véhicules (AutoFleet)'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Cadrage & Acteurs'));
 
       // 7b. Passage à l'étape 2 (Lexique métier) et action rapide dans le chat pour rechercher un complément de lexique.
       await controller.goToStage(SpecForgeStage.lexicon);
       await tester.pumpAndSettle();
-      expect(
-        _appBarText('Lexique métier — FEAT-01 · Parc véhicules (AutoFleet)'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Lexique métier'));
       final complementChip = find.byKey(
         const ValueKey('spec-chat-lexicon-complement-action'),
       );
@@ -425,10 +404,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byType(SpecWizardStepper), findsNothing);
-      expect(
-        _appBarText('Spec › AutoFleet › Lexique du projet / évolution'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Vocabulaire du projet'));
       expect(controller.project!.currentStage, SpecForgeStage.businessObjects);
 
       await tester.tap(
@@ -639,9 +615,9 @@ void main() {
       );
       addTearDown(controller.dispose);
       await controller.initialize();
-      await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
+      await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(SpecLinksView.initiativesLabel));
+      openMenuPage(tester, 'initiatives');
       await tester.pumpAndSettle();
       expect(find.text('Livrée'), findsWidgets);
 
@@ -727,11 +703,11 @@ void main() {
       addTearDown(controller.dispose);
       await controller.initialize();
 
-      await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
+      await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
       await tester.pumpAndSettle();
 
       // 1. Ouvre la page Initiatives & Features.
-      await tester.tap(find.text(SpecLinksView.initiativesLabel));
+      openMenuPage(tester, 'initiatives');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('portfolio-feature-spec-stages-card')),
@@ -861,6 +837,9 @@ void main() {
 
       // 5. Bascule sur feat_b (8 étapes actives) via le sélecteur AppBar :
       // Event Storming et Example Map réapparaissent dans le stepper.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('spec-appbar-feature-switcher')),
+      );
       await tester.tap(
         find.byKey(const ValueKey('spec-appbar-feature-switcher')),
       );
@@ -1324,126 +1303,6 @@ void main() {
   );
 
   testWidgets(
-    'SpecLinksView : l’en-tête Spécifications affiche la feature active à côté du projet sélectionné et suit le changement de feature',
-    (WidgetTester tester) async {
-      await tester.binding.setSurfaceSize(const Size(1440, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final store = _MemorySpecProjectStore();
-      final project = SpecForgeProject(
-        id: 'proj_spec_hdr',
-        name: 'MobilityHub',
-        initialIdea: 'Plateforme mobilité interne',
-        createdAt: DateTime.utc(2026, 12, 1),
-        updatedAt: DateTime.utc(2026, 12, 1),
-        initiatives: [
-          SpecInitiative(
-            id: 'init_core',
-            code: 'INIT-01',
-            name: 'Mobilité',
-            features: [
-              SpecFeatureSpec.create(
-                id: 'feat_fleet',
-                code: 'FEAT-01',
-                name: 'Parc véhicules',
-              ),
-              SpecFeatureSpec.create(
-                id: 'feat_booking',
-                code: 'FEAT-02',
-                name: 'Réservation bornes',
-              ),
-            ],
-          ),
-        ],
-        activeFeatureId: 'feat_fleet',
-      );
-      await store.saveProject(project);
-
-      final controller = SpecForgeController(
-        store: store,
-        glossaryStore: _MemoryGlossaryStore(),
-        modelDictionaryStore: _MemoryDictStore(),
-        domainCatalogStore: _MemoryDomainStore(),
-        enterpriseRateCardStore: _MemoryRateCardStore(),
-        aiService: _FakePortfolioAiService(),
-      );
-      addTearDown(controller.dispose);
-      await controller.initialize();
-      await controller.openProject(project.id);
-
-      await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
-      );
-      await tester.pumpAndSettle();
-
-      final headerFinder = find.byKey(
-        const ValueKey('spec-section-header-spec_specification'),
-      );
-      final featSelectorFinder = find.byKey(
-        const ValueKey('spec-section-feature-selector-spec_specification'),
-      );
-      expect(headerFinder, findsOneWidget);
-      expect(featSelectorFinder, findsOneWidget);
-      expect(
-        find.descendant(
-          of: headerFinder,
-          matching: find.text('Spécifications — MobilityHub'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: featSelectorFinder,
-          matching: find.text('FEAT-01 · Parc véhicules'),
-        ),
-        findsOneWidget,
-      );
-
-      await controller.selectActiveFeature('feat_booking');
-      await tester.pumpAndSettle();
-
-      expect(
-        find.descendant(
-          of: featSelectorFinder,
-          matching: find.text('FEAT-02 · Réservation bornes'),
-        ),
-        findsOneWidget,
-      );
-
-      // Changement de FEAT directement depuis la pilule déroulante de l'en-tête.
-      await tester.tap(featSelectorFinder);
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(
-          ValueKey(
-            'spec-section-feature-option-spec_specification-${project.initiatives.single.features.first.id}',
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        controller.project!.activeFeatureId,
-        project.initiatives.single.features.first.id,
-      );
-      expect(
-        find.descendant(
-          of: featSelectorFinder,
-          matching: find.text('FEAT-01 · Parc véhicules'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('spec-link-wizard')),
-          matching: find.text('MobilityHub › FEAT-01 · Parc véhicules'),
-        ),
-        findsOneWidget,
-      );
-    },
-  );
-
-  testWidgets(
     'Wizard Initiatives & Features : étape 1 Brief (import de documents, questions via Chat) puis étape 2 Initiatives & Features',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 900));
@@ -1614,7 +1473,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           prismController: prismController,
@@ -1626,7 +1484,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Ouvre Spec > Initiatives & Features.
-      await tester.tap(find.byKey(const ValueKey('spec-link-initiatives')));
+      openMenuPage(tester, 'initiatives');
       await tester.pumpAndSettle();
 
       expect(
@@ -2164,7 +2022,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           persistPrism: false,
@@ -2181,7 +2038,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-initiatives')));
+      openMenuPage(tester, 'initiatives');
       await tester.pumpAndSettle();
 
       // 1. Ouverture depuis la fiche détail de la feature active (FEAT-01).
@@ -2527,7 +2384,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           persistPrism: false,
@@ -2536,7 +2392,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-initiatives')));
+      openMenuPage(tester, 'initiatives');
       await tester.pumpAndSettle();
 
       final specCard = find.byKey(const ValueKey('portfolio-open-wizard-spec'));
@@ -2545,6 +2401,9 @@ void main() {
       await tester.tap(specCard);
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('spec-appbar-feature-switcher')),
+      );
       await tester.tap(
         find.byKey(const ValueKey('spec-appbar-feature-switcher')),
       );

@@ -1,4 +1,4 @@
-/// Règles de gestion d'une fiche modèle/contrat dans Design › Modèles & Contrats
+/// Règles de gestion d'une fiche modèle/contrat dans Concevoir › Modèles et contrats
 /// (première section de l'onglet « Utilisé par » et onglet « RG » de la couche Domain) :
 /// consultation, filtrage, création/édition des règles de gestion (`RG-xxx`)
 /// du contrat, synchronisation depuis la Spec et vers les invariants de la

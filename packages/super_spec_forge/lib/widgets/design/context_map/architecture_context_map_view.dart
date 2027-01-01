@@ -75,7 +75,7 @@ class ArchitectureContextMapView extends StatefulWidget {
   /// Index d'étape initial (`0`..`4`, par défaut `2` = Context Map).
   final int initialTabIndex;
 
-  /// Callback de retour au menu Design.
+  /// Callback de retour à la rubrique du menu.
   final VoidCallback? onBack;
 
   /// Callback ouvrant « Gestion des domaines applicatifs ».

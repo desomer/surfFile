@@ -58,7 +58,7 @@ class ArchitecturePlanView extends StatefulWidget {
   /// Requête de recherche optionnelle pré-remplie à l'ouverture (ex. nom de capability).
   final String? initialSearchQuery;
 
-  /// Callback de retour au menu Design.
+  /// Callback de retour à la rubrique du menu.
   final VoidCallback? onBack;
 
   /// Callback d'ouverture d'un atelier Design cible depuis l'inspecteur.

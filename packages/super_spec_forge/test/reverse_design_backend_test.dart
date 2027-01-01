@@ -11,7 +11,7 @@ import 'package:super_spec_forge/services/exporters/prompt_generator/model_promp
 import 'package:super_spec_forge/services/exporters/prompt_generator/prompt_json_schema_builder.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_store'));
@@ -971,21 +971,18 @@ void main() {
         addTearDown(controller.dispose);
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 
-        // Aller dans l'onglet Design.
-        await tester.tap(find.text('Design'));
+        openMenuSection(tester, SpecForgeNavSection.tools);
         await tester.pumpAndSettle();
 
         final reverseCard = find.byKey(
-          const ValueKey('design-link-reverse_design_backend_api'),
+          const ValueKey('nav-link-reverse_design_backend_api'),
         );
         await tester.ensureVisible(reverseCard);
         await tester.pumpAndSettle();
-        expect(find.text('Reverse Design'), findsOneWidget);
-        expect(find.text('Reverse API Backend'), findsOneWidget);
 
         await tester.tap(reverseCard);
         await tester.pumpAndSettle();

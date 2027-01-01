@@ -31,7 +31,7 @@ import 'adr_management_view.dart';
 import 'applicatif_card.dart';
 import 'domain_management_chat_pane.dart';
 
-/// Vue de gestion des domaines fonctionnels depuis le menu Design.
+/// Vue de gestion des domaines fonctionnels depuis le menu.
 class DomainManagementView extends StatefulWidget {
   /// Crée la vue connectée au [controller].
   const DomainManagementView({

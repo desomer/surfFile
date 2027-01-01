@@ -7,7 +7,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemoryModelDictionaryStore extends ModelDictionaryStore {
   _MemoryModelDictionaryStore() : super(Directory('memory_audit_store'));
@@ -543,34 +543,12 @@ void main() {
         );
         await controller.initialize();
 
-        await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
+        await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
         await tester.pumpAndSettle();
+        await collapseMenu(tester);
 
-        // 1. Présence et ordre exact dans SpecLinksView : qa_wizard < project_audit < cost_wizard
-        final qaCard = find.byKey(const ValueKey('spec-link-qa_wizard'));
-        final auditCard = find.byKey(const ValueKey('spec-link-project_audit'));
-        final costCard = find.byKey(const ValueKey('spec-link-cost_wizard'));
-        expect(qaCard, findsOneWidget);
-        expect(auditCard, findsOneWidget);
-        expect(costCard, findsOneWidget);
-        expect(find.text(SpecLinksView.projectAuditLabel), findsOneWidget);
-
-        final qaPos = tester.getTopLeft(qaCard);
-        final auditPos = tester.getTopLeft(auditCard);
-        final costPos = tester.getTopLeft(costCard);
-        expect(
-          auditPos.dy > qaPos.dy ||
-              (auditPos.dy == qaPos.dy && auditPos.dx > qaPos.dx),
-          isTrue,
-        );
-        expect(
-          costPos.dy > auditPos.dy ||
-              (costPos.dy == auditPos.dy && costPos.dx > auditPos.dx),
-          isTrue,
-        );
-
-        // 2. Handoff depuis Wizard BDD (étape 4) -> Revue & Audit projet
-        await tester.tap(qaCard);
+        // 1. Handoff depuis Wizard BDD (étape 4) -> Revue & Audit projet
+        openMenuPage(tester, 'qa_wizard');
         await tester.pumpAndSettle();
         final qaToAuditBtn = find.byKey(
           const ValueKey('qa-continue-to-project-audit-btn'),
@@ -684,11 +662,7 @@ void main() {
         );
 
         // 7. Accès depuis Initiatives & Features puis retour vers Initiatives
-        await tester.tap(
-          find.byKey(const ValueKey('spec-forge-appbar-menu-btn')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('spec-link-initiatives')));
+        openMenuPage(tester, 'initiatives');
         await tester.pumpAndSettle();
         final initAuditChip = find.byKey(
           const ValueKey('portfolio-project-audit-chip'),

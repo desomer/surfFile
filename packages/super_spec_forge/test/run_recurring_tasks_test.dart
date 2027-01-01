@@ -21,6 +21,7 @@ import 'package:super_spec_forge/services/model_dictionary_store.dart';
 import 'package:super_spec_forge/services/run_catalog_store.dart';
 import 'package:super_spec_forge/services/spec_forge_controller.dart';
 import 'package:super_spec_forge/services/spec_project_store.dart';
+import 'package:super_spec_forge/widgets/design_links_view.dart';
 import 'package:super_spec_forge/widgets/run/run_links_view.dart';
 import 'package:super_spec_forge/widgets/run/run_recurring_tasks_view.dart';
 
@@ -563,10 +564,13 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: RunLinksView(
-              recurringTasksCount: 3,
-              environmentsCount: 2,
-              servicesCount: 5,
+            body: DesignLinksView(
+              keyPrefix: 'run',
+              sections: const RunLinksView(
+                recurringTasksCount: 3,
+                environmentsCount: 2,
+                servicesCount: 5,
+              ).buildSections(),
               onLinkTap: (item) => tappedId = item.id,
             ),
           ),

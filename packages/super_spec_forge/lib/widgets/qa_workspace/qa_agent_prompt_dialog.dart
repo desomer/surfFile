@@ -91,7 +91,7 @@ class _QaAgentPromptDialogState extends State<_QaAgentPromptDialog> {
                 ),
               ),
               Text(
-                'SpecForge doit rester ouvert sur ce projet, avec le serveur MCP démarré. Pour que l’agent transmette les résultats, activez aussi l’écriture dans l’onglet MCP.',
+                'SpecForge doit rester ouvert sur ce projet, avec le serveur MCP démarré. Pour que l’agent transmette les résultats, activez aussi l’écriture dans Outils › Connexion aux agents IA.',
                 style: note,
               ),
             ],

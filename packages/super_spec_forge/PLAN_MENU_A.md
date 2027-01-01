@@ -122,12 +122,12 @@ Chats par étape et leur taille réglable, ateliers collaboratifs, boutons Aide,
 
 ### État d'avancement
 
-- **Fait, dans le nouveau menu uniquement :** catalogue (lot 1, sans le regroupement des trois fonctions de navigation existantes), recherche, fil d'Ariane et feuille de route (lot 2), menu et interrupteur (lot 3), accueil et aide (lot 4), Assistant et Affichage (lot 5), relais (lot 6).
-- **Interrupteur :** Prisme › « Nouveau menu », activé par défaut (désactivé jusqu'au lot 7) et mémorisé.
+- **Fait :** catalogue (lot 1, sans le regroupement des trois fonctions de navigation existantes), recherche, fil d'Ariane et feuille de route (lot 2), menu et interrupteur (lot 3), accueil et aide (lot 4), Assistant et Affichage (lot 5), relais (lot 6).
+- **Bascule (lot 7) :** faite. L'ancien menu et son interrupteur sont retirés ; les pages de cartes ne servent plus qu'à alimenter les rubriques.
 - **Écarts avec la maquette :** « Concevoir » et « Construire » ne sont jamais « Terminé », faute de critère sûr ; les réglages IA restent un bouton à côté de l'Assistant ; tant que le relais n'a jamais servi, il ne change pas la prochaine action.
 - **Ajouté ensuite :** « Reste à faire » dans Spécifier (décisions regroupées, constats d'audit triés, périmètre des écrans). L'accueil lit désormais l'avancement de toutes les features et ces décisions. L'audit projet (Go / No-Go, constats acquittés) est maintenant enregistré sur disque ; il ne l'était pas.
 - **Carte d'avancement :** dans Spécifier, une ligne par feature et une case par étape, avec les écrans et les tests. Une décision attendue prime sur une étape validée ; une étape désactivée ou une feature sans écran ne compte pas.
-- **Reste :** noms de l'ancien menu dans les textes de la présentation (lot 4) et bascule (lot 7).
+- **Reste :** noms des anciens onglets dans les textes de la présentation produit (lot 4).
 
 ### Lot 0. Préparer
 

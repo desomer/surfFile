@@ -49,7 +49,7 @@ class OpenSpecSddView extends StatefulWidget {
   /// Contrôleur principal portant le catalogue des domaines, ADR et projet actif.
   final SpecForgeController controller;
 
-  /// Callback de retour vers le menu Design.
+  /// Callback de retour vers la rubrique du menu.
   final VoidCallback onBack;
 
   /// Callback ouvrant la gestion des domaines lorsqu'aucun domaine n'existe.

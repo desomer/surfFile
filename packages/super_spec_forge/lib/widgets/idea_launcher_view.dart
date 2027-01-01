@@ -4,8 +4,10 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_forge_stage.dart';
+import '../services/domain_project_builder.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_project_store.dart';
+import 'project_from_domains_dialog.dart';
 import 'rename_project_dialog.dart';
 
 /// Vue d'amorçage d'un nouveau cahier d'exigence à partir d'une idée brute.
@@ -118,6 +120,16 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
     }
   }
 
+  Future<void> _startFromDomains() async {
+    final created = await showProjectFromDomainsDialog(
+      context,
+      controller: widget.controller,
+      initialName: _nameController.text,
+      initialIdea: _ideaController.text,
+    );
+    if (created && mounted) widget.onProjectActivated?.call();
+  }
+
   Future<void> _openProject(String projectId) async {
     await widget.controller.openProject(projectId);
     if (mounted && widget.controller.project != null) {
@@ -187,6 +199,9 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
           for (final summary in all)
             if (summary.isClosed) summary,
         ];
+        final canStartFromDomains = DomainProjectBuilder.sourcesOf(
+          widget.controller.domainCatalog,
+        ).isNotEmpty;
         Widget tileFor(SpecProjectSummary summary) => _RecentProjectTile(
           summary: summary,
           onOpen: () => _openProject(summary.id),
@@ -314,6 +329,23 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
                             runSpacing: 10,
                             alignment: WrapAlignment.end,
                             children: [
+                              Tooltip(
+                                message: canStartFromDomains
+                                    ? 'Reprendre des objets des domaines, '
+                                          'avec l’existant déjà marqué'
+                                    : 'Aucun domaine ne contient encore '
+                                          'd’objet métier',
+                                child: TextButton.icon(
+                                  key: const ValueKey(
+                                    'idea-launcher-from-domains-btn',
+                                  ),
+                                  onPressed: !canStartFromDomains || _submitting
+                                      ? null
+                                      : _startFromDomains,
+                                  icon: const Icon(Icons.hub_outlined, size: 18),
+                                  label: const Text('Partir des domaines…'),
+                                ),
+                              ),
                               OutlinedButton.icon(
                                 onPressed:
                                     _ideaController.text.trim().isEmpty ||

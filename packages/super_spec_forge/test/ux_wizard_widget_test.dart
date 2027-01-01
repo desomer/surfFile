@@ -8,7 +8,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemoryModelDictionaryStore extends ModelDictionaryStore {
   _MemoryModelDictionaryStore() : super(Directory('memory_ux_store'));
@@ -384,13 +384,13 @@ void main() {
     await controller.openProject(project.id);
     await tester.pumpWidget(
       SuperSpecForgeApp(
-        menuModeController: classicMenu(),
         controller: controller,
         restoreLastProject: false,
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
+    await collapseMenu(tester);
+    openMenuPage(tester, 'ux_wizard');
     await tester.pumpAndSettle();
 
     final review = find.byKey(const ValueKey('ux-review-export-view'));
@@ -414,6 +414,8 @@ void main() {
     await showIssue('Écran externe');
     expect(external, findsNothing);
     await showIssue('Écran actif ambigu');
+    await tester.ensureVisible(local);
+    await tester.pumpAndSettle();
     await tester.tap(local);
     await tester.pumpAndSettle();
     expect(find.text('Focus IA (1)'), findsOneWidget);
@@ -432,11 +434,6 @@ void main() {
       final store = _MemorySpecProjectStore();
       final controller = _createController(store: store);
       addTearDown(controller.dispose);
-      final menu = SpecForgeMenuModeController(
-        initialMode: SpecForgeMenuMode.lifecycle,
-        persist: false,
-      );
-      addTearDown(menu.dispose);
 
       const documents = UxForgeStage.documentBlueprints;
       const review = UxForgeStage.uxReviewExport;
@@ -484,7 +481,6 @@ void main() {
       await tester.pumpWidget(
         SuperSpecForgeApp(
           controller: controller,
-          menuModeController: menu,
           restoreLastProject: false,
           persistPrism: false,
           persistPageVisibility: false,
@@ -549,25 +545,17 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
       // 1a. Sans projet actif : la carte Wizard UX est affichée et déclenche un SnackBar.
-      expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
-        findsOneWidget,
-      );
-      final uxLinkCard = find.byKey(const ValueKey('spec-link-ux_wizard'));
-      expect(uxLinkCard, findsOneWidget);
-      expect(find.text(SpecLinksView.uxWizardLabel), findsOneWidget);
-
-      await tester.tap(uxLinkCard);
+      openMenuPage(tester, 'ux_wizard');
       await tester.pumpAndSettle();
 
       expect(
         find.text(
-          'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
+          'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Accueil › Mes projets',
         ),
         findsOneWidget,
       );
@@ -589,7 +577,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Ouverture directe depuis la carte SpecLinksView avec projet actif.
-      await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
+      openMenuPage(tester, 'ux_wizard');
       await tester.pumpAndSettle();
 
       expect(
@@ -612,11 +600,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
 
-      await tester.tap(uxLinkCard);
+      openMenuPage(tester, 'ux_wizard');
       await tester.pumpAndSettle();
 
       expect(
@@ -690,11 +678,12 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
+      await collapseMenu(tester);
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
+      openMenuPage(tester, 'ux_wizard');
       await tester.pumpAndSettle();
 
       // 2a. Étape 1 : parcours, étapes de timeline et filtrage par persona.
@@ -862,11 +851,12 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
+      await collapseMenu(tester);
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
+      openMenuPage(tester, 'ux_wizard');
       await tester.pumpAndSettle();
 
       // Navigation vers l'étape 3 (Écrans, Zones & Interactions).
@@ -1023,11 +1013,11 @@ void main() {
       await controller.openProject(project.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
+      openMenuPage(tester, 'ux_wizard');
       await tester.pumpAndSettle();
 
       expect(
@@ -1220,7 +1210,9 @@ void main() {
       expect(find.text('Catalogue exporté'), findsOneWidget);
       expect(find.text('Charte DESIGN.md'), findsNothing);
 
-      await tester.tap(find.text('Livrables'));
+      await tester.tap(
+        find.descendant(of: review, matching: find.text('Livrables')),
+      );
       await tester.pumpAndSettle();
       final selector = find.byKey(
         const ValueKey('ux-review-deliverable-selector'),
@@ -2311,12 +2303,13 @@ void main() {
       controller.focusUxItem(screenId: 'scr_login');
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+        MaterialApp(home: SpecForgeShell(controller: controller)),
       );
       await tester.pumpAndSettle();
+      await collapseMenu(tester);
 
       // Ouvre le Wizard UX depuis le menu Spec (arrive sur Écrans / SCR-002).
-      await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
+      openMenuPage(tester, 'ux_wizard');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('ux-screens-editor-view')),
@@ -2404,7 +2397,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
     },

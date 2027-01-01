@@ -53,7 +53,7 @@ class ValueObjectsCatalogView extends StatefulWidget {
   /// Contrôleur principal.
   final SpecForgeController controller;
 
-  /// Retour au menu Design.
+  /// Retour à la rubrique du menu.
   final VoidCallback onBack;
 
   /// Ouvre la gestion des domaines.

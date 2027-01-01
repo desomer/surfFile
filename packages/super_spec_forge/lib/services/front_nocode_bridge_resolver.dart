@@ -1,4 +1,4 @@
-/// Résolveur du pont **Build › Front NoCode** ([FrontNoCodeBridgeResolver]).
+/// Résolveur du pont **Construire › Application no code** ([FrontNoCodeBridgeResolver]).
 ///
 /// Relie les écrans/routes/shells/tokens du Design Frontend d'un [FunctionalDomain]
 /// aux objets métier de `DomainContracts` (et Value Objects du domaine / Shared Kernel),
@@ -941,7 +941,7 @@ abstract final class FrontNoCodeBridgeResolver {
     if (repoLinks.isEmpty) {
       buf
         ..writeln(
-          '_Aucun objet métier lié pour l’instant. Lie des contrats dans SuperSpecForge › Build › Front NoCode._',
+          '_Aucun objet métier lié pour l’instant. Lie des contrats dans SuperSpecForge › Construire › Application no code._',
         )
         ..writeln();
     } else {

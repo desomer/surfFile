@@ -7,7 +7,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _FakeGitAiService implements SpecAiService {
   @override
@@ -313,7 +313,7 @@ void main() {
   });
 
   testWidgets(
-    'NavigationRail affiche Git au-dessus de Question et permet init, diff, suggestion IA, commit, remote, push et branches',
+    'Versions permet init, diff, suggestion IA, commit, remote, push et branches',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -330,7 +330,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           gitService: gitService,
           restoreLastProject: false,
@@ -339,20 +338,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Le bouton Git est placé au-dessus de Question dans le NavigationRail.
-      final gitRailBtn = find.byKey(const ValueKey('spec-forge-rail-git-btn'));
-      final questionRailBtn = find.byKey(
-        const ValueKey('spec-forge-rail-question-btn'),
-      );
-      expect(gitRailBtn, findsOneWidget);
-      expect(questionRailBtn, findsOneWidget);
-      expect(
-        tester.getTopLeft(gitRailBtn).dy,
-        lessThan(tester.getTopLeft(questionRailBtn).dy),
-      );
-
       // 2. Clic sur Git -> vue onboarding d'initialisation
-      await tester.tap(gitRailBtn);
+      openMenuPage(tester, 'git_workspace');
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('git-workspace-view')), findsOneWidget);
@@ -387,9 +374,12 @@ void main() {
       expect(find.byKey(const ValueKey('git-diff-viewer')), findsOneWidget);
       expect(find.textContaining('added line in glossary'), findsOneWidget);
 
-      // Badge visible sur le bouton Git du NavigationRail
+      // Compteur visible dans le menu.
       expect(
-        find.descendant(of: gitRailBtn, matching: find.text('1')),
+        find.descendant(
+          of: find.byKey(const ValueKey('nav-git-count')),
+          matching: find.text('1'),
+        ),
         findsOneWidget,
       );
 

@@ -1,4 +1,4 @@
-/// Page de liens de l'onglet Run du `NavigationRail` ([RunLinksView]).
+/// Cartes Run présentées dans les rubriques du menu ([RunLinksView]).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -7,9 +7,10 @@ import '../../models/spec_forge_prism.dart';
 import '../design_links_view.dart';
 import '../quote_illustrations.dart';
 
-/// Vue principale de l'onglet Run présentant des cartes-liens vers les
+/// Cartes Run à jour, avec compteurs et alertes : liens vers les
 /// fonctionnalités d'exécution, de déploiement et d'observabilité.
-class RunLinksView extends StatelessWidget {
+@immutable
+class RunLinksView {
   /// Crée la page d'actions Run.
   const RunLinksView({
     this.environmentsCount = 0,
@@ -19,8 +20,6 @@ class RunLinksView extends StatelessWidget {
     this.openRequestsCount = 0,
     this.backlogsCount = 1,
     this.onLinkTap,
-    this.onOpenLandingPage,
-    super.key,
   });
 
   /// Libellés partagés des cartes Run.
@@ -62,10 +61,8 @@ class RunLinksView extends StatelessWidget {
   /// Callback déclenchée lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
 
-  /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
-  final VoidCallback? onOpenLandingPage;
 
-  /// Construit les sections de cartes à jour, partagées par les deux menus.
+  /// Construit les sections de cartes à jour.
   List<DesignLinkSection> buildSections() {
     return <DesignLinkSection>[
       DesignLinkSection(
@@ -177,23 +174,5 @@ class RunLinksView extends StatelessWidget {
         ],
       ),
     ];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return DesignLinksView(
-      sections: buildSections(),
-      keyPrefix: 'run',
-      header: const DesignQuoteBanner(
-        key: ValueKey('run-quote-banner'),
-        quoteText: RunLinksView.quoteText,
-        quoteAuthor: RunLinksView.quoteAuthor,
-        illustrationSvg: RunLinksView.quoteIllustrationSvg,
-        illustrationKey: ValueKey('run-quote-illustration'),
-        illustrationSemanticLabel: 'Illustration de l’étape Run',
-      ),
-      onLinkTap: onLinkTap,
-      onOpenLandingPage: onOpenLandingPage,
-    );
   }
 }

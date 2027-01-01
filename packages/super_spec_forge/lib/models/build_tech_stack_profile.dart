@@ -1,5 +1,5 @@
 /// Profil immuable de stack technique et structure de dossiers injecté en fin
-/// de chaque prompt IA généré par l'onglet Build ([BuildTechStackProfile]).
+/// de chaque prompt IA généré par Construire ([BuildTechStackProfile]).
 library;
 
 import 'package:flutter/foundation.dart';

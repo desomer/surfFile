@@ -1,4 +1,4 @@
-/// Page de liens de l'onglet Test du `NavigationRail` ([TestLinksView]).
+/// Cartes Test présentées dans les rubriques du menu ([TestLinksView]).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -7,9 +7,10 @@ import '../../models/spec_forge_prism.dart';
 import '../design_links_view.dart';
 import '../quote_illustrations.dart';
 
-/// Vue principale de l'onglet Test présentant des cartes-liens vers les
+/// Cartes Test à jour, avec compteurs et alertes : liens vers les
 /// fonctionnalités de campagnes de test, validation et recette qualité.
-class TestLinksView extends StatelessWidget {
+@immutable
+class TestLinksView {
   /// Crée la page d'actions Test.
   const TestLinksView({
     this.gherkinFeaturesCount = 0,
@@ -18,8 +19,6 @@ class TestLinksView extends StatelessWidget {
     this.domainsCount = 0,
     this.environmentsCount = 0,
     this.onLinkTap,
-    this.onOpenLandingPage,
-    super.key,
   });
 
   /// Libellés partagés des cartes Test.
@@ -56,10 +55,8 @@ class TestLinksView extends StatelessWidget {
   /// Callback déclenchée lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
 
-  /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
-  final VoidCallback? onOpenLandingPage;
 
-  /// Construit les sections de cartes à jour, partagées par les deux menus.
+  /// Construit les sections de cartes à jour.
   List<DesignLinkSection> buildSections() {
     return <DesignLinkSection>[
       DesignLinkSection(
@@ -123,23 +120,5 @@ class TestLinksView extends StatelessWidget {
         ],
       ),
     ];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return DesignLinksView(
-      sections: buildSections(),
-      keyPrefix: 'test',
-      header: const DesignQuoteBanner(
-        key: ValueKey('test-quote-banner'),
-        quoteText: TestLinksView.quoteText,
-        quoteAuthor: TestLinksView.quoteAuthor,
-        illustrationSvg: TestLinksView.quoteIllustrationSvg,
-        illustrationKey: ValueKey('test-quote-illustration'),
-        illustrationSemanticLabel: 'Illustration de l’étape Test',
-      ),
-      onLinkTap: onLinkTap,
-      onOpenLandingPage: onOpenLandingPage,
-    );
   }
 }

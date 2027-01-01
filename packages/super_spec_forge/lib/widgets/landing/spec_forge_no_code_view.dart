@@ -355,7 +355,7 @@ class _SpecForgeNoCodeViewState extends State<SpecForgeNoCodeView> {
       step: '02',
       title: 'Exporter le pont Front NoCode',
       detail:
-          'Depuis Build › Front NoCode, générez en un clic le dossier SpecBridge (manifeste, repositories JSON, schémas et pages).',
+          'Depuis Construire › Application no code, générez en un clic le dossier SpecBridge (manifeste, repositories JSON, schémas et pages).',
       icon: Icons.sync_alt_rounded,
     ),
     (

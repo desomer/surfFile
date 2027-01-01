@@ -1,4 +1,4 @@
-/// Page de liens de l'onglet Build du `NavigationRail` ([BuildLinksView]).
+/// Cartes Build présentées dans les rubriques du menu ([BuildLinksView]).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -7,10 +7,11 @@ import '../../models/spec_forge_prism.dart';
 import '../design_links_view.dart';
 import '../quote_illustrations.dart';
 
-/// Vue principale de l'onglet Build présentant des cartes-liens vers
+/// Cartes Build à jour, avec compteurs et alertes : liens vers
 /// le backlog de build, la gestion des stacks techniques et la génération des
 /// prompts agentiques.
-class BuildLinksView extends StatelessWidget {
+@immutable
+class BuildLinksView {
   /// Crée la page d'actions Build.
   const BuildLinksView({
     this.techStacksCount = 0,
@@ -19,8 +20,6 @@ class BuildLinksView extends StatelessWidget {
     this.openRequestsCount = 0,
     this.backlogsCount = 1,
     this.onLinkTap,
-    this.onOpenLandingPage,
-    super.key,
   });
 
   /// Titre de l'en-tête de la section Backlog de build.
@@ -61,10 +60,8 @@ class BuildLinksView extends StatelessWidget {
   /// Callback déclenchée lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
 
-  /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
-  final VoidCallback? onOpenLandingPage;
 
-  /// Construit les sections de cartes à jour, partagées par les deux menus.
+  /// Construit les sections de cartes à jour.
   List<DesignLinkSection> buildSections() {
     return <DesignLinkSection>[
       DesignLinkSection(
@@ -143,23 +140,5 @@ class BuildLinksView extends StatelessWidget {
         ],
       ),
     ];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return DesignLinksView(
-      sections: buildSections(),
-      keyPrefix: 'build',
-      header: const DesignQuoteBanner(
-        key: ValueKey('build-quote-banner'),
-        quoteText: BuildLinksView.quoteText,
-        quoteAuthor: BuildLinksView.quoteAuthor,
-        illustrationSvg: BuildLinksView.quoteIllustrationSvg,
-        illustrationKey: ValueKey('build-quote-illustration'),
-        illustrationSemanticLabel: 'Illustration de l’étape Build',
-      ),
-      onLinkTap: onLinkTap,
-      onOpenLandingPage: onOpenLandingPage,
-    );
   }
 }

@@ -6,15 +6,13 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_forge_prism.dart';
-import '../services/spec_forge_menu_mode_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
 import '../services/ui_scale_controller.dart';
 
-/// Réglages du panneau « Affichage » du nouveau menu. Les réglages sont ceux du
-/// prisme : seule leur présentation change.
+/// Réglages du panneau « Affichage », en plus de ceux du prisme.
 @immutable
 class SpecForgeDisplayOptions {
-  /// Crée les options du panneau simplifié.
+  /// Crée les options du panneau.
   const SpecForgeDisplayOptions({this.uiScaleController, this.onConfigurePage});
 
   /// Contrôleur de la taille de l'interface ; `null` masque le réglage.
@@ -30,19 +28,16 @@ class SpecForgePrismAppBarButton extends StatefulWidget {
   /// Crée le sélecteur d'`AppBar` piloté par [controller].
   const SpecForgePrismAppBarButton({
     required this.controller,
-    this.menuModeController,
-    this.displayOptions,
+    required this.displayOptions,
     super.key,
   });
 
   /// Contrôleur réactif du prisme actif.
   final SpecForgePrismController controller;
 
-  /// Contrôleur du menu affiché ; `null` masque l'interrupteur « Nouveau menu ».
-  final SpecForgeMenuModeController? menuModeController;
 
-  /// Active la présentation « Affichage » du nouveau menu.
-  final SpecForgeDisplayOptions? displayOptions;
+  /// Taille de l'interface et visibilité de la page.
+  final SpecForgeDisplayOptions displayOptions;
 
   @override
   State<SpecForgePrismAppBarButton> createState() =>
@@ -102,7 +97,6 @@ class _SpecForgePrismAppBarButtonState
           menuChildren: <Widget>[
             _PrismPopoverPanel(
               controller: widget.controller,
-              menuModeController: widget.menuModeController,
               displayOptions: widget.displayOptions,
               onScaled: _reopenAfterScaling,
               onClose: _menuController.close,
@@ -183,15 +177,13 @@ class _SpecForgePrismAppBarButtonState
 class _PrismPopoverPanel extends StatelessWidget {
   const _PrismPopoverPanel({
     required this.controller,
-    required this.menuModeController,
     required this.displayOptions,
     required this.onScaled,
     required this.onClose,
   });
 
   final SpecForgePrismController controller;
-  final SpecForgeMenuModeController? menuModeController;
-  final SpecForgeDisplayOptions? displayOptions;
+  final SpecForgeDisplayOptions displayOptions;
   final VoidCallback onScaled;
   final VoidCallback onClose;
 
@@ -315,53 +307,6 @@ class _PrismPopoverPanel extends StatelessWidget {
             ),
           ),
         ];
-        final modeSection = <Widget>[
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 10),
-            child: Divider(height: 1),
-          ),
-          Text(
-            'Mode d’utilisation',
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              for (
-                var i = 0;
-                i < SpecForgeInteractionMode.values.length;
-                i++
-              ) ...[
-                if (i > 0) const SizedBox(width: 6),
-                Expanded(
-                  child: _PrismChoiceTile(
-                    buttonKey: ValueKey(
-                      'spec-forge-prism-mode-${SpecForgeInteractionMode.values[i].id}',
-                    ),
-                    icon: SpecForgeInteractionMode.values[i].icon,
-                    label: SpecForgeInteractionMode.values[i].label,
-                    selected:
-                        prism.interactionMode ==
-                        SpecForgeInteractionMode.values[i],
-                    onTap: () => controller.setInteractionMode(
-                      SpecForgeInteractionMode.values[i],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            prism.interactionMode.description,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-        ];
         final chatSection = <Widget>[
           SwitchListTile(
             key: const ValueKey('spec-forge-prism-chat-ai-toggle'),
@@ -371,24 +316,6 @@ class _PrismPopoverPanel extends StatelessWidget {
             value: prism.showAiChat,
             onChanged: controller.setShowAiChat,
           ),
-        ];
-        final menuSection = <Widget>[
-          if (menuModeController case final menuMode?)
-            ValueListenableBuilder<SpecForgeMenuMode>(
-              valueListenable: menuMode,
-              builder: (context, mode, _) => SwitchListTile(
-                key: const ValueKey('spec-forge-new-menu-toggle'),
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('Nouveau menu'),
-                value: mode.isLifecycle,
-                onChanged: (enabled) => menuMode.setMode(
-                  enabled
-                      ? SpecForgeMenuMode.lifecycle
-                      : SpecForgeMenuMode.classic,
-                ),
-              ),
-            ),
         ];
         return SizedBox(
           key: const ValueKey('spec-forge-prism-popover'),
@@ -409,9 +336,7 @@ class _PrismPopoverPanel extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        displayOptions == null
-                            ? 'Prisme d’affichage'
-                            : 'Affichage',
+                        'Affichage',
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -447,65 +372,55 @@ class _PrismPopoverPanel extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
-                if (displayOptions case final options?) ...[
-                  ...roleSection,
-                  ...infoLevelSection,
-                  SwitchListTile(
-                    key: const ValueKey('spec-forge-display-read-only'),
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('Lecture seule'),
-                    value: prism.isReadOnly,
-                    onChanged: (readOnly) => controller.setInteractionMode(
-                      readOnly
-                          ? SpecForgeInteractionMode.reader
-                          : SpecForgeInteractionMode.editor,
+                ...roleSection,
+                ...infoLevelSection,
+                SwitchListTile(
+                  key: const ValueKey('spec-forge-display-read-only'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Lecture seule'),
+                  value: prism.isReadOnly,
+                  onChanged: (readOnly) => controller.setInteractionMode(
+                    readOnly
+                        ? SpecForgeInteractionMode.reader
+                        : SpecForgeInteractionMode.editor,
+                  ),
+                ),
+                if (displayOptions.uiScaleController case final scale?)
+                  _ScaleRow(controller: scale, onScaled: onScaled),
+                ExpansionTile(
+                  key: const ValueKey('spec-forge-display-advanced'),
+                  tilePadding: EdgeInsets.zero,
+                  dense: true,
+                  shape: const Border(),
+                  title: const Text('Réglages avancés'),
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ...roleLevelSection,
+                        ...chatSection,
+                        ListTile(
+                          key: const ValueKey('spec-forge-display-page'),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          enabled: displayOptions.onConfigurePage != null,
+                          title: const Text('Visibilité de la page'),
+                          subtitle: displayOptions.onConfigurePage == null
+                              ? const Text(
+                                  'Cette page n’a pas d’élément à masquer.',
+                                )
+                              : null,
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () {
+                            onClose();
+                            displayOptions.onConfigurePage?.call();
+                          },
+                        ),
+                      ],
                     ),
-                  ),
-                  if (options.uiScaleController case final scale?)
-                    _ScaleRow(controller: scale, onScaled: onScaled),
-                  ExpansionTile(
-                    key: const ValueKey('spec-forge-display-advanced'),
-                    tilePadding: EdgeInsets.zero,
-                    dense: true,
-                    shape: const Border(),
-                    title: const Text('Réglages avancés'),
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          ...roleLevelSection,
-                          ...chatSection,
-                          ListTile(
-                            key: const ValueKey('spec-forge-display-page'),
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            enabled: options.onConfigurePage != null,
-                            title: const Text('Visibilité de la page'),
-                            subtitle: options.onConfigurePage == null
-                                ? const Text(
-                                    'Cette page n’a pas d’élément à masquer.',
-                                  )
-                                : null,
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: () {
-                              onClose();
-                              options.onConfigurePage?.call();
-                            },
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  ...menuSection,
-                ] else ...[
-                  ...roleSection,
-                  ...roleLevelSection,
-                  ...infoLevelSection,
-                  ...modeSection,
-                  ...chatSection,
-                  ...menuSection,
-                ],
+                  ],
+                ),
               ],
             ),
           ),

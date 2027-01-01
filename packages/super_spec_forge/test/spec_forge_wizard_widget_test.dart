@@ -4,14 +4,13 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemoryModelDictionaryStore extends ModelDictionaryStore {
   _MemoryModelDictionaryStore() : super(Directory('memory_store'));
@@ -255,9 +254,6 @@ class _FakeSpecAiService implements SpecAiService {
   }
 }
 
-Finder _appBarText(String title) =>
-    find.descendant(of: find.byType(AppBar), matching: find.text(title));
-
 void main() {
   testWidgets(
     'Wizard IA complet : idée -> cadrage (étape 1) -> VibeAskUserCard -> lexique métier (étape 2)',
@@ -273,16 +269,12 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      // 0. Ouverture de Projets depuis le menu Spec.
-      expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('spec-link-projects')));
+      // 0. Ouverture de Mes projets.
+      openMenuPage(tester, 'projects');
       await tester.pumpAndSettle();
 
       // 1. Saisie de l'idée sur l'écran Projets.
@@ -401,7 +393,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           pickAttachments: () async => [
@@ -426,7 +417,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       // 1. Bouton joindre un fichier -> puce en attente.
@@ -513,11 +504,11 @@ void main() {
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       // 1. Scénario de reprise automatique : tentative 1 invalide (@bad) -> reprise delta -> tentative 2 OK.
@@ -627,11 +618,11 @@ void main() {
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       // 1. La ListView des repositories affiche Facture dépliée avec son SuperTreeView aligné en haut.
@@ -790,15 +781,13 @@ Facture:
     );
     addTearDown(controller.dispose);
     await tester.pumpWidget(
-      SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+      SuperSpecForgeApp(controller: controller, restoreLastProject: false),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Design'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Modèles & Contrats'));
+    openMenuPage(tester, 'models_contracts');
     await tester.pumpAndSettle();
     expect(find.text('Aucun domaine applicatif'), findsOneWidget);
-    expect(_appBarText('Design › Modèles & Contrats'), findsOneWidget);
+    expect(breadcrumbOf(tester), endsWith('Modèles et contrats'));
     await tester.tap(
       find.byKey(const ValueKey('contracts-manage-domains-btn')),
     );
@@ -936,9 +925,9 @@ Facture:
     expect(entryPage, findsOneWidget);
     expect(find.byType(SuperTreeView), findsNothing);
     // Fil d’Ariane : domaine › liste › modèle › version.
-    expect(_appBarText('Modèles & Contrats › sales'), findsOneWidget);
+    expect(breadcrumbOf(tester), endsWith('Modèles et contrats › sales'));
     expect(find.text('RH'), findsOneWidget);
-    expect(find.text('sales'), findsNWidgets(2));
+    expect(find.text('sales'), findsNWidgets(3));
     expect(find.text('0.0.2'), findsOneWidget);
     expect(find.text('Ventes'), findsOneWidget);
     expect(find.text('flatfile'), findsOneWidget);
@@ -1012,7 +1001,7 @@ Facture:
     expect(find.byKey(const ValueKey('contract-chat-pane')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('contracts-list-crumb')));
     await tester.pumpAndSettle();
-    expect(_appBarText('Design › Modèles & Contrats'), findsOneWidget);
+    expect(breadcrumbOf(tester), endsWith('Modèles et contrats'));
     expect(entryPage, findsNothing);
     expect(find.byType(SuperTreeView), findsOneWidget);
     expect(find.text('sales'), findsOneWidget);
@@ -1123,20 +1112,15 @@ Facture:
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'OMS'));
     await tester.pumpAndSettle();
-    expect(_appBarText('Design › Modèles & Contrats'), findsOneWidget);
-    // Depuis la fiche, un clic sur Design dans le rail revient directement au menu Design.
+    expect(breadcrumbOf(tester), endsWith('Modèles et contrats'));
+    // Depuis la fiche, un clic sur Concevoir revient directement à sa page.
     await tester.tap(find.byTooltip('Choisir un domaine applicatif'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'RH'));
     await tester.pumpAndSettle();
     await tester.tap(link);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(NavigationRail),
-        matching: find.text('Design'),
-      ),
-    );
+    openMenuSection(tester, SpecForgeNavSection.design);
     await tester.pumpAndSettle();
     expect(find.byType(DesignLinksView), findsOneWidget);
     expect(
@@ -1144,16 +1128,16 @@ Facture:
       findsNothing,
     );
     // Depuis la liste, le bouton retour de l'AppBar remonte au menu Design.
-    await tester.tap(find.text('Modèles & Contrats'));
+    openMenuPage(tester, 'models_contracts');
     await tester.pumpAndSettle();
     expect(find.byType(SuperTreeView), findsOneWidget);
-    await tester.tap(find.byTooltip('Retour au menu Design'));
+    await tester.tap(find.byTooltip('Retour à Concevoir'));
     await tester.pumpAndSettle();
     expect(find.byType(DesignLinksView), findsOneWidget);
   });
 
   testWidgets(
-    'NavigationRail gauche : Spec affiche le menu Spec (Projets et Wizard), Design affiche la page de liens et Build affiche la vue de suivi par domaine',
+    'Menu : ouverture des pages, retour à la rubrique et projet actif conservé',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1168,245 +1152,12 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('spec-forge-nav-rail')), findsOneWidget);
-      expect(_appBarText('Spec'), findsOneWidget);
-      expect(find.widgetWithText(NavigationRail, 'Spec'), findsOneWidget);
-      expect(find.text('Design'), findsOneWidget);
-      expect(find.text('Build'), findsOneWidget);
-      expect(find.widgetWithText(NavigationRail, 'Test'), findsOneWidget);
-      expect(find.widgetWithText(NavigationRail, 'Run'), findsOneWidget);
-      final buildRailDy = tester
-          .getTopLeft(
-            find.descendant(
-              of: find.byType(NavigationRail),
-              matching: find.text('Build'),
-            ),
-          )
-          .dy;
-      final testRailDy = tester
-          .getTopLeft(
-            find.descendant(
-              of: find.byType(NavigationRail),
-              matching: find.text('Test'),
-            ),
-          )
-          .dy;
-      final runRailDy = tester
-          .getTopLeft(
-            find.descendant(
-              of: find.byType(NavigationRail),
-              matching: find.text('Run'),
-            ),
-          )
-          .dy;
-      expect(testRailDy, greaterThan(buildRailDy));
-      expect(runRailDy, greaterThan(testRailDy));
-
-      // Onglet Spec : affiche le dicton d'Alberto Brandolini en haut, puis « Entreprise », « Projets » et « Spécifications ».
-      expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('spec-quote-banner')), findsOneWidget);
-      expect(find.text(SpecLinksView.quoteText), findsOneWidget);
-      expect(find.text('— Alberto Brandolini'), findsOneWidget);
-      final specIllustrationFinder = find.byKey(
-        const ValueKey('spec-quote-illustration'),
-      );
-      expect(specIllustrationFinder, findsOneWidget);
-      final specIllustrationSvg = tester.widget<SvgPicture>(
-        find.descendant(
-          of: specIllustrationFinder,
-          matching: find.byType(SvgPicture),
-        ),
-      );
-      expect(specIllustrationSvg.bytesLoader, isA<SvgStringLoader>());
-      expect(
-        find.descendant(
-          of: specIllustrationFinder,
-          matching: find.byIcon(Icons.auto_awesome_outlined),
-        ),
-        findsNothing,
-      );
-      expect(
-        SpecLinksView.quoteIllustrationSvg,
-        isNot(equals(DesignLinksView.quoteIllustrationSvg)),
-      );
-      expect(
-        SpecLinksView.quoteIllustrationSvg,
-        isNot(equals(BuildLinksView.quoteIllustrationSvg)),
-      );
-      expect(
-        DesignLinksView.quoteIllustrationSvg,
-        isNot(equals(BuildLinksView.quoteIllustrationSvg)),
-      );
-      expect(
-        specIllustrationSvg.colorFilter,
-        ColorFilter.mode(
-          Theme.of(tester.element(specIllustrationFinder)).colorScheme.primary,
-          BlendMode.srcIn,
-        ),
-      );
-      expect(
-        tester.getTopLeft(specIllustrationFinder).dx,
-        greaterThan(tester.getTopLeft(find.text(SpecLinksView.quoteText)).dx),
-      );
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('spec-quote-banner'))).dy,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(const ValueKey('spec-section-header-enterprise')),
-              )
-              .dy,
-        ),
-      );
-      expect(find.text('Entreprise'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('spec-section-header-spec_workspace')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('spec-section-header-spec_specification')),
-        findsOneWidget,
-      );
-      expect(find.text('Spécifications'), findsOneWidget);
-      expect(
-        tester
-            .getTopLeft(
-              find.byKey(const ValueKey('spec-section-header-enterprise')),
-            )
-            .dy,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(
-                  const ValueKey('spec-section-header-spec_workspace'),
-                ),
-              )
-              .dy,
-        ),
-      );
-      expect(
-        find.byKey(const ValueKey('spec-section-separator-enterprise')),
-        findsNothing,
-      );
-      final specSeparatorFinder = find.byKey(
-        const ValueKey('spec-section-separator-spec_workspace'),
-      );
-      expect(specSeparatorFinder, findsOneWidget);
-      expect(
-        tester
-            .getTopLeft(
-              find.byKey(const ValueKey('spec-section-header-spec_workspace')),
-            )
-            .dy,
-        lessThan(tester.getTopLeft(specSeparatorFinder).dy),
-      );
-      expect(
-        tester.getTopLeft(specSeparatorFinder).dy,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(
-                  const ValueKey('spec-section-header-spec_specification'),
-                ),
-              )
-              .dy,
-        ),
-      );
-      expect(find.byKey(const ValueKey('spec-link-projects')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('spec-link-project_search')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('spec-link-project_documentation')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('spec-link-project_lexicon')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .getTopLeft(find.byKey(const ValueKey('spec-link-project_lexicon')))
-            .dy,
-        lessThan(tester.getTopLeft(specSeparatorFinder).dy),
-      );
-      expect(
-        tester
-            .getTopLeft(
-              find.byKey(const ValueKey('spec-link-project_documentation')),
-            )
-            .dx,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(const ValueKey('spec-link-project_lexicon')),
-              )
-              .dx,
-        ),
-      );
-      expect(find.text('Wizard de spécification'), findsOneWidget);
-      expect(find.text('Glossaire d’entreprise'), findsOneWidget);
-      expect(find.text('Dictionnaire technique & Modèle'), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('spec-link-wizard')),
-          matching: find.text('Aucun projet / évolution actif'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .getTopLeft(
-              find.byKey(const ValueKey('spec-link-company_glossary')),
-            )
-            .dy,
-        tester
-            .getTopLeft(
-              find.byKey(const ValueKey('spec-link-enterprise_rates')),
-            )
-            .dy,
-      );
-      expect(
-        tester
-            .getTopLeft(
-              find.byKey(const ValueKey('spec-link-company_glossary')),
-            )
-            .dx,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(const ValueKey('spec-link-enterprise_rates')),
-              )
-              .dx,
-        ),
-      );
-
-      // Replier puis déplier « Entreprise » vérifie que Glossaire d'entreprise en fait bien partie.
-      await tester.tap(
-        find.byKey(const ValueKey('spec-section-header-enterprise')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Glossaire d’entreprise'), findsNothing);
-      expect(find.byKey(const ValueKey('spec-link-projects')), findsOneWidget);
-
-      await tester.tap(
-        find.byKey(const ValueKey('spec-section-header-enterprise')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Glossaire d’entreprise'), findsOneWidget);
-
-      // Clic sur Glossaire d'entreprise depuis Spec -> sous-vue puis retour via spec-forge-appbar-back-btn.
-      await tester.tap(
-        find.byKey(const ValueKey('spec-link-company_glossary')),
-      );
+      // Glossaire d'entreprise, puis retour à sa rubrique.
+      openMenuPage(tester, 'company_glossary');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('company-glossary-view')),
@@ -1418,7 +1169,7 @@ Facture:
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
       expect(
@@ -1436,30 +1187,30 @@ Facture:
       );
 
       // Clic sur Wizard sans projet actif -> SnackBar d'invitation.
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
       expect(
         find.text(
-          'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
+          'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Accueil › Mes projets',
         ),
         findsOneWidget,
       );
 
       // Clic sur Projets / Évolutions -> ouvre IdeaLauncherView, puis retour au menu Spec via l'AppBar.
-      await tester.tap(find.byKey(const ValueKey('spec-link-projects')));
+      openMenuPage(tester, 'projects');
       await tester.pumpAndSettle();
-      expect(_appBarText('Spec › Nouveau projet / évolution'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Mes projets'));
       expect(find.text('Nouvelle forge à partir d’une idée'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        find.byKey(const ValueKey('home-hero-title')),
         findsOneWidget,
       );
 
-      // Création d'un projet : le bouton Projets / Évolutions reste absent de l'AppBar et Spec garde le menu d'abord.
+      // Création d'un projet : l'accueil reste affiché.
       await controller.createProjectFromIdea(
         idea: 'Gestion des devis',
         name: 'DevisApp',
@@ -1474,254 +1225,75 @@ Facture:
         findsNothing,
       );
       expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        find.byKey(const ValueKey('home-hero-title')),
         findsOneWidget,
       );
-      expect(find.text('DevisApp'), findsOneWidget);
 
       // Ouverture du Wizard -> bouton retour centralisé dans l'AppBar présent et fonctionnel.
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
-        findsNothing,
-      );
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         findsOneWidget,
       );
 
       // Re-clic sur l'item Spec actif dans le rail ramène au menu Spec.
-      expect(_appBarText('Cadrage & Acteurs — DevisApp'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Cadrage & Acteurs'));
       await controller.goToStage(SpecForgeStage.lexicon);
       await tester.pumpAndSettle();
-      expect(_appBarText('Lexique métier — DevisApp'), findsOneWidget);
-      await tester.tap(find.text('Spec').first);
+      expect(breadcrumbOf(tester), endsWith('Lexique métier'));
+      openMenuSection(tester, SpecForgeNavSection.specify);
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
 
       // Ouvrir Projets puis revenir ne ferme pas le projet actif.
-      await tester.tap(
-        find.byKey(const ValueKey('spec-link-company_glossary')),
-      );
+      openMenuPage(tester, 'company_glossary');
       await tester.pumpAndSettle();
-      expect(_appBarText('Spec › Glossaire d’entreprise'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Glossaire d’entreprise'));
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('spec-link-projects')));
+      openMenuPage(tester, 'projects');
       await tester.pumpAndSettle();
       expect(controller.project?.name, 'DevisApp');
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         findsOneWidget,
       );
 
-      // Onglet Design accessible même avec ou sans projet ouvert.
-      await tester.tap(find.text('Design'));
+      openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('spec-forge-design-view')),
-        findsOneWidget,
-      );
-      expect(_appBarText('Design — DevisApp'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Concevoir'));
       expect(find.text('Nouvelle forge à partir d’une idée'), findsNothing);
 
-      // Bannière de citation de John Gall en tête de Design.
-      expect(find.byKey(const ValueKey('design-quote-banner')), findsOneWidget);
-      expect(find.text(DesignLinksView.quoteText), findsOneWidget);
-      expect(find.text('— John Gall'), findsOneWidget);
-      final designIllustrationFinder = find.byKey(
-        const ValueKey('design-quote-illustration'),
-      );
-      expect(designIllustrationFinder, findsOneWidget);
-      final designIllustrationSvg = tester.widget<SvgPicture>(
-        find.descendant(
-          of: designIllustrationFinder,
-          matching: find.byType(SvgPicture),
-        ),
-      );
-      expect(designIllustrationSvg.bytesLoader, isA<SvgStringLoader>());
-      expect(
-        find.descendant(
-          of: designIllustrationFinder,
-          matching: find.byIcon(Icons.auto_awesome_outlined),
-        ),
-        findsNothing,
-      );
-      expect(
-        designIllustrationSvg.colorFilter,
-        ColorFilter.mode(
-          Theme.of(tester.element(designIllustrationFinder))
-              .colorScheme
-              .primary,
-          BlendMode.srcIn,
-        ),
-      );
-      expect(
-        tester.getTopLeft(designIllustrationFinder).dx,
-        greaterThan(tester.getTopLeft(find.text(DesignLinksView.quoteText)).dx),
-      );
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('design-quote-banner'))).dy,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(
-                  const ValueKey(
-                    'design-section-header-urban_planner_architect',
-                  ),
-                ),
-              )
-              .dy,
-        ),
-      );
-
-      // Vérifie les sections globales (urbaniste & architecte, conventions & gouvernance glossaire), le séparateur, puis les 3 sections concepteurs (backend -> frontend -> BFF).
-      expect(find.text('Pour l’urbaniste & architecte'), findsOneWidget);
-      expect(
-        find.text('Pour l’urbaniste & architecte — DevisApp'),
-        findsNothing,
-      );
-      expect(
-        find.text('Conventions & Gouvernance Glossaire'),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(
-          const ValueKey('design-section-separator-conventions_governance'),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Pour le concepteur backend'), findsOneWidget);
-      expect(find.text('Pour le concepteur frontend'), findsOneWidget);
-      expect(find.text('Pour le concepteur BFF'), findsOneWidget);
-      expect(find.text('Glossaire d’entreprise'), findsNothing);
-      final urbanHeaderDy = tester
-          .getTopLeft(
-            find.byKey(
-              const ValueKey('design-section-header-urban_planner_architect'),
-            ),
-          )
-          .dy;
-      final conventionsHeaderDy = tester
-          .getTopLeft(
-            find.byKey(
-              const ValueKey('design-section-header-conventions_governance'),
-            ),
-          )
-          .dy;
-      final backendHeaderDy = tester
-          .getTopLeft(
-            find.byKey(
-              const ValueKey('design-section-header-backend_designer'),
-            ),
-          )
-          .dy;
-      final frontHeaderDy = tester
-          .getTopLeft(
-            find.byKey(
-              const ValueKey('design-section-header-frontend_designer'),
-            ),
-          )
-          .dy;
-      final bffHeaderDy = tester
-          .getTopLeft(
-            find.byKey(const ValueKey('design-section-header-bff_designer')),
-          )
-          .dy;
-      expect(urbanHeaderDy, lessThan(conventionsHeaderDy));
-      expect(conventionsHeaderDy, lessThan(backendHeaderDy));
-      expect(backendHeaderDy, lessThan(frontHeaderDy));
-      expect(frontHeaderDy, lessThan(bffHeaderDy));
-
-      expect(find.text('Gestion des domaines applicatifs'), findsOneWidget);
-      expect(
-        tester
-            .getTopLeft(
-              find.byKey(const ValueKey('design-link-domain_management')),
-            )
-            .dx,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(const ValueKey('design-link-systems_services')),
-              )
-              .dx,
-        ),
-      );
-      expect(find.text('Dictionnaire technique & Modèle'), findsOneWidget);
-      expect(find.text('Gouvernance Glossaire'), findsOneWidget);
-      expect(
-        tester
-            .getTopLeft(
-              find.byKey(const ValueKey('design-link-modeling_dictionary')),
-            )
-            .dx,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(const ValueKey('design-link-glossary_governance')),
-              )
-              .dx,
-        ),
-      );
-
-      // Clic sur Dictionnaire technique & Modèle depuis Design -> ouvre ModelDictionaryView puis retour.
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-modeling_dictionary')),
-      );
+      // Conventions techniques -> ouvre ModelDictionaryView puis retour.
+      openMenuPage(tester, 'modeling_dictionary');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('model-dictionary-view')),
         findsOneWidget,
       );
-      expect(
-        _appBarText('Design › Dictionnaire technique & Modèle'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Conventions techniques'));
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-design-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
-      expect(find.text('Modèles & Contrats'), findsOneWidget);
-      expect(find.text('Mapping sortant'), findsOneWidget);
-      expect(find.text('Cas d’usage & orchestration'), findsOneWidget);
-      expect(find.text('Points d’entrée entrants'), findsOneWidget);
-      expect(find.text('Adaptateurs d’infrastructure'), findsOneWidget);
-      expect(find.text('Applicatifs'), findsOneWidget);
-      expect(find.text('Plan interactif du SI'), findsOneWidget);
-
-      // Cartes BFF et Frontend présentes dans l'arbre défilable.
-      expect(find.text('Écrans & agrégation BFF'), findsOneWidget);
-      expect(find.text('Design System & Composants UI'), findsOneWidget);
-      expect(find.text('Écrans, Vues & Formulaires'), findsOneWidget);
-      expect(find.text('Navigation, Shell & Guards'), findsOneWidget);
-      expect(find.text('Gestion d’état & Flux UI'), findsOneWidget);
-      expect(find.text('Contrats API, DTOs & Cache client'), findsOneWidget);
-      expect(
-        find.text('Capacités natives, Sécurité & Offline'),
-        findsOneWidget,
-      );
-
       // Gestion des domaines : ouvre le catalogue puis revient au menu Design.
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-domain_management')),
-      );
+      openMenuPage(tester, 'domain_management');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('domain-management-view')),
@@ -1741,11 +1313,8 @@ Facture:
       );
       await tester.tap(find.byKey(const ValueKey('domain-save-btn')));
       await tester.pumpAndSettle();
-      expect(find.text('Facturation'), findsNWidgets(2));
-      expect(
-        _appBarText('Gestion des domaines applicatifs › Facturation'),
-        findsOneWidget,
-      );
+      expect(find.text('Facturation'), findsNWidgets(3));
+      expect(breadcrumbOf(tester), endsWith('Domaines › Facturation'));
       final catalog = controller.domainCatalog;
       await controller.updateDomainCatalog(
         catalog.copyWith(
@@ -1753,10 +1322,7 @@ Facture:
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        _appBarText('Gestion des domaines applicatifs › Comptabilité'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Domaines › Comptabilité'));
       expect(find.textContaining('billing-domain'), findsNWidgets(2));
       await tester.tap(
         find.byKey(const ValueKey('domain-add-environment-btn')),
@@ -1779,119 +1345,26 @@ Facture:
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-design-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
 
-      // Replier puis déplier la section concepteur backend.
-      await tester.tap(
-        find.byKey(const ValueKey('design-section-header-backend_designer')),
-      );
+      openMenuSection(tester, SpecForgeNavSection.build);
       await tester.pumpAndSettle();
-      expect(find.text('Applicatifs'), findsOneWidget);
-
-      await tester.tap(
-        find.byKey(const ValueKey('design-section-header-backend_designer')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Dictionnaire technique & Modèle'), findsOneWidget);
-
-      await tester.tap(find.text('Build'));
-      await tester.pumpAndSettle();
-      expect(_appBarText('Build'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('spec-forge-build-menu-view')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('build-quote-banner')), findsOneWidget);
-      expect(find.text(BuildLinksView.quoteText), findsOneWidget);
-      expect(find.text('— Kent Beck'), findsOneWidget);
-      final buildIllustrationFinder = find.byKey(
-        const ValueKey('build-quote-illustration'),
-      );
-      expect(buildIllustrationFinder, findsOneWidget);
-      final buildIllustrationSvg = tester.widget<SvgPicture>(
-        find.descendant(
-          of: buildIllustrationFinder,
-          matching: find.byType(SvgPicture),
-        ),
-      );
-      expect(buildIllustrationSvg.bytesLoader, isA<SvgStringLoader>());
-      expect(
-        find.descendant(
-          of: buildIllustrationFinder,
-          matching: find.byIcon(Icons.auto_awesome_outlined),
-        ),
-        findsNothing,
-      );
-      expect(
-        buildIllustrationSvg.colorFilter,
-        ColorFilter.mode(
-          Theme.of(tester.element(buildIllustrationFinder)).colorScheme.primary,
-          BlendMode.srcIn,
-        ),
-      );
-      expect(
-        tester.getTopLeft(buildIllustrationFinder).dx,
-        greaterThan(tester.getTopLeft(find.text(BuildLinksView.quoteText)).dx),
-      );
-      final buildBacklogHeaderFinder = find.byKey(
-        const ValueKey('build-section-header-build_backlog_management'),
-      );
-      final buildWorkspaceHeaderFinder = find.byKey(
-        const ValueKey('build-section-header-build_workspace'),
-      );
-      expect(buildBacklogHeaderFinder, findsOneWidget);
-      expect(find.text(BuildLinksView.buildBacklogSectionTitle), findsOneWidget);
-      expect(buildWorkspaceHeaderFinder, findsOneWidget);
-      expect(
-        tester.getTopLeft(buildBacklogHeaderFinder).dy,
-        lessThan(tester.getTopLeft(buildWorkspaceHeaderFinder).dy),
-      );
-      expect(
-        find.byKey(const ValueKey('build-link-build_backlog')),
-        findsOneWidget,
-      );
-      expect(find.text(BuildLinksView.buildBacklogLabel), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('build-link-tech_stacks')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('build-link-agentic_prompts')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('build-section-header-no_code')),
-        findsOneWidget,
-      );
-      expect(find.text('No Code'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('build-link-front_nocode')),
-        findsOneWidget,
-      );
-      expect(find.text(BuildLinksView.frontNoCodeLabel), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('build-link-back_nocode')),
-        findsOneWidget,
-      );
-      expect(find.text(BuildLinksView.backNoCodeLabel), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Construire'));
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         findsNothing,
       );
 
-      await tester.tap(find.byKey(const ValueKey('build-link-build_backlog')));
+      openMenuPage(tester, 'build_backlog');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('spec-forge-build-backlog-view')),
         findsOneWidget,
       );
       expect(find.byType(RunRequestsView), findsOneWidget);
-      expect(
-        _appBarText('Build › ${BuildLinksView.buildBacklogLabel}'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Backlog'));
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         findsOneWidget,
@@ -1899,11 +1372,11 @@ Facture:
       await tester.tap(find.byKey(const ValueKey('spec-forge-appbar-back-btn')));
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-build-menu-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const ValueKey('build-link-front_nocode')));
+      openMenuPage(tester, 'front_nocode');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('spec-forge-build-front-nocode-view')),
@@ -1916,16 +1389,7 @@ Facture:
       await tester.tap(find.byKey(const ValueKey('spec-forge-appbar-back-btn')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('build-link-back_nocode')));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('${BuildLinksView.backNoCodeLabel} — bientôt disponible'),
-        findsOneWidget,
-      );
-
-      await tester.tap(
-        find.byKey(const ValueKey('build-link-agentic_prompts')),
-      );
+      openMenuPage(tester, 'agentic_prompts');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('spec-forge-build-view')),
@@ -1937,144 +1401,18 @@ Facture:
         findsOneWidget,
       );
 
-      // Onglet Test du NavigationRail : affiche TestLinksView, citation et cartes « bientôt disponible ».
-      await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationRail),
-          matching: find.text('Test'),
-        ),
-      );
+      // Feuille de route : cartes à venir, inactives.
+      openMenuPage(tester, 'roadmap');
       await tester.pumpAndSettle();
-      expect(_appBarText('Test'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('spec-forge-test-menu-view')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('test-quote-banner')), findsOneWidget);
-      expect(find.text(TestLinksView.quoteText), findsOneWidget);
-      expect(find.text('— Edsger W. Dijkstra'), findsOneWidget);
-      final testIllustrationFinder = find.byKey(
-        const ValueKey('test-quote-illustration'),
-      );
-      expect(testIllustrationFinder, findsOneWidget);
-      final testIllustrationSvg = tester.widget<SvgPicture>(
-        find.descendant(
-          of: testIllustrationFinder,
-          matching: find.byType(SvgPicture),
-        ),
-      );
-      expect(testIllustrationSvg.bytesLoader, isA<SvgStringLoader>());
-      expect(
-        TestLinksView.quoteIllustrationSvg,
-        isNot(equals(BuildLinksView.quoteIllustrationSvg)),
-      );
-      expect(
-        TestLinksView.quoteIllustrationSvg,
-        isNot(equals(RunLinksView.quoteIllustrationSvg)),
-      );
-      expect(
-        find.byKey(const ValueKey('test-link-test_campaigns')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('test-link-test_e2e_integration')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('test-link-test_datasets')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('test-link-test_performance_security')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
-        findsNothing,
-      );
-      await tester.tap(find.byKey(const ValueKey('test-link-test_campaigns')));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('${TestLinksView.campaignsLabel} — bientôt disponible'),
-        findsOneWidget,
-      );
-
-      // Onglet Run du NavigationRail : affiche RunLinksView, citation et cartes « bientôt disponible ».
-      await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationRail),
-          matching: find.text('Run'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(_appBarText('Run'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('spec-forge-run-menu-view')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('run-quote-banner')), findsOneWidget);
-      expect(find.text(RunLinksView.quoteText), findsOneWidget);
-      expect(find.text('— Werner Vogels'), findsOneWidget);
-      final runIllustrationFinder = find.byKey(
-        const ValueKey('run-quote-illustration'),
-      );
-      expect(runIllustrationFinder, findsOneWidget);
-      final runIllustrationSvg = tester.widget<SvgPicture>(
-        find.descendant(
-          of: runIllustrationFinder,
-          matching: find.byType(SvgPicture),
-        ),
-      );
-      expect(runIllustrationSvg.bytesLoader, isA<SvgStringLoader>());
-      expect(
-        RunLinksView.quoteIllustrationSvg,
-        isNot(equals(BuildLinksView.quoteIllustrationSvg)),
-      );
-      expect(
-        find.byKey(const ValueKey('run-link-run_recurring_tasks')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('run-link-run_environments')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('run-link-run_sandbox')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('run-link-run_observability')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('run-link-run_finops')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
-        findsNothing,
-      );
-      await tester.tap(find.byKey(const ValueKey('run-link-run_environments')));
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          '${RunLinksView.environmentsDeployLabel} — bientôt disponible',
-        ),
-        findsOneWidget,
-      );
-
-      await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationRail),
-          matching: find.text('Spec'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
-        findsOneWidget,
-      );
+      for (final id in [
+        'back_nocode',
+        'test_campaigns',
+        'test_e2e_integration',
+        'run_environments',
+        'run_finops',
+      ]) {
+        expect(find.byKey(ValueKey('nav-link-$id')), findsOneWidget);
+      }
     },
   );
 
@@ -2107,11 +1445,11 @@ Facture:
     );
 
     await tester.pumpWidget(
-      SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+      SuperSpecForgeApp(controller: controller, restoreLastProject: false),
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+    openMenuPage(tester, 'wizard');
     await tester.pumpAndSettle();
 
     unawaited(controller.sendUserMessage('Analyse le vocabulaire'));
@@ -2470,11 +1808,11 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       await controller.sendUserMessage('Vérifie le lexique et lance un audit');
@@ -2502,7 +1840,7 @@ Facture:
   );
 
   testWidgets(
-    'NavigationRail item Question : chat global sur l’ensemble du projet',
+    'Questions transverses : chat global sur l’ensemble du projet',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -2515,14 +1853,14 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
       // 1. Sans projet ouvert, l'item Question invite à ouvrir/créer un projet.
-      await tester.tap(find.text('Question'));
+      openMenuPage(tester, 'global_question');
       await tester.pumpAndSettle();
-      expect(_appBarText('Question'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Poser une question'));
       expect(
         find.byKey(const ValueKey('spec-global-chat-no-project')),
         findsOneWidget,
@@ -2571,7 +1909,7 @@ Facture:
         find.byKey(const ValueKey('spec-global-chat-pane')),
         findsOneWidget,
       );
-      expect(_appBarText('Question — OrderSuite'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Poser une question'));
 
       // 3. Envoi d'une question globale sur le projet.
       await tester.enterText(
@@ -2600,7 +1938,7 @@ Facture:
   );
 
   testWidgets(
-    'NavigationRail item Question : réponse IA Markdown + Mermaid et ouverture dans le visualiseur',
+    'Questions transverses : réponse IA Markdown + Mermaid et ouverture dans le visualiseur',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -2622,7 +1960,6 @@ Facture:
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           markdownViewerSurfaceBuilder: (context, htmlFile, registerJs) {
@@ -2638,9 +1975,7 @@ Facture:
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(const ValueKey('spec-forge-rail-question-btn')),
-      );
+      openMenuPage(tester, 'global_question');
       await tester.pumpAndSettle();
 
       // 1. L'IA remonte un document structuré `markdownDocument` contenant du Mermaid.
@@ -2783,11 +2118,11 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       // 0. Redimensionnement SplitView entre SuperTreeView et l'inspecteur.
@@ -2921,11 +2256,11 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       final chatPaneFinder = find.byKey(const ValueKey('spec-chat-pane'));
@@ -3022,11 +2357,11 @@ Facture:
       );
       await controller.openProject(controller.project!.id);
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       // Aucune exception de build ; carte d'erreur et bouton de correction affichés.
@@ -3101,11 +2436,11 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       final rowFinder = find.byKey(
@@ -3567,11 +2902,11 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       // Le bouton « Préférences du modèle » a bien été retiré de Spec > Objets métiers.
@@ -3581,16 +2916,9 @@ Facture:
       );
 
       // Navigation vers Design -> Dictionnaire technique & Modèle.
-      await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationRail),
-          matching: find.text('Design'),
-        ),
-      );
+      openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-modeling_dictionary')),
-      );
+      openMenuPage(tester, 'modeling_dictionary');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('model-dictionary-view')),
@@ -3719,7 +3047,7 @@ Facture:
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Spec'));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('spec-stage-start-ai')));
       await tester.pumpAndSettle();
@@ -4052,11 +3380,11 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-projects')));
+      openMenuPage(tester, 'projects');
       await tester.pumpAndSettle();
 
       for (final expectedTitle in const [
@@ -4118,14 +3446,12 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
       // 1. Accès au Glossaire d'entreprise depuis le menu Spec (sans projet actif).
-      await tester.tap(
-        find.byKey(const ValueKey('spec-link-company_glossary')),
-      );
+      openMenuPage(tester, 'company_glossary');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('company-glossary-view')),
@@ -4243,7 +3569,7 @@ Facture:
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('spec-link-project_lexicon')));
+      openMenuPage(tester, 'project_lexicon');
       await tester.pumpAndSettle();
 
       await tester.tap(
@@ -4691,11 +4017,11 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       // 1. Les deux repositories apparaissent avec leurs alias et badges Agrégat / Entité liée.
@@ -4892,11 +4218,11 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       final scrollFinder = find.byKey(
@@ -4968,11 +4294,11 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       // 1. Sélection de l'attribut `statut` -> tableau enum affiché dans l'inspecteur.
@@ -5129,11 +4455,11 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       await tester.tap(
@@ -5314,11 +4640,11 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       // 1. Filtre IHM via l'icône loupe/filtre : filtre sur un attribut imbriqué (`codePostal`).
@@ -5516,7 +4842,7 @@ Facture:
       );
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -5546,7 +4872,7 @@ Facture:
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -5590,109 +4916,6 @@ Facture:
   );
 
   testWidgets(
-    'SpecForgeShell AppBar : bouton apps (3x3) juste après retour ramène directement au menu de l’onglet actif',
-    (WidgetTester tester) async {
-      await tester.binding.setSurfaceSize(const Size(1400, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final contracts = DomainContracts.parse('models:\n  Client: model\n');
-      final controller = SpecForgeController(
-        store: _MemorySpecProjectStore(),
-        glossaryStore: _MemoryCompanyGlossaryStore(),
-        modelDictionaryStore: _MemoryModelDictionaryStore(),
-        domainCatalogStore: _MemoryDomainCatalogStore(),
-        aiService: _FakeSpecAiService(),
-      );
-      addTearDown(controller.dispose);
-
-      await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
-      );
-      await tester.pumpAndSettle();
-      await controller.updateDomainCatalog(
-        DomainCatalog(
-          domains: [
-            FunctionalDomain(
-              id: 'dom_crm',
-              domainCode: 'crm',
-              name: 'CRM',
-              contracts: contracts,
-            ),
-          ],
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // Sur le menu Spec, ni le bouton retour ni le bouton apps ne sont affichés.
-      expect(
-        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('spec-forge-appbar-menu-btn')),
-        findsNothing,
-      );
-
-      // Dans une sous-vue Spec, le bouton apps apparaît juste après le bouton retour.
-      await tester.tap(
-        find.byKey(const ValueKey('spec-link-company_glossary')),
-      );
-      await tester.pumpAndSettle();
-
-      final backFinder = find.byKey(
-        const ValueKey('spec-forge-appbar-back-btn'),
-      );
-      final menuFinder = find.byKey(
-        const ValueKey('spec-forge-appbar-menu-btn'),
-      );
-      expect(backFinder, findsOneWidget);
-      expect(menuFinder, findsOneWidget);
-      expect(
-        find.descendant(
-          of: menuFinder,
-          matching: find.byIcon(Icons.apps_rounded),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        tester.getTopRight(backFinder).dx,
-        lessThanOrEqualTo(tester.getTopLeft(menuFinder).dx),
-      );
-
-      await tester.tap(menuFinder);
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
-        findsOneWidget,
-      );
-      expect(menuFinder, findsNothing);
-
-      // Dans Design › Modèles & Contrats › fiche d'un modèle (niveau 1),
-      // le bouton apps saute directement au menu Design sans repasser par la liste.
-      await tester.tap(find.text('Design'));
-      await tester.pumpAndSettle();
-      expect(menuFinder, findsNothing);
-
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-models_contracts')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('open-models.Client')));
-      await tester.pumpAndSettle();
-      expect(_appBarText('Modèles & Contrats › Client'), findsOneWidget);
-
-      await tester.tap(menuFinder);
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('spec-forge-design-view')),
-        findsOneWidget,
-      );
-      expect(backFinder, findsNothing);
-      expect(menuFinder, findsNothing);
-    },
-  );
-
-  testWidgets(
     'Référentiel transverse « Lexique du projet » hors stepper : accès depuis Menu Spec et AppBar Wizard sans muter currentStage',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));
@@ -5714,16 +4937,12 @@ Facture:
       expect(controller.project!.currentStage, SpecForgeStage.businessObjects);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
       // 1. Accès depuis la carte « Lexique du projet » dans le menu Spec.
-      expect(
-        find.byKey(const ValueKey('spec-link-project_lexicon')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('spec-link-project_lexicon')));
+      openMenuPage(tester, 'project_lexicon');
       await tester.pumpAndSettle();
 
       expect(
@@ -5742,10 +4961,7 @@ Facture:
         ),
         findsOneWidget,
       );
-      expect(
-        _appBarText('Spec › ArtisanDevis › Lexique du projet / évolution'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Vocabulaire du projet'));
 
       // 2. Exécuter un échange IA (kickoff + askUser) dans la vue transverse :
       // le lexique et lexiconStageState se mettent à jour sans altérer currentStage.
@@ -5778,13 +4994,13 @@ Facture:
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
-      expect(_appBarText('Objets métiers — ArtisanDevis'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Objets métiers'));
 
       // 4. Raccourci AppBar « Lexique (1) » depuis le Wizard -> ouvre la vue transverse
       // et le bouton Retour ramène exactement au Wizard sur Objets métiers.
@@ -5807,7 +5023,7 @@ Facture:
       );
       await tester.pumpAndSettle();
       expect(find.byType(SpecWizardStepper), findsOneWidget);
-      expect(_appBarText('Objets métiers — ArtisanDevis'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Objets métiers'));
     },
   );
 
@@ -6030,60 +5246,6 @@ Facture:
         tester.getTopLeft(glossaryAttachFinder).dy,
         lessThan(tester.getTopLeft(glossaryPasteFinder).dy),
       );
-    },
-  );
-
-  testWidgets(
-    'SpecForgeShell AppBar : affiche le nom du projet sélectionné sur le menu Spec comme sur Design',
-    (WidgetTester tester) async {
-      await tester.binding.setSurfaceSize(const Size(1400, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final controller = SpecForgeController(
-        store: _MemorySpecProjectStore(),
-        glossaryStore: _MemoryCompanyGlossaryStore(),
-        modelDictionaryStore: _MemoryModelDictionaryStore(),
-        domainCatalogStore: _MemoryDomainCatalogStore(),
-        aiService: _FakeSpecAiService(),
-      );
-      addTearDown(controller.dispose);
-
-      await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
-      );
-      await tester.pumpAndSettle();
-
-      // Sans projet sélectionné : titre « Spec » seul.
-      expect(_appBarText('Spec'), findsOneWidget);
-
-      // Avec un projet sélectionné : titre « Spec — <nom du projet> ».
-      await controller.createProjectFromIdea(
-        idea: 'Budget',
-        name: 'Gestion de budget IT',
-        autoKickoff: false,
-      );
-      await tester.pumpAndSettle();
-      expect(_appBarText('Spec — Gestion de budget IT'), findsOneWidget);
-
-      // Cohérence avec l'onglet Design.
-      await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationRail),
-          matching: find.text('Design'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(_appBarText('Design — Gestion de budget IT'), findsOneWidget);
-
-      // Retour sur Spec : le titre conserve « Spec — <nom du projet> ».
-      await tester.tap(
-        find.descendant(
-          of: find.byType(NavigationRail),
-          matching: find.text('Spec'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(_appBarText('Spec — Gestion de budget IT'), findsOneWidget);
     },
   );
 
@@ -6469,11 +5631,11 @@ Facture:
       await controller.openProject(controller.project!.id);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
 
       // L'erreur DSL signale bien le type inconnu ObjContact et affiche le bouton de correction.
@@ -6662,11 +5824,11 @@ Facture:
 
       // 3. Renommage du projet actif reflété dans l'AppBar + Undo/Redo.
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      expect(_appBarText('Spec — BudgetIT'), findsOneWidget);
+      expect(breadcrumbOf(tester), startsWith('BudgetIT ›'));
 
       // Le renommage passe par les pages de projet, plus par l'AppBar.
       expect(
@@ -6680,17 +5842,17 @@ Facture:
       await tester.pumpAndSettle();
 
       expect(controller.project!.name, 'BudgetIT Groupe');
-      expect(_appBarText('Spec — BudgetIT Groupe'), findsOneWidget);
+      expect(breadcrumbOf(tester), startsWith('BudgetIT Groupe ›'));
 
       await controller.undo();
       await tester.pumpAndSettle();
       expect(controller.project!.name, 'BudgetIT');
-      expect(_appBarText('Spec — BudgetIT'), findsOneWidget);
+      expect(breadcrumbOf(tester), startsWith('BudgetIT ›'));
 
       await controller.redo();
       await tester.pumpAndSettle();
       expect(controller.project!.name, 'BudgetIT Groupe');
-      expect(_appBarText('Spec — BudgetIT Groupe'), findsOneWidget);
+      expect(breadcrumbOf(tester), startsWith('BudgetIT Groupe ›'));
     },
   );
 }

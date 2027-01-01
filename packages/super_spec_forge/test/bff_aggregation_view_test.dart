@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 const _bff = Microservice(
   id: 'svc_bff',
@@ -550,16 +550,16 @@ void main() {
       root.deleteSync(recursive: true);
     });
     await tester.pumpWidget(
-      MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+      MaterialApp(home: SpecForgeShell(controller: controller)),
     );
     await tester.pumpAndSettle();
     Finder key(String value) => find.byKey(ValueKey(value));
 
-    await tester.tap(find.text('Design').first);
+    openMenuSection(tester, SpecForgeNavSection.design);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(key('design-link-bff_screens'));
+    await tester.ensureVisible(key('nav-link-bff_screens'));
     await tester.pumpAndSettle();
-    await tester.tap(key('design-link-bff_screens'));
+    await tester.tap(key('nav-link-bff_screens'));
     await tester.pumpAndSettle();
     await tester.tap(key('bff-open-tracking'));
     await tester.pumpAndSettle();

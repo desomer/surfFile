@@ -634,7 +634,7 @@ abstract final class ProjectAuditAnalyzer {
             description: contract.summary,
             suggestion: contract.isMissingInSpec
                 ? 'Vérifiez si le contrat Design « ${contract.entryName} » doit être archivé ou rattaché à un objet Spec.'
-                : 'Synchronisez ou fusionnez les évolutions Spec vers Design › Modèles & Contrats (« ${report.domainName} »).',
+                : 'Synchronisez ou fusionnez les évolutions Spec vers Concevoir › Modèles et contrats (« ${report.domainName} »).',
             targetWizard: 'design',
             targetDomainId: report.domainId,
             targetRef: contract.entryName,

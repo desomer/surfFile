@@ -1,4 +1,4 @@
-/// Deuxième page de l'onglet Build ([BuildPromptsSelectionView]) affichant,
+/// Deuxième page de Construire ([BuildPromptsSelectionView]) affichant,
 /// regroupés par élément de design sélectionné (`Value Object`, `Modèle`,
 /// `Use Case`, `Saga`), les prompts IA d'implémentation en Architecture
 /// Hexagonale ainsi que le sélecteur de mode de génération inter-itérations

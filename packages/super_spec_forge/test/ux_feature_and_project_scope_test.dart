@@ -7,7 +7,7 @@ import 'package:super_designer/super_designer.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 SpecForgeProject _buildTwoFeaturesUxProject() {
   final now = DateTime.utc(2026, 4, 20, 12);
@@ -343,12 +343,12 @@ void main() {
         });
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 
         // Entrée dans le Wizard UX (FEAT-02 active par défaut, vide d'écrans).
-        await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
+        openMenuPage(tester, 'ux_wizard');
         await tester.pumpAndSettle();
 
         // Le sélecteur de portée UX est présent et positionné sur FEAT-02.

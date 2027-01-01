@@ -1,4 +1,4 @@
-/// Modèles immuables de configuration du pont **Build › Front NoCode** vers
+/// Modèles immuables de configuration du pont **Construire › Application no code** vers
 /// `super_designer` ([FrontNoCodeBridgeConfig], [FrontNoCodePageLink]).
 ///
 /// Persistés sur [FunctionalDomain] afin de conserver, par domaine et par
@@ -208,7 +208,7 @@ class FrontNoCodePageLink {
   );
 }
 
-/// Configuration persistée du pont **Build › Front NoCode** sur un [FunctionalDomain].
+/// Configuration persistée du pont **Construire › Application no code** sur un [FunctionalDomain].
 @immutable
 class FrontNoCodeBridgeConfig {
   /// Crée une configuration de pont Front NoCode.

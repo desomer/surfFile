@@ -8,7 +8,7 @@ import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 import 'package:yaml/yaml.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_build_items_store'));
@@ -958,19 +958,13 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Build'));
+      openMenuSection(tester, SpecForgeNavSection.build);
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('spec-forge-build-menu-view')),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('build-link-agentic_prompts')),
-      );
+      openMenuPage(tester, 'agentic_prompts');
       await tester.pumpAndSettle();
 
       expect(
@@ -983,10 +977,7 @@ void main() {
       await tester.tap(manageBtn);
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('Design › Gestion des domaines applicatifs'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Domaines'));
       expect(
         find.byKey(const ValueKey('domain-manage-tech-stacks-btn')),
         findsNothing,
@@ -1009,15 +1000,13 @@ void main() {
       await controller.initialize(restoreLastProject: false);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Build'));
+      openMenuSection(tester, SpecForgeNavSection.build);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('build-link-agentic_prompts')),
-      );
+      openMenuPage(tester, 'agentic_prompts');
       await tester.pumpAndSettle();
       await _clearDefaultCodeReadyFilter(tester);
 
@@ -1187,12 +1176,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('build-prompts-crumb')), findsOneWidget);
-      expect(
-        find.text(
-          'Build › ${BuildLinksView.agenticPromptsLabel} › Sélection des Prompts IA',
-        ),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Prompts pour l’IA › Sélection des Prompts IA'));
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         findsOneWidget,
@@ -1708,28 +1692,21 @@ void main() {
       await controller.initialize(restoreLastProject: false);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Build'));
+      openMenuSection(tester, SpecForgeNavSection.build);
       await tester.pumpAndSettle();
 
       // Ouvre la page dédiée « Gestion des Stack technique » depuis le menu Build.
-      expect(
-        find.byKey(const ValueKey('spec-forge-build-menu-view')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('build-link-tech_stacks')));
+      openMenuPage(tester, 'tech_stacks');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('build-tech-stacks-view')),
         findsOneWidget,
       );
-      expect(
-        find.text('Build › ${BuildLinksView.techStacksLabel}'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Technologies'));
 
       await tester.tap(find.byKey(const ValueKey('tech-stack-add-btn')));
       await tester.pumpAndSettle();
@@ -1834,13 +1811,7 @@ void main() {
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('spec-forge-build-menu-view')),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('build-link-agentic_prompts')),
-      );
+      openMenuPage(tester, 'agentic_prompts');
       await tester.pumpAndSettle();
       await _clearDefaultCodeReadyFilter(tester);
 
@@ -1930,15 +1901,13 @@ void main() {
       expect(created.techStackId, BuildTechStackProfile.defaultTsNestJsId);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Build'));
+      openMenuSection(tester, SpecForgeNavSection.build);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('build-link-agentic_prompts')),
-      );
+      openMenuPage(tester, 'agentic_prompts');
       await tester.pumpAndSettle();
       await _clearDefaultCodeReadyFilter(tester);
 
@@ -2008,13 +1977,13 @@ void main() {
       await controller.initialize(restoreLastProject: false);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Build'));
+      openMenuSection(tester, SpecForgeNavSection.build);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('build-link-tech_stacks')));
+      openMenuPage(tester, 'tech_stacks');
       await tester.pumpAndSettle();
 
       // À l'ouverture d'une stack existante, l'aperçu Markdown est actif par défaut.
@@ -2102,20 +2071,18 @@ void main() {
       await controller.initialize(restoreLastProject: false);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Build'));
+      openMenuSection(tester, SpecForgeNavSection.build);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-menu-btn')),
         findsNothing,
       );
 
-      await tester.tap(
-        find.byKey(const ValueKey('build-link-agentic_prompts')),
-      );
+      openMenuPage(tester, 'agentic_prompts');
       await tester.pumpAndSettle();
       await _clearDefaultCodeReadyFilter(tester);
       await tester.tap(
@@ -2128,24 +2095,14 @@ void main() {
       final backFinder = find.byKey(
         const ValueKey('spec-forge-appbar-back-btn'),
       );
-      final menuFinder = find.byKey(
-        const ValueKey('spec-forge-appbar-menu-btn'),
-      );
       expect(backFinder, findsOneWidget);
-      expect(menuFinder, findsOneWidget);
-      expect(
-        tester.getTopRight(backFinder).dx,
-        lessThanOrEqualTo(tester.getTopLeft(menuFinder).dx),
-      );
-
-      await tester.tap(menuFinder);
+      openMenuSection(tester, SpecForgeNavSection.build);
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-build-menu-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
       expect(backFinder, findsNothing);
-      expect(menuFinder, findsNothing);
     },
   );
 
@@ -3212,15 +3169,13 @@ void main() {
         await controller.initialize(restoreLastProject: false);
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Build'));
+        openMenuSection(tester, SpecForgeNavSection.build);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('build-link-agentic_prompts')),
-        );
+        openMenuPage(tester, 'agentic_prompts');
         await tester.pumpAndSettle();
 
         expect(
@@ -3247,12 +3202,7 @@ void main() {
           find.byKey(const ValueKey('build-prompts-selection-page')),
           findsOneWidget,
         );
-        expect(
-          find.text(
-            'Build › ${BuildLinksView.agenticPromptsLabel} › Sélection des Prompts IA',
-          ),
-          findsOneWidget,
-        );
+        expect(breadcrumbOf(tester), endsWith('Prompts pour l’IA › Sélection des Prompts IA'));
 
         final promptsScrollable = find.descendant(
           of: find.byKey(const ValueKey('build-prompts-selection-page')),
@@ -3464,13 +3414,13 @@ void main() {
         await controller.initialize(restoreLastProject: false);
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Build'));
+        openMenuSection(tester, SpecForgeNavSection.build);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('build-link-tech_stacks')));
+        openMenuPage(tester, 'tech_stacks');
         await tester.pumpAndSettle();
 
         // Onglets Backend visibles (Domain, Persistance), onglets BFF/Front masqués.

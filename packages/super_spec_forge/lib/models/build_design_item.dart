@@ -1,6 +1,6 @@
 /// Modèles immuables de projection des items de design porteurs des indicateurs
 /// d'avancement ([ContractStage] / [ContractStatus]) et des métadonnées
-/// d'évolution inter-itérations (`badge_only`) pour l'onglet Build, agrégés par
+/// d'évolution inter-itérations (`badge_only`) pour Construire, agrégés par
 /// domaine fonctionnel ([BuildDomainDesignItems]).
 library;
 

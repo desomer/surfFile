@@ -1,4 +1,4 @@
-/// Nouveau menu de `super_spec_forge` suivant la vie du projet
+/// Menu de `super_spec_forge` suivant la vie du projet
 /// ([SpecForgeLifecycleMenu]), pages de rubrique
 /// ([SpecForgeLifecycleSectionView]) et fil d'Ariane ([SpecForgeBreadcrumb]).
 library;
@@ -19,7 +19,7 @@ const double _accentFillAlpha = 0.12;
 String _plural(int count, String one, String many) =>
     '$count ${count > 1 ? many : one}';
 
-/// Menu latéral permanent du mode `lifecycle`.
+/// Menu latéral permanent.
 class SpecForgeLifecycleMenu extends StatefulWidget {
   /// Crée le menu ; [activePageId] est `null` sur une page de rubrique.
   const SpecForgeLifecycleMenu({
@@ -813,10 +813,10 @@ class _MenuTile extends StatelessWidget {
   }
 }
 
-/// Page d'une rubrique : réutilise les cartes historiques avec leurs compteurs,
-/// alertes, sélecteurs et actions, sous leurs nouveaux libellés.
+/// Page d'une rubrique : présente les cartes avec leurs compteurs,
+/// alertes, sélecteurs et actions, sous les libellés du menu.
 class SpecForgeLifecycleSectionView extends StatelessWidget {
-  /// Crée la page de [section] à partir des [sources] du menu historique.
+  /// Crée la page de [section] à partir des cartes de [sources].
   const SpecForgeLifecycleSectionView({
     required this.section,
     required this.sources,
@@ -833,7 +833,7 @@ class SpecForgeLifecycleSectionView extends StatelessWidget {
   /// Rubrique affichée.
   final SpecForgeNavSection section;
 
-  /// Sections du menu historique fournissant les cartes à jour.
+  /// Sections fournissant les cartes à jour.
   final List<DesignLinkSection> sources;
 
   /// Pages dont le rôle actif ne permet que la consultation.

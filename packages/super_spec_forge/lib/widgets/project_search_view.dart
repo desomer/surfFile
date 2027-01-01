@@ -640,7 +640,7 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
           const SizedBox(height: 8),
           if (catalog.domains.isEmpty)
             Text(
-              'Aucun domaine applicatif déclaré dans Design › Gestion des domaines applicatifs.',
+              'Aucun domaine applicatif déclaré dans Architecture du SI › Domaines.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),

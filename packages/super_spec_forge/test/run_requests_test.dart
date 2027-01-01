@@ -28,12 +28,13 @@ import 'package:super_spec_forge/services/run_catalog_store.dart';
 import 'package:super_spec_forge/services/spec_forge_controller.dart';
 import 'package:super_spec_forge/services/spec_project_store.dart';
 import 'package:super_spec_forge/widgets/build/build_links_view.dart';
+import 'package:super_spec_forge/widgets/design_links_view.dart';
 import 'package:super_spec_forge/widgets/run/run_links_view.dart';
 import 'package:super_spec_forge/widgets/run/run_request_editor_view.dart';
 import 'package:super_spec_forge/widgets/run/run_requests_view.dart';
 import 'package:super_spec_forge/widgets/spec_forge_shell.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _FakeRunRequestsAiService implements SpecAiService {
   String? lastPrompt;
@@ -600,10 +601,12 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: RunLinksView(
+            body: DesignLinksView(
+              sections: const RunLinksView(
               requestsCount: 5,
               openRequestsCount: 3,
               recurringTasksCount: 2,
+              ).buildSections(),
               onLinkTap: (item) => tappedId = item.id,
             ),
           ),
@@ -624,11 +627,14 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: BuildLinksView(
-                techStacksCount: 4,
-                domainsCount: 1,
-                requestsCount: 6,
-                openRequestsCount: 5,
+              body: DesignLinksView(
+                keyPrefix: 'build',
+                sections: const BuildLinksView(
+                  techStacksCount: 4,
+                  domainsCount: 1,
+                  requestsCount: 6,
+                  openRequestsCount: 5,
+                ).buildSections(),
                 onLinkTap: (item) => tappedId = item.id,
               ),
             ),
@@ -654,7 +660,7 @@ void main() {
         expect(find.text(BuildLinksView.buildBacklogLabel), findsOneWidget);
         expect(find.textContaining('5 ouverte(s) / 6'), findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey('build-link-build_backlog')));
+        await tester.tap(find.text(BuildLinksView.buildBacklogLabel));
         await tester.pump();
         expect(tappedId, 'build_backlog');
       },
@@ -793,30 +799,25 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
-            home: SpecForgeShell(menuModeController: classicMenu(), controller: controller),
+            home: SpecForgeShell(controller: controller),
           ),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.descendant(
-            of: find.byType(NavigationRail),
-            matching: find.text('Build'),
-          ),
-        );
+        openMenuSection(tester, SpecForgeNavSection.build);
         await tester.pumpAndSettle();
 
         expect(
-          find.byKey(const ValueKey('spec-forge-build-menu-view')),
+          find.byKey(const ValueKey('nav-section-title')),
           findsOneWidget,
         );
         expect(
-          find.byKey(const ValueKey('build-link-build_backlog')),
+          find.byKey(const ValueKey('nav-link-build_backlog')),
           findsOneWidget,
         );
         expect(find.textContaining('1 ouverte(s) / 1'), findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey('build-link-build_backlog')));
+        openMenuPage(tester, 'build_backlog');
         await tester.pumpAndSettle();
 
         expect(
@@ -824,11 +825,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.byType(RunRequestsView), findsOneWidget);
-        expect(
-          find.text('Build › ${BuildLinksView.buildBacklogLabel}'),
-          findsOneWidget,
-        );
-        expect(find.text(BuildLinksView.buildBacklogLabel), findsOneWidget);
+        expect(breadcrumbOf(tester), endsWith('Backlog'));
         expect(find.text('Story uniquement Build'), findsWidgets);
         expect(find.text('Ticket uniquement Run'), findsNothing);
 
@@ -837,19 +834,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey('spec-forge-build-menu-view')),
+          find.byKey(const ValueKey('nav-section-title')),
           findsOneWidget,
         );
 
         // Vérifie côté Run que seule la demande Run est affichée
-        await tester.tap(
-          find.descendant(
-            of: find.byType(NavigationRail),
-            matching: find.text('Run'),
-          ),
-        );
+        openMenuSection(tester, SpecForgeNavSection.operations);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('run-link-run_requests')));
+        openMenuPage(tester, 'run_requests');
         await tester.pumpAndSettle();
         expect(find.text('Ticket uniquement Run'), findsWidgets);
         expect(find.text('Story uniquement Build'), findsNothing);
@@ -1049,19 +1041,14 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
-            home: SpecForgeShell(menuModeController: classicMenu(), controller: controller),
+            home: SpecForgeShell(controller: controller),
           ),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.descendant(
-            of: find.byType(NavigationRail),
-            matching: find.text('Build'),
-          ),
-        );
+        openMenuSection(tester, SpecForgeNavSection.build);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('build-link-build_backlog')));
+        openMenuPage(tester, 'build_backlog');
         await tester.pumpAndSettle();
 
         // Clique sur le bouton Modifier -> ouvre une vraie page (pas un AlertDialog)
@@ -1073,10 +1060,7 @@ void main() {
           find.byKey(const ValueKey('run-request-editor-page')),
           findsOneWidget,
         );
-        expect(
-          find.text('Build › Backlog de build › REQ-001 · Édition'),
-          findsOneWidget,
-        );
+        expect(breadcrumbOf(tester), endsWith('Backlog › REQ-001 · Édition'));
         // Mode Split actif par défaut : saisie + preview simultanés
         expect(
           find.byKey(const ValueKey('request-editor-md-input-description')),
@@ -1995,7 +1979,7 @@ void main() {
 
         final md = RunRequestExporter.toMarkdown(req);
         expect(md, contains('**Wizards & pages SpecForge**'));
-        expect(md, contains('Design › Modèles & Contrats DDD'));
+        expect(md, contains('Concevoir › Modèles et contrats DDD'));
       },
     );
 
@@ -2155,19 +2139,14 @@ void main() {
         );
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+          MaterialApp(home: SpecForgeShell(controller: controller)),
         );
         await tester.pumpAndSettle();
 
         // Aller dans Build › Backlog de build
-        await tester.tap(
-          find.descendant(
-            of: find.byType(NavigationRail),
-            matching: find.text('Build'),
-          ),
-        );
+        openMenuSection(tester, SpecForgeNavSection.build);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('build-link-build_backlog')));
+        openMenuPage(tester, 'build_backlog');
         await tester.pumpAndSettle();
 
         // Ouvrir l'éditeur complet du ticket

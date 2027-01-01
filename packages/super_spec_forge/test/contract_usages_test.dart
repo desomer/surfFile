@@ -7,7 +7,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 typedef _Json = Map<String, Object?>;
 
@@ -615,14 +615,12 @@ void main() {
     final domain = catalog.domains.single;
     final controller = await _controller(catalog);
     await tester.pumpWidget(
-      MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+      MaterialApp(home: SpecForgeShell(controller: controller)),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Design'));
+    openMenuSection(tester, SpecForgeNavSection.design);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('design-link-models_contracts')),
-    );
+    openMenuPage(tester, 'models_contracts');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('open-models.OrderData')));
     await tester.pumpAndSettle();
@@ -684,12 +682,12 @@ void main() {
     );
     final controller = await _controller(catalog);
     await tester.pumpWidget(
-      MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+      MaterialApp(home: SpecForgeShell(controller: controller)),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Design'));
+    openMenuSection(tester, SpecForgeNavSection.design);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('design-link-models_contracts')));
+    openMenuPage(tester, 'models_contracts');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('open-models.OrderData')));
     await tester.pumpAndSettle();

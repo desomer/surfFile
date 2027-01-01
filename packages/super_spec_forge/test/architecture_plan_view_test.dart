@@ -31,7 +31,7 @@ import 'package:super_spec_forge/widgets/design_links_view.dart';
 import 'package:super_spec_forge/widgets/spec_forge_prism_scope.dart';
 import 'package:super_spec_forge/widgets/spec_forge_tooltip.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemProjectStore extends SpecProjectStore {
   _MemProjectStore() : super(Directory('mem_plan_proj'));
@@ -192,15 +192,15 @@ void main() {
         await controller.updateDomainCatalog(_samplePlanCatalog());
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Design'));
+        openMenuSection(tester, SpecForgeNavSection.architecture);
         await tester.pumpAndSettle();
 
         final planCard = find.byKey(
-          const ValueKey('design-link-architecture_plan'),
+          const ValueKey('nav-link-architecture_plan'),
         );
         expect(planCard, findsOneWidget);
         await tester.tap(planCard);
@@ -513,14 +513,12 @@ void main() {
         await controller.updateDomainCatalog(_samplePlanCatalog());
         final catalog = controller.domainCatalog;
         await tester.pumpWidget(
-          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Design'));
+        openMenuSection(tester, SpecForgeNavSection.design);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('design-link-architecture_plan')),
-        );
+        openMenuPage(tester, 'architecture_plan');
         await tester.pumpAndSettle();
 
         Finder byKey(String key) => find.byKey(ValueKey(key));

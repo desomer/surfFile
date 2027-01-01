@@ -57,25 +57,25 @@ void main() {
     expect(fromCards, active);
   });
 
-  test('le choix du menu est mémorisé, nouveau menu par défaut', () async {
-    final writer = SpecForgeMenuModeController();
+  test('les pages récentes sont mémorisées, la dernière en tête', () async {
+    final writer = SpecForgeRecentPagesController();
     addTearDown(writer.dispose);
-    expect(writer.value, SpecForgeMenuMode.lifecycle);
-    writer.setMode(SpecForgeMenuMode.classic);
+    for (final id in ['a', 'b', 'c', 'd', 'e', 'c']) {
+      writer.record(id);
+    }
     await Future<void>.delayed(const Duration(milliseconds: 20));
 
-    final reader = SpecForgeMenuModeController();
+    final reader = SpecForgeRecentPagesController();
     addTearDown(reader.dispose);
     await reader.load();
-    expect(reader.value, SpecForgeMenuMode.classic);
+    expect(reader.value, ['c', 'e', 'd', 'b']);
   });
 
-  Future<({SpecForgeController controller, SpecForgeMenuModeController menu})>
+  Future<({SpecForgeController controller, SpecForgeRecentPagesController recentPages})>
   pumpApp(
     WidgetTester tester, {
     bool withProject = true,
     SpecForgeProject? project,
-    SpecForgeMenuMode mode = SpecForgeMenuMode.lifecycle,
     Size size = const Size(1600, 1000),
     SpecGitService? gitService,
     SpecForgePrismController? prism,
@@ -102,13 +102,13 @@ void main() {
         await controller.openProject(opened.id);
       });
     }
-    final menu = SpecForgeMenuModeController(initialMode: mode, persist: false);
-    addTearDown(menu.dispose);
+    final recentPages = SpecForgeRecentPagesController(persist: false);
+    addTearDown(recentPages.dispose);
     await tester.pumpWidget(
       SuperSpecForgeApp(
         controller: controller,
         gitService: gitService,
-        menuModeController: menu,
+        recentPagesController: recentPages,
         prismController: prism,
         restoreLastProject: false,
         persistPrism: false,
@@ -116,7 +116,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    return (controller: controller, menu: menu);
+    return (controller: controller, recentPages: recentPages);
   }
 
   /// Laisse aboutir les écritures disque réelles déclenchées par l'interface.
@@ -133,36 +133,7 @@ void main() {
   }
 
   final lifecycleMenu = find.byKey(const ValueKey('spec-forge-lifecycle-menu'));
-  final classicRail = find.byKey(const ValueKey('spec-forge-nav-rail'));
   Finder key(String value) => find.byKey(ValueKey(value));
-
-  testWidgets('l’interrupteur ouvre le nouveau menu en gardant la page', (
-    tester,
-  ) async {
-    await pumpApp(tester, mode: SpecForgeMenuMode.classic);
-    expect(classicRail, findsOneWidget);
-    expect(lifecycleMenu, findsNothing);
-
-    await tester.tap(key('spec-link-company_glossary'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CompanyGlossaryView), findsOneWidget);
-
-    await tester.tap(key('spec-forge-prism-btn'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(key('spec-forge-new-menu-toggle'));
-    await tester.tap(key('spec-forge-new-menu-toggle'));
-    await tester.pumpAndSettle();
-    await tester.tap(key('spec-forge-prism-close-btn'));
-    await tester.pumpAndSettle();
-    expect(lifecycleMenu, findsOneWidget);
-    expect(classicRail, findsNothing);
-    expect(find.byType(CompanyGlossaryView), findsOneWidget);
-    expect(key('nav-page-company_glossary'), findsOneWidget);
-
-    expect(find.text('Menu précédent'), findsNothing);
-    expect(key('nav-use-classic-btn'), findsNothing);
-    expect(find.byType(CompanyGlossaryView), findsOneWidget);
-  });
 
   testWidgets('chaque rubrique s’ouvre et présente ses pages', (tester) async {
     await pumpApp(tester, size: const Size(1600, 1800));
@@ -716,14 +687,8 @@ void main() {
       expect(filterSpecForgeCommands(commands, '  '), commands);
     });
 
-    testWidgets('n’agit que dans le nouveau menu', (tester) async {
-      final app = await pumpApp(tester, mode: SpecForgeMenuMode.classic);
-      await pressCtrlK(tester);
-      expect(palette, findsNothing);
-      expect(key('spec-forge-search-btn'), findsNothing);
-
-      app.menu.setMode(SpecForgeMenuMode.lifecycle);
-      await tester.pumpAndSettle();
+    testWidgets('s’ouvre une seule fois avec Ctrl+K', (tester) async {
+      await pumpApp(tester);
       await pressCtrlK(tester);
       expect(palette, findsOneWidget);
       // Une boîte de dialogue ouverte garde l'usage de Ctrl+K.
@@ -895,7 +860,7 @@ void main() {
       await tester.tap(key('home-hero-btn'));
       await settleWithDisk(tester);
       expect(find.byType(SpecWizardStepper), findsOneWidget);
-      expect(app.menu.recentPageIds, ['wizard']);
+      expect(app.recentPages.value, ['wizard']);
 
       await tester.tap(key('nav-section-home'));
       await tester.pumpAndSettle();

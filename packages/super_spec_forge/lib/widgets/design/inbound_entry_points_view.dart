@@ -65,7 +65,7 @@ class InboundEntryPointsNavigationController extends ChangeNotifier {
   }
 }
 
-/// Vue principale *Design › Points d’entrée entrants* :
+/// Vue principale *Concevoir › Entrées* :
 /// - Niveau 0 : DSL YAML (`endpoint`) à gauche + `SuperTreeView` détaillé à droite
 /// - Niveau 1 : Fiche complète de l'endpoint (Definition, Documentation,
 ///   Parameters book, Swagger spec preview)

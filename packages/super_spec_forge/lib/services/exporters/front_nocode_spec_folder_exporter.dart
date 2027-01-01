@@ -1,4 +1,4 @@
-/// Exportateur du dossier de specs par page **Build › Front NoCode** vers
+/// Exportateur du dossier de specs par page **Construire › Application no code** vers
 /// `super_designer` ([FrontNoCodeSpecFolderExporter]).
 library;
 

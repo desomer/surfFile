@@ -12,6 +12,7 @@ import '../models/business_rule_spec.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
 import '../models/domain_layer_spec.dart';
+import '../models/feature_object_sync_baseline.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_origin_baseline.dart';
@@ -472,6 +473,7 @@ abstract final class SpecDesignPromoter {
   }
 
   /// Objets sans trace de promotion dans un contrat Design existant, par FEAT.
+  /// Un objet repris d'un domaine et resté inchangé n'a rien à y promouvoir.
   static List<({SpecFeatureSpec feature, List<BusinessObjectSpec> objects})>
   unpromotedObjectsByFeature({
     required SpecForgeProject project,
@@ -480,11 +482,13 @@ abstract final class SpecDesignPromoter {
     final promotedIds = <(String, String)>{};
     final promotedNames = <(String, String)>{};
     final legacyIds = <String>{};
+    final entryKeys = <(String, String)>{};
     for (final domain in catalog.domains) {
       final contracts = domain.contracts;
       if (contracts == null) continue;
       for (final group in contracts.groups) {
         for (final entry in group.children) {
+          entryKeys.add((domain.id, entry.id));
           final origin = contracts.details[entry.id]?.specOrigin;
           if (origin == null || origin.projectId != project.id) continue;
           if (origin.featureId.isEmpty && origin.contributingFeatures.isEmpty) {
@@ -507,6 +511,20 @@ abstract final class SpecDesignPromoter {
       }
     }
 
+    bool isUnchangedFromDomain(
+      SpecFeatureSpec feature,
+      BusinessObjectSpec object,
+    ) {
+      final baseline = feature.syncBaselineFor(object.id);
+      return baseline != null &&
+          baseline.sourceKind == ObjectSyncSourceKind.designDomain &&
+          entryKeys.contains((
+            baseline.sourceDomainId,
+            baseline.sourceEntryId,
+          )) &&
+          baseline.baseObject == object;
+    }
+
     final result =
         <({SpecFeatureSpec feature, List<BusinessObjectSpec> objects})>[];
     for (final feature in project.allFeatures) {
@@ -514,6 +532,7 @@ abstract final class SpecDesignPromoter {
           .where(
             (object) =>
                 !legacyIds.contains(object.id) &&
+                !isUnchangedFromDomain(feature, object) &&
                 !promotedIds.contains((feature.id, object.id)) &&
                 !promotedNames.contains((
                   feature.id,

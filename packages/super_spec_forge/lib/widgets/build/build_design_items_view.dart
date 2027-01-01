@@ -1,4 +1,4 @@
-/// Vue principale de l'onglet Build du `NavigationRail` ([BuildDesignItemsView]),
+/// Vue principale de Construire ([BuildDesignItemsView]),
 /// présentant par domaine fonctionnel la liste des items de design porteurs des
 /// 4 indicateurs d'avancement (`Value Objects` Domaine & Shared Kernel,
 /// `Modèles & Contrats`, `Cas d'usage` et `Sagas`), la gouvernance des jalons

@@ -7,7 +7,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
+
+/// Zoom affiché, en pourcentage.
+int zoomOf(WidgetTester tester) =>
+    (tester
+                .renderObject<RenderBox>(find.byType(SpecForgeShell))
+                .getTransformTo(null)
+                .entry(0, 0) *
+            100)
+        .round();
 
 void main() {
   late Directory tempDir;
@@ -108,7 +117,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
         ),
@@ -116,25 +124,21 @@ void main() {
       await tester.pumpAndSettle();
 
       // Zoom initial à 100 % : pas de badge affiché, taille logique 1440x900.
-      expect(find.byKey(const ValueKey('spec-forge-ui-zoom-badge')), findsNothing);
+      expect(zoomOf(tester), 100);
       final initialContext = tester.element(find.byType(SpecForgeShell));
       expect(MediaQuery.sizeOf(initialContext), const Size(1440, 900));
 
       // Ctrl + (=) -> 102 %
       await sendShortcut(tester, key: LogicalKeyboardKey.equal);
-      expect(
-        find.byKey(const ValueKey('spec-forge-ui-zoom-badge')),
-        findsOneWidget,
-      );
-      expect(find.text('102%'), findsOneWidget);
+      expect(zoomOf(tester), 102);
 
       // Ctrl + Shift + = (clavier AZERTY/QWERTY pour '+') -> 104 %
       await sendShortcut(tester, key: LogicalKeyboardKey.equal, shift: true);
-      expect(find.text('104%'), findsOneWidget);
+      expect(zoomOf(tester), 104);
 
       // Ctrl + pavé numérique '+' -> 106 %
       await sendShortcut(tester, key: LogicalKeyboardKey.numpadAdd);
-      expect(find.text('106%'), findsOneWidget);
+      expect(zoomOf(tester), 106);
 
       // Touche '+' logique (clavier AZERTY/FR avec Shift) + répétition clavier -> 110 %
       await sendShortcut(
@@ -144,11 +148,11 @@ void main() {
         shift: true,
         repeat: true,
       );
-      expect(find.text('110%'), findsOneWidget);
+      expect(zoomOf(tester), 110);
 
       // Revenir à 108% pour tester le layout à 1.08x
       await sendShortcut(tester, key: LogicalKeyboardKey.minus);
-      expect(find.text('108%'), findsOneWidget);
+      expect(zoomOf(tester), 108);
 
       // La taille logique interne est divisée par 1.08 et la transformation globale vaut 1.08.
       final zoomedContext = tester.element(find.byType(SpecForgeShell));
@@ -167,29 +171,21 @@ void main() {
           .toList(growable: false);
       expect(actionButtons.last.key, const ValueKey('spec-forge-settings-btn'));
 
-      // Vérifie aussi que les clics tout à droite fonctionnent lorsque scale > 1.0 (108%).
-      await tester.tap(find.byKey(const ValueKey('spec-forge-ui-zoom-in-btn')));
-      await tester.pumpAndSettle();
-      expect(find.text('110%'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('spec-forge-ui-zoom-out-btn')));
-      await tester.pumpAndSettle();
-      expect(find.text('108%'), findsOneWidget);
-
       // AltGr (Ctrl + Alt) doit être ignoré.
       await sendShortcut(tester, key: LogicalKeyboardKey.equal, alt: true);
-      expect(find.text('108%'), findsOneWidget);
+      expect(zoomOf(tester), 108);
 
       // Ctrl - -> 106 %, puis pavé numérique '-' -> 104 %, puis touche '6/-' (AZERTY sans pavé numérique) -> 102 %
       await sendShortcut(tester, key: LogicalKeyboardKey.minus);
-      expect(find.text('106%'), findsOneWidget);
+      expect(zoomOf(tester), 106);
       await sendShortcut(tester, key: LogicalKeyboardKey.numpadSubtract);
-      expect(find.text('104%'), findsOneWidget);
+      expect(zoomOf(tester), 104);
       await sendShortcut(
         tester,
         key: LogicalKeyboardKey.digit6,
         physicalKey: PhysicalKeyboardKey.digit6,
       );
-      expect(find.text('102%'), findsOneWidget);
+      expect(zoomOf(tester), 102);
 
       // Ctrl + Shift + 6 ne doit pas déclencher le zoom arrière.
       await sendShortcut(
@@ -198,11 +194,11 @@ void main() {
         physicalKey: PhysicalKeyboardKey.digit6,
         shift: true,
       );
-      expect(find.text('102%'), findsOneWidget);
+      expect(zoomOf(tester), 102);
 
       // Repasse à 104 % avant d'ouvrir le dialogue pour garder la vérification à 102 % dedans.
       await sendShortcut(tester, key: LogicalKeyboardKey.equal);
-      expect(find.text('104%'), findsOneWidget);
+      expect(zoomOf(tester), 104);
 
       // Fonctionne aussi lorsqu'un dialogue est ouvert (ex: Paramètres).
       await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
@@ -210,7 +206,7 @@ void main() {
       expect(find.byKey(const ValueKey('theme-settings-dialog')), findsOneWidget);
 
       await sendShortcut(tester, key: LogicalKeyboardKey.minus);
-      expect(find.text('102%'), findsOneWidget);
+      expect(zoomOf(tester), 102);
 
       // La taille logique du dialogue est également mise à l'échelle (1440 / 1.02).
       final dialogContext = tester.element(
@@ -221,27 +217,20 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('theme-settings-close-btn')));
       await tester.pumpAndSettle();
 
-      // Ctrl 0 -> retour à 100 %, le badge disparaît.
+      // Ctrl 0 -> retour à 100 %.
       await sendShortcut(tester, key: LogicalKeyboardKey.digit0);
-      expect(find.byKey(const ValueKey('spec-forge-ui-zoom-badge')), findsNothing);
+      expect(zoomOf(tester), 100);
       expect(
         MediaQuery.sizeOf(tester.element(find.byType(SpecForgeShell))),
         const Size(1440, 900),
       );
 
-      // Ctrl - sous 100 % (98 %) puis clic sur '-' (96 %) et '+' (98 %) dans le badge.
+      // Ctrl - sous 100 % (98 %).
       await sendShortcut(tester, key: LogicalKeyboardKey.minus);
-      expect(find.text('98%'), findsOneWidget);
+      expect(zoomOf(tester), 98);
       final shrunkContext = tester.element(find.byType(SpecForgeShell));
       expect(MediaQuery.sizeOf(shrunkContext).width, closeTo(1440 / 0.98, 0.01));
 
-      await tester.tap(find.byKey(const ValueKey('spec-forge-ui-zoom-out-btn')));
-      await tester.pumpAndSettle();
-      expect(find.text('96%'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('spec-forge-ui-zoom-in-btn')));
-      await tester.pumpAndSettle();
-      expect(find.text('98%'), findsOneWidget);
 
       // Vérifie la persistance dans SharedPreferences.
       await tester.runAsync(
@@ -258,19 +247,18 @@ void main() {
       addTearDown(controller2.dispose);
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           key: const ValueKey('restarted-app'),
           controller: controller2,
           restoreLastProject: false,
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('98%'), findsOneWidget);
+      expect(zoomOf(tester), 98);
 
-      // Clic sur le pourcentage dans le badge -> reset à 100 %.
-      await tester.tap(find.byKey(const ValueKey('spec-forge-ui-zoom-reset-btn')));
+      // Ctrl 0 -> retour à 100 %.
+      await sendShortcut(tester, key: LogicalKeyboardKey.digit0);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('spec-forge-ui-zoom-badge')), findsNothing);
+      expect(zoomOf(tester), 100);
     },
   );
 
@@ -287,7 +275,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
         ),
@@ -295,7 +282,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Navigation vers "Nouveau projet" pour afficher des TextField.
-      await tester.tap(find.text(SpecLinksView.projectsLabel));
+      openMenuPage(tester, 'projects');
       await tester.pumpAndSettle();
 
       final textFieldFinder = find.byType(TextField).first;
@@ -304,10 +291,10 @@ void main() {
       await tester.pumpAndSettle();
 
       await sendShortcut(tester, key: LogicalKeyboardKey.equal);
-      expect(find.text('102%'), findsOneWidget);
+      expect(zoomOf(tester), 102);
 
       await sendShortcut(tester, key: LogicalKeyboardKey.minus);
-      expect(find.byKey(const ValueKey('spec-forge-ui-zoom-badge')), findsNothing);
+      expect(zoomOf(tester), 100);
     },
   );
 }

@@ -218,7 +218,7 @@ mixin _SpecForgeDesignDomainsMixin
     notifyListeners();
   }
 
-  /// Met à jour la configuration du pont Build › Front NoCode d'un domaine.
+  /// Met à jour la configuration du pont Construire › Application no code d'un domaine.
   Future<void> updateDomainFrontNoCodeBridge(
     String domainId,
     FrontNoCodeBridgeConfig config,

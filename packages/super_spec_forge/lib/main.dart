@@ -125,7 +125,7 @@ class SuperSpecForgeApp extends StatefulWidget {
     this.initialPrism,
     this.prismController,
     this.persistPrism = true,
-    this.menuModeController,
+    this.recentPagesController,
     this.pageVisibilityController,
     this.persistPageVisibility = true,
     this.geminiApiKeyController,
@@ -204,8 +204,8 @@ class SuperSpecForgeApp extends StatefulWidget {
   /// Persiste localement le prisme actif via `SharedPreferences`.
   final bool persistPrism;
 
-  /// Contrôleur injectable du menu affiché (menu historique par défaut).
-  final SpecForgeMenuModeController? menuModeController;
+  /// Contrôleur injectable des pages récentes.
+  final SpecForgeRecentPagesController? recentPagesController;
 
   /// Contrôleur injectable de visibilité par page et par profil métier.
   final SpecForgePageVisibilityController? pageVisibilityController;
@@ -263,8 +263,8 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
   late final SpecForgeUiScaleController _uiScaleController;
   late final SpecForgePrismController _prismController;
   late final bool _ownsPrismController;
-  late final SpecForgeMenuModeController _menuModeController;
-  late final bool _ownsMenuModeController;
+  late final SpecForgeRecentPagesController _recentPagesController;
+  late final bool _ownsRecentPagesController;
   late final SpecForgePageVisibilityController _pageVisibilityController;
   late final bool _ownsPageVisibilityController;
   late final GeminiFallbackApiKeyController _geminiApiKeyController;
@@ -314,12 +314,12 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
     if (_ownsPrismController) {
       unawaited(_prismController.load());
     }
-    _ownsMenuModeController = widget.menuModeController == null;
-    _menuModeController =
-        widget.menuModeController ??
-        SpecForgeMenuModeController(persist: widget.persistPrism);
-    if (_ownsMenuModeController) {
-      unawaited(_menuModeController.load());
+    _ownsRecentPagesController = widget.recentPagesController == null;
+    _recentPagesController =
+        widget.recentPagesController ??
+        SpecForgeRecentPagesController(persist: widget.persistPrism);
+    if (_ownsRecentPagesController) {
+      unawaited(_recentPagesController.load());
     }
     _ownsPageVisibilityController = widget.pageVisibilityController == null;
     _pageVisibilityController =
@@ -416,8 +416,8 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
     if (_ownsPrismController) {
       _prismController.dispose();
     }
-    if (_ownsMenuModeController) {
-      _menuModeController.dispose();
+    if (_ownsRecentPagesController) {
+      _recentPagesController.dispose();
     }
     _uiScaleController.dispose();
     _themeController.dispose();
@@ -485,7 +485,7 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
               onThemeSettingsChanged: _themeController.update,
               uiScaleController: _uiScaleController,
               prismController: _prismController,
-              menuModeController: _menuModeController,
+              recentPagesController: _recentPagesController,
               pageVisibilityController: _pageVisibilityController,
               geminiApiKeyController: _geminiApiKeyController,
               aiProviderController: _aiProviderController,

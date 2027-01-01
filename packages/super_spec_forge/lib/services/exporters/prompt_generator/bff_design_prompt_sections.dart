@@ -131,7 +131,7 @@ class _BffDesignWriter {
   void writeContracts(BuildHexaPromptRole role) {
     _heading('Points d’entrée & ViewModels du BFF');
     if (endpoints.isEmpty) {
-      _missing('Aucun point d’entrée', 'Points d’entrée entrants');
+      _missing('Aucun point d’entrée', 'Concevoir › Entrées');
     }
     for (final (node, detail) in endpoints) {
       buf.writeln(
@@ -198,7 +198,7 @@ class _BffDesignWriter {
   void writeOrchestration(BuildHexaPromptRole role) {
     _heading('Cas d’usage d’agrégation du BFF');
     if (useCases.isEmpty) {
-      _missing('Aucun cas d’usage', 'Cas d’usage & orchestration');
+      _missing('Aucun cas d’usage', 'Concevoir › Cas d’usage');
     }
     for (final useCase in useCases) {
       buf.writeln(
@@ -271,7 +271,7 @@ class _BffDesignWriter {
   void writeDownstream() {
     _heading('Appels downstream du BFF');
     if (calls.isEmpty) {
-      _missing('Aucun appel sortant', 'Mapping sortant');
+      _missing('Aucun appel sortant', 'Concevoir › Sorties');
       return;
     }
     for (final (node, detail) in calls) {
@@ -294,7 +294,7 @@ class _BffDesignWriter {
   void writeAuthSession() {
     _heading('Sécurité déclarée par endpoint du BFF');
     if (endpoints.isEmpty) {
-      _missing('Aucun point d’entrée', 'Points d’entrée entrants');
+      _missing('Aucun point d’entrée', 'Concevoir › Entrées');
       return;
     }
     for (final (node, detail) in endpoints) {
@@ -322,7 +322,7 @@ class _BffDesignWriter {
   }
 
   void _missing(String what, String workshop) => buf.writeln(
-    '- $what décrit pour ce BFF dans **Design › $workshop**. N’en invente pas : demande les informations manquantes avant de coder.',
+    '- $what décrit pour ce BFF dans **$workshop**. N’en invente pas : demande les informations manquantes avant de coder.',
   );
 
   void _dslBlock(String label, String source) {

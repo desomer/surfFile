@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_adr_store'));
@@ -713,17 +713,12 @@ void main() {
         await controller.initialize();
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+          MaterialApp(home: SpecForgeShell(controller: controller)),
         );
         await tester.pumpAndSettle();
 
         // Onglet Design du NavigationRail
-        await tester.tap(find.text('Design'));
-        await tester.pumpAndSettle();
-
-        // Carte Décisions d'architecture (ADR)
-        expect(find.text('Décisions d’architecture (ADR)'), findsOneWidget);
-        await tester.tap(find.text('Décisions d’architecture (ADR)'));
+        openMenuPage(tester, 'architecture_decisions');
         await tester.pumpAndSettle();
 
         expect(
@@ -765,7 +760,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Gestion des domaines applicatifs'));
+        openMenuPage(tester, 'domain_management');
         await tester.pumpAndSettle();
 
         await tester.tap(find.byKey(const ValueKey('domain-item-dom_orders')));
@@ -846,14 +841,13 @@ void main() {
         await controller.initialize();
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+          MaterialApp(home: SpecForgeShell(controller: controller)),
         );
         await tester.pumpAndSettle();
 
         // 1. Ouvre l'atelier ADR et crée un ADR avec impact système existant
-        await tester.tap(find.text('Design'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Décisions d’architecture (ADR)'));
+        await collapseMenu(tester);
+        openMenuPage(tester, 'architecture_decisions');
         await tester.pumpAndSettle();
 
         await tester.tap(find.byKey(const ValueKey('adr-add-btn')));
@@ -912,9 +906,7 @@ void main() {
           find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         );
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('design-link-systems_services')),
-        );
+        openMenuPage(tester, 'systems_services');
         await tester.pumpAndSettle();
 
         final badge = find.byKey(

@@ -9,7 +9,7 @@ import 'package:super_spec_forge/widgets/design/domain_contracts_editor.dart';
 import 'package:super_spec_forge/widgets/spec_split_handle.dart';
 import 'package:super_spec_forge/widgets/workspace/business_objects/business_object_tree_tooltip_card.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 void main() {
   late Directory tempDir;
@@ -158,7 +158,6 @@ void main() {
         addTearDown(prismController.dispose);
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: controller,
             prismController: prismController,
             restoreLastProject: false,
@@ -166,7 +165,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+        openMenuPage(tester, 'wizard');
         await tester.pumpAndSettle();
 
         final chat = find.byType(StageAiChatPane);
@@ -183,6 +182,10 @@ void main() {
         Future<void> toggleChat() async {
           await tester.tap(
             find.byKey(const ValueKey('spec-forge-prism-btn')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('spec-forge-display-advanced')),
           );
           await tester.pumpAndSettle();
           await tester.tap(
@@ -265,7 +268,6 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
           ),
@@ -294,6 +296,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.tap(
+          find.byKey(const ValueKey('spec-forge-display-advanced')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
           find.byKey(const ValueKey('spec-forge-prism-role-level-expert')),
         );
         await tester.pumpAndSettle();
@@ -302,7 +308,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.tap(
-          find.byKey(const ValueKey('spec-forge-prism-mode-reader')),
+          find.byKey(const ValueKey('spec-forge-display-read-only')),
         );
         await tester.pumpAndSettle();
 
@@ -316,92 +322,12 @@ void main() {
           findsOneWidget,
         );
 
-        // En mode Light sur SpecLinksView, la bannière citation est masquée et
-        // les vues hors rôle Product (ex. Promouvoir les objets métier, Reverse
-        // spec) sont regroupées dans la section repliée « Autres vues », tandis
-        // que Gherkin (qa_wizard) et Estimation de coût IT (cost_wizard, en
-        // Product Expert) restent visibles.
-        expect(find.byKey(const ValueKey('spec-quote-banner')), findsNothing);
-        expect(
-          find.byKey(const ValueKey('spec-prism-other-roles-section')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-qa_wizard')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-cost_wizard')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(
-            const ValueKey('spec-section-header-spec_promote_to_design'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-user_story_wizard')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-promote_to_design')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-reverse_spec')),
-          findsNothing,
-        );
-
-        // En Product · Intermédiaire : Gherkin (qa_wizard) reste visible, mais
-        // Estimation de coût IT (cost_wizard) est retiré du prisme principal.
-        await tester.tap(
-          find.byKey(const ValueKey('spec-forge-prism-role-level-intermediate')),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('spec-link-qa_wizard')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-cost_wizard')),
-          findsNothing,
-        );
-
-        // Réinitialisation -> retour à Architect · Normal (Intermédiaire) :
-        // qa_wizard et cost_wizard sont tous deux visibles.
+        // Réinitialisation -> retour à Architect · Normal (Intermédiaire).
         await tester.tap(
           find.byKey(const ValueKey('spec-forge-prism-reset-btn')),
         );
         await tester.pumpAndSettle();
         expect(find.text('Architect · Normal'), findsOneWidget);
-        expect(find.byKey(const ValueKey('spec-quote-banner')), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('spec-prism-other-roles-section')),
-          findsNothing,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-qa_wizard')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-cost_wizard')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(
-            const ValueKey('spec-section-header-spec_promote_to_design'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-promote_to_design')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-reverse_spec')),
-          findsOneWidget,
-        );
       },
     );
 
@@ -997,7 +923,6 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             persistPrism: false,
@@ -1017,7 +942,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Entrée dans Spec > Wizard de spécification.
-        await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+        openMenuPage(tester, 'wizard');
         await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('spec-chat-pane')), findsOneWidget);
@@ -2546,7 +2471,6 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: controller,
             prismController: prismController,
             restoreLastProject: false,
@@ -2557,7 +2481,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Entrée dans le Wizard BDD/TDD.
-        await tester.tap(find.byKey(const ValueKey('spec-link-qa_wizard')));
+        openMenuPage(tester, 'qa_wizard');
         await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('qa-chat-pane')), findsOneWidget);

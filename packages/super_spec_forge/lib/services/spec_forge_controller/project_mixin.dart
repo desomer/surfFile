@@ -27,7 +27,38 @@ mixin _SpecForgeProjectMixin
     bool autoKickoff = false,
   }) async {
     _requireEditablePage();
-    final created = SpecForgeProject.fromIdea(idea: idea, name: name);
+    await _activateNewProject(
+      SpecForgeProject.fromIdea(idea: idea, name: name),
+    );
+
+    if (autoKickoff) {
+      await kickoffStageIfEmpty(SpecForgeStage.vision);
+    }
+  }
+
+  /// Crée un projet d'évolution qui reprend les objets métier [selection] des
+  /// domaines et leurs règles, avec l'existant marqué « Existant ».
+  ///
+  /// Les domaines ne sont pas modifiés. Lève une [FormatException] si la
+  /// sélection est vide ou contient des homonymes.
+  Future<void> createProjectFromDomains({
+    required Set<DomainEntryKey> selection,
+    String idea = '',
+    String? name,
+  }) async {
+    _requireEditablePage();
+    await _activateNewProject(
+      DomainProjectBuilder.build(
+        catalog: _domainCatalog,
+        selection: selection,
+        idea: idea,
+        name: name,
+        modelPreferences: _modelPreferences,
+      ),
+    );
+  }
+
+  Future<void> _activateNewProject(SpecForgeProject created) async {
     _undoStack.clear();
     _redoStack.clear();
     _clearProjectFocusState();
@@ -36,10 +67,6 @@ mixin _SpecForgeProjectMixin
     _project = created;
     await _persistProject(created);
     notifyListeners();
-
-    if (autoKickoff) {
-      await kickoffStageIfEmpty(SpecForgeStage.vision);
-    }
   }
 
   /// Persiste un [SpecForgeProject] construit ou enrichi par l'import Reverse

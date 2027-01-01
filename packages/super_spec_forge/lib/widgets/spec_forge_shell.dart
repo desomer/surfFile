@@ -41,7 +41,7 @@ import '../services/gemini_fallback_api_key_controller.dart';
 import '../services/glossary_governance_analyzer.dart';
 import '../services/spec_design_promoter.dart';
 import '../services/spec_forge_controller.dart';
-import '../services/spec_forge_menu_mode_controller.dart';
+import '../services/spec_forge_recent_pages_controller.dart';
 import '../services/spec_forge_page_visibility_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
 import '../services/spec_git_service.dart';
@@ -128,7 +128,6 @@ import 'spec_remaining_work_view.dart';
 import 'spec_workspace_selector_dialog.dart';
 import 'stage_ai_chat_pane.dart';
 import 'test/test_links_view.dart';
-import 'ui_scale_viewport.dart';
 import 'ux_stage_ai_chat_pane.dart';
 import 'ux_wizard_stepper.dart';
 import 'ux_workspace/ux_documents_editor_view.dart';
@@ -155,7 +154,7 @@ import 'workspace/unpromoted_business_objects_view.dart';
 import 'workspace/vision_editor_view.dart';
 import 'storage_load_failure_banner.dart';
 
-/// Position courante dans le nouveau menu ; `showSection` indique qu'aucune page
+/// Position courante dans le menu ; `showSection` indique qu'aucune page
 /// n'est ouverte et que la rubrique elle-même est affichée.
 typedef _LifecycleLocation = ({
   SpecForgeNavSection section,
@@ -184,7 +183,7 @@ class SpecForgeShell extends StatefulWidget {
     this.onThemeSettingsChanged,
     this.uiScaleController,
     this.prismController,
-    this.menuModeController,
+    this.recentPagesController,
     this.pageVisibilityController,
     this.geminiApiKeyController,
     this.aiProviderController,
@@ -245,8 +244,8 @@ class SpecForgeShell extends StatefulWidget {
   /// Contrôleur optionnel du prisme de visualisation/utilisation (Rôle × Niveau).
   final SpecForgePrismController? prismController;
 
-  /// Contrôleur optionnel du menu affiché (menu historique par défaut).
-  final SpecForgeMenuModeController? menuModeController;
+  /// Contrôleur optionnel des pages récentes.
+  final SpecForgeRecentPagesController? recentPagesController;
 
   /// Contrôleur optionnel de configuration de visibilité par page et par profil.
   final SpecForgePageVisibilityController? pageVisibilityController;
@@ -285,7 +284,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   ClaudeFallbackApiKeyController? _ownedClaudeApiKeyController;
   OpenAiFallbackApiKeyController? _ownedOpenAiApiKeyController;
   SpecForgePrismController? _ownedPrismController;
-  SpecForgeMenuModeController? _ownedMenuModeController;
+  SpecForgeRecentPagesController? _ownedRecentPagesController;
   SpecForgePageVisibilityController? _ownedPageVisibilityController;
   SpecMcpServerController? _ownedMcpServerController;
   UxWebPreviewServer? _ownedWebPreviewServer;
@@ -354,9 +353,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         persist: false,
       ));
 
-  SpecForgeMenuModeController get _effectiveMenuModeController =>
-      widget.menuModeController ??
-      (_ownedMenuModeController ??= SpecForgeMenuModeController(
+  SpecForgeRecentPagesController get _effectiveRecentPagesController =>
+      widget.recentPagesController ??
+      (_ownedRecentPagesController ??= SpecForgeRecentPagesController(
         persist: false,
       ));
 
@@ -441,18 +440,17 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   static const int _railSpec = 0;
   static const int _railDesign = 1;
   static const int _railBuild = 2;
-  static const int _railTest = 3;
-  static const int _railRun = 4;
-  static const int _railMcp = 5;
-  static const int _railGit = 6;
-  static const int _railQuestion = 7;
+  static const int _railRun = 3;
+  static const int _railMcp = 4;
+  static const int _railGit = 5;
+  static const int _railQuestion = 6;
 
   double _chatPaneFraction = 0.50;
   double _chatDragOffset = SpecSplitHandle.width / 2;
   int _selectedRailIndex = _railSpec;
   bool _showLandingPage = false;
 
-  /// Rubrique du nouveau menu affichée lorsqu'aucune page n'est ouverte.
+  /// Rubrique du menu affichée lorsqu'aucune page n'est ouverte.
   SpecForgeNavSection? _lifecycleSection;
   bool _showLifecycleRoadmap = false;
 
@@ -507,7 +505,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   _designDetail;
 
   // Cache du rapport Gouvernance Glossaire et des sections Design pour rendre
-  // l'ouverture de l'onglet Design du NavigationRail instantanée (Isolate sur gros projets).
+  // l'ouverture de Concevoir instantanée (Isolate sur gros projets).
   GlossaryGovernanceCatalog? _cachedDesignGovCatalog;
   SpecForgeProject? _cachedDesignGovProject;
   DomainCatalog? _cachedDesignGovDomains;
@@ -693,7 +691,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _ownedClaudeApiKeyController?.dispose();
     _ownedOpenAiApiKeyController?.dispose();
     _ownedPrismController?.dispose();
-    _ownedMenuModeController?.dispose();
+    _ownedRecentPagesController?.dispose();
     _ownedPageVisibilityController?.dispose();
     _ownedMcpServerController?.dispose();
     _ownedWebPreviewServer?.dispose();
@@ -854,66 +852,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     });
   }
 
-  void _selectRail(int index) {
-    if (index == _railBuild &&
-        _selectedRailIndex == _railBuild &&
-        _activeBuildLinkId == 'agentic_prompts' &&
-        _buildNavController.level > 0) {
-      _buildNavController.goBack();
-      return;
-    }
-    if (((index == _railBuild &&
-                _selectedRailIndex == _railBuild &&
-                _activeBuildLinkId == 'build_backlog') ||
-            (index == _railRun &&
-                _selectedRailIndex == _railRun &&
-                _activeRunLinkId == 'run_requests')) &&
-        _requestsNavController.level > 0) {
-      _requestsNavController.goBack();
-      return;
-    }
-    setState(() {
-      _showLandingPage = false;
-      if (index == _railSpec && _selectedRailIndex == _railSpec) {
-        _activeSpecLinkId = null;
-        _wizardOpenedFromInitiatives = false;
-        _lexiconReturnSpecLinkId = null;
-        _specBackStack.clear();
-      }
-      if (index == _railDesign && _selectedRailIndex == _railDesign) {
-        _activeDesignLinkId = null;
-        _designBackStack.clear();
-        _initialContextMapStage = null;
-      }
-      if (index == _railBuild && _selectedRailIndex == _railBuild) {
-        _activeBuildLinkId = null;
-        _buildNavController.reset();
-        _requestsNavController.reset();
-      }
-      if (index == _railRun && _selectedRailIndex == _railRun) {
-        _activeRunLinkId = null;
-        _requestsNavController.reset();
-      }
-      if (index != _selectedRailIndex || index == _railDesign) {
-        _designDetail = null;
-        _initialServiceId = null;
-        _initialDesignSearchQuery = null;
-        _initialDesignProtocolFilter = null;
-        _modelsNavController.reset();
-        _inboundNavController.reset();
-        _outboundNavController.reset();
-        _bffNavController.reset();
-        _systemsServicesNavController.reset();
-      }
-      if (index != _railBuild) {
-        _buildNavController.reset();
-      }
-      if (index != _railBuild && index != _railRun) {
-        _requestsNavController.reset();
-      }
-      _selectedRailIndex = index;
-    });
-  }
+  void _openMcpSettings() =>
+      _openLifecyclePage(SpecForgeNavSection.locate('mcp_server')!.page);
 
   String _designBackTooltipFor(
     String designLinkId, {
@@ -1229,8 +1169,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     }
   }
 
-  /// Situe la page affichée dans le nouveau menu. L'état de navigation reste
-  /// celui du menu historique : basculer de l'un à l'autre conserve la page.
+  /// Situe la page affichée dans le menu.
   _LifecycleLocation _resolveLifecycleLocation(SpecForgeProject? project) {
     final linkId = _showLandingPage ? 'landing' : _activeLinkId;
     final hasNoContent =
@@ -1246,7 +1185,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           switch (_selectedRailIndex) {
             _railDesign => SpecForgeNavSection.design,
             _railBuild => SpecForgeNavSection.build,
-            _railTest => SpecForgeNavSection.specify,
             _railRun => SpecForgeNavSection.operations,
             _ => SpecForgeNavSection.home,
           },
@@ -1295,7 +1233,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         _resetLifecycleSubNavigation();
         _selectedRailIndex = rail;
       });
-      _effectiveMenuModeController.recordPage(page.id);
+      _effectiveRecentPagesController.record(page.id);
     }
 
     switch (page.area) {
@@ -1343,7 +1281,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     }
   }
 
-  /// Ouvre une carte par le même callback que le menu historique, afin d'en
+  /// Ouvre une carte par son callback, afin d'en
   /// conserver les contrôles (projet ouvert, objets métiers présents, etc.).
   void _openLifecycleCard(
     int rail,
@@ -1378,7 +1316,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         _setActiveLinkId(rail, previous);
       }
     });
-    if (opened) _effectiveMenuModeController.recordPage(id);
+    if (opened) _effectiveRecentPagesController.record(id);
   }
 
   /// Clôtures en cours de saisie, par projet et feature : on peut corriger une
@@ -1586,7 +1524,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _activeSpecLinkId = 'remaining_work';
       _remainingWorkFeatureId = featureId;
     });
-    _effectiveMenuModeController.recordPage('remaining_work');
+    _effectiveRecentPagesController.record('remaining_work');
   }
 
   void _openHelp(String id) {
@@ -1798,7 +1736,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     featureSelector: project == null ? null : _buildFeatureSelector(project),
     recentProjects: widget.controller.recentProjects,
     recentPages: <SpecForgeNavPage>[
-      for (final id in _effectiveMenuModeController.recentPageIds)
+      for (final id in _effectiveRecentPagesController.value)
         ?SpecForgeNavSection.locate(id)?.page,
     ],
     onOpenPage: _openLifecyclePage,
@@ -1820,13 +1758,12 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     onSelectRole: _effectivePrismController.setRole,
   );
 
-  /// `Ctrl+K` / `Cmd+K` ouvre la recherche globale du nouveau menu, sauf quand
+  /// `Ctrl+K` / `Cmd+K` ouvre la recherche globale du menu, sauf quand
   /// une boîte de dialogue est ouverte (l'éditeur de règle y insère un lien).
   bool _handleGlobalKey(KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.keyK ||
-        !mounted ||
-        !_effectiveMenuModeController.value.isLifecycle) {
+        !mounted) {
       return false;
     }
     final keyboard = HardwareKeyboard.instance;
@@ -1859,7 +1796,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     ..._buildSpecLinksView(context, widget.controller.project).buildSections(),
     ..._buildDesignLinksView(context).sections,
     ..._buildBuildLinksView(context).buildSections(),
-    ..._buildTestContent(context).buildSections(),
+    ..._buildTestLinksView(context).buildSections(),
     ..._buildRunLinksView(context).buildSections(),
   ];
 
@@ -1885,7 +1822,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   };
 
   bool _isLifecyclePageReadOnlyForRole(String? pageId) =>
-      _effectiveMenuModeController.value.isLifecycle &&
       _isPageReadOnlyForRole(pageId, _effectivePrismController.value.role);
 
   bool _isActivePageReadOnlyForRole() =>
@@ -2423,6 +2359,49 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     );
   }
 
+  /// Élément Design ouvert (modèle, point d'entrée, domaine…), puis sa couche.
+  List<String> _openDesignDetailLabels() {
+    final detail = _designDetail;
+    if (detail == null || detail.workspace != widget.controller.store) {
+      return const <String>[];
+    }
+    final domain = widget.controller.domainCatalog.domains
+        .where((domain) => domain.id == detail.domainId)
+        .firstOrNull;
+    final name = switch (_activeDesignLinkId) {
+      'domain_management' ||
+      'systems_services' ||
+      'value_objects' ||
+      'openspec' ||
+      'front_design_system' ||
+      'front_presentation' ||
+      'front_navigation' ||
+      'bff_screens' => domain?.name,
+      'inbound_entry_points' =>
+        domain?.inboundEndpoints?.endpointById(detail.entryId)?.name,
+      'outbound_mapping' =>
+        domain?.outboundMappings?.callById(detail.entryId)?.name,
+      _ => domain?.contracts?.entryById(detail.entryId)?.name,
+    };
+    return <String>[
+      ?name,
+      if (name != null &&
+          _activeDesignLinkId == 'models_contracts' &&
+          _modelsNavController.level >= 2)
+        'Couche Domain',
+    ];
+  }
+
+  /// Ticket ouvert depuis un backlog, ou sélection de prompts en cours.
+  List<String> _openRequestOrPromptsLabels() => <String>[
+    if (_activeLinkId case 'build_backlog' || 'run_requests'
+        when _requestsNavController.level > 0)
+      '${_requestsNavController.activeRequestCode ?? 'Ticket'} · '
+          '${_requestsNavController.activeSubPageLabel ?? 'Three Amigos'}',
+    if (_activeLinkId == 'agentic_prompts' && _buildNavController.level > 0)
+      'Sélection des Prompts IA',
+  ];
+
   List<SpecForgeCrumb> _buildLifecycleCrumbs(
     _LifecycleLocation location,
     SpecForgeProject? project, {
@@ -2431,11 +2410,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     final section = location.section;
     final page = location.page;
     final isProjectScope = section.scope == SpecForgeNavScope.project;
-    // Le détail ouvert (modèle, ticket…) reprend celui du titre historique.
     final detail = switch (page?.area) {
-      SpecForgeNavArea.design ||
-      SpecForgeNavArea.build ||
-      SpecForgeNavArea.run => _appBarTitle(project).split(' › ').skip(2),
+      SpecForgeNavArea.design => _openDesignDetailLabels(),
+      SpecForgeNavArea.build || SpecForgeNavArea.run =>
+        _openRequestOrPromptsLabels(),
       _ => switch (page?.id) {
         'wizard' => <String>[?project?.currentStage.title],
         'ux_wizard' => <String>[?project?.uxSpec.currentStage.title],
@@ -2645,20 +2623,19 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   ({
     String tooltip,
     VoidCallback onBack,
-    String menuTooltip,
-    VoidCallback onMainMenu,
   })?
   _resolveBackAction() {
     if (_showLandingPage) {
       return (
         tooltip: 'Retour',
         onBack: () => setState(() => _showLandingPage = false),
-        menuTooltip: 'Menu principal',
-        onMainMenu: () => setState(() => _showLandingPage = false),
       );
     }
+    final sectionTooltip =
+        'Retour à '
+        '${_resolveLifecycleLocation(widget.controller.project).section.label}';
     switch (_selectedRailIndex) {
-      case 0:
+      case _railSpec:
         if (_activeSpecLinkId == null) return null;
         void goToSpecMenu() => setState(() {
           _activeSpecLinkId = null;
@@ -2686,8 +2663,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               _activeSpecLinkId = target;
               _lexiconReturnSpecLinkId = null;
             }),
-            menuTooltip: 'Menu Spec',
-            onMainMenu: goToSpecMenu,
           );
         }
         if (_specBackStack.isNotEmpty && widget.controller.project != null) {
@@ -2695,8 +2670,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           return (
             tooltip: top.tooltip,
             onBack: _popSpecBackTarget,
-            menuTooltip: 'Menu Spec',
-            onMainMenu: goToSpecMenu,
           );
         }
         if ((_isWizardSpecLink(_activeSpecLinkId) ||
@@ -2710,24 +2683,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               _wizardOpenedFromInitiatives = false;
               _lexiconReturnSpecLinkId = null;
             }),
-            menuTooltip: 'Menu Spec',
-            onMainMenu: goToSpecMenu,
           );
         }
         return (
-          tooltip: 'Retour au menu Spec',
+          tooltip: sectionTooltip,
           onBack: goToSpecMenu,
-          menuTooltip: 'Menu Spec',
-          onMainMenu: goToSpecMenu,
         );
-      case 1:
+      case _railDesign:
         if (_activeDesignLinkId == null) return null;
         void goToDesignMenu() => _selectDesignPage(null);
         final parentEntry = _designBackStack.isNotEmpty
             ? _designBackStack.last
             : null;
         final levelZeroTooltip =
-            parentEntry?.tooltip ?? 'Retour au menu Design';
+            parentEntry?.tooltip ?? sectionTooltip;
         if (_activeDesignLinkId == 'models_contracts') {
           final tooltip = switch (_modelsNavController.level) {
             0 => levelZeroTooltip,
@@ -2737,8 +2706,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           return (
             tooltip: tooltip,
             onBack: _modelsNavController.goBack,
-            menuTooltip: 'Menu Design',
-            onMainMenu: goToDesignMenu,
           );
         }
         if (_activeDesignLinkId == 'inbound_entry_points') {
@@ -2748,8 +2715,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           return (
             tooltip: tooltip,
             onBack: _inboundNavController.goBack,
-            menuTooltip: 'Menu Design',
-            onMainMenu: goToDesignMenu,
           );
         }
         if (_activeDesignLinkId == 'outbound_mapping') {
@@ -2759,8 +2724,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           return (
             tooltip: tooltip,
             onBack: _outboundNavController.goBack,
-            menuTooltip: 'Menu Design',
-            onMainMenu: goToDesignMenu,
           );
         }
         if (_activeDesignLinkId == 'bff_screens' &&
@@ -2768,8 +2731,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           return (
             tooltip: 'Retour à la matrice des écrans',
             onBack: _bffNavController.closeScreen,
-            menuTooltip: 'Menu Design',
-            onMainMenu: goToDesignMenu,
           );
         }
         if (_activeDesignLinkId == 'systems_services') {
@@ -2781,24 +2742,18 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               onBack: parentEntry != null
                   ? _popDesignBackTarget
                   : _systemsServicesNavController.goBack,
-              menuTooltip: 'Menu Design',
-              onMainMenu: goToDesignMenu,
             );
           }
           return (
             tooltip: 'Retour à la liste Applicatifs',
             onBack: _systemsServicesNavController.goBack,
-            menuTooltip: 'Menu Design',
-            onMainMenu: goToDesignMenu,
           );
         }
         return (
           tooltip: levelZeroTooltip,
           onBack: parentEntry != null ? _popDesignBackTarget : goToDesignMenu,
-          menuTooltip: 'Menu Design',
-          onMainMenu: goToDesignMenu,
         );
-      case 2:
+      case _railBuild:
         if (_activeBuildLinkId == null) return null;
         void goToBuildMenu() => setState(() {
           _activeBuildLinkId = null;
@@ -2810,8 +2765,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           return (
             tooltip: 'Retour au Backlog de build',
             onBack: _requestsNavController.goBack,
-            menuTooltip: 'Menu Build',
-            onMainMenu: goToBuildMenu,
           );
         }
         if (_activeBuildLinkId == 'agentic_prompts' &&
@@ -2819,15 +2772,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           return (
             tooltip: 'Retour aux items de design',
             onBack: _buildNavController.goBack,
-            menuTooltip: 'Menu Build',
-            onMainMenu: goToBuildMenu,
           );
         }
         return (
-          tooltip: 'Retour au menu Build',
+          tooltip: sectionTooltip,
           onBack: goToBuildMenu,
-          menuTooltip: 'Menu Build',
-          onMainMenu: goToBuildMenu,
         );
       case _railRun:
         if (_activeRunLinkId == null) return null;
@@ -2840,160 +2789,14 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           return (
             tooltip: 'Retour aux Demandes & Triage Run',
             onBack: _requestsNavController.goBack,
-            menuTooltip: 'Menu Run',
-            onMainMenu: goToRunMenu,
           );
         }
         return (
-          tooltip: 'Retour au menu Run',
+          tooltip: sectionTooltip,
           onBack: goToRunMenu,
-          menuTooltip: 'Menu Run',
-          onMainMenu: goToRunMenu,
         );
       default:
         return null;
-    }
-  }
-
-  String _appBarTitle(SpecForgeProject? project) {
-    if (_showLandingPage) {
-      return 'SpecForge · Présentation produit';
-    }
-    switch (_selectedRailIndex) {
-      case 0:
-        final projectName = project?.name.trim() ?? '';
-        final wizardSuffix = project == null
-            ? ''
-            : (project.hasSingleDefaultFeature
-                  ? project.name
-                  : '${project.activeFeature.displayLabel} (${project.name})');
-        return switch (_activeSpecLinkId) {
-          'company_glossary' => 'Spec › ${SpecLinksView.glossaryLabel}',
-          'enterprise_rates' => 'Spec › ${SpecLinksView.enterpriseRatesLabel}',
-          'remaining_work' => 'Spec › Reste à faire',
-          'projects' => 'Spec › ${SpecLinksView.projectsLabel}',
-          'project_search' => 'Spec › ${SpecLinksView.projectSearchLabel}',
-          'project_documentation' when project != null =>
-            'Spec › ${project.name} › ${SpecLinksView.documentationLabel}',
-          'project_documentation' =>
-            'Spec › ${SpecLinksView.documentationLabel}',
-          'feature_closure' when project != null =>
-            'Spec › ${project.name} › ${SpecLinksView.featureClosureLabel}',
-          'feature_closure' => 'Spec › ${SpecLinksView.featureClosureLabel}',
-          'initiatives' when project != null =>
-            'Spec › ${project.name} › ${SpecLinksView.initiativesLabel}',
-          'initiatives' => 'Spec › ${SpecLinksView.initiativesLabel}',
-          'project_lexicon' when project != null =>
-            'Spec › ${project.name} › ${SpecLinksView.projectLexiconLabel}',
-          'project_lexicon' => 'Spec › ${SpecLinksView.projectLexiconLabel}',
-          'wizard' when project != null =>
-            '${project.currentStage.title} — $wizardSuffix',
-          'ux_wizard' when project != null =>
-            'UX · ${project.uxSpec.currentStage.title} — $wizardSuffix',
-          'qa_wizard' when project != null =>
-            'BDD/TDD · ${project.qaSpec.currentStage.title} — $wizardSuffix',
-          'project_audit' when project != null =>
-            'Spec › ${project.name} › ${SpecLinksView.projectAuditLabel}',
-          'project_audit' => 'Spec › ${SpecLinksView.projectAuditLabel}',
-          'si_impact' when project != null =>
-            'Spec › ${project.name} › ${SpecLinksView.siImpactLabel}',
-          'si_impact' => 'Spec › ${SpecLinksView.siImpactLabel}',
-          'security_by_design' when project != null =>
-            'Spec › ${project.name} › ${SpecLinksView.securityByDesignLabel}',
-          'security_by_design' =>
-            'Spec › ${SpecLinksView.securityByDesignLabel}',
-          'cost_wizard' when project != null =>
-            widget.controller.effectiveCostScopeMode ==
-                    CostWorkspaceScopeMode.wholeProject
-                ? 'Coûts IT · ${(widget.controller.effectiveCostSpec ?? project.costSpec).currentStage.title} — Tout le projet (${project.name})'
-                : 'Coûts IT · ${project.costSpec.currentStage.title} — $wizardSuffix',
-          'user_story_wizard' when project != null =>
-            'Spec › ${project.name} › ${SpecLinksView.userStoryWizardLabel}',
-          'user_story_wizard' => 'Spec › ${SpecLinksView.userStoryWizardLabel}',
-          'promote_to_design' when project != null =>
-            'Spec › ${project.name} › ${SpecLinksView.promoteToDesignLabel}',
-          'promote_to_design' => 'Spec › ${SpecLinksView.promoteToDesignLabel}',
-          'reverse_spec' => 'Spec › ${SpecLinksView.reverseSpecLabel}',
-          _ => projectName.isEmpty ? 'Spec' : 'Spec — $projectName',
-        };
-      case 1:
-        final id = _activeDesignLinkId;
-        if (id == null) {
-          final projectName = project?.name.trim() ?? '';
-          return projectName.isEmpty ? 'Design' : 'Design — $projectName';
-        }
-        final page = DesignLinksView.defaultSections
-            .expand((section) => section.items)
-            .firstWhere((item) => item.id == id)
-            .label;
-        final detail = _designDetail;
-        if (detail != null && detail.workspace == widget.controller.store) {
-          final domain = widget.controller.domainCatalog.domains
-              .where((domain) => domain.id == detail.domainId)
-              .firstOrNull;
-          final name =
-              (id == 'domain_management' ||
-                  id == 'systems_services' ||
-                  id == 'value_objects' ||
-                  id == 'openspec' ||
-                  id == 'front_design_system' ||
-                  id == 'front_presentation' ||
-                  id == 'front_navigation' ||
-                  id == 'bff_screens')
-              ? domain?.name
-              : (id == 'inbound_entry_points'
-                    ? domain?.inboundEndpoints
-                          ?.endpointById(detail.entryId)
-                          ?.name
-                    : (id == 'outbound_mapping'
-                          ? domain?.outboundMappings
-                                ?.callById(detail.entryId)
-                                ?.name
-                          : domain?.contracts
-                                ?.entryById(detail.entryId)
-                                ?.name));
-          if (name != null) {
-            if (id == 'models_contracts' && _modelsNavController.level >= 2) {
-              return '$page › $name › Couche Domain';
-            }
-            return '$page › $name';
-          }
-        }
-        return 'Design › $page';
-      case _railBuild:
-        return switch (_activeBuildLinkId) {
-          'build_backlog' =>
-            _requestsNavController.level > 0
-                ? 'Build › ${BuildLinksView.buildBacklogLabel} › ${_requestsNavController.activeRequestCode ?? 'Ticket'} · ${_requestsNavController.activeSubPageLabel ?? 'Three Amigos'}'
-                : 'Build › ${BuildLinksView.buildBacklogLabel}',
-          'tech_stacks' => 'Build › ${BuildLinksView.techStacksLabel}',
-          'agentic_prompts' =>
-            _buildNavController.level > 0
-                ? 'Build › ${BuildLinksView.agenticPromptsLabel} › Sélection des Prompts IA'
-                : 'Build › ${BuildLinksView.agenticPromptsLabel}',
-          'front_nocode' => 'Build › ${BuildLinksView.frontNoCodeLabel}',
-          _ => 'Build',
-        };
-      case _railTest:
-        return 'Test';
-      case _railRun:
-        return switch (_activeRunLinkId) {
-          'run_requests' =>
-            _requestsNavController.level > 0
-                ? 'Run › ${RunLinksView.requestsLabel} › ${_requestsNavController.activeRequestCode ?? 'Ticket'} · ${_requestsNavController.activeSubPageLabel ?? 'Three Amigos'}'
-                : 'Run › ${RunLinksView.requestsLabel}',
-          'run_recurring_tasks' => 'Run › ${RunLinksView.recurringTasksLabel}',
-          _ => 'Run',
-        };
-      case _railMcp:
-        return _effectiveMcpServerController.isRunning
-            ? 'MCP — ${_effectiveMcpServerController.mcpEndpointUrl}'
-            : 'MCP';
-      case _railGit:
-        final wsName = widget.controller.workspaceMetadata?.name;
-        return wsName == null ? 'Git' : 'Git — $wsName';
-      default:
-        return project == null ? 'Question' : 'Question — ${project.name}';
     }
   }
 
@@ -3050,7 +2853,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       listenable: Listenable.merge([
         widget.controller,
         _effectivePrismController,
-        _effectiveMenuModeController,
+        _effectiveRecentPagesController,
         _effectivePageVisibilityController,
         _effectiveMcpServerController,
         _planHistoryController,
@@ -3079,55 +2882,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           themeWithSnackBar,
         );
 
-        bool isPrimaryRailTab(int railIndex) => switch (prism.role) {
-          SpecForgeRole.product => railIndex == _railSpec,
-          SpecForgeRole.architect => true,
-          SpecForgeRole.dev =>
-            railIndex == _railDesign ||
-                railIndex == _railBuild ||
-                railIndex == _railTest ||
-                railIndex == _railRun,
-        };
-
-        NavigationRailDestination buildRailDestination({
-          required int railIndex,
-          required IconData icon,
-          required IconData selectedIcon,
-          required String label,
-        }) {
-          final isPrimary = isPrimaryRailTab(railIndex);
-          final isSelected = _selectedRailIndex == railIndex;
-          final opacity = isPrimary || isSelected ? 1.0 : 0.52;
-          return NavigationRailDestination(
-            icon: Opacity(opacity: opacity, child: Icon(icon)),
-            selectedIcon: Icon(selectedIcon),
-            label: Opacity(opacity: opacity, child: Text(label)),
-          );
-        }
-
-        final lifecycle = _effectiveMenuModeController.value.isLifecycle
-            ? _resolveLifecycleLocation(project)
-            : null;
-        if (lifecycle == null) {
-          _lifecycleSection = null;
-          _showLifecycleRoadmap = false;
-        } else {
-          _lifecycleSection = lifecycle.section;
-          if (lifecycle.page != null) _showLifecycleRoadmap = false;
-        }
+        final lifecycle = _resolveLifecycleLocation(project);
+        _lifecycleSection = lifecycle.section;
+        if (lifecycle.page != null) _showLifecycleRoadmap = false;
         final pageReadOnly = _isActivePageReadOnlyForRole();
         final pagePrism = pageReadOnly
             ? prism.copyWith(interactionMode: SpecForgeInteractionMode.reader)
             : prism;
-        final pageContext = lifecycle?.page;
+        final pageContext = lifecycle.page;
         final undoRedoBinding = _resolveAppBarUndoRedo(project, pagePrism);
-        final stageAccent = lifecycle?.section.accentFor(
+        final stageAccent = lifecycle.section.accentFor(
           effectiveTheme.brightness,
         );
         final showsFeatureSwitcher =
             project != null && _showsAppBarFeatureSwitcher(prism);
-        final showsFeatureCrumbSelector =
-            lifecycle != null && showsFeatureSwitcher;
 
         return SpecAiServiceScope(
           aiService: widget.controller.aiService,
@@ -3148,53 +2916,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                     toolbarHeight:
                         Theme.of(context).appBarTheme.toolbarHeight ?? 40,
                     automaticallyImplyLeading: false,
-                    leadingWidth: backAction == null
-                        ? null
-                        : lifecycle != null
-                        ? 44
-                        : 80,
+                    leadingWidth: backAction == null ? null : 44,
                     leading: backAction != null
                         ? Padding(
                             padding: const EdgeInsets.only(left: 4),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  key: const ValueKey(
-                                    'spec-forge-appbar-back-btn',
-                                  ),
-                                  tooltip:
-                                      lifecycle != null &&
-                                          backAction.tooltip.startsWith(
-                                            'Retour au menu ',
-                                          )
-                                      ? 'Retour à ${lifecycle.section.label}'
-                                      : backAction.tooltip,
-                                  style: IconButton.styleFrom(
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                  iconSize: 20,
-                                  icon: const Icon(Icons.arrow_back_rounded),
-                                  onPressed: backAction.onBack,
-                                ),
-                                if (lifecycle == null)
-                                  IconButton(
-                                    key: const ValueKey(
-                                      'spec-forge-appbar-menu-btn',
-                                    ),
-                                    tooltip: backAction.menuTooltip,
-                                    style: IconButton.styleFrom(
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                    iconSize: 20,
-                                    icon: const Icon(Icons.apps_rounded),
-                                    onPressed: backAction.onMainMenu,
-                                  ),
-                              ],
+                            child: IconButton(
+                              key: const ValueKey('spec-forge-appbar-back-btn'),
+                              tooltip: backAction.tooltip,
+                              style: IconButton.styleFrom(
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              iconSize: 20,
+                              icon: const Icon(Icons.arrow_back_rounded),
+                              onPressed: backAction.onBack,
                             ),
                           )
                         : null,
@@ -3203,27 +2938,19 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                         const Icon(Icons.auto_awesome_rounded, size: 18),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: lifecycle != null
-                              ? SpecForgeBreadcrumb(
+                          child: SpecForgeBreadcrumb(
                                   crumbs: _buildLifecycleCrumbs(
                                     lifecycle,
                                     project,
-                                    withFeature: !showsFeatureCrumbSelector,
+                                    withFeature: !showsFeatureSwitcher,
                                   ),
-                                  selector: showsFeatureCrumbSelector
+                                  selector: showsFeatureSwitcher
                                       ? (context, maxLabelWidth) =>
                                             _buildAppBarFeatureSwitcher(
                                               project,
                                               maxLabelWidth: maxLabelWidth,
                                             )
                                       : null,
-                                )
-                              : Text(
-                                  _appBarTitle(project),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(fontWeight: FontWeight.w600),
                                 ),
                         ),
                         ValueListenableBuilder<bool>(
@@ -3244,14 +2971,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                       ],
                     ),
                     actions: [
-                      if (lifecycle != null) ...[
-                        SpecForgeSearchButton(onPressed: _openCommandPalette),
-                        const SizedBox(width: 6),
-                      ],
-                      if (lifecycle == null && showsFeatureSwitcher) ...[
-                        _buildAppBarFeatureSwitcher(project),
-                        const SizedBox(width: 4),
-                      ],
+                      SpecForgeSearchButton(onPressed: _openCommandPalette),
+                      const SizedBox(width: 6),
                       if (_selectedRailIndex == _railSpec &&
                           project != null &&
                           _isWizardSpecLink(_activeSpecLinkId)) ...[
@@ -3303,8 +3024,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                         ),
                         const SizedBox(width: 2),
                       ],
-                      if (lifecycle != null)
-                        _buildAssistantButton(lifecycle, prism),
+                      _buildAssistantButton(lifecycle, prism),
                       if (pageReadOnly && pageContext != null)
                         const Tooltip(
                           message: specForgeRoleReadOnlyLabel,
@@ -3354,10 +3074,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                         // Garde le panneau ouvert quand les actions voisines changent.
                         key: const ValueKey('spec-forge-prism-appbar'),
                         controller: _effectivePrismController,
-                        menuModeController: _effectiveMenuModeController,
-                        displayOptions: lifecycle == null
-                            ? null
-                            : SpecForgeDisplayOptions(
+                        displayOptions: SpecForgeDisplayOptions(
                                 uiScaleController: widget.uiScaleController,
                                 onConfigurePage:
                                     switch (_resolveCurrentPageVisibilityDescriptor()) {
@@ -3367,10 +3084,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                                     },
                               ),
                       ),
-                      if (widget.uiScaleController != null && lifecycle == null)
-                        SpecForgeUiScaleBadge(
-                          controller: widget.uiScaleController!,
-                        ),
                       const SizedBox(width: 2),
                       IconButton(
                         key: const ValueKey('spec-forge-settings-btn'),
@@ -3409,129 +3122,17 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   ),
                   body: Row(
                     children: [
-                      if (lifecycle != null)
-                        _buildLifecycleMenu(lifecycle, project, prism.role)
-                      else
-                        NavigationRail(
-                          key: const ValueKey('spec-forge-nav-rail'),
-                          selectedIndex: _selectedRailIndex < _railMcp
-                              ? _selectedRailIndex
-                              : null,
-                          onDestinationSelected: _selectRail,
-                          labelType: NavigationRailLabelType.all,
-                          minWidth: 64,
-                          backgroundColor: colors.surfaceContainerLow,
-                          destinations: [
-                            buildRailDestination(
-                              railIndex: _railSpec,
-                              icon: Icons.description_outlined,
-                              selectedIcon: Icons.description_rounded,
-                              label: 'Spec',
-                            ),
-                            buildRailDestination(
-                              railIndex: _railDesign,
-                              icon: Icons.design_services_outlined,
-                              selectedIcon: Icons.design_services_rounded,
-                              label: 'Design',
-                            ),
-                            buildRailDestination(
-                              railIndex: _railBuild,
-                              icon: Icons.construction_outlined,
-                              selectedIcon: Icons.construction_rounded,
-                              label: 'Build',
-                            ),
-                            buildRailDestination(
-                              railIndex: _railTest,
-                              icon: Icons.science_outlined,
-                              selectedIcon: Icons.science_rounded,
-                              label: 'Test',
-                            ),
-                            buildRailDestination(
-                              railIndex: _railRun,
-                              icon: Icons.play_circle_outline_rounded,
-                              selectedIcon: Icons.play_circle_rounded,
-                              label: 'Run',
-                            ),
-                          ],
-                          trailing: Expanded(
-                            child: Align(
-                              alignment: Alignment.bottomCenter,
-                              child: Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Divider(
-                                      height: 16,
-                                      thickness: 1,
-                                      indent: 14,
-                                      endIndent: 14,
-                                      color: colors.outlineVariant.withValues(
-                                        alpha: 0.7,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    _RailDestinationButton(
-                                      buttonKey: const ValueKey(
-                                        'spec-forge-rail-mcp-btn',
-                                      ),
-                                      selected: _selectedRailIndex == _railMcp,
-                                      icon: Icons.hub_outlined,
-                                      selectedIcon: Icons.hub_rounded,
-                                      label: 'MCP',
-                                      statusDotColor:
-                                          _effectiveMcpServerController
-                                              .isRunning
-                                          ? const Color(0xFF22C55E)
-                                          : null,
-                                      onTap: () => _selectRail(_railMcp),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    _RailDestinationButton(
-                                      buttonKey: const ValueKey(
-                                        'spec-forge-rail-git-btn',
-                                      ),
-                                      selected: _selectedRailIndex == _railGit,
-                                      icon: Icons.commit_outlined,
-                                      selectedIcon: Icons.commit_rounded,
-                                      label: 'Git',
-                                      badgeCount: _gitChangesCount,
-                                      tooltip: _gitStatusError,
-                                      statusDotColor: _gitStatusError == null
-                                          ? null
-                                          : colors.error,
-                                      onTap: () => _selectRail(_railGit),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    _RailDestinationButton(
-                                      buttonKey: const ValueKey(
-                                        'spec-forge-rail-question-btn',
-                                      ),
-                                      selected:
-                                          _selectedRailIndex == _railQuestion,
-                                      icon: Icons.question_answer_outlined,
-                                      selectedIcon:
-                                          Icons.question_answer_rounded,
-                                      label: 'Question',
-                                      onTap: () => _selectRail(_railQuestion),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                      _buildLifecycleMenu(lifecycle, project, prism.role),
                       const VerticalDivider(width: 1, thickness: 1),
                       Expanded(
                         child: _withStorageFailureBanner(
                           SpecForgePrismScope.override(
                           prism: pagePrism,
                           child:
-                            lifecycle != null &&
-                                lifecycle.showSection &&
+                            lifecycle.showSection &&
                                 lifecycle.section == SpecForgeNavSection.home
                             ? _buildLifecycleHome(project)
-                            : lifecycle != null && lifecycle.showSection
+                            : lifecycle.showSection
                             ? _buildLifecycleSection(
                                 context,
                                 lifecycle.section,
@@ -3575,7 +3176,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                                 ),
                                 _railDesign => _buildDesignContent(context),
                                 _railBuild => _buildBuildContent(context),
-                                _railTest => _buildTestContent(context),
                                 _railRun => _buildRunContent(context),
                                 _railMcp => McpServerView(
                                   controller: widget.controller,
@@ -3592,8 +3192,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                         ),
                         ),
                       ),
-                      if (lifecycle != null &&
-                          _isAssistantOpen &&
+                      if (_isAssistantOpen &&
                           lifecycle.page?.area != SpecForgeNavArea.question &&
                           !_hasPageChat(lifecycle, prism)) ...[
                         const VerticalDivider(width: 1, thickness: 1),
@@ -3710,32 +3309,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           undoTooltip: 'Annuler (Undo)',
           redoTooltip: 'Rétablir (Redo)',
         );
-      case _railTest:
-        if (project == null) return null;
-        return (
-          canUndo: ctrl.canUndo,
-          canRedo: ctrl.canRedo,
-          onUndo: ctrl.undo,
-          onRedo: ctrl.redo,
-          undoTooltip: 'Annuler (Undo)',
-          redoTooltip: 'Rétablir (Redo)',
-        );
       default:
         return null;
     }
   }
 
-  TestLinksView _buildTestContent(BuildContext context) {
+  TestLinksView _buildTestLinksView(BuildContext context) {
     final catalog = widget.controller.domainCatalog;
     final qaSpec = widget.controller.project?.qaSpec;
     return TestLinksView(
-      key: const ValueKey('spec-forge-test-menu-view'),
       gherkinFeaturesCount: qaSpec?.features.length ?? 0,
       tddCasesCount: qaSpec?.totalTddCaseCount ?? 0,
       fixturesCount: qaSpec?.fixtures.length ?? 0,
       domainsCount: catalog.domains.length,
       environmentsCount: catalog.environments.length,
-      onOpenLandingPage: () => setState(() => _showLandingPage = true),
       onLinkTap: (item) {
         ScaffoldMessenger.maybeOf(context)
           ?..hideCurrentSnackBar()
@@ -4047,7 +3634,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         pasteClipboardMedia: widget.pasteClipboardMedia,
       );
     }
-    return _buildRunLinksView(context);
+    // Sans page ouverte, la rubrique du menu est affichée à la place.
+    return const SizedBox.shrink();
   }
 
   RunLinksView _buildRunLinksView(BuildContext context) {
@@ -4057,14 +3645,12 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       RequestsBacklogScope.run,
     );
     return RunLinksView(
-      key: const ValueKey('spec-forge-run-menu-view'),
       environmentsCount: catalog.environments.length,
       servicesCount: catalog.microservices.length,
       recurringTasksCount: runCatalog.tasks.length,
       requestsCount: runSummary.totalRequests,
       openRequestsCount: runSummary.openRequests,
       backlogsCount: runSummary.activeBacklogsCount,
-      onOpenLandingPage: () => setState(() => _showLandingPage = true),
       onLinkTap: (item) {
         if (item.id == 'run_requests' || item.id == 'run_recurring_tasks') {
           setState(() {
@@ -4157,7 +3743,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         ),
       );
     }
-    return _buildBuildLinksView(context);
+    // Sans page ouverte, la rubrique du menu est affichée à la place.
+    return const SizedBox.shrink();
   }
 
   BuildLinksView _buildBuildLinksView(BuildContext context) {
@@ -4166,13 +3753,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       RequestsBacklogScope.build,
     );
     return BuildLinksView(
-      key: const ValueKey('spec-forge-build-menu-view'),
       techStacksCount: catalog.techStacks.length,
       domainsCount: catalog.domains.length,
       requestsCount: buildSummary.totalRequests,
       openRequestsCount: buildSummary.openRequests,
       backlogsCount: buildSummary.activeBacklogsCount,
-      onOpenLandingPage: () => setState(() => _showLandingPage = true),
       onLinkTap: (item) {
         if (item.id == 'build_backlog' ||
             item.id == 'tech_stacks' ||
@@ -4718,7 +4303,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         ),
         controller: widget.controller,
         mcpController: _effectiveMcpServerController,
-        onOpenMcpSettings: () => _selectRail(_railMcp),
+        onOpenMcpSettings: _openMcpSettings,
         pickDirectory: widget.pickDirectory,
         pickAttachments: widget.pickAttachments,
         initialDomainId: _initialModelsDomainId,
@@ -4758,7 +4343,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ValueKey('design-reverse-front-view-${_initialModelsDomainId ?? ''}'),
         controller: widget.controller,
         mcpController: _effectiveMcpServerController,
-        onOpenMcpSettings: () => _selectRail(_railMcp),
+        onOpenMcpSettings: _openMcpSettings,
         pickDirectory: widget.pickDirectory,
         pickAttachments: widget.pickAttachments,
         initialDomainId: _initialModelsDomainId,
@@ -4769,7 +4354,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         ),
       );
     }
-    return _buildDesignLinksView(context);
+    // Sans page ouverte, la rubrique du menu est affichée à la place.
+    return const SizedBox.shrink();
   }
 
   DesignLinksView _buildDesignLinksView(BuildContext context) {
@@ -4777,7 +4363,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     return DesignLinksView(
       key: const ValueKey('spec-forge-design-view'),
       sections: _resolveDesignLinkSections(activeProject),
-      onOpenLandingPage: () => setState(() => _showLandingPage = true),
       onLinkTap: (item) {
         if (item.id == 'domain_management' ||
             item.id == 'systems_services' ||
@@ -5132,7 +4717,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: const ValueKey('spec-reverse-spec-view'),
         controller: widget.controller,
         mcpController: _effectiveMcpServerController,
-        onOpenMcpSettings: () => _selectRail(_railMcp),
+        onOpenMcpSettings: _openMcpSettings,
         pickDirectory: widget.pickDirectory,
         pickAttachments: widget.pickAttachments,
         onLaunchReverseDesignBackend:
@@ -5190,10 +4775,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         },
       );
     }
-    return ListenableBuilder(
-      listenable: _effectiveWebPreviewServer,
-      builder: (context, _) => _buildSpecLinksView(context, project),
-    );
+    // Sans page ouverte, la rubrique du menu est affichée à la place.
+    return const SizedBox.shrink();
   }
 
   SpecLinksView _buildSpecLinksView(
@@ -5201,7 +4784,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     SpecForgeProject? project,
   ) {
     return SpecLinksView(
-      key: const ValueKey('spec-forge-spec-menu-view'),
       activeProject: project,
       companyGlossary: widget.controller.companyGlossary,
       modelPreferences: widget.controller.modelPreferences,
@@ -5223,7 +4805,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           : (feature) {
               unawaited(widget.controller.selectActiveFeature(feature.id));
             },
-      onOpenLandingPage: () => setState(() => _showLandingPage = true),
       onLinkTap: (item) {
         if (item.id == 'browser_preview') {
           if (project == null) return;
@@ -5259,7 +4840,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               ..showSnackBar(
                 const SnackBar(
                   content: Text(
-                    'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
+                    'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Accueil › Mes projets',
                   ),
                   behavior: SnackBarBehavior.floating,
                   duration: Duration(seconds: 2),
@@ -5281,7 +4862,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               ..showSnackBar(
                 const SnackBar(
                   content: Text(
-                    'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
+                    'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Accueil › Mes projets',
                   ),
                   behavior: SnackBarBehavior.floating,
                   duration: Duration(seconds: 2),
@@ -5321,7 +4902,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             ..showSnackBar(
               const SnackBar(
                 content: Text(
-                  'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
+                  'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Accueil › Mes projets',
                 ),
                 behavior: SnackBarBehavior.floating,
                 duration: Duration(seconds: 2),
@@ -6881,86 +6462,6 @@ class _AiSettingsPopoverPanel extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _RailDestinationButton extends StatelessWidget {
-  const _RailDestinationButton({
-    required this.selected,
-    required this.icon,
-    required this.selectedIcon,
-    required this.label,
-    required this.onTap,
-    this.buttonKey,
-    this.badgeCount = 0,
-    this.statusDotColor,
-    this.tooltip,
-  });
-
-  final bool selected;
-  final IconData icon;
-  final IconData selectedIcon;
-  final String label;
-  final VoidCallback onTap;
-  final Key? buttonKey;
-  final int badgeCount;
-  final Color? statusDotColor;
-  final String? tooltip;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final iconWidget = Icon(
-      selected ? selectedIcon : icon,
-      size: 22,
-      color: selected ? colors.onSecondaryContainer : colors.onSurfaceVariant,
-    );
-    return Tooltip(
-      message: tooltip ?? label,
-      child: InkWell(
-        key: buttonKey,
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 52,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: selected
-                      ? colors.secondaryContainer
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                child: Center(
-                  child: badgeCount > 0
-                      ? Badge.count(count: badgeCount, child: iconWidget)
-                      : statusDotColor != null
-                      ? Badge(
-                          backgroundColor: statusDotColor,
-                          smallSize: 8,
-                          child: iconWidget,
-                        )
-                      : iconWidget,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? colors.onSurface : colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

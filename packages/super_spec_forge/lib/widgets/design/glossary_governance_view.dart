@@ -51,7 +51,7 @@ class GlossaryGovernanceView extends StatefulWidget {
   /// Contrôleur principal.
   final SpecForgeController controller;
 
-  /// Callback optionnel de retour au menu Design.
+  /// Callback optionnel de retour à la rubrique du menu.
   final VoidCallback? onBack;
 
   /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.

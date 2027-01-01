@@ -90,7 +90,7 @@ class UseCaseOrchestrationView extends StatefulWidget {
   /// Contrôleur principal portant le catalogue des domaines et le projet actif.
   final SpecForgeController controller;
 
-  /// Revient au menu Design.
+  /// Revient à la rubrique du menu.
   final VoidCallback onBack;
 
   /// Ouvre la gestion des domaines lorsqu'aucun domaine n'est défini.

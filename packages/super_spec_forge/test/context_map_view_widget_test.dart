@@ -45,7 +45,7 @@ import 'package:super_spec_forge/widgets/spec_forge_prism_scope.dart';
 import 'package:super_spec_forge/widgets/spec_forge_shell.dart';
 import 'package:super_spec_forge/widgets/spec_split_handle.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemProjectStore extends SpecProjectStore {
   _MemProjectStore(super.rootDirectory);
@@ -2043,14 +2043,14 @@ google_pub_sub:
       await controller.initialize(restoreLastProject: false);
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+        MaterialApp(home: SpecForgeShell(controller: controller)),
       );
       await tester.pumpAndSettle();
 
       // Aller dans Design -> Urbanisation & Context Map -> Bounded Contexts -> 2e BC
-      await tester.tap(find.text('Design'));
+      openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('design-link-context_map')));
+      openMenuPage(tester, 'context_map');
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('context-map-step-tile-boundedContexts')),
@@ -3389,14 +3389,14 @@ google_pub_sub:
         expect(controller.project, isNull);
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+          MaterialApp(home: SpecForgeShell(controller: controller)),
         );
         await tester.pumpAndSettle();
 
         // Aller dans Design -> Urbanisation & Context Map -> Applicatifs
-        await tester.tap(find.text('Design'));
+        openMenuSection(tester, SpecForgeNavSection.design);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('design-link-context_map')));
+        openMenuPage(tester, 'context_map');
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey('context-map-step-tile-applications')),

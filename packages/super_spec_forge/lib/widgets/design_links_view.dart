@@ -1,4 +1,5 @@
-/// Page de liens de l'onglet Design du `NavigationRail` ([DesignLinksView]).
+/// Cartes de liens des rubriques du menu ([DesignLinksView]) et catalogue des
+/// cartes Design.
 library;
 
 import 'package:flutter_svg/flutter_svg.dart';
@@ -250,13 +251,12 @@ class DesignLinkSection {
   }
 }
 
-/// Vue principale de l'onglet Design présentant des sections repliables de cartes-liens.
+/// Sections repliables de cartes-liens, affichées dans les pages de rubrique.
 class DesignLinksView extends StatefulWidget {
   /// Crée la page de liens Design (ou Spec via [keyPrefix]).
   const DesignLinksView({
     this.sections = defaultSections,
     this.onLinkTap,
-    this.onOpenLandingPage,
     this.keyPrefix = 'design',
     this.header,
     this.showDefaultHeader = true,
@@ -1338,9 +1338,6 @@ class DesignLinksView extends StatefulWidget {
   /// Préfixe utilisé pour les [ValueKey] des en-têtes de section et cartes.
   final String keyPrefix;
 
-  /// Callback optionnel déclenché lors du clic sur le lien de présentation produit
-  /// affiché à côté de la bannière de citation.
-  final VoidCallback? onOpenLandingPage;
 
   /// En-tête optionnel affiché au-dessus de la première section.
   ///
@@ -1504,21 +1501,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (effectiveHeader != null) ...[
-              if (widget.onOpenLandingPage != null)
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 12,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    effectiveHeader,
-                    _QuoteLandingPageLinkCard(
-                      keyPrefix: widget.keyPrefix,
-                      onOpenLandingPage: widget.onOpenLandingPage!,
-                    ),
-                  ],
-                )
-              else
-                effectiveHeader,
+              effectiveHeader,
               const SizedBox(height: 22),
             ],
             for (var i = 0; i < primarySections.length; i++) ...[
@@ -2454,145 +2437,6 @@ class DesignQuoteBanner extends StatelessWidget {
                 ),
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _QuoteLandingPageLinkCard extends StatefulWidget {
-  const _QuoteLandingPageLinkCard({
-    required this.keyPrefix,
-    required this.onOpenLandingPage,
-  });
-
-  final String keyPrefix;
-  final VoidCallback onOpenLandingPage;
-
-  @override
-  State<_QuoteLandingPageLinkCard> createState() =>
-      _QuoteLandingPageLinkCardState();
-}
-
-class _QuoteLandingPageLinkCardState extends State<_QuoteLandingPageLinkCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        width: 276,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color.lerp(
-                colors.surfaceContainerLow,
-                colors.primary,
-                _hovered ? (isDark ? 0.18 : 0.11) : (isDark ? 0.10 : 0.05),
-              )!,
-              colors.surfaceContainerLow,
-            ],
-          ),
-          border: Border.all(
-            color: colors.primary.withValues(
-              alpha: _hovered ? 0.65 : (isDark ? 0.34 : 0.24),
-            ),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: colors.shadow.withValues(alpha: isDark ? 0.20 : 0.05),
-              blurRadius: _hovered ? 10 : 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: SpecForgeTooltip(
-            title: 'SpecForge · Présentation produit',
-            message:
-                'Ouvrir la landing page Flutter présentant les atouts, le parcours 360° et l’architecture de SpecForge.',
-            icon: Icons.auto_awesome_rounded,
-            tone: SpecForgeTooltipTone.accent,
-            child: InkWell(
-              key: ValueKey('${widget.keyPrefix}-quote-landing-link'),
-              onTap: widget.onOpenLandingPage,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: colors.primaryContainer,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            Icons.auto_awesome_rounded,
-                            size: 16,
-                            color: colors.onPrimaryContainer,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'PRÉSENTATION',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colors.primary,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.7,
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          size: 18,
-                          color: colors.primary,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Découvrir SpecForge',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Atouts, parcours 360° & architecture',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
         ),
       ),
     );

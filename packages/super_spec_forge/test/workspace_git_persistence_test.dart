@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _WorkspaceCreationController extends SpecForgeController {
   _WorkspaceCreationController(Directory initial)
@@ -562,7 +562,6 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: SpecForgeShell(
-              menuModeController: classicMenu(),
               controller: controller,
               pickDirectory: (_) async => wsNew.path,
             ),
@@ -576,22 +575,13 @@ void main() {
           ],
         );
         await tester.runAsync(() => controller.updateDomainCatalog(catalog));
-        await tester.tap(find.text('Design'));
+        openMenuSection(tester, SpecForgeNavSection.design);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('design-link-domain_management')),
-        );
+        openMenuPage(tester, 'domain_management');
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('domain-item-sales')));
         await tester.pumpAndSettle();
-        Finder title(String value) => find.descendant(
-          of: find.byType(AppBar),
-          matching: find.text(value),
-        );
-        expect(
-          title('Gestion des domaines applicatifs › Ventes'),
-          findsOneWidget,
-        );
+        expect(breadcrumbOf(tester), endsWith('Domaines › Ventes'));
 
         expect(
           find.byKey(const ValueKey('spec-workspace-selector-btn')),
@@ -638,10 +628,7 @@ void main() {
         // Même identifiant dans le nouveau workspace, mais aucune fiche ouverte.
         await tester.runAsync(() => controller.updateDomainCatalog(catalog));
         await tester.pumpAndSettle();
-        expect(
-          title('Design › Gestion des domaines applicatifs'),
-          findsOneWidget,
-        );
+        expect(breadcrumbOf(tester), endsWith('Domaines'));
         expect(SpecWorkspaceStore.gitignoreFileFor(wsNew).existsSync(), isTrue);
       },
     );
@@ -687,7 +674,6 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: SpecForgeShell(
-              menuModeController: classicMenu(),
               controller: controller,
               openInFileExplorer: (path) async {
                 if (shouldFail) {
@@ -797,7 +783,7 @@ void main() {
         }
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+          MaterialApp(home: SpecForgeShell(controller: controller)),
         );
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));

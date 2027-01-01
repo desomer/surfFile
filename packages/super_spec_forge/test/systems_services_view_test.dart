@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_sys_store'));
@@ -290,23 +290,22 @@ void main() {
       await controller.initialize();
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+        MaterialApp(home: SpecForgeShell(controller: controller)),
       );
       await tester.pumpAndSettle();
 
       // 1. Ouvre l'onglet Design puis clique sur le bouton existant « Systèmes & Services »
-      await tester.tap(find.text('Design'));
+      await collapseMenu(tester);
+      openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-systems_services')),
-      );
+      openMenuPage(tester, 'systems_services');
       await tester.pumpAndSettle();
 
       expect(
         find.byKey(const ValueKey('systems-services-view')),
         findsOneWidget,
       );
-      expect(find.text('Applicatifs › Commandes'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Applications › Commandes'));
 
       await tester.tap(
         find.byKey(const ValueKey('systems-services-reverse-engineering-btn')),
@@ -403,7 +402,7 @@ void main() {
         find.byKey(const ValueKey('design-domain-option-dom_shipping')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Applicatifs › Logistique'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Applications › Logistique'));
       expect(find.text('Service Transporteurs'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('design-domain-crumb')));
@@ -412,7 +411,7 @@ void main() {
         find.byKey(const ValueKey('design-domain-option-dom_orders')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Applicatifs › Commandes'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Applications › Commandes'));
 
       // 5. Bascule directement vers l'Event Storming et importe les systèmes externes en 1 clic
       await tester.tap(
@@ -611,12 +610,12 @@ void main() {
       await controller.initialize();
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+        MaterialApp(home: SpecForgeShell(controller: controller)),
       );
       await tester.pumpAndSettle();
 
-      // 1. Ouvre Design et vérifie la 2e ligne d'info sur les boutons de lien
-      await tester.tap(find.text('Design'));
+      await collapseMenu(tester);
+      openMenuSection(tester, SpecForgeNavSection.architecture);
       await tester.pumpAndSettle();
 
       // Tous les liens par défaut exposent bien une 2e ligne d'info
@@ -633,12 +632,12 @@ void main() {
       );
       expect(find.text('3 applicatif(s) · 1 ext./OSS'), findsOneWidget);
       expect(find.text('1 ADR · 1 accepté(s)'), findsOneWidget);
+      openMenuSection(tester, SpecForgeNavSection.design);
+      await tester.pumpAndSettle();
       expect(find.text('0 modèle(s) & contrat(s)'), findsOneWidget);
       expect(find.text('0 Value Object(s)'), findsOneWidget);
 
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-domain_management')),
-      );
+      openMenuPage(tester, 'domain_management');
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('domain-item-dom_billing')));
@@ -775,7 +774,7 @@ void main() {
   );
 
   testWidgets(
-    'Pages d’accueil Spec/Design/Build : bouton Nouveau projet, hauteur uniforme et page Recherche de projet (date, domaine impacté, étape, livrables)',
+    'Trouver un projet : filtres par date et domaine, puis activation',
     (tester) async {
       tester.view.physicalSize = const Size(1560, 960);
       tester.view.devicePixelRatio = 1.0;
@@ -833,92 +832,6 @@ void main() {
         currentStage: SpecForgeStage.specifications,
         updatedAt: now.subtract(const Duration(days: 3)),
       );
-
-      // 1. SpecLinksView : bouton renommé « Nouveau projet », « Recherche de projet » à côté, « Spécifications » en dessous
-      await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: SpecLinksView())),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Projets / Évolutions'), findsOneWidget);
-      expect(find.text('Nouveau projet / évolution'), findsOneWidget);
-      expect(find.text('Recherche de projet / évolution'), findsOneWidget);
-      expect(find.text('Spécifications'), findsOneWidget);
-
-      final projectsPos = tester.getTopLeft(
-        find.byKey(const ValueKey('spec-link-projects')),
-      );
-      final searchPos = tester.getTopLeft(
-        find.byKey(const ValueKey('spec-link-project_search')),
-      );
-      expect(searchPos.dy, projectsPos.dy);
-      expect(searchPos.dx, greaterThan(projectsPos.dx));
-
-      final specHeaderDy = tester
-          .getTopLeft(
-            find.byKey(const ValueKey('spec-section-header-spec_specification')),
-          )
-          .dy;
-      final initiativesDy = tester
-          .getTopLeft(find.byKey(const ValueKey('spec-link-initiatives')))
-          .dy;
-      expect(specHeaderDy, greaterThan(projectsPos.dy));
-      expect(initiativesDy, greaterThan(specHeaderDy));
-
-      final specCardHeights = <double>[
-        tester
-            .getSize(find.byKey(const ValueKey('spec-link-company_glossary')))
-            .height,
-        tester
-            .getSize(
-              find.byKey(const ValueKey('spec-link-enterprise_rates')),
-            )
-            .height,
-        tester
-            .getSize(find.byKey(const ValueKey('spec-link-projects')))
-            .height,
-        tester
-            .getSize(find.byKey(const ValueKey('spec-link-project_search')))
-            .height,
-        tester
-            .getSize(find.byKey(const ValueKey('spec-link-qa_wizard')))
-            .height,
-      ];
-      expect(specCardHeights.toSet(), hasLength(1));
-
-      // 2. DesignLinksView & BuildLinksView : même hauteur uniforme
-      await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: DesignLinksView())),
-      );
-      await tester.pumpAndSettle();
-      final designHeights = <double>[
-        for (final section in DesignLinksView.defaultSections)
-          for (final item in section.items)
-            tester
-                .getSize(find.byKey(ValueKey('design-link-${item.id}')))
-                .height,
-      ];
-      expect(designHeights.toSet(), {specCardHeights.first});
-
-      await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: BuildLinksView())),
-      );
-      await tester.pumpAndSettle();
-      final buildHeights = <double>[
-        tester
-            .getSize(find.byKey(const ValueKey('build-link-tech_stacks')))
-            .height,
-        tester
-            .getSize(find.byKey(const ValueKey('build-link-agentic_prompts')))
-            .height,
-        tester
-            .getSize(find.byKey(const ValueKey('build-link-front_nocode')))
-            .height,
-        tester
-            .getSize(find.byKey(const ValueKey('build-link-back_nocode')))
-            .height,
-      ];
-      expect(buildHeights.toSet(), {specCardHeights.first});
 
       // 3. Page complète « Recherche de projet » dans SpecForgeShell
       final billingContracts = DomainContracts.parse(
@@ -979,33 +892,17 @@ void main() {
       await controller.initialize();
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+        MaterialApp(home: SpecForgeShell(controller: controller)),
       );
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('Spécifications — Atlas Facturation'),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(
-            const ValueKey('spec-section-feature-selector-spec_specification'),
-          ),
-          matching: find.text('FEAT-01 · Feature initiale'),
-        ),
-        findsOneWidget,
-      );
-
       // Ouvre la vraie page Recherche de projet
-      await tester.tap(find.byKey(const ValueKey('spec-link-project_search')));
+      await collapseMenu(tester);
+      openMenuPage(tester, 'project_search');
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('project-search-view')), findsOneWidget);
-      expect(
-        find.text('Spec › Recherche de projet / évolution'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Trouver un projet'));
       expect(
         find.byKey(const ValueKey('project-search-card-proj_atlas')),
         findsOneWidget,
@@ -1089,19 +986,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.project?.id, 'proj_crm');
-      expect(
-        find.text('Spécifications — Orion CRM'),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(
-            const ValueKey('spec-section-feature-selector-spec_specification'),
-          ),
-          matching: find.text('FEAT-01 · Feature initiale'),
-        ),
-        findsOneWidget,
-      );
     },
   );
 

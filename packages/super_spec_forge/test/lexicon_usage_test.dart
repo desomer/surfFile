@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 void main() {
   group('LexiconUsageAnalyzer', () {
@@ -968,13 +968,13 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
-            home: SpecForgeShell(menuModeController: classicMenu(), controller: controller),
+            home: SpecForgeShell(controller: controller),
           ),
         );
         await tester.pumpAndSettle();
 
         // 1. Ouvrir le Wizard Spécification (déjà sur l'étape Lexique de FEAT-01).
-        await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+        openMenuPage(tester, 'wizard');
         await tester.pumpAndSettle();
 
         final wizardChip = find.byKey(

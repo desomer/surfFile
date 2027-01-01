@@ -37,7 +37,7 @@ class GlobalQuestionChatPane extends StatefulWidget {
   /// Contrôleur principal.
   final SpecForgeController controller;
 
-  /// Callback optionnel pour revenir vers l'onglet Spec si aucun projet n'est ouvert.
+  /// Callback optionnel pour revenir vers les projets si aucun projet n'est ouvert.
   final VoidCallback? onNavigateToSpec;
 
   /// Sélecteur optionnel de fichiers.
@@ -284,7 +284,7 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Créez ou reprenez un projet / évolution dans l’onglet Spec pour poser des questions globales dessus.',
+                'Créez ou reprenez un projet / évolution dans Accueil › Mes projets pour poser des questions globales dessus.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,

@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_si_impact_store'));
@@ -312,29 +312,14 @@ void main() {
         addTearDown(controller.dispose);
         await controller.initialize();
 
-        await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
+        await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
         await tester.pumpAndSettle();
 
-        // 1. Présence et ordre exact dans la section Estimation :
-        // project_audit < si_impact < cost_wizard
-        final auditCard = find.byKey(const ValueKey('spec-link-project_audit'));
-        final siImpactCard = find.byKey(const ValueKey('spec-link-si_impact'));
-        final costCard = find.byKey(const ValueKey('spec-link-cost_wizard'));
-
-        expect(auditCard, findsOneWidget);
+        openMenuSection(tester, SpecForgeNavSection.evaluate);
+        await tester.pumpAndSettle();
+        final siImpactCard = find.byKey(const ValueKey('nav-link-si_impact'));
         expect(siImpactCard, findsOneWidget);
-        expect(costCard, findsOneWidget);
-        expect(find.text(SpecLinksView.siImpactLabel), findsOneWidget);
         expect(find.text('3 impact(s) · 1 fort(s) · 2/3 FEAT'), findsOneWidget);
-
-        final auditPos = tester.getTopLeft(auditCard);
-        final siImpactPos = tester.getTopLeft(siImpactCard);
-        final costPos = tester.getTopLeft(costCard);
-
-        expect(siImpactPos.dy, auditPos.dy);
-        expect(siImpactPos.dx, greaterThan(auditPos.dx));
-        expect(costPos.dy, siImpactPos.dy);
-        expect(costPos.dx, greaterThan(siImpactPos.dx));
 
         // 2. Ouverture de la vue Impact sur le SI
         await tester.tap(siImpactCard);
@@ -344,10 +329,7 @@ void main() {
           find.byKey(const ValueKey('project-si-impact-view')),
           findsOneWidget,
         );
-        expect(
-          find.text('Spec › Plateforme TPE-PME › Impact sur le SI'),
-          findsOneWidget,
-        );
+        expect(breadcrumbOf(tester), endsWith('Impact sur le SI'));
         expect(
           find.byKey(const ValueKey('si-impact-finding-feat_auth-imp_iam_f1')),
           findsOneWidget,
@@ -486,11 +468,13 @@ void main() {
         addTearDown(controller.dispose);
         await controller.initialize();
 
-        await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
+        await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
         await tester.pumpAndSettle();
 
+        openMenuSection(tester, SpecForgeNavSection.evaluate);
+        await tester.pumpAndSettle();
         expect(find.text('Aucun impact identifié · 1 FEAT'), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('spec-link-si_impact')));
+        openMenuPage(tester, 'si_impact');
         await tester.pumpAndSettle();
 
         expect(

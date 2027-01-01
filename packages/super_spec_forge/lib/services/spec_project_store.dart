@@ -308,6 +308,11 @@ class SpecProjectStore {
       <String, SpecForgeProject>{};
   final Map<String, Directory> _projectDirsById = <String, Directory>{};
   final Map<String, Directory> _pendingProjectDirs = <String, Directory>{};
+  List<SpecStorageLoadFailure> _unreadableProjects =
+      const <SpecStorageLoadFailure>[];
+
+  /// Projets illisibles relevés par le dernier [listProjects].
+  List<SpecStorageLoadFailure> get unreadableProjects => _unreadableProjects;
 
   /// Allocation de dossier en cours, ou `null`. Pas de futur déjà terminé par
   /// défaut : il resterait lié à la zone du constructeur et bloquerait un appel
@@ -663,6 +668,13 @@ class SpecProjectStore {
         _projectsDir,
         'project.json',
         formats: const {manifestFormat, legacyProjectFormat},
+        // Un autre projet abîmé ne doit pas bloquer celui-ci.
+        canIgnoreUnreadable: (folder, content) =>
+            _projectDirsById[project.id]?.path != folder.path &&
+            !content.contains(project.id) &&
+            !SpecStorageIo.fileNameOf(folder.path).endsWith(
+              '--${SpecStorageSlug.shortSuffixFromId(project.id)}',
+            ),
       );
       final names = paths.assign(
         [project],
@@ -3553,8 +3565,22 @@ class SpecProjectStore {
   /// Liste tous les projets valides présents sur disque en lisant `project.json`
   /// et en comptant les fichiers sous `spec/`, `ux/`, `qa/` et `cost/` (avec repli sur le manifeste),
   /// triés du plus récent au plus ancien.
+  ///
+  /// Les manifestes illisibles sont écartés et consignés dans
+  /// [unreadableProjects].
   Future<List<SpecProjectSummary>> listProjects() async {
-    if (!await _projectsDir.exists()) return const <SpecProjectSummary>[];
+    final unreadable = <SpecStorageLoadFailure>[];
+    void report(Object error) => unreadable.add(
+      SpecStorageLoadFailure.fromError(
+        error,
+        label: 'Projet',
+        rootDirectory: rootDirectory,
+      ),
+    );
+    if (!await _projectsDir.exists()) {
+      _unreadableProjects = const <SpecStorageLoadFailure>[];
+      return const <SpecProjectSummary>[];
+    }
     final summaries = <SpecProjectSummary>[];
     final seenIds = <String>{};
     final legacyFiles = <File>[];
@@ -3571,12 +3597,19 @@ class SpecProjectStore {
       final manifest = _projectManifestFile(entity);
       if (!await manifest.exists()) continue;
       try {
-        final decoded = jsonDecode(await manifest.readAsString());
-        if (decoded is! Map) continue;
+        final decoded = await SpecStorageReader.readJson(manifest);
+        if (decoded is! Map) {
+          throw SpecStorageReadException(manifest.path, 'objet JSON attendu');
+        }
         final id = (decoded['id'] as String?)?.trim() ?? '';
         final name = (decoded['name'] as String?)?.trim() ?? '';
         final initialIdea = (decoded['initialIdea'] as String?)?.trim() ?? '';
-        if (id.isEmpty || name.isEmpty || initialIdea.isEmpty) continue;
+        if (id.isEmpty || name.isEmpty || initialIdea.isEmpty) {
+          throw SpecStorageReadException(
+            manifest.path,
+            'identifiant, nom ou idée initiale manquant',
+          );
+        }
         _projectDirsById[id] = entity;
         seenIds.add(id);
 
@@ -3689,14 +3722,19 @@ class SpecProjectStore {
             isClosed: decoded['isClosed'] == true,
           ),
         );
-      } catch (_) {
-        // Ignore un manifeste corrompu sans bloquer les autres projets.
+      } catch (error) {
+        // Écarte un manifeste corrompu sans bloquer les autres projets.
+        report(
+          error is SpecStorageReadException
+              ? error
+              : SpecStorageReadException(manifest.path, 'contenu invalide'),
+        );
       }
     }
 
     for (final file in legacyFiles) {
       try {
-        final decoded = jsonDecode(await file.readAsString());
+        final decoded = await SpecStorageReader.readJson(file);
         if (decoded is! Map) continue;
         final id = (decoded['id'] as String?)?.trim() ?? '';
         final name = (decoded['name'] as String?)?.trim() ?? '';
@@ -3776,9 +3814,12 @@ class SpecProjectStore {
             ),
           ),
         );
+      } on SpecStorageReadException catch (error) {
+        report(error);
       } catch (_) {}
     }
 
+    _unreadableProjects = List<SpecStorageLoadFailure>.unmodifiable(unreadable);
     summaries.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return List<SpecProjectSummary>.unmodifiable(summaries);
   }

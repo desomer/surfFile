@@ -93,23 +93,31 @@ class SpecStorageLockedException extends StateError {
 abstract final class SpecStorageReader {
   /// Lit et décode [file], ou lève une [SpecStorageReadException].
   static Future<Object?> readJson(File file) async {
-    final String content;
+    String content;
     try {
       content = await file.readAsString();
     } on FileSystemException catch (_) {
-      throw SpecStorageReadException(file.path, 'lecture impossible');
+      // Un antivirus ou Git peut tenir le fichier un court instant.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      try {
+        content = await file.readAsString();
+      } on FileSystemException catch (_) {
+        throw SpecStorageReadException(file.path, 'lecture impossible');
+      }
     }
     try {
       return jsonDecode(content);
     } on FormatException catch (_) {
       throw SpecStorageReadException(
         file.path,
-        RegExp(r'^<{7} ', multiLine: true).hasMatch(content)
-            ? 'conflit Git non résolu'
-            : 'JSON invalide',
+        hasGitConflict(content) ? 'conflit Git non résolu' : 'JSON invalide',
       );
     }
   }
+
+  /// Vrai si [content] contient un marqueur de conflit Git.
+  static bool hasGitConflict(String content) =>
+      RegExp(r'^<{7} ', multiLine: true).hasMatch(content);
 
   /// Exécute [parse] en rattachant ses erreurs de contenu à [file].
   static T parse<T>(File file, T Function() parse) {

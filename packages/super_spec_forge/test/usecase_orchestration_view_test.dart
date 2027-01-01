@@ -8,7 +8,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_usecase_store'));
@@ -247,7 +247,7 @@ class _FakeUseCaseAiService implements SpecAiService {
 
 void main() {
   testWidgets(
-    'Design › Cas d’usage & orchestration : état vide sans domaine, redirection Gestion des domaines et retour AppBar',
+    'Concevoir › Cas d’usage : état vide sans domaine, redirection Gestion des domaines et retour AppBar',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -262,25 +262,17 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Design'));
+      openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-usecase_orchestration')),
-      );
+      openMenuPage(tester, 'usecase_orchestration');
       await tester.pumpAndSettle();
 
-      expect(
-        find.descendant(
-          of: find.byType(AppBar),
-          matching: find.text('Design › Cas d’usage & orchestration'),
-        ),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Cas d’usage'));
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('design-domain-crumb')),
@@ -312,14 +304,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-design-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
     },
   );
 
   testWidgets(
-    'Design › Cas d’usage & orchestration : fil d’Ariane, chat à gauche, génération depuis le projet actif, 3 onglets et CRUD manuel',
+    'Concevoir › Cas d’usage : fil d’Ariane, chat à gauche, génération depuis le projet actif, 3 onglets et CRUD manuel',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 920));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -390,16 +382,14 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: true),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
       );
       await tester.pumpAndSettle();
 
       // Sélectionne le second domaine via Gestion des domaines pour définir le domaine en cours.
-      await tester.tap(find.text('Design'));
+      openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-domain_management')),
-      );
+      openMenuPage(tester, 'domain_management');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('domain-item-dom_billing')));
       await tester.pumpAndSettle();
@@ -411,9 +401,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Ouvre Cas d'usage & orchestration : démarre sur "Facturation" avec chat à gauche.
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-usecase_orchestration')),
-      );
+      openMenuPage(tester, 'usecase_orchestration');
       await tester.pumpAndSettle();
 
       expect(
@@ -773,9 +761,7 @@ void main() {
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-models_contracts')),
-      );
+      openMenuPage(tester, 'models_contracts');
       await tester.pumpAndSettle();
 
       expect(
@@ -789,7 +775,7 @@ void main() {
   );
 
   testWidgets(
-    'Design › Cas d’usage & orchestration : bouton Aperçu Mermaid de la Saga ouvre le visualisateur avec le diagramme',
+    'Concevoir › Cas d’usage : bouton Aperçu Mermaid de la Saga ouvre le visualisateur avec le diagramme',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1400, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -912,7 +898,7 @@ void main() {
   );
 
   testWidgets(
-    'Design › Cas d’usage & orchestration : sélection des Design Patterns (Refactoring Guru) sur Use Cases et Sagas',
+    'Concevoir › Cas d’usage : sélection des Design Patterns (Refactoring Guru) sur Use Cases et Sagas',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1440, 920));
       addTearDown(() => tester.binding.setSurfaceSize(null));

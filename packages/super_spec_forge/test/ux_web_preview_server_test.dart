@@ -165,8 +165,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: SpecLinksView(
-              activeProject: project,
+            body: DesignLinksView(
+              keyPrefix: 'spec',
+              sections: SpecLinksView(activeProject: project).buildSections(),
               onLinkTap: (item) => tappedId = item.id,
             ),
           ),
@@ -210,10 +211,12 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: SpecLinksView(
-              activeProject: project,
-              isWebPreviewLiveSyncEnabled: false,
-              onToggleWebPreviewLiveSync: () => syncToggledCount++,
+            body: DesignLinksView(
+              keyPrefix: 'spec',
+              sections: SpecLinksView(
+                activeProject: project,
+                onToggleWebPreviewLiveSync: () => syncToggledCount++,
+              ).buildSections(),
               onLinkTap: (item) => tappedId = item.id,
             ),
           ),

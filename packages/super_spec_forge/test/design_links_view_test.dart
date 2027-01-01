@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_store'));
@@ -345,112 +345,23 @@ void main() {
         );
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Design'));
+        openMenuSection(tester, SpecForgeNavSection.design);
         await tester.pumpAndSettle();
 
-        expect(
-          find.descendant(
-            of: find.byType(AppBar),
-            matching: find.text('Design — OmniApp'),
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('Pour l’urbaniste & architecte'), findsOneWidget);
-        expect(
-          find.text('Pour l’urbaniste & architecte — OmniApp'),
-          findsNothing,
-        );
-        expect(
-          find.text('Conventions & Gouvernance Glossaire'),
-          findsOneWidget,
-        );
-        final separatorFinder = find.byKey(
-          const ValueKey('design-section-separator-conventions_governance'),
-        );
-        expect(separatorFinder, findsOneWidget);
-        expect(
-          tester
-              .getTopLeft(
-                find.byKey(
-                  const ValueKey(
-                    'design-section-header-urban_planner_architect',
-                  ),
-                ),
-              )
-              .dy,
-          lessThan(
-            tester
-                .getTopLeft(
-                  find.byKey(
-                    const ValueKey(
-                      'design-section-header-conventions_governance',
-                    ),
-                  ),
-                )
-                .dy,
-          ),
-        );
-        expect(
-          tester
-              .getTopLeft(
-                find.byKey(
-                  const ValueKey(
-                    'design-section-header-conventions_governance',
-                  ),
-                ),
-              )
-              .dy,
-          lessThan(tester.getTopLeft(separatorFinder).dy),
-        );
-        expect(
-          tester.getTopLeft(separatorFinder).dy,
-          lessThan(
-            tester
-                .getTopLeft(
-                  find.byKey(
-                    const ValueKey('design-section-header-backend_designer'),
-                  ),
-                )
-                .dy,
-          ),
-        );
-        expect(
-          find.text('Pour le concepteur backend'),
-          findsOneWidget,
-        );
-        expect(
-          find.text('Pour le concepteur frontend'),
-          findsOneWidget,
-        );
-        expect(find.text('Pour le concepteur BFF'), findsOneWidget);
-
+        expect(breadcrumbOf(tester), endsWith('Concevoir'));
         // Sous-titre dynamique alimenté par l'UxSpec du projet actif.
         expect(
           find.text('1 écran(s) UX · Formulaires & 4 états'),
           findsOneWidget,
         );
 
-        // Repli puis dépli de la section « Pour le concepteur BFF ».
-        final bffHeader = find.byKey(
-          const ValueKey('design-section-header-bff_designer'),
-        );
-        await tester.ensureVisible(bffHeader);
-        await tester.pumpAndSettle();
-        await tester.tap(bffHeader);
-        await tester.pumpAndSettle();
-        expect(find.text('Écrans & agrégation BFF'), findsNothing);
-
-        await tester.tap(bffHeader);
-        await tester.pumpAndSettle();
-        expect(find.text('Écrans & agrégation BFF'), findsOneWidget);
-
         // Clic sur front_presentation -> ouvre FrontendScreensViewsView puis retour vers DesignLinksView.
         final frontPresentationCard = find.byKey(
-          const ValueKey('design-link-front_presentation'),
+          const ValueKey('nav-link-front_presentation'),
         );
         await tester.ensureVisible(frontPresentationCard);
         await tester.pumpAndSettle();
@@ -466,13 +377,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey('spec-forge-design-view')),
+          find.byKey(const ValueKey('nav-section-title')),
           findsOneWidget,
         );
 
         // Clic sur front_design_system -> ouvre DesignSystemComponentsView puis retour vers DesignLinksView.
         final frontDesignSystemCard = find.byKey(
-          const ValueKey('design-link-front_design_system'),
+          const ValueKey('nav-link-front_design_system'),
         );
         await tester.ensureVisible(frontDesignSystemCard);
         await tester.pumpAndSettle();
@@ -488,13 +399,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey('spec-forge-design-view')),
+          find.byKey(const ValueKey('nav-section-title')),
           findsOneWidget,
         );
 
         // Clic sur la carte Frontend Navigation, Shell & Guards -> ouvre l'atelier dédié.
         final frontNavigationCard = find.byKey(
-          const ValueKey('design-link-front_navigation'),
+          const ValueKey('nav-link-front_navigation'),
         );
         await tester.ensureVisible(frontNavigationCard);
         await tester.pumpAndSettle();
@@ -510,36 +421,6 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Clic sur une carte Frontend Lot suivant (front_state) -> grisée + SnackBar « bientôt disponible ».
-        final frontStateCard = find.byKey(
-          const ValueKey('design-link-front_state'),
-        );
-        await tester.ensureVisible(frontStateCard);
-        await tester.pumpAndSettle();
-
-        final activeLabelText = tester.widget<Text>(
-          find.descendant(
-            of: find.byKey(const ValueKey('design-link-domain_management')),
-            matching: find.text('Gestion des domaines applicatifs'),
-          ),
-        );
-        final comingSoonLabelText = tester.widget<Text>(
-          find.descendant(
-            of: frontStateCard,
-            matching: find.text('Gestion d’état & Flux UI'),
-          ),
-        );
-        expect(
-          comingSoonLabelText.style?.color?.a,
-          lessThan(activeLabelText.style!.color!.a),
-        );
-
-        await tester.tap(frontStateCard);
-        await tester.pump();
-        expect(
-          find.text('Gestion d’état & Flux UI — bientôt disponible'),
-          findsOneWidget,
-        );
       },
     );
 
@@ -910,34 +791,22 @@ void main() {
         );
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Design'));
+        openMenuSection(tester, SpecForgeNavSection.design);
         await tester.pumpAndSettle();
 
         // Par défaut, le 1er domaine (Ventes) est actif sur le sélecteur unique
-        // de la section backend (sans doublon sur frontend / BFF).
+        // du groupe API.
         final backendSelector = find.byKey(
-          const ValueKey('design-section-domain-selector-backend_designer'),
+          const ValueKey('nav-section-domain-selector-design-API'),
         );
         expect(backendSelector, findsOneWidget);
         expect(
           find.descendant(of: backendSelector, matching: find.text('Ventes')),
           findsOneWidget,
-        );
-        expect(
-          find.byKey(
-            const ValueKey('design-section-domain-selector-frontend_designer'),
-          ),
-          findsNothing,
-        );
-        expect(
-          find.byKey(
-            const ValueKey('design-section-domain-selector-bff_designer'),
-          ),
-          findsNothing,
         );
         expect(find.text('1 modèle(s) & contrat(s)'), findsOneWidget);
         expect(find.text('1 Value Object(s)'), findsOneWidget);
@@ -949,7 +818,7 @@ void main() {
         await tester.tap(
           find.byKey(
             const ValueKey(
-              'design-section-domain-option-backend_designer-dom_billing',
+              'nav-section-domain-option-design-API-dom_billing',
             ),
           ),
         );
@@ -966,7 +835,9 @@ void main() {
         expect(find.text('2 modèle(s) & contrat(s)'), findsOneWidget);
         expect(find.text('0 Value Object(s)'), findsOneWidget);
         expect(find.text('0 cas d’usage · 0 saga(s)'), findsOneWidget);
-        // La section globale conserve les 2 domaines applicatifs.
+        // « Domaines » compte toujours les 2 domaines applicatifs.
+        openMenuSection(tester, SpecForgeNavSection.architecture);
+        await tester.pumpAndSettle();
         expect(
           find.text('2 domaine(s) applicatif(s) · 0 env. · 0 app.'),
           findsOneWidget,
@@ -1027,7 +898,6 @@ void main() {
 
         await tester.pumpWidget(
           SuperSpecForgeApp(
-            menuModeController: classicMenu(),
             controller: controller,
             restoreLastProject: false,
             initialThemeMode: ThemeMode.light,
@@ -1042,177 +912,25 @@ void main() {
           brightness: Brightness.light,
         ).primary;
 
-        // 1. Menu Spec : section Spécifications encadrée (projet en couleur Seed)
-        // + sélecteur déroulant de FEAT actif (style DesignDomainSelectorPill).
-        final specFrame = find.byKey(
-          const ValueKey('spec-section-frame-spec_specification'),
-        );
-        expect(specFrame, findsOneWidget);
-        final specFrameBox = tester.widget<Container>(specFrame).decoration
-            as BoxDecoration?;
-        expect(specFrameBox, isNotNull);
-        expect(specFrameBox!.border, isNotNull);
-        expect(specFrameBox.color, isNotNull);
-
-        final specHeader = find.byKey(
-          const ValueKey('spec-section-header-spec_specification'),
-        );
-        expect(
-          find.descendant(of: specFrame, matching: specHeader),
-          findsOneWidget,
-        );
-        final specHeaderText = tester.widget<Text>(
-          find.descendant(
-            of: specHeader,
-            matching: find.text('Spécifications — MobilityHub'),
-          ),
-        );
-        final specSpans = specHeaderText.textSpan!.toPlainText();
-        expect(specSpans, 'Spécifications — MobilityHub');
-        final specChildren = (specHeaderText.textSpan! as TextSpan).children!;
-        expect(specChildren, hasLength(2));
-        expect((specChildren[0] as TextSpan).text, 'Spécifications — ');
-        expect((specChildren[0] as TextSpan).style, isNull);
-        final specAccentSpan = specChildren[1] as TextSpan;
-        expect(specAccentSpan.text, 'MobilityHub');
-        expect(specAccentSpan.style?.color, expectedPrimary);
-
-        final specFeatSelector = find.byKey(
-          const ValueKey('spec-section-feature-selector-spec_specification'),
-        );
-        expect(
-          find.descendant(of: specFrame, matching: specFeatSelector),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: specFeatSelector,
-            matching: find.text('FEAT-02 · Réservation bornes'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: specFrame,
-            matching: find.byKey(
-              const ValueKey('spec-section-header-spec_estimation'),
-            ),
-          ),
-          findsNothing,
-        );
+        // 1. Spécifier : projet et feature en couleur Seed.
+        openMenuSection(tester, SpecForgeNavSection.specify);
+        await tester.pumpAndSettle();
 
         // Sous-titre projet › feature de la carte Wizard de spécification en couleur Seed.
         final wizardSubtitle = tester.widget<Text>(
           find.descendant(
-            of: find.byKey(const ValueKey('spec-link-wizard')),
+            of: find.byKey(const ValueKey('nav-link-wizard')),
             matching: find.text('MobilityHub › FEAT-02 · Réservation bornes'),
           ),
         );
         expect(wizardSubtitle.style?.color, expectedPrimary);
 
-        // Section Estimation (nom du projet) en couleur Seed, entre Spécifications et Promouvoir vers Design.
-        final estimationHeader = find.byKey(
-          const ValueKey('spec-section-header-spec_estimation'),
-        );
-        final estimationText = tester.widget<Text>(
-          find.descendant(
-            of: estimationHeader,
-            matching: find.text('Estimation — MobilityHub'),
-          ),
-        );
-        final estimationChildren =
-            (estimationText.textSpan! as TextSpan).children!;
-        expect(estimationChildren, hasLength(2));
-        expect((estimationChildren[0] as TextSpan).text, 'Estimation — ');
-        expect((estimationChildren[1] as TextSpan).text, 'MobilityHub');
-        expect(
-          (estimationChildren[1] as TextSpan).style?.color,
-          expectedPrimary,
-        );
-
-        // Placement des cartes : project_lexicon dans Projets / Évolutions,
-        // project_audit et cost_wizard dans Estimation.
-        final workspaceSep = find.byKey(
-          const ValueKey('spec-section-separator-spec_workspace'),
-        );
-        final estimationSep = find.byKey(
-          const ValueKey('spec-section-separator-spec_estimation'),
-        );
-        expect(workspaceSep, findsOneWidget);
-        expect(estimationSep, findsOneWidget);
-
-        final docPos = tester.getTopLeft(
-          find.byKey(const ValueKey('spec-link-project_documentation')),
-        );
-        final lexiconPos = tester.getTopLeft(
-          find.byKey(const ValueKey('spec-link-project_lexicon')),
-        );
-        final workspaceSepPos = tester.getTopLeft(workspaceSep);
-        expect(lexiconPos.dy, lessThan(workspaceSepPos.dy));
-        expect(lexiconPos.dy, docPos.dy);
-        expect(lexiconPos.dx, greaterThan(docPos.dx));
-
-        final estimationHeaderPos = tester.getTopLeft(estimationHeader);
-        final auditPos = tester.getTopLeft(
-          find.byKey(const ValueKey('spec-link-project_audit')),
-        );
-        final costPos = tester.getTopLeft(
-          find.byKey(const ValueKey('spec-link-cost_wizard')),
-        );
-        final estimationSepPos = tester.getTopLeft(estimationSep);
-        expect(auditPos.dy, greaterThan(estimationHeaderPos.dy));
-        expect(auditPos.dy, lessThan(estimationSepPos.dy));
-        expect(costPos.dy, auditPos.dy);
-        expect(costPos.dx, greaterThan(auditPos.dx));
-
-        // Section Promouvoir vers Design (nom du projet) en couleur Seed.
-        final promoteHeader = find.byKey(
-          const ValueKey('spec-section-header-spec_promote_to_design'),
-        );
-        expect(
-          tester.getTopLeft(promoteHeader).dy,
-          greaterThan(estimationSepPos.dy),
-        );
-        final promoteText = tester.widget<Text>(
-          find.descendant(
-            of: promoteHeader,
-            matching: find.text('Promouvoir vers Design — MobilityHub'),
-          ),
-        );
-        final promoteChildren = (promoteText.textSpan! as TextSpan).children!;
-        expect(promoteChildren, hasLength(2));
-        expect((promoteChildren[0] as TextSpan).text, 'Promouvoir vers Design — ');
-        expect((promoteChildren[1] as TextSpan).text, 'MobilityHub');
-        expect((promoteChildren[1] as TextSpan).style?.color, expectedPrimary);
-
-        // Section Entreprise (sans projet) : pas de TextSpan accentué.
-        final enterpriseText = tester.widget<Text>(
-          find.descendant(
-            of: find.byKey(const ValueKey('spec-section-header-enterprise')),
-            matching: find.text('Entreprise'),
-          ),
-        );
-        expect(enterpriseText.textSpan, isNull);
-
         // 2. Menu Design : sélecteur unique de domaine actif sur Backend en couleur Seed.
-        await tester.tap(find.text('Design'));
+        openMenuSection(tester, SpecForgeNavSection.design);
         await tester.pumpAndSettle();
 
-        for (final entry in const <String, String>{
-          'backend_designer': 'Pour le concepteur backend',
-          'frontend_designer': 'Pour le concepteur frontend',
-          'bff_designer': 'Pour le concepteur BFF',
-        }.entries) {
-          final header = find.byKey(
-            ValueKey('design-section-header-${entry.key}'),
-          );
-          expect(
-            find.descendant(of: header, matching: find.text(entry.value)),
-            findsOneWidget,
-          );
-        }
         final backendSelector = find.byKey(
-          const ValueKey('design-section-domain-selector-backend_designer'),
+          const ValueKey('nav-section-domain-selector-design-API'),
         );
         expect(backendSelector, findsOneWidget);
         expect(
@@ -1228,18 +946,6 @@ void main() {
               .first,
         );
         expect(material.color, expectedPrimary);
-        expect(
-          find.byKey(
-            const ValueKey('design-section-domain-selector-frontend_designer'),
-          ),
-          findsNothing,
-        );
-        expect(
-          find.byKey(
-            const ValueKey('design-section-domain-selector-bff_designer'),
-          ),
-          findsNothing,
-        );
       },
     );
 
@@ -1256,30 +962,16 @@ void main() {
         addTearDown(controller.dispose);
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 
-        final promoteHeader = find.byKey(
-          const ValueKey('spec-section-header-spec_promote_to_design'),
-        );
+        openMenuSection(tester, SpecForgeNavSection.tools);
+        await tester.pumpAndSettle();
         final reverseSpecCard = find.byKey(
-          const ValueKey('spec-link-reverse_spec'),
+          const ValueKey('nav-link-reverse_spec'),
         );
-        expect(promoteHeader, findsOneWidget);
         expect(reverseSpecCard, findsOneWidget);
-        expect(
-          find.descendant(
-            of: reverseSpecCard,
-            matching: find.text(SpecLinksView.reverseSpecLabel),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          tester.getTopLeft(reverseSpecCard).dy,
-          greaterThan(tester.getTopLeft(promoteHeader).dy),
-        );
-
         await tester.ensureVisible(reverseSpecCard);
         await tester.pumpAndSettle();
         await tester.tap(reverseSpecCard);
@@ -1293,13 +985,7 @@ void main() {
           find.byKey(const ValueKey('reverse-engineering-dialog')),
           findsNothing,
         );
-        expect(
-          find.descendant(
-            of: find.byType(AppBar),
-            matching: find.text('Spec › Reverse spec'),
-          ),
-          findsOneWidget,
-        );
+        expect(breadcrumbOf(tester), endsWith('Importer le métier existant'));
         expect(
           find.byKey(const ValueKey('reverse-engineering-mcp-view')),
           findsOneWidget,
@@ -1332,7 +1018,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+          find.byKey(const ValueKey('nav-section-title')),
           findsOneWidget,
         );
       },
@@ -1351,7 +1037,7 @@ void main() {
         addTearDown(controller.dispose);
 
         await tester.pumpWidget(
-          SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
         );
         await tester.pumpAndSettle();
 
@@ -1362,7 +1048,7 @@ void main() {
         );
 
         // Basculer sur l'onglet Design
-        await tester.tap(find.text('Design'));
+        openMenuSection(tester, SpecForgeNavSection.design);
         await tester.pumpAndSettle();
 
         final helpBtn = find.byKey(const ValueKey('design-archimate-help-btn'));

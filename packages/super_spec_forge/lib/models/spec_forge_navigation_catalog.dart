@@ -1,25 +1,25 @@
-/// Catalogue du nouveau menu de `super_spec_forge` : rubriques suivant la vie
+/// Catalogue du menu de `super_spec_forge` : rubriques suivant la vie
 /// du projet ([SpecForgeNavSection]) et pages existantes qu'elles contiennent
 /// ([SpecForgeNavPage]).
 ///
-/// Les identifiants de pages sont ceux des cartes du menu historique : les deux
-/// menus ouvrent donc exactement les mêmes écrans.
+/// Les identifiants de pages sont ceux des cartes ([DesignLinkItem]) qui
+/// fournissent compteurs, alertes et contrôles d'ouverture.
 library;
 
 import 'package:material_ui/material_ui.dart';
 
 /// Espace de l'application qui affiche une [SpecForgeNavPage].
 enum SpecForgeNavArea {
-  /// Cartes de l'onglet Spec.
+  /// Cartes Spec.
   spec,
 
-  /// Cartes de l'onglet Design.
+  /// Cartes Design.
   design,
 
-  /// Cartes de l'onglet Build.
+  /// Cartes de Construire.
   build,
 
-  /// Cartes de l'onglet Run.
+  /// Cartes Run.
   run,
 
   /// Reste à faire sur les spécifications.
@@ -44,7 +44,7 @@ enum SpecForgeNavArea {
   roadmap,
 }
 
-/// Portée d'une rubrique du nouveau menu.
+/// Portée d'une rubrique du menu.
 enum SpecForgeNavScope {
   /// Rubrique propre au projet ouvert.
   project('Mon projet'),
@@ -78,10 +78,10 @@ class SpecForgeNavPage {
   /// Espace qui affiche la page.
   final SpecForgeNavArea area;
 
-  /// Identifiant de la carte historique, unique dans tout le catalogue.
+  /// Identifiant de la carte, unique dans tout le catalogue.
   final String id;
 
-  /// Libellé simplifié affiché dans le nouveau menu.
+  /// Libellé simplifié affiché dans le menu.
   final String label;
 
   /// Terme expert affiché au niveau d'information Expert.
@@ -90,14 +90,14 @@ class SpecForgeNavPage {
   /// Intertitre de regroupement dans la rubrique.
   final String? group;
 
-  /// Description affichée lorsque la page n'a pas de carte historique.
+  /// Description affichée lorsque la page n'a pas de carte.
   final String? description;
 
-  /// Icône utilisée lorsque la page n'a pas de carte historique.
+  /// Icône utilisée lorsque la page n'a pas de carte.
   final IconData icon;
 }
 
-/// Rubriques du nouveau menu, dans leur ordre d'affichage.
+/// Rubriques du menu, dans leur ordre d'affichage.
 enum SpecForgeNavSection {
   /// Choix du projet.
   home(
@@ -627,7 +627,7 @@ enum SpecForgeNavSection {
   /// Groupe de conception qui porte le sélecteur de domaine.
   static const String designApiGroup = 'API';
 
-  /// Libellé de l'affectation des objets métier dans le nouveau menu.
+  /// Libellé de l'affectation des objets métier dans le menu.
   static const String promoteToDesignLabel = 'Dispatcher les objets métier';
 
   /// Pages disposant de leur propre chat IA, piloté par le prisme.

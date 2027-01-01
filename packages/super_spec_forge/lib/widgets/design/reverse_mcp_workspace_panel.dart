@@ -259,7 +259,7 @@ class ReverseMcpStatusBanner extends StatelessWidget {
               const SizedBox(width: 10),
               Flexible(
                 child: Text(
-                  'Connectez Claude Code, VS Code Copilot, OpenCode ou Cursor au serveur MCP local `specforge` et activez « Automatisation Reverse Spec & Backend » dans l’onglet MCP.',
+                  'Connectez Claude Code, VS Code Copilot, OpenCode ou Cursor au serveur MCP local `specforge` et activez « Automatisation Reverse Spec & Backend » dans Outils › Connexion aux agents IA.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurface,
                   ),

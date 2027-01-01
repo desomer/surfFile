@@ -7,7 +7,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemoryModelDictionaryStore extends ModelDictionaryStore {
   _MemoryModelDictionaryStore() : super(Directory('memory_cost_store'));
@@ -271,31 +271,12 @@ void main() {
         );
         await controller.initialize();
 
-        await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
+        await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
         await tester.pumpAndSettle();
 
-        // Vérifie la présence dans le menu Spec et l'ordre après le Wizard BDD
-        final qaCard = find.byKey(const ValueKey('spec-link-qa_wizard'));
-        final costCard = find.byKey(
-          const ValueKey('spec-link-cost_wizard'),
-        );
-        final rateCard = find.byKey(
-          const ValueKey('spec-link-enterprise_rates'),
-        );
-        expect(qaCard, findsOneWidget);
-        expect(costCard, findsOneWidget);
-        expect(rateCard, findsOneWidget);
-
-        final qaPos = tester.getTopLeft(qaCard);
-        final costPos = tester.getTopLeft(costCard);
-        expect(
-          costPos.dy > qaPos.dy ||
-              (costPos.dy == qaPos.dy && costPos.dx > qaPos.dx),
-          isTrue,
-        );
-
         // Ouvre la Grille TJM d'entreprise et applique au projet
-        await tester.tap(rateCard);
+        await collapseMenu(tester);
+        openMenuPage(tester, 'enterprise_rates');
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('enterprise-rate-card-view')),
@@ -313,7 +294,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Le Wizard BDD (étape 4) se clôture et se rouvre sur place.
-        await tester.tap(qaCard);
+        openMenuPage(tester, 'qa_wizard');
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('qa-continue-to-cost-wizard-btn')),
@@ -343,7 +324,7 @@ void main() {
           find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         );
         await tester.pumpAndSettle();
-        await tester.tap(costCard);
+        openMenuPage(tester, 'cost_wizard');
         await tester.pumpAndSettle();
 
         expect(
@@ -506,12 +487,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(chip2xl, findsOneWidget);
         expect(chip3xl, findsOneWidget);
+        await tester.ensureVisible(chip2xl);
+        await tester.pumpAndSettle();
         await tester.tap(chip2xl);
         await tester.pumpAndSettle();
         expect(
           controller.project!.costSpec.findWbsItem('WBS-050')!.tshirtSize,
           CostTShirtSize.xxl,
         );
+        await tester.ensureVisible(chip3xl);
+        await tester.pumpAndSettle();
         await tester.tap(chip3xl);
         await tester.pumpAndSettle();
         expect(
@@ -723,11 +708,11 @@ void main() {
         );
         await controller.initialize();
 
-        await tester.pumpWidget(SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller));
+        await tester.pumpWidget(SuperSpecForgeApp(controller: controller));
         await tester.pumpAndSettle();
 
         // Ouvre le Wizard Coûts IT : portée par défaut = Tout le projet en multi-FEAT
-        await tester.tap(find.byKey(const ValueKey('spec-link-cost_wizard')));
+        openMenuPage(tester, 'cost_wizard');
         await tester.pumpAndSettle();
         expect(
           controller.effectiveCostScopeMode,

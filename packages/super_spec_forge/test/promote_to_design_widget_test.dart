@@ -7,7 +7,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_promote_store'));
@@ -231,37 +231,32 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: true),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
       );
       await tester.pumpAndSettle();
 
-      // Vérifie que la nouvelle section « Promouvoir vers Design — Suite ERP » et son item existent dans SpecLinksView,
-      // et que le bouton n'est plus dans Revue & Export du Wizard Spec.
-      expect(
-        find.byKey(const ValueKey('spec-section-header-spec_promote_to_design')),
-        findsOneWidget,
-      );
-      expect(find.text('Promouvoir vers Design — Suite ERP'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      // Le bouton de promotion n'est plus dans Revue & Export du Wizard Spec.
+      openMenuPage(tester, 'wizard');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('spec-review-promote-to-design-btn')),
         findsNothing,
       );
 
-      // Retour au menu Spec pour ouvrir le wizard de promotion depuis la nouvelle carte
-      await tester.tap(find.byTooltip('Retour au menu Spec'));
+      // La promotion s'ouvre depuis sa carte de « Concevoir ».
+      openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
 
+      openMenuSection(tester, SpecForgeNavSection.design);
+      await tester.pumpAndSettle();
       final promoteLink = find.byKey(
-        const ValueKey('spec-link-promote_to_design'),
+        const ValueKey('nav-link-promote_to_design'),
       );
       expect(promoteLink, findsOneWidget);
       expect(
         find.descendant(
           of: promoteLink,
-          matching: find.text('Promouvoir les objets métier'),
+          matching: find.text('Dispatcher les objets métier'),
         ),
         findsOneWidget,
       );
@@ -279,10 +274,7 @@ void main() {
         find.byKey(const ValueKey('promote-business-objects-dialog')),
         findsNothing,
       );
-      expect(
-        find.text('Spec › Suite ERP › Promouvoir les objets métier'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Dispatcher les objets métier'));
 
       // Création d'un second domaine "Facturation" directement depuis la modale
       await tester.tap(
@@ -374,7 +366,7 @@ void main() {
         find.byKey(const ValueKey('contracts-list-crumb')),
         findsOneWidget,
       );
-      expect(find.text('Modèles et contrats'), findsOneWidget);
+      expect(breadcrumbOf(tester), endsWith('Modèles et contrats'));
     },
   );
 
@@ -440,12 +432,14 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: true),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
       );
       await tester.pumpAndSettle();
 
+      openMenuSection(tester, SpecForgeNavSection.design);
+      await tester.pumpAndSettle();
       final promoteLink = find.byKey(
-        const ValueKey('spec-link-promote_to_design'),
+        const ValueKey('nav-link-promote_to_design'),
       );
       await tester.ensureVisible(promoteLink);
       await tester.pumpAndSettle();
@@ -1218,12 +1212,14 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: true),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
       );
       await tester.pumpAndSettle();
 
+      openMenuSection(tester, SpecForgeNavSection.design);
+      await tester.pumpAndSettle();
       final promoteLink = find.byKey(
-        const ValueKey('spec-link-promote_to_design'),
+        const ValueKey('nav-link-promote_to_design'),
       );
       await tester.ensureVisible(promoteLink);
       await tester.pumpAndSettle();
@@ -1698,18 +1694,20 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: true),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
       );
       await tester.pumpAndSettle();
 
-      // 1. La carte est renommée « Promouvoir les objets métier » et ouvre une vraie page
+      openMenuSection(tester, SpecForgeNavSection.design);
+      await tester.pumpAndSettle();
+      // 1. La carte est renommée « Dispatcher les objets métier » et ouvre une vraie page
       final promoteLink = find.byKey(
-        const ValueKey('spec-link-promote_to_design'),
+        const ValueKey('nav-link-promote_to_design'),
       );
       expect(
         find.descendant(
           of: promoteLink,
-          matching: find.text('Promouvoir les objets métier'),
+          matching: find.text('Dispatcher les objets métier'),
         ),
         findsOneWidget,
       );
@@ -1723,10 +1721,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byType(Dialog), findsNothing);
-      expect(
-        find.text('Spec › RCU v2 › Promouvoir les objets métier'),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Dispatcher les objets métier'));
 
       // 2. Bascule sur l'onglet « Détail de l’objet » (arbre + BusinessObjectInspectorPane en lecture seule)
       await tester.tap(
@@ -1817,10 +1812,10 @@ void main() {
       );
 
       // 7. Retour au menu Spec via le bouton retour de l'AppBar
-      await tester.tap(find.byTooltip('Retour au menu Spec'));
+      await tester.tap(find.byTooltip('Retour à Concevoir'));
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
     },

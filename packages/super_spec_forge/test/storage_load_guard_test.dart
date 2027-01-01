@@ -15,6 +15,14 @@ Map<String, String> _snapshot(Directory dir) => <String, String>{
     file.path: file.readAsStringSync(),
 };
 
+/// Manifestes `project.json` présents sous [root].
+List<File> _manifests(Directory root) =>
+    Directory('${root.path}${Platform.pathSeparator}projects')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('project.json'))
+        .toList();
+
 void main() {
   late Directory root;
 
@@ -185,6 +193,65 @@ void main() {
     await controller.reloadWorkspace();
     expect(controller.project, isNull);
     expect(controller.storageLoadFailures.single.label, 'Projet');
+  });
+
+  test('un project.json illisible est signalé, sans cacher les autres projets',
+      () async {
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await controller.createProjectFromIdea(idea: 'Suivi', name: 'Atlas');
+    await controller.createProjectFromIdea(idea: 'Stock', name: 'Borée');
+    final manifest = _manifests(root)
+        .firstWhere((f) => f.parent.path.contains('atlas'));
+    final valid = manifest.readAsStringSync();
+    manifest.writeAsStringSync('<<<<<<< HEAD\n$valid');
+
+    await controller.reloadWorkspace();
+    expect(controller.recentProjects.map((p) => p.name), ['Borée']);
+    final failure = controller.storageLoadFailures.single;
+    expect(failure.path, endsWith('/project.json'));
+    expect(failure.path, contains('atlas'));
+    expect(failure.reason, 'conflit Git non résolu');
+
+    // L'autre projet reste modifiable, et le projet abîmé intact.
+    await controller.openProject(controller.recentProjects.single.id);
+    await controller.updateProject(
+      controller.project!.copyWith(name: 'Borée 2'),
+    );
+    expect(_manifests(root), hasLength(2));
+    expect(manifest.readAsStringSync(), '<<<<<<< HEAD\n$valid');
+
+    manifest.writeAsStringSync(valid);
+    await controller.reloadWorkspace();
+    expect(controller.storageLoadFailures, isEmpty);
+    expect(controller.recentProjects, hasLength(2));
+  });
+
+  test('un project.json abîmé en cours de session ne duplique pas le projet',
+      () async {
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await controller.createProjectFromIdea(idea: 'Suivi', name: 'Atlas');
+    final manifest = _manifests(root).single;
+    final valid = manifest.readAsStringSync();
+    manifest.writeAsStringSync('{');
+
+    await expectLater(
+      controller.updateProject(controller.project!.copyWith(name: 'Atlas 2')),
+      throwsA(isA<SpecStorageReadException>()),
+    );
+    expect(_manifests(root), hasLength(1));
+    expect(manifest.readAsStringSync(), '{');
+    expect(controller.storageLoadFailures, hasLength(1));
+
+    manifest.writeAsStringSync(valid);
+    await controller.updateProject(
+      controller.project!.copyWith(name: 'Atlas 3'),
+    );
+    expect(controller.storageLoadFailures, isEmpty);
+    expect(_manifests(root).single.readAsStringSync(), contains('Atlas 3'));
   });
 
   testWidgets('le bandeau nomme le fichier et permet de recharger', (

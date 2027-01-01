@@ -8,8 +8,6 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
-
 class _MemoryGeminiApiKeyStorage implements GeminiApiKeyStorage {
   String? stored;
 
@@ -80,7 +78,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           geminiApiKeyStorage: _MemoryGeminiApiKeyStorage(),
@@ -235,7 +232,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           geminiApiKeyStorage: storage,
@@ -290,7 +286,6 @@ void main() {
       addTearDown(controller2.dispose);
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           key: const ValueKey('restarted-app-gemini'),
           controller: controller2,
           restoreLastProject: false,
@@ -402,7 +397,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           geminiApiKeyStorage: _MemoryGeminiApiKeyStorage(),
@@ -502,7 +496,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           geminiApiKeyStorage: _MemoryGeminiApiKeyStorage(),
@@ -593,7 +586,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           controller: controller,
           restoreLastProject: false,
           geminiApiKeyStorage: _MemoryGeminiApiKeyStorage(),
@@ -648,7 +640,6 @@ void main() {
 
       await tester.pumpWidget(
         SuperSpecForgeApp(
-          menuModeController: classicMenu(),
           key: const ValueKey('restarted-app-gemini-model'),
           controller: controller2,
           restoreLastProject: false,

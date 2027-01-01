@@ -1,4 +1,4 @@
-/// Avancement d'un projet dans le nouveau menu et prochaine action proposée
+/// Avancement d'un projet dans le menu et prochaine action proposée
 /// ([SpecForgeJourney], [SpecForgeNextAction]), déduits des étapes déjà suivies.
 library;
 

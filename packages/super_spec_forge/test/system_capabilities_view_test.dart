@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemoryProjectStore extends SpecProjectStore {
   _MemoryProjectStore() : super(Directory('memory_cap_store'));
@@ -549,20 +549,20 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+        MaterialApp(home: SpecForgeShell(controller: controller)),
       );
       await tester.pumpAndSettle();
 
       // Ouvre l'onglet Design.
-      await tester.tap(find.text('Design'));
+      openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-design-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
 
       // --- Parcours 1 : Context Map (étape Applicatifs) -> Fonctions applicatives -> Retour -> Context Map (étape Applicatifs) ---
-      await tester.tap(find.byKey(const ValueKey('design-link-context_map')));
+      openMenuPage(tester, 'context_map');
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('architecture-context-map-view')),
@@ -684,14 +684,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-design-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
 
       // --- Parcours 3 : Menu Design -> Applicatifs -> Fonctions applicatives -> Retour -> Applicatifs -> Retour -> Menu Design ---
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-systems_services')),
-      );
+      openMenuPage(tester, 'systems_services');
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(
@@ -728,14 +726,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('spec-forge-design-view')),
+        find.byKey(const ValueKey('nav-section-title')),
         findsOneWidget,
       );
 
       // --- Parcours 4 : Gestion des domaines -> Atelier Applicatifs -> Fonctions applicatives -> Retour -> Applicatifs -> Retour -> Gestion des domaines ---
-      await tester.tap(
-        find.byKey(const ValueKey('design-link-domain_management')),
-      );
+      openMenuPage(tester, 'domain_management');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('domain-item-dom_orders')));
       await tester.pumpAndSettle();

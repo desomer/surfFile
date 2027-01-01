@@ -1,4 +1,4 @@
-/// Page de liens de l'onglet Spec du `NavigationRail` ([SpecLinksView]).
+/// Cartes Spec présentées dans les rubriques du menu ([SpecLinksView]).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -19,10 +19,11 @@ import 'design_links_view.dart';
 import 'feature_closure_view.dart';
 import 'quote_illustrations.dart';
 
-/// Vue principale de l'onglet Spec présentant des cartes-liens vers
+/// Cartes Spec à jour, avec compteurs et alertes : liens vers
 /// l'écran Projets ([IdeaLauncherView]), les Wizards de spécification et
 /// les référentiels d'entreprise.
-class SpecLinksView extends StatelessWidget {
+@immutable
+class SpecLinksView {
   /// Crée la page de liens Spec.
   const SpecLinksView({
     this.activeProject,
@@ -38,8 +39,6 @@ class SpecLinksView extends StatelessWidget {
     this.onToggleWebPreviewLiveSync,
     this.onFeatureSelected,
     this.onLinkTap,
-    this.onOpenLandingPage,
-    super.key,
   });
 
   /// Projet actuellement ouvert en mémoire, le cas échéant.
@@ -158,8 +157,6 @@ class SpecLinksView extends StatelessWidget {
   /// Callback déclenché lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
 
-  /// Callback optionnel déclenché pour ouvrir la page de présentation produit.
-  final VoidCallback? onOpenLandingPage;
 
   static SpecForgeProject? _cachedAuditProject;
   static CompanyGlossary? _cachedAuditGlossary;
@@ -297,7 +294,7 @@ class SpecLinksView extends StatelessWidget {
     return '$buildDays · Build $buildCost';
   }
 
-  /// Construit les sections de cartes à jour, partagées par les deux menus.
+  /// Construit les sections de cartes à jour.
   List<DesignLinkSection> buildSections() {
     final project = activeProject;
     return <DesignLinkSection>[
@@ -368,7 +365,7 @@ class SpecLinksView extends StatelessWidget {
             ),
             tooltip: project != null
                 ? 'Consulter les documents de spécification des FEAT de « ${project.name} » et les dossiers techniques des domaines impactés (par jalon)'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
           ),
           DesignLinkItem(
             id: 'project_lexicon',
@@ -379,7 +376,7 @@ class SpecLinksView extends StatelessWidget {
                 : '${project.lexicon.terms.length} terme(s) · Partagé inter-features',
             tooltip: project != null
                 ? 'Gérer le lexique métier partagé du projet / évolution « ${project.name} » (référentiel transverse hors stepper)'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
           ),
         ],
       ),
@@ -405,7 +402,7 @@ class SpecLinksView extends StatelessWidget {
                 : 'Découpage produit par projet / évolution',
             tooltip: project != null
                 ? 'Gérer les initiatives et features du projet / évolution « ${project.name} » et lancer ses Wizards'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
             roles: const <SpecForgeRole>{
               SpecForgeRole.product,
               SpecForgeRole.architect,
@@ -423,7 +420,7 @@ class SpecLinksView extends StatelessWidget {
             highlightSubtitle: project != null,
             tooltip: project != null
                 ? 'Ouvrir le wizard de la feature « ${project.activeFeature.name} » (${project.name})'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
           ),
           DesignLinkItem(
             id: 'ux_wizard',
@@ -434,7 +431,7 @@ class SpecLinksView extends StatelessWidget {
                 : '${project.uxSpec.journeys.length} parcours · ${project.uxSpec.screens.length} écran(s)',
             tooltip: project != null
                 ? 'Concevoir les parcours, la navigation et les écrans UX du projet / évolution « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
             roles: const <SpecForgeRole>{
               SpecForgeRole.product,
               SpecForgeRole.architect,
@@ -449,7 +446,7 @@ class SpecLinksView extends StatelessWidget {
                 : '${project.qaSpec.features.length} feature(s) · ${project.qaSpec.totalTddCaseCount} cas TDD',
             tooltip: project != null
                 ? 'Forger les jeux d’essais, les scénarios Gherkin et les suites TDD du projet / évolution « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
             roles: const <SpecForgeRole>{
               SpecForgeRole.product,
               SpecForgeRole.architect,
@@ -476,7 +473,7 @@ class SpecLinksView extends StatelessWidget {
             ),
             tooltip: project != null
                 ? 'Auditer la cohérence 360° (Spec, UX, BDD/TDD, inter-features, dérive Design) et statuer Go/No-Go avant chiffrage sur « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
           ),
           DesignLinkItem(
             id: 'si_impact',
@@ -485,7 +482,7 @@ class SpecLinksView extends StatelessWidget {
             subtitle: _buildSiImpactSubtitle(project),
             tooltip: project != null
                 ? 'Consulter et arbitrer la liste consolidée des impacts sur le SI identifiés dans les FEAT de « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
           ),
           DesignLinkItem(
             id: 'security_by_design',
@@ -494,7 +491,7 @@ class SpecLinksView extends StatelessWidget {
             subtitle: _buildSecuritySubtitle(project),
             tooltip: project != null
                 ? 'Repérer les contrôles de sécurité absents des spécifications de « ${project.name} », les données sensibles et les points d’entrée à protéger'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
           ),
           DesignLinkItem(
             id: 'cost_wizard',
@@ -503,7 +500,7 @@ class SpecLinksView extends StatelessWidget {
             subtitle: _buildCostSubtitle(project),
             tooltip: project != null
                 ? 'Chiffrer les charges PERT (j/h), les coûts Build/Run, l’impact IA et le TCO du projet / évolution « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
             roles: const <SpecForgeRole>{
               SpecForgeRole.product,
               SpecForgeRole.architect,
@@ -524,7 +521,7 @@ class SpecLinksView extends StatelessWidget {
                 : 'Constater le livré et reporter le reste',
             tooltip: project != null
                 ? 'Constater ce qui est livré, figer un jalon dans les domaines et clore la feature « ${project.activeFeature.name} »'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
           ),
         ],
       ),
@@ -546,7 +543,7 @@ class SpecLinksView extends StatelessWidget {
                 : '${project.allFeatures.where((f) => f.effectiveStatus.isSettled).length}/${project.totalFeatureCount} FEAT validée(s) · Spec · UX · BDD',
             tooltip: project != null
                 ? 'Générer les User Stories du Backlog de build depuis une Feature validée (Spec, UX, Gherkin BDD) de « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
             roles: const <SpecForgeRole>{
               SpecForgeRole.product,
               SpecForgeRole.architect,
@@ -564,7 +561,7 @@ class SpecLinksView extends StatelessWidget {
                       : '${project.businessObjects.length} objet(s) · ${project.businessRules.length} RG'),
             tooltip: project != null
                 ? 'Ouvrir la page de promotion des objets métier vers Design pour « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
           ),
           const DesignLinkItem(
             id: 'reverse_spec',
@@ -595,7 +592,7 @@ class SpecLinksView extends StatelessWidget {
                 !isWebPreviewLoading,
             tooltip: project != null
                 ? 'Servir et ouvrir l’application SuperDesigner de « ${project.name} » dans votre navigateur sur localhost (lecture seule, en mémoire)'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Accueil › Mes projets',
             cornerAction: DesignLinkCornerAction(
               label: 'Synchro',
               icon: Icons.sync_rounded,
@@ -616,23 +613,5 @@ class SpecLinksView extends StatelessWidget {
         ],
       ),
     ];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return DesignLinksView(
-      sections: buildSections(),
-      keyPrefix: 'spec',
-      header: const DesignQuoteBanner(
-        key: ValueKey('spec-quote-banner'),
-        quoteText: SpecLinksView.quoteText,
-        quoteAuthor: SpecLinksView.quoteAuthor,
-        illustrationSvg: SpecLinksView.quoteIllustrationSvg,
-        illustrationKey: ValueKey('spec-quote-illustration'),
-        illustrationSemanticLabel: 'Illustration de l’étape Spec',
-      ),
-      onLinkTap: onLinkTap,
-      onOpenLandingPage: onOpenLandingPage,
-    );
   }
 }

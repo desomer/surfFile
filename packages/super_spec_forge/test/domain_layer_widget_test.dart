@@ -9,7 +9,7 @@ import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 import 'package:super_spec_forge/widgets/design/domain_contracts_editor.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore([this._project])
@@ -574,7 +574,7 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        SuperSpecForgeApp(menuModeController: classicMenu(), controller: controller, restoreLastProject: false),
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
       );
       await tester.pumpAndSettle();
 
@@ -582,16 +582,16 @@ void main() {
       expect(backBtn, findsNothing);
 
       // Design (menu racine) : aucun bouton retour dans l'AppBar
-      await tester.tap(find.text('Design'));
+      openMenuSection(tester, SpecForgeNavSection.design);
       await tester.pumpAndSettle();
       expect(backBtn, findsNothing);
       expect(find.byType(DesignLinksView), findsOneWidget);
 
       // Liste des modèles et contrats (niveau 0)
-      await tester.tap(find.byKey(const ValueKey('design-link-models_contracts')));
+      openMenuPage(tester, 'models_contracts');
       await tester.pumpAndSettle();
       expect(backBtn, findsOneWidget);
-      expect(find.byTooltip('Retour au menu Design'), findsOneWidget);
+      expect(find.byTooltip('Retour à Concevoir'), findsOneWidget);
 
       // Fiche modèle (niveau 1)
       await tester.tap(
@@ -618,13 +618,7 @@ void main() {
         findsNothing,
       );
       expect(find.byTooltip('Retour à la fiche du modèle'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(AppBar),
-          matching: find.text('Modèles & Contrats › CommandeClient › Couche Domain'),
-        ),
-        findsOneWidget,
-      );
+      expect(breadcrumbOf(tester), endsWith('Modèles et contrats › CommandeClient › Couche Domain'));
 
       // Retour 1 : Couche Domain -> Fiche modèle
       await tester.tap(backBtn);
@@ -639,7 +633,7 @@ void main() {
       await tester.tap(backBtn);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('contract-entry-page')), findsNothing);
-      expect(find.byTooltip('Retour au menu Design'), findsOneWidget);
+      expect(find.byTooltip('Retour à Concevoir'), findsOneWidget);
 
       // Retour 3 : Liste -> Menu Design (bouton retour masqué à nouveau)
       await tester.tap(backBtn);

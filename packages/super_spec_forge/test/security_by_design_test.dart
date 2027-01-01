@@ -8,8 +8,6 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
-
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_security_store'));
 
@@ -1032,9 +1030,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final classic in [true, false]) {
+  for (final control in [
+    SecurityControl.privacy,
+    SecurityControl.encryption,
+  ]) {
     testWidgets(
-      'ouvre la page depuis le ${classic ? 'menu classique' : 'nouveau menu'} et ajoute une exigence',
+      'ouvre la page, ajoute une exigence et écarte ${control.name}',
       (tester) async {
         tester.view.physicalSize = const Size(1600, 960);
         tester.view.devicePixelRatio = 1.0;
@@ -1051,17 +1052,14 @@ void main() {
         await tester.pumpWidget(
           SuperSpecForgeApp(
             controller: controller,
-            menuModeController: classic ? classicMenu() : null,
           ),
         );
         await tester.pumpAndSettle();
-        if (!classic) {
-          await tester.tap(find.byKey(const ValueKey('nav-section-evaluate')));
-          await tester.pumpAndSettle();
-        }
+        await tester.tap(find.byKey(const ValueKey('nav-section-evaluate')));
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(
-            ValueKey('${classic ? 'spec' : 'nav'}-link-security_by_design'),
+            const ValueKey('nav-link-security_by_design'),
           ),
         );
         await tester.pumpAndSettle();
@@ -1115,9 +1113,6 @@ void main() {
         );
 
         // Dérogation : justification obligatoire, puis annulation.
-        final control = classic
-            ? SecurityControl.privacy
-            : SecurityControl.encryption;
         Finder action(String name) =>
             find.byKey(ValueKey('security-$name-${control.name}'));
         final controlsScrollable = find

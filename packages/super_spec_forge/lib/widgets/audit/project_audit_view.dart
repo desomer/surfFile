@@ -1,5 +1,5 @@
 /// Vue Desktop de l'étape transversale « Revue & Audit projet » ([ProjectAuditView]),
-/// située dans l'onglet Spec entre le Wizard BDD/Gherkin & TDD et l'Estimation de coût IT.
+/// située dans Évaluer, entre le Wizard BDD/Gherkin & TDD et l'Estimation de coût IT.
 library;
 
 import 'dart:io';

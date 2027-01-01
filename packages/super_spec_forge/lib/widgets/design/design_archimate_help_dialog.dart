@@ -113,7 +113,7 @@ const List<_ArchiMateMappingRow> _archimateMappingRows = <_ArchiMateMappingRow>[
 /// Dialogue pédagogique présentant le tableau de correspondance entre
 /// Urbanisme SI / DDD (SpecForge) et le standard ArchiMate 3.2.
 class DesignArchiMateHelpDialog extends StatelessWidget {
-  /// Crée le dialogue d'aide ArchiMate 3.2 pour l'onglet Design.
+  /// Crée le dialogue d'aide ArchiMate 3.2 pour Concevoir.
   const DesignArchiMateHelpDialog({super.key});
 
   Color _toneColor(_LayerTone tone, ColorScheme colors) => switch (tone) {

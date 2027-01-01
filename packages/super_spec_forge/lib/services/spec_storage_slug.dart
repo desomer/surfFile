@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'spec_store_load_guard.dart';
+
 /// Générateur de slugs lisibles, déterministes et compatibles Windows/Git.
 abstract final class SpecStorageSlug {
   static final RegExp _windowsReservedRegex = RegExp(
@@ -217,10 +219,14 @@ final class SpecStoragePaths {
   }
 
   /// Lit l'identité dans le manifeste de chaque sous-dossier géré.
+  ///
+  /// Un manifeste illisible interrompt la lecture, sauf si [canIgnoreUnreadable]
+  /// l'accepte : son dossier reste alors réservé, sans identité connue.
   static Future<SpecStoragePaths> folders(
     Directory directory,
     String manifestName, {
     Set<String> formats = const {},
+    bool Function(Directory folder, String content)? canIgnoreUnreadable,
   }) async {
     final paths = SpecStoragePaths._(directory);
     if (!await directory.exists()) return paths;
@@ -232,12 +238,19 @@ final class SpecStoragePaths {
       );
       if (!await manifest.exists()) continue;
       final text = await manifest.readAsString();
+      final String id;
       try {
-        final id = _jsonId(text, formats);
-        paths._recordId(entity, id);
+        id = _jsonId(text, formats);
       } on FormatException catch (error) {
-        throw FormatException('${manifest.path} : ${error.message}');
+        if (canIgnoreUnreadable?.call(entity, text) ?? false) continue;
+        throw SpecStorageReadException(
+          manifest.path,
+          SpecStorageReader.hasGitConflict(text)
+              ? 'conflit Git non résolu'
+              : error.message,
+        );
       }
+      paths._recordId(entity, id);
     }
     return paths;
   }

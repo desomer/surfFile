@@ -1,6 +1,5 @@
-/// Portée d'échelle globale de l'IHM (`Ctrl +`, `Ctrl -`, `Ctrl 0`) et
-/// indicateur compact pour la barre d'application ([SpecForgeUiScaleViewport],
-/// [SpecForgeUiScaleBadge]).
+/// Portée d'échelle globale de l'IHM (`Ctrl +`, `Ctrl -`, `Ctrl 0`)
+/// ([SpecForgeUiScaleViewport]).
 library;
 
 import 'package:flutter/rendering.dart';
@@ -8,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/ui_scale_controller.dart';
-import 'spec_forge_tooltip.dart';
 
 /// Enveloppe le `Navigator` racine dans `MaterialApp.builder` afin de capter
 /// les raccourcis clavier `Ctrl +`, `Ctrl -` et `Ctrl 0` partout dans
@@ -235,91 +233,6 @@ class _RenderScaledViewportBox extends RenderShiftedBox {
       position: position,
       hitTest: (result, transformed) =>
           child.hitTest(result, position: transformed),
-    );
-  }
-}
-
-/// Pilule compacte affichée dans l'AppBar lorsque le zoom IHM diffère de `100 %`.
-class SpecForgeUiScaleBadge extends StatelessWidget {
-  /// Crée l'indicateur connecté à [controller].
-  const SpecForgeUiScaleBadge({required this.controller, super.key});
-
-  /// Contrôleur du zoom IHM.
-  final SpecForgeUiScaleController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<double>(
-      valueListenable: controller,
-      builder: (context, _, _) {
-        if (controller.isDefault) {
-          return const SizedBox.shrink();
-        }
-        final theme = Theme.of(context);
-        final colors = theme.colorScheme;
-        return Container(
-          key: const ValueKey('spec-forge-ui-zoom-badge'),
-          margin: const EdgeInsets.only(left: 4),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: colors.outlineVariant),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                key: const ValueKey('spec-forge-ui-zoom-out-btn'),
-                tooltip: 'Réduire l’interface (Ctrl -)',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 24,
-                  height: 24,
-                ),
-                iconSize: 15,
-                onPressed: controller.canZoomOut ? controller.zoomOut : null,
-                icon: const Icon(Icons.remove_rounded),
-              ),
-              SpecForgeTooltip(
-                title: 'Réinitialiser le zoom',
-                message: 'Rétablir l’échelle de l’interface à 100 %',
-                icon: Icons.zoom_in_map_rounded,
-                shortcut: 'Ctrl 0',
-                child: InkWell(
-                  key: const ValueKey('spec-forge-ui-zoom-reset-btn'),
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: controller.reset,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: Text(
-                      '${controller.percentage}%',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                key: const ValueKey('spec-forge-ui-zoom-in-btn'),
-                tooltip: 'Agrandir l’interface (Ctrl +)',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 24,
-                  height: 24,
-                ),
-                iconSize: 15,
-                onPressed: controller.canZoomIn ? controller.zoomIn : null,
-                icon: const Icon(Icons.add_rounded),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

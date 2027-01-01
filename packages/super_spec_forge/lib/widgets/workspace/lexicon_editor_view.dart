@@ -999,7 +999,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
         ..showSnackBar(
           const SnackBar(
             content: Text(
-              'Le glossaire d’entreprise est vide. Ajoutez des termes depuis l’onglet Design.',
+              'Le glossaire d’entreprise est vide. Ajoutez des termes depuis Langage et normes › Glossaire d’entreprise.',
             ),
             behavior: SnackBarBehavior.floating,
           ),

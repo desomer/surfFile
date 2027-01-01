@@ -1,4 +1,4 @@
-/// Atelier **Build › Front NoCode** ([BuildFrontNoCodeView]) gérant les liens
+/// Atelier **Construire › Application no code** ([BuildFrontNoCodeView]) gérant les liens
 /// entre les écrans Frontend d'un domaine, leurs objets métier / contrats
 /// (`DomainContracts` → repositories JSON & JSON Schemas) et l'initialisation
 /// d'un dossier de specs par page chargeable dans `super_designer`.
@@ -21,7 +21,7 @@ import '../../services/spec_forge_controller.dart';
 import '../design/design_domain_breadcrumb.dart';
 import '../workspace/json_schema_viewer_dialog.dart';
 
-/// Vue principale de **Build › Front NoCode** connectée au [SpecForgeController].
+/// Vue principale de **Construire › Application no code** connectée au [SpecForgeController].
 class BuildFrontNoCodeView extends StatefulWidget {
   /// Crée l'atelier Front NoCode vers `super_designer`.
   const BuildFrontNoCodeView({
@@ -44,7 +44,7 @@ class BuildFrontNoCodeView extends StatefulWidget {
   /// Callback ouvrant la gestion des domaines si aucun domaine n'existe.
   final VoidCallback? onManageDomains;
 
-  /// Callback ouvrant l'atelier Design › Écrans, Vues & Formulaires.
+  /// Callback ouvrant l'atelier Concevoir › Écrans et formulaires.
   final VoidCallback? onOpenFrontendScreens;
 
   /// Sélecteur de dossier injectable (natif Windows par défaut).
@@ -1046,7 +1046,7 @@ class _BuildFrontNoCodeViewState extends State<BuildFrontNoCodeView> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            'Aucun objet métier / contrat défini dans Design › Modèles & Contrats pour le domaine « ${domain.name} ».',
+            'Aucun objet métier / contrat défini dans Concevoir › Modèles et contrats pour le domaine « ${domain.name} ».',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant,
@@ -1322,7 +1322,7 @@ class _BuildFrontNoCodeViewState extends State<BuildFrontNoCodeView> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Crée d’abord des écrans dans Design › Écrans, Vues & Formulaires pour générer un dossier de specs par page vers SuperDesigner.',
+              'Crée d’abord des écrans dans Concevoir › Écrans et formulaires pour générer un dossier de specs par page vers SuperDesigner.',
               textAlign: TextAlign.center,
             ),
             if (widget.onOpenFrontendScreens != null) ...[

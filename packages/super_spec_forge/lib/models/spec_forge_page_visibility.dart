@@ -383,9 +383,9 @@ class SpecForgePageVisibilityOverrides {
 }
 
 /// Constantes des identifiants de notions configurables de la page
-/// `Spec › Wizard de spécification`.
+/// `Spécifier › Besoin métier`.
 abstract final class SpecWizardNotions {
-  /// Identifiant de la page `Spec › Wizard de spécification`.
+  /// Identifiant de la page `Spécifier › Besoin métier`.
   static const String pageId = 'spec_wizard';
 
   /// Étape 1 : Cadrage & Acteurs.
@@ -521,9 +521,9 @@ abstract final class InitiativesPageNotions {
 }
 
 /// Constantes des identifiants de notions configurables de la page
-/// `Spec › Wizard BDD / Gherkin & TDD` (`qa_wizard`).
+/// `Spécifier › Scénarios de test` (`qa_wizard`).
 abstract final class QaWizardNotions {
-  /// Identifiant de la page `Spec › Wizard BDD / Gherkin & TDD`.
+  /// Identifiant de la page `Spécifier › Scénarios de test`.
   static const String pageId = 'qa_wizard';
 
   /// Étape 1 : Jeux d'essais (fixtures & cas aux limites).
@@ -578,9 +578,9 @@ abstract final class QaWizardNotions {
 }
 
 /// Constantes des identifiants de notions configurables de la page
-/// `Design › Urbanisation & Context Map` (`context_map_wizard`).
+/// `Architecture du SI › Urbanisation` (`context_map_wizard`).
 abstract final class ContextMapWizardNotions {
-  /// Identifiant de la page `Design › Urbanisation & Context Map`.
+  /// Identifiant de la page `Architecture du SI › Urbanisation`.
   static const String pageId = 'context_map_wizard';
 
   /// Étape 1 : Capability Map (Capabilities, Fonctions, Produits, Value Streams).
@@ -653,11 +653,11 @@ abstract final class SpecForgePageVisibilityCatalog {
   static const String _productExpert = 'product.expert';
   static const String _architectIntermediate = 'architect.intermediate';
 
-  /// Descripteur complet de la page `Spec › Wizard de spécification`.
+  /// Descripteur complet de la page `Spécifier › Besoin métier`.
   static const SpecForgePageVisibilityDescriptor specWizard =
       SpecForgePageVisibilityDescriptor(
         pageId: SpecWizardNotions.pageId,
-        title: 'Spec › Wizard de spécification',
+        title: 'Spécifier › Besoin métier',
         subtitle:
             'Choisissez les étapes, panneaux et notions techniques visibles selon le profil métier (Product, Architect, Dev × Intermédiaire / Expert).',
         notions: <PageVisibilityNotion>[
@@ -960,11 +960,11 @@ abstract final class SpecForgePageVisibilityCatalog {
         ],
       );
 
-  /// Descripteur complet de la page `Spec › Wizard BDD / Gherkin & TDD`.
+  /// Descripteur complet de la page `Spécifier › Scénarios de test`.
   static const SpecForgePageVisibilityDescriptor qaWizard =
       SpecForgePageVisibilityDescriptor(
         pageId: QaWizardNotions.pageId,
-        title: 'Spec › Wizard BDD / Gherkin & TDD',
+        title: 'Spécifier › Scénarios de test',
         subtitle:
             'Choisissez les étapes, panneaux et notions techniques visibles sur le wizard BDD/TDD selon le profil métier (Product, Architect, Dev × Intermédiaire / Expert).',
         notions: <PageVisibilityNotion>[
@@ -1087,11 +1087,11 @@ abstract final class SpecForgePageVisibilityCatalog {
         ],
       );
 
-  /// Descripteur complet de la page `Design › Urbanisation & Context Map`.
+  /// Descripteur complet de la page `Architecture du SI › Urbanisation`.
   static const SpecForgePageVisibilityDescriptor contextMapWizard =
       SpecForgePageVisibilityDescriptor(
         pageId: ContextMapWizardNotions.pageId,
-        title: 'Design › Urbanisation & Context Map',
+        title: 'Architecture du SI › Urbanisation',
         subtitle:
             'Choisissez les étapes, panneaux et notions d’urbanisme visibles selon le profil métier (Product, Architect, Dev × Intermédiaire / Expert).',
         notions: <PageVisibilityNotion>[

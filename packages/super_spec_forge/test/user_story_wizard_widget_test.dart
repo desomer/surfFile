@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _NoOpAiService implements SpecAiService {
   _NoOpAiService({this.cannedJsonResponse, this.cannedUsage});
@@ -300,7 +300,7 @@ void main() {
   }
 
   testWidgets(
-    'SpecLinksView place Wizard User Stories avant Promouvoir vers Design, l’ouvre dans SpecForgeShell et déroule les 5 étapes',
+    'Wizard User Stories : ouverture depuis le menu et déroulé des 5 étapes',
     (tester) async {
       tester.view.physicalSize = const Size(1440, 960);
       tester.view.devicePixelRatio = 1.0;
@@ -311,25 +311,13 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: SpecForgeShell(menuModeController: classicMenu(), controller: controller),
+          home: SpecForgeShell(controller: controller),
         ),
       );
       await tester.pumpAndSettle();
 
-      final usTile = find.byKey(const ValueKey('spec-link-user_story_wizard'));
-      final promoteTile = find.byKey(
-        const ValueKey('spec-link-promote_to_design'),
-      );
-      expect(usTile, findsOneWidget);
-      expect(promoteTile, findsOneWidget);
-      expect(
-        tester.getTopLeft(usTile).dx,
-        lessThan(tester.getTopLeft(promoteTile).dx),
-      );
-
-      // Ouvre le Wizard User Stories depuis la tuile SpecLinksView
-      await tester.ensureVisible(usTile);
-      await tester.tap(usTile);
+      await collapseMenu(tester);
+      openMenuPage(tester, 'user_story_wizard');
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('user-story-wizard-page')), findsOneWidget);
@@ -601,15 +589,13 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: SpecForgeShell(menuModeController: classicMenu(), controller: controller),
+          home: SpecForgeShell(controller: controller),
         ),
       );
       await tester.pumpAndSettle();
 
       // 2. Test dans le Wizard US : clic sur `EXF-001` -> Wizard Spécification (specifications)
-      final usTile = find.byKey(const ValueKey('spec-link-user_story_wizard'));
-      await tester.ensureVisible(usTile);
-      await tester.tap(usTile);
+      openMenuPage(tester, 'user_story_wizard');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
       await tester.pumpAndSettle();
@@ -628,11 +614,7 @@ void main() {
 
       // 3. Test dans le Backlog de Build : clic sur `RG-001`, `SCR-001`, `SCN-001`
       Future<void> openBuildBacklog() async {
-        await tester.tap(find.text('Build').first);
-        await tester.pumpAndSettle();
-        final backlogTile = find.text('Backlog de build').first;
-        await tester.ensureVisible(backlogTile);
-        await tester.tap(backlogTile);
+        openMenuPage(tester, 'build_backlog');
         await tester.pumpAndSettle();
       }
 

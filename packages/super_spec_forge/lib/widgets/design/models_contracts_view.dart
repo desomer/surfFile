@@ -151,7 +151,7 @@ class ModelsContractsNavigationController extends ChangeNotifier {
     _level = 0;
   }
 
-  /// Remonte d'un niveau dans [ModelsContractsView], ou revient au menu Design
+  /// Remonte d'un niveau dans [ModelsContractsView], ou revient à la rubrique du menu
   /// si l'écran est déjà sur la liste.
   void goBack() {
     _backCallback?.call();

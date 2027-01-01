@@ -1,4 +1,4 @@
-/// Accueil du nouveau menu : première visite, prochaine action, avancement,
+/// Accueil du menu : première visite, prochaine action, avancement,
 /// raccourcis par rôle et reprise ([SpecForgeHomeView]).
 library;
 
@@ -12,7 +12,7 @@ import '../services/spec_project_store.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_progress_mark.dart';
 
-/// Page « Accueil » du nouveau menu.
+/// Page « Accueil » du menu.
 class SpecForgeHomeView extends StatelessWidget {
   /// Crée l'accueil ; [journey] est `null` lorsqu'aucun projet n'est ouvert.
   const SpecForgeHomeView({

@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
-import 'classic_menu.dart';
+import 'menu_navigation.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_three_amigos_store'));
@@ -725,19 +725,15 @@ void main() {
         );
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+          MaterialApp(home: SpecForgeShell(controller: controller)),
         );
         await tester.pumpAndSettle();
 
         // Ouvre Build › Backlog de build
-        await tester.tap(
-          find.descendant(
-            of: find.byType(NavigationRail),
-            matching: find.text('Build'),
-          ),
-        );
+        await collapseMenu(tester);
+        openMenuSection(tester, SpecForgeNavSection.build);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('build-link-build_backlog')));
+        openMenuPage(tester, 'build_backlog');
         await tester.pumpAndSettle();
 
         // Clique sur le bouton « Three Amigos » de la fiche ticket
@@ -749,10 +745,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('three-amigos-page')), findsOneWidget);
-        expect(
-          find.text('Build › Backlog de build › REQ-001 · Three Amigos'),
-          findsOneWidget,
-        );
+        expect(breadcrumbOf(tester), endsWith('Backlog › REQ-001 · Three Amigos'));
 
         // Ajoute un 4e intervenant prédéfini (Sécurité / AppSec)
         await tester.tap(
@@ -847,7 +840,7 @@ void main() {
 
         expect(find.byKey(const ValueKey('three-amigos-page')), findsNothing);
         expect(find.text('Three Amigos (1)'), findsOneWidget);
-        expect(find.text('Build › Backlog de build'), findsOneWidget);
+        expect(breadcrumbOf(tester), endsWith('Backlog'));
       },
     );
 
@@ -960,18 +953,14 @@ void main() {
         );
 
         await tester.pumpWidget(
-          MaterialApp(home: SpecForgeShell(menuModeController: classicMenu(), controller: controller)),
+          MaterialApp(home: SpecForgeShell(controller: controller)),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.descendant(
-            of: find.byType(NavigationRail),
-            matching: find.text('Build'),
-          ),
-        );
+        await collapseMenu(tester);
+        openMenuSection(tester, SpecForgeNavSection.build);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('build-link-build_backlog')));
+        openMenuPage(tester, 'build_backlog');
         await tester.pumpAndSettle();
 
         await tester.tap(

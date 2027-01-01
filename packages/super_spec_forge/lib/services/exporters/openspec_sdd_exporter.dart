@@ -1691,7 +1691,7 @@ abstract final class OpenSpecSddExporter {
     b
       ..writeln()
       ..writeln('## Prochaines étapes')
-      ..writeln('- [ ] Définir les Use Cases dans *Design › Cas d’usage & orchestration*')
+      ..writeln('- [ ] Définir les Use Cases dans *Concevoir › Cas d’usage*')
       ..writeln('- [ ] Ou lancer le prompt **Codebase** pour synchroniser depuis le dépôt source');
     return '${b.toString().trimRight()}\n';
   }
@@ -2033,7 +2033,7 @@ abstract final class OpenSpecSddExporter {
         b,
         name: 'Defining inbound adapters',
         when: const <String>[
-          'REST routes or AsyncAPI subscribers are added in *Design › Points d’entrée entrants*',
+          'REST routes or AsyncAPI subscribers are added in *Concevoir › Entrées*',
         ],
         then: const <String>[
           'their contracts are reflected here',
@@ -2161,7 +2161,7 @@ abstract final class OpenSpecSddExporter {
         b,
         name: 'Defining outbound ACL adapters',
         when: const <String>[
-          'external calls or event publications are added in *Design › Mapping sortant*',
+          'external calls or event publications are added in *Concevoir › Sorties*',
         ],
         then: const <String>[
           'ACL translation rules are generated here',
@@ -2275,7 +2275,7 @@ abstract final class OpenSpecSddExporter {
         ..writeln('## Requirements & Scenarios')
         ..writeln()
         ..writeln('### Requirement: Persistence Adapters Baseline')
-        ..writeln('Configure repository ports and persistence policies per aggregate in *Design › Modèles & Contrats › Couche Domain › Persistence policy*.');
+        ..writeln('Configure repository ports and persistence policies per aggregate in *Concevoir › Modèles et contrats › Couche Domain › Persistence policy*.');
       _appendOpenSpecScenario(
         b,
         name: 'Defining repository persistence contracts',
