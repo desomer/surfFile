@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/run/run_recurring_task.dart';
 import '../../models/run/run_request.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../spec_forge_glass.dart';
 
@@ -221,7 +222,7 @@ class _RunRequestsKanbanViewState extends State<RunRequestsKanbanView> {
                 ? accent.withValues(alpha: 0.12)
                 : (isOverWip
                       ? colors.errorContainer.withValues(alpha: 0.18)
-                      : colors.surfaceContainerLow),
+                      : SpecForgeGlass.fill(colors)),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: isHovering
@@ -366,7 +367,7 @@ class _RunRequestsKanbanViewState extends State<RunRequestsKanbanView> {
         side: BorderSide(
           color: isSlaBreached
               ? colors.error
-              : (isBlocked ? Colors.deepOrange.shade600 : SpecForgeGlass.border(colors)),
+              : (isBlocked ? SpecForgeGlass.tone(Colors.deepOrange.shade600, colors) : SpecForgeGlass.border(colors)),
           width: isSlaBreached || isBlocked ? 1.3 : 1,
         ),
       ),
@@ -415,7 +416,7 @@ class _RunRequestsKanbanViewState extends State<RunRequestsKanbanView> {
                           Icons.schedule_rounded,
                           size: 12,
                           color: isStagnant
-                              ? Colors.deepOrange.shade700
+                              ? SpecForgeGlass.tone(Colors.deepOrange.shade700, colors)
                               : colors.onSurfaceVariant,
                         ),
                         Text(
@@ -426,7 +427,7 @@ class _RunRequestsKanbanViewState extends State<RunRequestsKanbanView> {
                                 ? FontWeight.w800
                                 : FontWeight.w600,
                             color: isStagnant
-                                ? Colors.deepOrange.shade700
+                                ? SpecForgeGlass.tone(Colors.deepOrange.shade700, colors)
                                 : colors.onSurfaceVariant,
                           ),
                         ),
@@ -494,14 +495,14 @@ class _RunRequestsKanbanViewState extends State<RunRequestsKanbanView> {
                   if (isBlocked)
                     _CardBadge(
                       label: 'Bloquée',
-                      color: Colors.deepOrange.shade700,
+                      color: SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
                     ),
                   if (req.subtasks.isNotEmpty)
                     _CardBadge(
                       label:
                           '✓ ${req.completedSubtasksCount}/${req.subtasks.length}',
                       color: req.completedSubtasksCount == req.subtasks.length
-                          ? Colors.green.shade700
+                          ? SpecForgeGlass.tone(Colors.green.shade700, colors)
                           : colors.primary,
                     ),
                 ],
@@ -547,43 +548,39 @@ class _WipLimitsDialogState extends State<_WipLimitsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('kanban-wip-limits-dialog'),
       title: const Text('Configurer les limites WIP par colonne'),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 10,
-            children: [
-              const Text(
-                'Définissez un nombre maximal de demandes par colonne (laissez vide ou 0 pour illimité). '
-                'Une alerte visuelle apparaît dès que la limite WIP est dépassée.',
-              ),
-              for (final status in RunRequestStatus.values)
-                Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(child: Text(status.label)),
-                    SizedBox(
-                      width: 90,
-                      child: TextField(
-                        key: ValueKey('wip-limit-field-${status.name}'),
-                        controller: _controllers[status],
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          hintText: '∞',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-            ],
+      width: 468,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 10,
+        children: [
+          const Text(
+            'Définissez un nombre maximal de demandes par colonne (laissez vide ou 0 pour illimité). '
+            'Une alerte visuelle apparaît dès que la limite WIP est dépassée.',
           ),
-        ),
+          for (final status in RunRequestStatus.values)
+            Row(
+              spacing: 12,
+              children: [
+                Expanded(child: Text(status.label)),
+                SizedBox(
+                  width: 90,
+                  child: TextField(
+                    key: ValueKey('wip-limit-field-${status.name}'),
+                    controller: _controllers[status],
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      hintText: '∞',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
       ),
       actions: [
         TextButton(

@@ -17,6 +17,7 @@ import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
 import '../../../services/context_map_auto_layout.dart';
+import '../../form_dialog.dart';
 import '../../reverse_spec_moderation_badge.dart';
 import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
@@ -33,7 +34,7 @@ Color criticalityColor(
 ) => switch (criticality) {
   ContextDependencyCriticality.low => colors.outline,
   ContextDependencyCriticality.medium => colors.primary,
-  ContextDependencyCriticality.high => Colors.deepOrange.shade700,
+  ContextDependencyCriticality.high => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
   ContextDependencyCriticality.critical => colors.error,
 };
 
@@ -1967,7 +1968,7 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
         DddRelationType.ohsPublishedLanguage ||
         DddRelationType.openHostService ||
         DddRelationType.publishedLanguage => colors.primary,
-        DddRelationType.antiCorruptionLayer => Colors.deepOrange.shade600,
+        DddRelationType.antiCorruptionLayer => SpecForgeGlass.tone(Colors.deepOrange.shade600, colors),
         DddRelationType.bigBallOfMud => colors.error,
         DddRelationType.partnership ||
         DddRelationType.sharedKernel ||
@@ -2265,140 +2266,130 @@ class _DddRelationDialogState extends State<_DddRelationDialog> {
   @override
   Widget build(BuildContext context) {
     final bcs = widget.catalog.boundedContexts;
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.route_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouvelle relation DDD'
             : 'Modifier la relation DDD',
       ),
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+      width: 568,
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            DropdownButtonFormField<String>(
+              key: const ValueKey('ddd-rel-upstream-field'),
+              isExpanded: true,
+              initialValue: _upstreamId,
+              decoration: const InputDecoration(
+                labelText: 'Bounded Context Upstream (Fournisseur) *',
+              ),
+              items: [
+                for (final bc in bcs)
+                  DropdownMenuItem(value: bc.id, child: Text(bc.name)),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _upstreamId = v);
+              },
+            ),
+            DropdownButtonFormField<String>(
+              key: const ValueKey('ddd-rel-downstream-field'),
+              isExpanded: true,
+              initialValue: _downstreamId,
+              decoration: const InputDecoration(
+                labelText: 'Bounded Context Downstream (Consommateur) *',
+              ),
+              items: [
+                for (final bc in bcs)
+                  DropdownMenuItem(value: bc.id, child: Text(bc.name)),
+              ],
+              validator: (v) => v == _upstreamId
+                  ? 'Choisissez un contexte distinct de l’Upstream.'
+                  : null,
+              onChanged: (v) {
+                if (v != null) setState(() => _downstreamId = v);
+              },
+            ),
+            DropdownButtonFormField<DddRelationType>(
+              key: const ValueKey('ddd-rel-type-field'),
+              isExpanded: true,
+              initialValue: _relationType,
+              decoration: const InputDecoration(
+                labelText: 'Pattern stratégique DDD *',
+              ),
+              items: [
+                for (final t in DddRelationType.values)
+                  DropdownMenuItem(
+                    value: t,
+                    child: Text('${t.shortCode} — ${t.label}'),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _relationType = v);
+              },
+            ),
+            Row(
               spacing: 12,
               children: [
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('ddd-rel-upstream-field'),
-                  isExpanded: true,
-                  initialValue: _upstreamId,
-                  decoration: const InputDecoration(
-                    labelText: 'Bounded Context Upstream (Fournisseur) *',
-                  ),
-                  items: [
-                    for (final bc in bcs)
-                      DropdownMenuItem(value: bc.id, child: Text(bc.name)),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _upstreamId = v);
-                  },
-                ),
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('ddd-rel-downstream-field'),
-                  isExpanded: true,
-                  initialValue: _downstreamId,
-                  decoration: const InputDecoration(
-                    labelText: 'Bounded Context Downstream (Consommateur) *',
-                  ),
-                  items: [
-                    for (final bc in bcs)
-                      DropdownMenuItem(value: bc.id, child: Text(bc.name)),
-                  ],
-                  validator: (v) => v == _upstreamId
-                      ? 'Choisissez un contexte distinct de l’Upstream.'
-                      : null,
-                  onChanged: (v) {
-                    if (v != null) setState(() => _downstreamId = v);
-                  },
-                ),
-                DropdownButtonFormField<DddRelationType>(
-                  key: const ValueKey('ddd-rel-type-field'),
-                  isExpanded: true,
-                  initialValue: _relationType,
-                  decoration: const InputDecoration(
-                    labelText: 'Pattern stratégique DDD *',
-                  ),
-                  items: [
-                    for (final t in DddRelationType.values)
-                      DropdownMenuItem(
-                        value: t,
-                        child: Text('${t.shortCode} — ${t.label}'),
-                      ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _relationType = v);
-                  },
-                ),
-                Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<ContextDependencyMode>(
-                        isExpanded: true,
-                        initialValue: _mode,
-                        decoration: const InputDecoration(labelText: 'Mode'),
-                        items: [
-                          for (final m in ContextDependencyMode.values)
-                            DropdownMenuItem(value: m, child: Text(m.label)),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _mode = v);
-                        },
-                      ),
-                    ),
-                    Expanded(
-                      child:
-                          DropdownButtonFormField<ContextDependencyCriticality>(
-                            isExpanded: true,
-                            initialValue: _criticality,
-                            decoration: const InputDecoration(
-                              labelText: 'Criticité',
-                            ),
-                            items: [
-                              for (final c
-                                  in ContextDependencyCriticality.values)
-                                DropdownMenuItem(
-                                  value: c,
-                                  child: Text(c.label),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setState(() => _criticality = v);
-                            },
-                          ),
-                    ),
-                  ],
-                ),
-                TextFormField(
-                  controller: _protocolCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Protocole / Transport',
-                    hintText: 'Ex. REST / HTTPS, Kafka / AsyncAPI',
+                Expanded(
+                  child: DropdownButtonFormField<ContextDependencyMode>(
+                    isExpanded: true,
+                    initialValue: _mode,
+                    decoration: const InputDecoration(labelText: 'Mode'),
+                    items: [
+                      for (final m in ContextDependencyMode.values)
+                        DropdownMenuItem(value: m, child: Text(m.label)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _mode = v);
+                    },
                   ),
                 ),
-                TextFormField(
-                  controller: _apisCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'APIs consommées (séparées par virgule)',
+                Expanded(
+                  child: DropdownButtonFormField<ContextDependencyCriticality>(
+                    isExpanded: true,
+                    initialValue: _criticality,
+                    decoration: const InputDecoration(labelText: 'Criticité'),
+                    items: [
+                      for (final c in ContextDependencyCriticality.values)
+                        DropdownMenuItem(value: c, child: Text(c.label)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _criticality = v);
+                    },
                   ),
-                ),
-                TextFormField(
-                  controller: _eventsCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Events consommés (séparés par virgule)',
-                  ),
-                ),
-                TextFormField(
-                  controller: _descCtrl,
-                  minLines: 2,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'Description'),
                 ),
               ],
             ),
-          ),
+            TextFormField(
+              controller: _protocolCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Protocole / Transport',
+                hintText: 'Ex. REST / HTTPS, Kafka / AsyncAPI',
+              ),
+            ),
+            TextFormField(
+              controller: _apisCtrl,
+              decoration: const InputDecoration(
+                labelText: 'APIs consommées (séparées par virgule)',
+              ),
+            ),
+            TextFormField(
+              controller: _eventsCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Events consommés (séparés par virgule)',
+              ),
+            ),
+            TextFormField(
+              controller: _descCtrl,
+              minLines: 2,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'Description'),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -2490,160 +2481,150 @@ class _ContextDependencyDialogState extends State<_ContextDependencyDialog> {
   Widget build(BuildContext context) {
     final bcs = widget.catalog.boundedContexts;
     final services = widget.catalog.microservices;
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.route_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouvelle dépendance'
             : 'Modifier la dépendance',
       ),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+      width: 548,
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: _sourceContextId,
+              decoration: const InputDecoration(
+                labelText: 'Bounded Context source *',
+              ),
+              items: [
+                for (final bc in bcs)
+                  DropdownMenuItem(
+                    value: bc.id,
+                    child: Text(
+                      bc.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _sourceContextId = v);
+              },
+            ),
+            DropdownButtonFormField<String?>(
+              isExpanded: true,
+              initialValue: bcs.any((b) => b.id == _targetContextId)
+                  ? _targetContextId
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Bounded Context cible (optionnel)',
+              ),
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Aucun'),
+                ),
+                for (final bc in bcs)
+                  if (bc.id != _sourceContextId)
+                    DropdownMenuItem<String?>(
+                      value: bc.id,
+                      child: Text(
+                        bc.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+              ],
+              onChanged: (v) => setState(() => _targetContextId = v),
+            ),
+            DropdownButtonFormField<String?>(
+              isExpanded: true,
+              initialValue: services.any((s) => s.id == _targetSystemId)
+                  ? _targetSystemId
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Applicatif / Système externe cible (optionnel)',
+              ),
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Aucun'),
+                ),
+                for (final s in services)
+                  DropdownMenuItem<String?>(
+                    value: s.id,
+                    child: Text(
+                      '${s.name} (${s.kind.shortLabel})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              validator: (_) =>
+                  (_targetContextId == null && _targetSystemId == null)
+                  ? 'Sélectionnez un Bounded Context ou un système cible.'
+                  : null,
+              onChanged: (v) => setState(() => _targetSystemId = v),
+            ),
+            Row(
               spacing: 12,
               children: [
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: _sourceContextId,
-                  decoration: const InputDecoration(
-                    labelText: 'Bounded Context source *',
-                  ),
-                  items: [
-                    for (final bc in bcs)
-                      DropdownMenuItem(
-                        value: bc.id,
-                        child: Text(
-                          bc.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _sourceContextId = v);
-                  },
-                ),
-                DropdownButtonFormField<String?>(
-                  isExpanded: true,
-                  initialValue: bcs.any((b) => b.id == _targetContextId)
-                      ? _targetContextId
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Bounded Context cible (optionnel)',
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('Aucun'),
-                    ),
-                    for (final bc in bcs)
-                      if (bc.id != _sourceContextId)
-                        DropdownMenuItem<String?>(
-                          value: bc.id,
-                          child: Text(
-                            bc.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                  ],
-                  onChanged: (v) => setState(() => _targetContextId = v),
-                ),
-                DropdownButtonFormField<String?>(
-                  isExpanded: true,
-                  initialValue: services.any((s) => s.id == _targetSystemId)
-                      ? _targetSystemId
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Applicatif / Système externe cible (optionnel)',
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('Aucun'),
-                    ),
-                    for (final s in services)
-                      DropdownMenuItem<String?>(
-                        value: s.id,
-                        child: Text(
-                          '${s.name} (${s.kind.shortLabel})',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  validator: (_) =>
-                      (_targetContextId == null && _targetSystemId == null)
-                          ? 'Sélectionnez un Bounded Context ou un système cible.'
-                          : null,
-                  onChanged: (v) => setState(() => _targetSystemId = v),
-                ),
-                Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<ContextDependencyMode>(
-                        isExpanded: true,
-                        initialValue: _mode,
-                        decoration: const InputDecoration(labelText: 'Mode'),
-                        items: [
-                          for (final m in ContextDependencyMode.values)
-                            DropdownMenuItem(value: m, child: Text(m.label)),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _mode = v);
-                        },
-                      ),
-                    ),
-                    Expanded(
-                      child:
-                          DropdownButtonFormField<ContextDependencyCriticality>(
-                            isExpanded: true,
-                            initialValue: _criticality,
-                            decoration: const InputDecoration(
-                              labelText: 'Criticité',
-                            ),
-                            items: [
-                              for (final c
-                                  in ContextDependencyCriticality.values)
-                                DropdownMenuItem(
-                                  value: c,
-                                  child: Text(c.label),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setState(() => _criticality = v);
-                            },
-                          ),
-                    ),
-                  ],
-                ),
-                TextFormField(
-                  controller: _protocolCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Protocole',
-                    hintText: 'Ex. REST / HTTPS, Kafka, SQL',
+                Expanded(
+                  child: DropdownButtonFormField<ContextDependencyMode>(
+                    isExpanded: true,
+                    initialValue: _mode,
+                    decoration: const InputDecoration(labelText: 'Mode'),
+                    items: [
+                      for (final m in ContextDependencyMode.values)
+                        DropdownMenuItem(value: m, child: Text(m.label)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _mode = v);
+                    },
                   ),
                 ),
-                TextFormField(
-                  controller: _contractCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'API / Event / Contrat échangé',
-                    hintText: 'Ex. Stripe PaymentIntents API',
+                Expanded(
+                  child: DropdownButtonFormField<ContextDependencyCriticality>(
+                    isExpanded: true,
+                    initialValue: _criticality,
+                    decoration: const InputDecoration(labelText: 'Criticité'),
+                    items: [
+                      for (final c in ContextDependencyCriticality.values)
+                        DropdownMenuItem(value: c, child: Text(c.label)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _criticality = v);
+                    },
                   ),
-                ),
-                TextFormField(
-                  controller: _descCtrl,
-                  minLines: 2,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'Description'),
                 ),
               ],
             ),
-          ),
+            TextFormField(
+              controller: _protocolCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Protocole',
+                hintText: 'Ex. REST / HTTPS, Kafka, SQL',
+              ),
+            ),
+            TextFormField(
+              controller: _contractCtrl,
+              decoration: const InputDecoration(
+                labelText: 'API / Event / Contrat échangé',
+                hintText: 'Ex. Stripe PaymentIntents API',
+              ),
+            ),
+            TextFormField(
+              controller: _descCtrl,
+              minLines: 2,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'Description'),
+            ),
+          ],
         ),
       ),
       actions: [

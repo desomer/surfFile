@@ -22,6 +22,7 @@ import '../../models/spec_initiative.dart';
 import '../../models/spec_origin_baseline.dart';
 import '../../services/spec_design_promoter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../workspace/business_rule_detail_dialog.dart';
 
 /// Onglet de gestion des règles de gestion (`RG-xxx`) d'un modèle ou contrat
@@ -1044,178 +1045,176 @@ class _ContractRuleEditDialogState extends State<_ContractRuleEditDialog> {
   Widget build(BuildContext context) {
     final existing = widget.existing;
     final availableAttrs = widget.object.attributes;
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('contract-model-rg-edit-dialog'),
+      icon: Icons.rule_rounded,
       title: Text(
         existing == null
             ? 'Nouvelle règle de gestion — ${widget.entryName}'
             : 'Modifier ${existing.code}',
       ),
-      content: SizedBox(
-        width: 680,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      width: 728,
+      required: {'Intitulé': _titleCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Row(
             spacing: 10,
             children: [
-              Row(
-                spacing: 10,
-                children: [
-                  SizedBox(
-                    width: 120,
-                    child: TextField(
-                      key: const ValueKey('contract-model-rg-code-field'),
-                      controller: _codeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Code',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
+              SizedBox(
+                width: 120,
+                child: TextField(
+                  key: const ValueKey('contract-model-rg-code-field'),
+                  controller: _codeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Code',
+                    border: OutlineInputBorder(),
                   ),
-                  Expanded(
-                    child: DropdownButtonFormField<BusinessRuleCategory>(
-                      key: const ValueKey('contract-model-rg-category-field'),
-                      initialValue: _category,
-                      decoration: const InputDecoration(
-                        labelText: 'Catégorie',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final c in BusinessRuleCategory.values)
-                          DropdownMenuItem(value: c, child: Text(c.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _category = v);
-                      },
-                    ),
-                  ),
-                  Expanded(
-                    child: DropdownButtonFormField<BusinessRulePriority>(
-                      key: const ValueKey('contract-model-rg-priority-field'),
-                      initialValue: _priority,
-                      decoration: const InputDecoration(
-                        labelText: 'Criticité',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final p in BusinessRulePriority.values)
-                          DropdownMenuItem(value: p, child: Text(p.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _priority = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              TextField(
-                key: const ValueKey('contract-model-rg-title-field'),
-                controller: _titleCtrl,
-                autofocus: true,
-                onChanged: (_) {
-                  if (_validationError.isNotEmpty) {
-                    setState(() => _validationError = '');
-                  }
-                },
-                decoration: InputDecoration(
-                  labelText: 'Intitulé *',
-                  errorText: _validationError.isEmpty ? null : _validationError,
-                  border: const OutlineInputBorder(),
                 ),
               ),
-              TextField(
-                key: const ValueKey('contract-model-rg-desc-field'),
-                controller: _descCtrl,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Description',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (availableAttrs.isNotEmpty) ...[
-                Text(
-                  'Attributs concernés :',
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final attr in availableAttrs)
-                      FilterChip(
-                        label: Text(attr.name),
-                        selected:
-                            _selectedAttrs.contains(attr.name) ||
-                            _selectedAttrs.contains(
-                              '${widget.object.technicalName}.${attr.name}',
-                            ),
-                        onSelected: (sel) => setState(() {
-                          _selectedAttrs.remove(
-                            '${widget.object.technicalName}.${attr.name}',
-                          );
-                          if (sel) {
-                            _selectedAttrs.add(attr.name);
-                          } else {
-                            _selectedAttrs.remove(attr.name);
-                          }
-                        }),
-                      ),
+              Expanded(
+                child: DropdownButtonFormField<BusinessRuleCategory>(
+                  key: const ValueKey('contract-model-rg-category-field'),
+                  initialValue: _category,
+                  decoration: const InputDecoration(
+                    labelText: 'Catégorie',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final c in BusinessRuleCategory.values)
+                      DropdownMenuItem(value: c, child: Text(c.label)),
                   ],
-                ),
-              ],
-              TextField(
-                key: const ValueKey('contract-model-rg-trigger-field'),
-                controller: _triggerCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Quand (déclencheur)',
-                  border: OutlineInputBorder(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _category = v);
+                  },
                 ),
               ),
-              TextField(
-                key: const ValueKey('contract-model-rg-condition-field'),
-                controller: _condCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Si (condition)',
-                  border: OutlineInputBorder(),
+              Expanded(
+                child: DropdownButtonFormField<BusinessRulePriority>(
+                  key: const ValueKey('contract-model-rg-priority-field'),
+                  initialValue: _priority,
+                  decoration: const InputDecoration(
+                    labelText: 'Criticité',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final p in BusinessRulePriority.values)
+                      DropdownMenuItem(value: p, child: Text(p.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _priority = v);
+                  },
                 ),
-              ),
-              TextField(
-                key: const ValueKey('contract-model-rg-effect-field'),
-                controller: _effectCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Alors (effet / calcul / action)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              TextField(
-                key: const ValueKey('contract-model-rg-error-field'),
-                controller: _errCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Message d’erreur utilisateur',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              TextField(
-                key: const ValueKey('contract-model-rg-examples-field'),
-                controller: _examplesCtrl,
-                minLines: 1,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Exemples / cas limites (1 par ligne)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Règle active'),
-                value: _active,
-                onChanged: (v) => setState(() => _active = v),
               ),
             ],
           ),
-        ),
+          TextField(
+            key: const ValueKey('contract-model-rg-title-field'),
+            controller: _titleCtrl,
+            autofocus: true,
+            onChanged: (_) {
+              if (_validationError.isNotEmpty) {
+                setState(() => _validationError = '');
+              }
+            },
+            decoration: InputDecoration(
+              labelText: 'Intitulé *',
+              errorText: _validationError.isEmpty ? null : _validationError,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          TextField(
+            key: const ValueKey('contract-model-rg-desc-field'),
+            controller: _descCtrl,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Description',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (availableAttrs.isNotEmpty) ...[
+            Text(
+              'Attributs concernés :',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final attr in availableAttrs)
+                  FilterChip(
+                    label: Text(attr.name),
+                    selected:
+                        _selectedAttrs.contains(attr.name) ||
+                        _selectedAttrs.contains(
+                          '${widget.object.technicalName}.${attr.name}',
+                        ),
+                    onSelected: (sel) => setState(() {
+                      _selectedAttrs.remove(
+                        '${widget.object.technicalName}.${attr.name}',
+                      );
+                      if (sel) {
+                        _selectedAttrs.add(attr.name);
+                      } else {
+                        _selectedAttrs.remove(attr.name);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          TextField(
+            key: const ValueKey('contract-model-rg-trigger-field'),
+            controller: _triggerCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Quand (déclencheur)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          TextField(
+            key: const ValueKey('contract-model-rg-condition-field'),
+            controller: _condCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Si (condition)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          TextField(
+            key: const ValueKey('contract-model-rg-effect-field'),
+            controller: _effectCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Alors (effet / calcul / action)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          TextField(
+            key: const ValueKey('contract-model-rg-error-field'),
+            controller: _errCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Message d’erreur utilisateur',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          TextField(
+            key: const ValueKey('contract-model-rg-examples-field'),
+            controller: _examplesCtrl,
+            minLines: 1,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Exemples / cas limites (1 par ligne)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Règle active'),
+            value: _active,
+            onChanged: (v) => setState(() => _active = v),
+          ),
+        ],
       ),
       actions: [
         TextButton(

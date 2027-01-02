@@ -9,6 +9,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../services/project_wizard_moderation_tracker.dart';
 import 'spec_anomaly_dialog.dart';
+import 'spec_forge_glass.dart';
 import 'spec_forge_prism_scope.dart';
 
 /// Affiche la progression dans les 8 étapes spécialisées et permet de naviguer entre elles.
@@ -96,7 +97,7 @@ class SpecWizardStepper extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

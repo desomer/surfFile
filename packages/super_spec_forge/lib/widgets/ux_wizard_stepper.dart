@@ -9,6 +9,7 @@ import '../models/ux/ux_forge_stage.dart';
 import '../services/project_wizard_moderation_tracker.dart';
 import '../services/ux_project_aggregator.dart';
 import 'spec_anomaly_dialog.dart';
+import 'spec_forge_glass.dart';
 import 'spec_wizard_stepper.dart';
 import 'ux_workspace/ux_feature_scope_widgets.dart';
 
@@ -189,7 +190,7 @@ class UxWizardStepper extends StatelessWidget {
     return Container(
       key: const ValueKey('ux-wizard-stepper'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

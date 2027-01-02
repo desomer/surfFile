@@ -16,6 +16,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/value_object_primitive_detector.dart';
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../workspace/attribute_constraints_editor.dart';
 import 'contract_entry_view.dart' show ContractPhaseStatusStrip;
@@ -267,7 +268,8 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
     final result = await showDialog<ValueObjectExample>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (dialogCtx, setLocal) => AlertDialog(
+        builder: (dialogCtx, setLocal) => FormDialog(
+          icon: Icons.science_outlined,
           title: Text(
             existing == null
                 ? (isValid
@@ -275,57 +277,55 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
                       : 'Nouveau contre-exemple invalide')
                 : 'Modifier l’exemple',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 10,
-              children: [
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(
-                      value: true,
-                      label: Text('Valide'),
-                      icon: Icon(Icons.check_circle_outline_rounded, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: false,
-                      label: Text('Invalide (TDD)'),
-                      icon: Icon(Icons.cancel_outlined, size: 16),
-                    ),
-                  ],
-                  selected: {isValid},
-                  onSelectionChanged: (sel) =>
-                      setLocal(() => isValid = sel.first),
-                ),
-                TextField(
-                  key: const ValueKey('vo-example-value-field'),
-                  controller: valueCtrl,
-                  autofocus: true,
-                  maxLines: _kind == ValueObjectKind.composite ? 3 : 1,
-                  decoration: InputDecoration(
-                    labelText: _kind == ValueObjectKind.composite
-                        ? 'Valeur JSON *'
-                        : 'Valeur *',
-                    hintText: _kind == ValueObjectKind.composite
-                        ? '{"amountMinorUnits": 1500, "currency": "EUR"}'
-                        : 'Ex. alice@exemple.fr',
-                    border: const OutlineInputBorder(),
+          width: 640,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: true,
+                    label: Text('Valide'),
+                    icon: Icon(Icons.check_circle_outline_rounded, size: 16),
                   ),
-                ),
-                TextField(
-                  key: const ValueKey('vo-example-reason-field'),
-                  controller: reasonCtrl,
-                  decoration: InputDecoration(
-                    labelText: isValid
-                        ? 'Commentaire métier (optionnel)'
-                        : 'Raison du rejet / erreur attendue',
-                    border: const OutlineInputBorder(),
+                  ButtonSegment(
+                    value: false,
+                    label: Text('Invalide (TDD)'),
+                    icon: Icon(Icons.cancel_outlined, size: 16),
                   ),
+                ],
+                selected: {isValid},
+                onSelectionChanged: (sel) =>
+                    setLocal(() => isValid = sel.first),
+              ),
+              TextField(
+                key: const ValueKey('vo-example-value-field'),
+                controller: valueCtrl,
+                autofocus: true,
+                maxLines: _kind == ValueObjectKind.composite ? 3 : 1,
+                decoration: InputDecoration(
+                  labelText: _kind == ValueObjectKind.composite
+                      ? 'Valeur JSON *'
+                      : 'Valeur *',
+                  hintText: _kind == ValueObjectKind.composite
+                      ? '{"amountMinorUnits": 1500, "currency": "EUR"}'
+                      : 'Ex. alice@exemple.fr',
+                  border: const OutlineInputBorder(),
                 ),
-              ],
-            ),
+              ),
+              TextField(
+                key: const ValueKey('vo-example-reason-field'),
+                controller: reasonCtrl,
+                decoration: InputDecoration(
+                  labelText: isValid
+                      ? 'Commentaire métier (optionnel)'
+                      : 'Raison du rejet / erreur attendue',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -1166,115 +1166,111 @@ class _PromoteToValueObjectDialogState
     final colors = Theme.of(context).colorScheme;
     final hasExisting = widget.availableValueObjects.isNotEmpty;
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.data_object_rounded,
       title: Text('Promouvoir « ${widget.attribute.name} » en Value Object'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              if (hasExisting)
-                SegmentedButton<bool>(
-                  key: const ValueKey('vo-promote-mode-segment'),
-                  segments: const [
-                    ButtonSegment(
-                      value: false,
-                      label: Text('Créer un nouveau VO'),
-                      icon: Icon(Icons.add_circle_outline_rounded, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: true,
-                      label: Text('Réutiliser du catalogue'),
-                      icon: Icon(Icons.diamond_outlined, size: 16),
-                    ),
-                  ],
-                  selected: {_useExisting},
-                  onSelectionChanged: (sel) =>
-                      setState(() => _useExisting = sel.first),
+      width: 640,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          if (hasExisting)
+            SegmentedButton<bool>(
+              key: const ValueKey('vo-promote-mode-segment'),
+              segments: const [
+                ButtonSegment(
+                  value: false,
+                  label: Text('Créer un nouveau VO'),
+                  icon: Icon(Icons.add_circle_outline_rounded, size: 16),
                 ),
-              if (_error != null)
-                Text(_error!, style: TextStyle(color: colors.error)),
-              if (_useExisting && hasExisting)
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('vo-promote-existing-dropdown'),
-                  initialValue: widget.availableValueObjects.any(
-                    (v) => v.spec.id == _selectedExistingId,
-                  )
-                      ? _selectedExistingId
-                      : widget.availableValueObjects.first.spec.id,
-                  decoration: const InputDecoration(
-                    labelText: 'Value Object du catalogue',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final item in widget.availableValueObjects)
-                      DropdownMenuItem(
-                        value: item.spec.id,
-                        child: Text(
-                          '${item.spec.technicalName} — ${item.spec.name} (${item.scope.label})',
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _selectedExistingId = v);
-                  },
-                )
-              else ...[
-                SegmentedButton<ValueObjectScope>(
-                  key: const ValueKey('vo-promote-scope-segment'),
-                  segments: const [
-                    ButtonSegment(
-                      value: ValueObjectScope.domain,
-                      label: Text('Domaine applicatif actif'),
-                      icon: Icon(Icons.domain_rounded, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: ValueObjectScope.shared,
-                      label: Text('Shared Kernel'),
-                      icon: Icon(Icons.hub_outlined, size: 16),
-                    ),
-                  ],
-                  selected: {_scope},
-                  onSelectionChanged: (sel) =>
-                      setState(() => _scope = sel.first),
-                ),
-                TextField(
-                  key: const ValueKey('vo-promote-tech-name'),
-                  controller: _techNameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom technique (PascalCase ASCII) *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                TextField(
-                  key: const ValueKey('vo-promote-name'),
-                  controller: _nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Libellé métier',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                TextField(
-                  controller: _descCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Description',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                Text(
-                  'Structure héritée : ${_draft.kind.label} · ${_draft.formatStructureSummary()}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
+                ButtonSegment(
+                  value: true,
+                  label: Text('Réutiliser du catalogue'),
+                  icon: Icon(Icons.diamond_outlined, size: 16),
                 ),
               ],
-            ],
-          ),
-        ),
+              selected: {_useExisting},
+              onSelectionChanged: (sel) =>
+                  setState(() => _useExisting = sel.first),
+            ),
+          if (_error != null)
+            Text(_error!, style: TextStyle(color: colors.error)),
+          if (_useExisting && hasExisting)
+            DropdownButtonFormField<String>(
+              key: const ValueKey('vo-promote-existing-dropdown'),
+              initialValue:
+                  widget.availableValueObjects.any(
+                    (v) => v.spec.id == _selectedExistingId,
+                  )
+                  ? _selectedExistingId
+                  : widget.availableValueObjects.first.spec.id,
+              decoration: const InputDecoration(
+                labelText: 'Value Object du catalogue',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final item in widget.availableValueObjects)
+                  DropdownMenuItem(
+                    value: item.spec.id,
+                    child: Text(
+                      '${item.spec.technicalName} — ${item.spec.name} (${item.scope.label})',
+                    ),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedExistingId = v);
+              },
+            )
+          else ...[
+            SegmentedButton<ValueObjectScope>(
+              key: const ValueKey('vo-promote-scope-segment'),
+              segments: const [
+                ButtonSegment(
+                  value: ValueObjectScope.domain,
+                  label: Text('Domaine applicatif actif'),
+                  icon: Icon(Icons.domain_rounded, size: 16),
+                ),
+                ButtonSegment(
+                  value: ValueObjectScope.shared,
+                  label: Text('Shared Kernel'),
+                  icon: Icon(Icons.hub_outlined, size: 16),
+                ),
+              ],
+              selected: {_scope},
+              onSelectionChanged: (sel) => setState(() => _scope = sel.first),
+            ),
+            TextField(
+              key: const ValueKey('vo-promote-tech-name'),
+              controller: _techNameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nom technique (PascalCase ASCII) *',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            TextField(
+              key: const ValueKey('vo-promote-name'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Libellé métier',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            TextField(
+              controller: _descCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Description',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            Text(
+              'Structure héritée : ${_draft.kind.label} · ${_draft.formatStructureSummary()}',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.onSurfaceVariant),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
@@ -1284,7 +1280,9 @@ class _PromoteToValueObjectDialogState
         FilledButton(
           key: const ValueKey('vo-promote-confirm-btn'),
           onPressed: _confirm,
-          child: Text(_useExisting ? 'Remplacer par ce VO' : 'Créer & remplacer'),
+          child: Text(
+            _useExisting ? 'Remplacer par ce VO' : 'Créer & remplacer',
+          ),
         ),
       ],
     );

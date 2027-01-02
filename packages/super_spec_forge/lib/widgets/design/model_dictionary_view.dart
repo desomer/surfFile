@@ -4,7 +4,6 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
@@ -13,7 +12,9 @@ import '../../models/business_object_model_preferences.dart';
 import '../../models/technical_modeling_rule.dart';
 import '../../services/exporters/model_dictionary_codec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
+import 'import_export_dialog.dart';
 
 enum _DictionarySection {
   naming(
@@ -244,7 +245,7 @@ class _ModelDictionaryViewState extends State<ModelDictionaryView> {
     required bool hasActiveProjectWithObjects,
   }) {
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Wrap(
         spacing: 12,
@@ -1873,111 +1874,113 @@ class _EditTechnicalRuleDialogState extends State<_EditTechnicalRuleDialog> {
   @override
   Widget build(BuildContext context) {
     final ex = widget.existing;
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.rule_rounded,
       title: Text(
         ex == null
             ? 'Nouvelle règle technique'
             : 'Modifier « ${ex.suffixOrPattern} »',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      width: 840,
+      required: {
+        'Nom de la règle': _nameCtrl,
+        'Motif / Suffixe': _patternCtrl,
+        'Quand l’utiliser': _whenCtrl,
+      },
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      key: const ValueKey('model-dict-rule-field-name'),
-                      controller: _nameCtrl,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Nom de la règle *',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  key: const ValueKey('model-dict-rule-field-name'),
+                  controller: _nameCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom de la règle *',
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('model-dict-rule-field-pattern'),
-                      controller: _patternCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Motif / Suffixe *',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('model-dict-rule-field-pattern'),
+                  controller: _patternCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Motif / Suffixe *',
+                    border: OutlineInputBorder(),
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<TechnicalRuleCategory>(
-                initialValue: _category,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Catégorie',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final c in TechnicalRuleCategory.values)
-                    DropdownMenuItem(value: c, child: Text(c.label)),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _category = v);
-                },
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('model-dict-rule-field-when'),
-                controller: _whenCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Quand l’utiliser *',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('model-dict-rule-field-avoid'),
-                controller: _avoidCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Quand NE PAS l’utiliser',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('model-dict-rule-field-type'),
-                controller: _typeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Type / Format JSON Schema recommandé',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('model-dict-rule-field-good'),
-                controller: _goodCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Bons exemples (séparés par virgule)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('model-dict-rule-field-bad'),
-                controller: _badCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Contre-exemples (séparés par virgule)',
-                  border: OutlineInputBorder(),
                 ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<TechnicalRuleCategory>(
+            initialValue: _category,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Catégorie',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final c in TechnicalRuleCategory.values)
+                DropdownMenuItem(value: c, child: Text(c.label)),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _category = v);
+            },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('model-dict-rule-field-when'),
+            controller: _whenCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Quand l’utiliser *',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('model-dict-rule-field-avoid'),
+            controller: _avoidCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Quand NE PAS l’utiliser',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('model-dict-rule-field-type'),
+            controller: _typeCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Type / Format JSON Schema recommandé',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('model-dict-rule-field-good'),
+            controller: _goodCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Bons exemples (séparés par virgule)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('model-dict-rule-field-bad'),
+            controller: _badCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Contre-exemples (séparés par virgule)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -2015,7 +2018,7 @@ class _EditTechnicalRuleDialogState extends State<_EditTechnicalRuleDialog> {
   }
 }
 
-class _ModelDictionaryImportExportDialog extends StatefulWidget {
+class _ModelDictionaryImportExportDialog extends StatelessWidget {
   const _ModelDictionaryImportExportDialog({
     required this.controller,
     required this.preferences,
@@ -2027,281 +2030,49 @@ class _ModelDictionaryImportExportDialog extends StatefulWidget {
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
 
   @override
-  State<_ModelDictionaryImportExportDialog> createState() =>
-      _ModelDictionaryImportExportDialogState();
-}
-
-class _ModelDictionaryImportExportDialogState
-    extends State<_ModelDictionaryImportExportDialog> {
-  String _exportFormat = 'json';
-  late final TextEditingController _pathCtrl;
-  final _importCtrl = TextEditingController();
-  BusinessObjectModelPreferences? _parsed;
-  String? _importError;
-  String? _statusMsg;
-
-  @override
-  void initState() {
-    super.initState();
-    _pathCtrl = TextEditingController(text: _defaultPath('json'));
-  }
-
-  @override
-  void dispose() {
-    _pathCtrl.dispose();
-    _importCtrl.dispose();
-    super.dispose();
-  }
-
-  String _defaultPath(String ext) {
-    final sep = Platform.pathSeparator;
-    return '${widget.controller.modelDictionaryStore.rootDirectory.path}${sep}exports${sep}model_dictionary.$ext';
-  }
-
-  String _exportContent() => _exportFormat == 'md'
-      ? ModelDictionaryCodec.toMarkdown(widget.preferences)
-      : ModelDictionaryCodec.toJsonString(widget.preferences);
-
-  void _validateImport() {
-    final raw = _importCtrl.text.trim();
-    if (raw.isEmpty) {
-      setState(() {
-        _parsed = null;
-        _importError = null;
-      });
-      return;
-    }
-    try {
-      final parsed = ModelDictionaryCodec.parseJson(raw);
-      setState(() {
-        _parsed = parsed;
-        _importError = null;
-      });
-    } catch (e) {
-      setState(() {
-        _parsed = null;
-        _importError = e.toString();
-      });
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final content = _exportContent();
-    return AlertDialog(
-      title: const Text('Importer / Exporter le dictionnaire technique'),
-      content: SizedBox(
-        width: double.maxFinite,
-        height: 450,
-        child: DefaultTabController(
-          length: 2,
-          child: Column(
-            children: [
-              const TabBar(
-                tabs: [
-                  Tab(text: 'Exporter'),
-                  Tab(text: 'Importer (JSON)'),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: TabBarView(
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            ChoiceChip(
-                              label: const Text('JSON'),
-                              selected: _exportFormat == 'json',
-                              onSelected: (_) => setState(() {
-                                _exportFormat = 'json';
-                                _pathCtrl.text = _defaultPath('json');
-                              }),
-                            ),
-                            ChoiceChip(
-                              label: const Text('Markdown (.md)'),
-                              selected: _exportFormat == 'md',
-                              onSelected: (_) => setState(() {
-                                _exportFormat = 'md';
-                                _pathCtrl.text = _defaultPath('md');
-                              }),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .outlineVariant,
-                              ),
-                            ),
-                            child: SingleChildScrollView(
-                              child: SelectableText(
-                                content,
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _pathCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Chemin de sauvegarde',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton.icon(
-                              onPressed: () async {
-                                await Clipboard.setData(
-                                  ClipboardData(text: content),
-                                );
-                                if (mounted) {
-                                  setState(
-                                    () => _statusMsg =
-                                        'Copié dans le presse-papiers.',
-                                  );
-                                }
-                              },
-                              icon: const Icon(Icons.copy_rounded, size: 16),
-                              label: const Text('Copier'),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton.icon(
-                              onPressed: () async {
-                                final f = File(_pathCtrl.text.trim());
-                                await f.parent.create(recursive: true);
-                                await f.writeAsString(content);
-                                if (mounted) {
-                                  setState(
-                                    () => _statusMsg = 'Enregistré : ${f.path}',
-                                  );
-                                }
-                              },
-                              icon: const Icon(
-                                Icons.save_alt_rounded,
-                                size: 16,
-                              ),
-                              label: const Text('Enregistrer'),
-                            ),
-                          ],
-                        ),
-                        if (_statusMsg != null) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            _statusMsg!,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final picker =
-                                  widget.pickAttachments ??
-                                  VibeChatAttachment.pickFiles;
-                              final picked = await picker();
-                              if (!mounted || picked.isEmpty) return;
-                              final txt = picked.first.textContent;
-                              if (txt != null) {
-                                _importCtrl.text = txt;
-                                _validateImport();
-                              }
-                            },
-                            icon: const Icon(
-                              Icons.upload_file_rounded,
-                              size: 16,
-                            ),
-                            label: const Text('Charger un fichier JSON…'),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('model-dict-import-text'),
-                            controller: _importCtrl,
-                            maxLines: null,
-                            expands: true,
-                            textAlignVertical: TextAlignVertical.top,
-                            decoration: const InputDecoration(
-                              hintText: 'Collez ici le JSON exporté…',
-                              border: OutlineInputBorder(),
-                            ),
-                            onChanged: (_) => _validateImport(),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        if (_importError != null)
-                          Text(
-                            _importError!,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                              fontSize: 12,
-                            ),
-                          )
-                        else if (_parsed != null)
-                          Text(
-                            'JSON valide : ${_parsed!.technicalRules.length} règle(s) technique(s).',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: FilledButton.icon(
-                            key: const ValueKey('model-dict-apply-import-btn'),
-                            onPressed: _parsed == null
-                                ? null
-                                : () async {
-                                    await widget.controller
-                                        .updateModelPreferences(_parsed!);
-                                    if (context.mounted) {
-                                      Navigator.pop(context);
-                                    }
-                                  },
-                            icon: const Icon(Icons.check_rounded, size: 16),
-                            label: const Text('Appliquer'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+    final sep = Platform.pathSeparator;
+    return ImportExportDialog(
+      subject: 'le dictionnaire technique',
+      icon: Icons.rule_folder_outlined,
+      formats: [
+        CatalogExportFormat(
+          label: 'JSON',
+          hint: 'Complet, à réimporter.',
+          icon: Icons.data_object_rounded,
+          extension: 'json',
+          content: () => ModelDictionaryCodec.toJsonString(preferences),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Fermer'),
+        CatalogExportFormat(
+          label: 'Markdown',
+          hint: 'À lire ou à partager.',
+          icon: Icons.article_outlined,
+          extension: 'md',
+          content: () => ModelDictionaryCodec.toMarkdown(preferences),
         ),
       ],
+      exportBasePath:
+          '${controller.modelDictionaryStore.rootDirectory.path}$sep'
+          'exports${sep}model_dictionary',
+      importLabel: 'Importer (JSON)',
+      importHint: 'Collez ici le JSON exporté…',
+      importEffect: (_) => 'Ce contenu remplacera le dictionnaire actuel.',
+      readImport: (raw, _) {
+        final parsed = ModelDictionaryCodec.parseJson(raw);
+        final count = parsed.technicalRules.length;
+        return ImportReview(
+          metrics: [
+            (
+              value: count,
+              label: count > 1 ? 'règles techniques' : 'règle technique',
+            ),
+          ],
+          apply: () => controller.updateModelPreferences(parsed),
+        );
+      },
+      pickAttachments: pickAttachments,
+      importTextKey: const ValueKey('model-dict-import-text'),
+      importApplyKey: const ValueKey('model-dict-apply-import-btn'),
     );
   }
 }

@@ -217,7 +217,7 @@ class _SagaCompensationSuperTableState
                   ),
                   SagaStepCriticality.high => (
                     Colors.orange.withValues(alpha: 0.18),
-                    Colors.orange.shade800,
+                    SpecForgeGlass.tone(Colors.orange.shade800, colors),
                   ),
                   SagaStepCriticality.medium => (
                     colors.primaryContainer,
@@ -325,7 +325,7 @@ class _BoolBadgeCell extends StatelessWidget {
     final bg = value
         ? Colors.green.withValues(alpha: 0.14)
         : colors.surfaceContainerHighest;
-    final fg = value ? Colors.green.shade700 : colors.onSurfaceVariant;
+    final fg = value ? SpecForgeGlass.tone(Colors.green.shade700, colors) : colors.onSurfaceVariant;
     final badge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(

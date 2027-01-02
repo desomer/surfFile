@@ -6,6 +6,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/architecture_plan_graph.dart';
+import '../../spec_forge_glass.dart';
 import '../context_map/context_map_canvas_tab.dart' show criticalityColor;
 import 'plan_nested_canvas.dart' show planNodeAccentColor, planNodeIcon;
 
@@ -113,7 +114,7 @@ class PlanInspectorPanel extends StatelessWidget {
             )
           : null,
       child: Material(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

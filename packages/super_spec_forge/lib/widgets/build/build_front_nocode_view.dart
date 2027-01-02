@@ -699,7 +699,7 @@ class _BuildFrontNoCodeViewState extends State<BuildFrontNoCodeView> {
               return Material(
                 color: isSelected
                     ? colors.primaryContainer.withValues(alpha: 0.45)
-                    : colors.surface,
+                    : SpecForgeGlass.fill(colors),
                 borderRadius: BorderRadius.circular(10),
                 child: InkWell(
                   key: ValueKey('front-nocode-page-tile-${screen.id}'),
@@ -1111,7 +1111,7 @@ class _BuildFrontNoCodeViewState extends State<BuildFrontNoCodeView> {
                   decoration: BoxDecoration(
                     color: isLinked
                         ? colors.secondaryContainer.withValues(alpha: 0.35)
-                        : colors.surface,
+                        : SpecForgeGlass.fill(colors),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: isLinked

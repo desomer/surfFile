@@ -21,7 +21,9 @@ import '../../services/spec_forge_controller.dart';
 import '../../services/ux_coherence_analyzer.dart';
 import '../../services/ux_project_aggregator.dart';
 import '../../services/ux_super_designer_preview_service.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../workspace/json_schema_viewer_dialog.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'ux_stage_close_button.dart';
@@ -436,32 +438,32 @@ class _UxExportOptionsDialogState extends State<_UxExportOptionsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.file_upload_outlined,
       title: const Text('Exporter les maquettes SuperDesigner'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              key: const ValueKey('ux-export-dir-field'),
-              controller: _pathCtrl,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Dossier de destination',
-                border: OutlineInputBorder(),
-              ),
+      width: 640,
+      required: {'Dossier de destination': _pathCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const ValueKey('ux-export-dir-field'),
+            controller: _pathCtrl,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'Dossier de destination',
+              border: OutlineInputBorder(),
             ),
-            const SizedBox(height: 10),
-            Text(
-              'Les maquettes enregistrées dans Écrans et Documents seront copiées dans super_designer_app, avec leurs retouches et leurs données, sans régénération.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Les maquettes enregistrées dans Écrans et Documents seront copiées dans super_designer_app, avec leurs retouches et leurs données, sans régénération.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -658,7 +660,7 @@ class _UxExportCodeTab extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: Wrap(
             spacing: 8,
             runSpacing: 6,

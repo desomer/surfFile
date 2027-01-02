@@ -1843,7 +1843,7 @@ class _JsonSchemaNativeViewerState extends State<JsonSchemaNativeViewer> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLowest,
+                color: SpecForgeGlass.fill(colors),
                 borderRadius: const BorderRadius.vertical(
                   bottom: Radius.circular(9),
                 ),

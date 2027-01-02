@@ -286,7 +286,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
                     Container(
                       key: const ValueKey('project-audit-chat-collapsed'),
                       width: collapsedRailWidth,
-                      color: colors.surfaceContainerLow,
+                      color: SpecForgeGlass.fill(colors),
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Column(
                         children: [
@@ -406,7 +406,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
     return Container(
       key: const ValueKey('spec-project-audit-banner'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -897,7 +897,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
         Container(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Column(
@@ -1173,7 +1173,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
                             decoration: BoxDecoration(
                               color: obj.hasBreakingValidatedWarning
                                   ? colors.errorContainer.withValues(alpha: 0.35)
-                                  : colors.surfaceContainerLow,
+                                  : SpecForgeGlass.fill(colors),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
                                 color: obj.hasBreakingValidatedWarning
@@ -1520,7 +1520,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Wrap(

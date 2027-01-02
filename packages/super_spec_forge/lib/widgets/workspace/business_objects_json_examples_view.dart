@@ -292,7 +292,7 @@ class _BusinessObjectsJsonExamplesViewState
               key: const ValueKey('spec-examples-object-list-pane'),
               width: repoWidth,
               child: Container(
-                color: colors.surfaceContainerLowest,
+                color: SpecForgeGlass.fill(colors),
                 child: ListView(
                   padding: const EdgeInsets.all(10),
                   children: [

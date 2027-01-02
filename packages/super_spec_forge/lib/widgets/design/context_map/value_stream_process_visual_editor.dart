@@ -13,6 +13,7 @@ import 'package:shortid/shortid.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/usecase_orchestration_spec.dart';
+import '../../spec_forge_glass.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
 
 final RegExp _visualCodeRegex = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
@@ -2296,7 +2297,7 @@ class _BusinessProcessVisualEditorPageState
           key: k,
           label: actor.isNotEmpty ? actor : 'Acteur non assigné',
           subtitle: null,
-          color: actor.isNotEmpty ? Colors.amber.shade700 : colors.outline,
+          color: actor.isNotEmpty ? SpecForgeGlass.tone(Colors.amber.shade700, colors) : colors.outline,
         ));
       }
     }
@@ -3133,7 +3134,7 @@ class _ProcessStepCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
                             fontSize: 10,
-                            color: Colors.amber.shade700,
+                            color: SpecForgeGlass.tone(Colors.amber.shade700, colors),
                             fontWeight: FontWeight.w700,
                           ),
                         ),

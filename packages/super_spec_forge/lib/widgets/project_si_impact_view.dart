@@ -272,7 +272,7 @@ class _ProjectSiImpactViewState extends State<ProjectSiImpactView> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
+              color: SpecForgeGlass.fill(colors),
               border: Border(bottom: BorderSide(color: colors.outlineVariant)),
             ),
             child: Wrap(
@@ -337,7 +337,7 @@ class _ProjectSiImpactViewState extends State<ProjectSiImpactView> {
           ),
           _buildKpiStrip(context, report),
           Material(
-            color: colors.surface,
+            color: SpecForgeGlass.fill(colors),
             child: TabBar(
               tabs: [
                 Tab(
@@ -397,7 +397,7 @@ class _ProjectSiImpactViewState extends State<ProjectSiImpactView> {
       key: const ValueKey('si-impact-kpi-strip'),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: Wrap(
@@ -408,7 +408,7 @@ class _ProjectSiImpactViewState extends State<ProjectSiImpactView> {
             icon: Icons.check_circle_outline_rounded,
             label: 'Validés',
             value: '${report.acceptedFindingsCount}',
-            accentColor: Colors.green.shade700,
+            accentColor: SpecForgeGlass.tone(Colors.green.shade700, colors),
           ),
           _KpiBadge(
             icon: Icons.pending_outlined,
@@ -936,13 +936,13 @@ IconData _iconForKind(ImpactTargetKind kind) => switch (kind) {
 
 Color _colorForLevel(ImpactLevel level, ColorScheme colors) => switch (level) {
   ImpactLevel.high => colors.error,
-  ImpactLevel.medium => Colors.orange.shade700,
+  ImpactLevel.medium => SpecForgeGlass.tone(Colors.orange.shade700, colors),
   ImpactLevel.low => colors.secondary,
 };
 
 Color _colorForDecision(ImpactDecisionStatus status, ColorScheme colors) =>
     switch (status) {
-      ImpactDecisionStatus.accepted => Colors.green.shade700,
+      ImpactDecisionStatus.accepted => SpecForgeGlass.tone(Colors.green.shade700, colors),
       ImpactDecisionStatus.rejected => colors.outline,
       ImpactDecisionStatus.proposed => colors.primary,
     };
@@ -1087,7 +1087,7 @@ class _ProjectImpactFindingCard extends StatelessWidget {
           borderRadius: SpecForgeGlass.borderRadius,
           side: BorderSide(
             color: finding.status == ImpactDecisionStatus.accepted
-                ? Colors.green.shade600
+                ? SpecForgeGlass.tone(Colors.green.shade600, colors)
                 : SpecForgeGlass.border(colors),
             width: finding.status == ImpactDecisionStatus.accepted ? 1.4 : 1.0,
           ),
@@ -1202,7 +1202,7 @@ class _ProjectImpactFindingCard extends StatelessWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
+                    color: SpecForgeGlass.fill(colors),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
@@ -1607,7 +1607,7 @@ class _ProjectSimilarityCard extends StatelessWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
+                    color: SpecForgeGlass.fill(colors),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(

@@ -10,6 +10,7 @@ import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_glass.dart';
 
 /// Préfixe des clés de widgets du chat IA d'audit projet.
 const String projectAuditChatKeyPrefix = 'project-audit-chat';
@@ -87,7 +88,7 @@ class _ProjectAuditAiChatPaneState extends State<ProjectAuditAiChatPane> {
     }
 
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -296,7 +297,7 @@ class _ProjectAuditAiChatPaneState extends State<ProjectAuditAiChatPane> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: colors.surface,
+              color: SpecForgeGlass.fill(colors),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: colors.outlineVariant),
             ),

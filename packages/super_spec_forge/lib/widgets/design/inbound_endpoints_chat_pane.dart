@@ -15,6 +15,7 @@ import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_glass.dart';
 
 /// Conversation avec l'Architecte API REST / OpenAPI 3.0.3 pour exploiter
 /// l'étape précédente (« Cas d’usage & orchestration »), les contrats et
@@ -168,7 +169,7 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

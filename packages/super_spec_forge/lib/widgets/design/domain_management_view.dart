@@ -25,6 +25,7 @@ import '../../services/spec_forge_controller.dart';
 import '../feature_closure_view.dart' show formatClosureDate;
 import '../spec_anomaly_dialog.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'adr_management_view.dart';
@@ -97,7 +98,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
   static const double _defaultMasterWidth = 340.0;
   static const double _minMasterWidth = 200.0;
   static const double _minDetailWidth = 320.0;
-  static const int _deliveredTabIndex = 2;
+  static const int _deliveredTabIndex = 1;
 
   /// Pages d'une feature livrée, dans l'ordre d'affichage.
   static const List<String> _deliveredFeaturePageIds = <String>[
@@ -238,7 +239,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                             'domain-management-chat-collapsed',
                           ),
                           width: collapsedRailWidth,
-                          color: colors.surfaceContainerLow,
+                          color: SpecForgeGlass.fill(colors),
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Column(
                             children: [
@@ -479,7 +480,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Wrap(
         spacing: 12,
@@ -782,13 +783,6 @@ class _DomainManagementViewState extends State<DomainManagementView> {
             labelPadding: const EdgeInsets.symmetric(horizontal: 8),
             tabs: [
               _buildCountTab(
-                key: const ValueKey('domain-tab-environments'),
-                badgeKey: const ValueKey('domain-tab-environments-count'),
-                label: 'Environnements',
-                count: environmentCount,
-                colors: colors,
-              ),
-              _buildCountTab(
                 key: const ValueKey('domain-tab-services'),
                 badgeKey: const ValueKey('domain-tab-services-count'),
                 label: 'Applicatifs',
@@ -820,16 +814,23 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                           '$workspaceAcceptedAdrCount transverse(s) applicable(s)'
                     : null,
               ),
+              _buildCountTab(
+                key: const ValueKey('domain-tab-environments'),
+                badgeKey: const ValueKey('domain-tab-environments-count'),
+                label: 'Environnements',
+                count: environmentCount,
+                colors: colors,
+              ),
             ],
           ),
           Expanded(
             child: TabBarView(
               children: [
-                _buildEnvironments(context, catalog, domain),
                 _buildApplicatifs(context, catalog, domain),
                 _buildDeliveredFeatures(context, domain, deliveredFeatures),
                 _buildAudit(context, catalog, domain),
                 _buildAdrs(context, catalog, domain),
+                _buildEnvironments(context, catalog, domain),
               ],
             ),
           ),

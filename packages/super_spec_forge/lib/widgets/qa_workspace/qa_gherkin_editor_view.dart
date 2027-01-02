@@ -19,6 +19,7 @@ import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/exporters/gherkin_feature_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -942,7 +943,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
           key: ValueKey('qa-feature-tile-${feature.id}'),
           color: isSelected
               ? colors.primaryContainer.withValues(alpha: 0.45)
-              : colors.surfaceContainerLow,
+              : SpecForgeGlass.fill(colors),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
@@ -1086,7 +1087,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             child: TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
@@ -1471,7 +1472,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: colors.surface,
+                      color: SpecForgeGlass.fill(colors),
                       borderRadius: BorderRadius.circular(10),
                       border: Border(
                         left: BorderSide(color: colors.primary, width: 3),
@@ -1813,7 +1814,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: colors.surface,
+                        color: SpecForgeGlass.fill(colors),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: colors.outlineVariant),
                       ),
@@ -2077,7 +2078,7 @@ class _TagPill extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(
-          color: colors.surface,
+          color: SpecForgeGlass.fill(colors),
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: colors.outlineVariant),
         ),
@@ -2276,7 +2277,7 @@ class _GherkinStepTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: colors.outlineVariant),
       ),
@@ -2324,7 +2325,7 @@ class _GherkinStepTile extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLowest,
+                color: SpecForgeGlass.fill(colors),
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: colors.outlineVariant),
               ),
@@ -2376,7 +2377,7 @@ class _ScenarioExamplesSection extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: colors.outlineVariant),
       ),
@@ -2631,7 +2632,7 @@ class _FeatureCodePreviewPane extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: Wrap(
             spacing: 10,
             runSpacing: 6,
@@ -2865,122 +2866,115 @@ class _FeatureFormDialogState extends State<_FeatureFormDialog> {
     final modules = widget.project.cahierDesCharges.modules;
     final personas = widget.project.vision.personas;
 
-    return AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      actionsOverflowButtonSpacing: 8,
+    return FormDialog(
+      icon: Icons.science_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouvelle feature Gherkin'
             : 'Modifier la feature ${widget.existing!.code}',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                key: const ValueKey('qa-feature-code-input'),
-                controller: _codeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Code (ex. BDD-001)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('qa-feature-title-input'),
-                controller: _titleCtrl,
-                autofocus: widget.existing == null,
-                decoration: InputDecoration(
-                  labelText: 'Titre de la fonctionnalité *',
-                  errorText: _titleError,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (_titleError != null) setState(() => _titleError = null);
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('qa-feature-module-$_moduleId'),
-                initialValue: _moduleId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Module fonctionnel',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Aucun / Transverse',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  for (final module in modules)
-                    DropdownMenuItem(
-                      value: module.id,
-                      child: Text(module.name, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _moduleId = val);
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('qa-feature-persona-$_personaId'),
-                initialValue: _personaId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Persona principal',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Tous / Non spécifique',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  for (final persona in personas)
-                    DropdownMenuItem(
-                      value: persona.id,
-                      child: Text(
-                        persona.name,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _personaId = val);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('qa-feature-narrative-input'),
-                controller: _narrativeCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Récit (En tant que... Je veux... Afin de...)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('qa-feature-tags-input'),
-                controller: _tagsCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Tags Gherkin (@smoke @commande)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
+      width: 840,
+      required: {'Titre de la fonctionnalité': _titleCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('qa-feature-code-input'),
+            controller: _codeCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Code (ex. BDD-001)',
+              border: OutlineInputBorder(),
+            ),
           ),
-        ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('qa-feature-title-input'),
+            controller: _titleCtrl,
+            autofocus: widget.existing == null,
+            decoration: InputDecoration(
+              labelText: 'Titre de la fonctionnalité *',
+              errorText: _titleError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_titleError != null) setState(() => _titleError = null);
+            },
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: ValueKey('qa-feature-module-$_moduleId'),
+            initialValue: _moduleId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Module fonctionnel',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text(
+                  'Aucun / Transverse',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              for (final module in modules)
+                DropdownMenuItem(
+                  value: module.id,
+                  child: Text(module.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (val) {
+              if (val != null) setState(() => _moduleId = val);
+            },
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: ValueKey('qa-feature-persona-$_personaId'),
+            initialValue: _personaId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Persona principal',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text(
+                  'Tous / Non spécifique',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              for (final persona in personas)
+                DropdownMenuItem(
+                  value: persona.id,
+                  child: Text(persona.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (val) {
+              if (val != null) setState(() => _personaId = val);
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('qa-feature-narrative-input'),
+            controller: _narrativeCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Récit (En tant que... Je veux... Afin de...)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('qa-feature-tags-input'),
+            controller: _tagsCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Tags Gherkin (@smoke @commande)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -3117,225 +3111,220 @@ class _ScenarioFormDialogState extends State<_ScenarioFormDialog> {
     final screens = project.uxSpec.screens;
     final fixtures = project.qaSpec.fixtures;
 
-    return AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      actionsOverflowButtonSpacing: 8,
+    return FormDialog(
+      icon: Icons.science_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouveau scénario Gherkin'
             : 'Modifier le scénario ${widget.existing!.code}',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                key: const ValueKey('qa-scenario-code-input'),
-                controller: _codeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Code (ex. SCN-001)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('qa-scenario-title-input'),
-                controller: _titleCtrl,
-                autofocus: widget.existing == null,
-                decoration: InputDecoration(
-                  labelText: 'Titre du scénario *',
-                  errorText: _titleError,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (_titleError != null) setState(() => _titleError = null);
-                },
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                key: const ValueKey('qa-scenario-outline-switch'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Plan du Scénario (Scenario Outline)'),
-                subtitle: const Text(
-                  'Paramètre les étapes avec des variables <colonne> et une table Exemples.',
-                ),
-                value: _isOutline,
-                onChanged: (val) => setState(() => _isOutline = val),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const ValueKey('qa-scenario-tags-input'),
-                controller: _tagsCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Tags (@nominal @rg-001)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (reqs.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                _buildChipPickerSection(
-                  context,
-                  title: 'Exigences fonctionnelles (EXF)',
-                  chips: [
-                    for (final req in reqs)
-                      FilterChip(
-                        label: Text(
-                          '${req.code} · ${req.title}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        selected: _containsRef(_requirementRefs, <String>[
-                          req.id,
-                          req.code,
-                        ]),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => _toggleRef(
-                          _requirementRefs,
-                          req.code.isNotEmpty ? req.code : req.id,
-                          <String>[req.id, req.code],
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              if (useCases.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _buildChipPickerSection(
-                  context,
-                  title: 'Capacités fonctionnelles (UC)',
-                  chips: [
-                    for (final uc in useCases)
-                      FilterChip(
-                        label: Text(uc.title, overflow: TextOverflow.ellipsis),
-                        selected: _containsRef(_useCaseRefs, <String>[
-                          uc.id,
-                          uc.title,
-                        ]),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => _toggleRef(
-                          _useCaseRefs,
-                          uc.id,
-                          <String>[uc.id, uc.title],
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              if (rules.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _buildChipPickerSection(
-                  context,
-                  title: 'Règles de gestion (RG)',
-                  chips: [
-                    for (final rule in rules)
-                      FilterChip(
-                        label: Text(
-                          '${rule.code} · ${rule.title}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        selected: _containsRef(_ruleRefs, <String>[
-                          rule.id,
-                          rule.code,
-                        ]),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => _toggleRef(
-                          _ruleRefs,
-                          rule.code.isNotEmpty ? rule.code : rule.id,
-                          <String>[rule.id, rule.code],
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              if (journeys.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _buildChipPickerSection(
-                  context,
-                  title: 'Parcours UX (JRN)',
-                  chips: [
-                    for (final jrn in journeys)
-                      FilterChip(
-                        label: Text(
-                          '${jrn.code} · ${jrn.name}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        selected: _containsRef(_journeyRefs, <String>[
-                          jrn.id,
-                          jrn.code,
-                        ]),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => _toggleRef(
-                          _journeyRefs,
-                          jrn.code.isNotEmpty && jrn.code != 'JRN'
-                              ? jrn.code
-                              : jrn.id,
-                          <String>[jrn.id, jrn.code],
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              if (screens.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _buildChipPickerSection(
-                  context,
-                  title: 'Écrans UX (SCR)',
-                  chips: [
-                    for (final scr in screens)
-                      FilterChip(
-                        label: Text(
-                          '${scr.code} · ${scr.name}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        selected: _containsRef(_screenRefs, <String>[
-                          scr.id,
-                          scr.code,
-                        ]),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => _toggleRef(
-                          _screenRefs,
-                          scr.code.isNotEmpty && scr.code != 'SCR'
-                              ? scr.code
-                              : scr.id,
-                          <String>[scr.id, scr.code],
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              if (fixtures.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _buildChipPickerSection(
-                  context,
-                  title: 'Jeux d’essais (FIX)',
-                  chips: [
-                    for (final fix in fixtures)
-                      FilterChip(
-                        label: Text(
-                          '${fix.code} · ${fix.name}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        selected: _containsRef(_fixtureRefs, <String>[
-                          fix.id,
-                          fix.code,
-                        ]),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => _toggleRef(
-                          _fixtureRefs,
-                          fix.code.isNotEmpty && fix.code != 'FIX'
-                              ? fix.code
-                              : fix.id,
-                          <String>[fix.id, fix.code],
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ],
+      width: 640,
+      required: {'Titre du scénario': _titleCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('qa-scenario-code-input'),
+            controller: _codeCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Code (ex. SCN-001)',
+              border: OutlineInputBorder(),
+            ),
           ),
-        ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('qa-scenario-title-input'),
+            controller: _titleCtrl,
+            autofocus: widget.existing == null,
+            decoration: InputDecoration(
+              labelText: 'Titre du scénario *',
+              errorText: _titleError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_titleError != null) setState(() => _titleError = null);
+            },
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            key: const ValueKey('qa-scenario-outline-switch'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Plan du Scénario (Scenario Outline)'),
+            subtitle: const Text(
+              'Paramètre les étapes avec des variables <colonne> et une table Exemples.',
+            ),
+            value: _isOutline,
+            onChanged: (val) => setState(() => _isOutline = val),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey('qa-scenario-tags-input'),
+            controller: _tagsCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Tags (@nominal @rg-001)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (reqs.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _buildChipPickerSection(
+              context,
+              title: 'Exigences fonctionnelles (EXF)',
+              chips: [
+                for (final req in reqs)
+                  FilterChip(
+                    label: Text(
+                      '${req.code} · ${req.title}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: _containsRef(_requirementRefs, <String>[
+                      req.id,
+                      req.code,
+                    ]),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => _toggleRef(
+                      _requirementRefs,
+                      req.code.isNotEmpty ? req.code : req.id,
+                      <String>[req.id, req.code],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (useCases.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _buildChipPickerSection(
+              context,
+              title: 'Capacités fonctionnelles (UC)',
+              chips: [
+                for (final uc in useCases)
+                  FilterChip(
+                    label: Text(uc.title, overflow: TextOverflow.ellipsis),
+                    selected: _containsRef(_useCaseRefs, <String>[
+                      uc.id,
+                      uc.title,
+                    ]),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => _toggleRef(_useCaseRefs, uc.id, <String>[
+                      uc.id,
+                      uc.title,
+                    ]),
+                  ),
+              ],
+            ),
+          ],
+          if (rules.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _buildChipPickerSection(
+              context,
+              title: 'Règles de gestion (RG)',
+              chips: [
+                for (final rule in rules)
+                  FilterChip(
+                    label: Text(
+                      '${rule.code} · ${rule.title}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: _containsRef(_ruleRefs, <String>[
+                      rule.id,
+                      rule.code,
+                    ]),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => _toggleRef(
+                      _ruleRefs,
+                      rule.code.isNotEmpty ? rule.code : rule.id,
+                      <String>[rule.id, rule.code],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (journeys.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _buildChipPickerSection(
+              context,
+              title: 'Parcours UX (JRN)',
+              chips: [
+                for (final jrn in journeys)
+                  FilterChip(
+                    label: Text(
+                      '${jrn.code} · ${jrn.name}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: _containsRef(_journeyRefs, <String>[
+                      jrn.id,
+                      jrn.code,
+                    ]),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => _toggleRef(
+                      _journeyRefs,
+                      jrn.code.isNotEmpty && jrn.code != 'JRN'
+                          ? jrn.code
+                          : jrn.id,
+                      <String>[jrn.id, jrn.code],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (screens.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _buildChipPickerSection(
+              context,
+              title: 'Écrans UX (SCR)',
+              chips: [
+                for (final scr in screens)
+                  FilterChip(
+                    label: Text(
+                      '${scr.code} · ${scr.name}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: _containsRef(_screenRefs, <String>[
+                      scr.id,
+                      scr.code,
+                    ]),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => _toggleRef(
+                      _screenRefs,
+                      scr.code.isNotEmpty && scr.code != 'SCR'
+                          ? scr.code
+                          : scr.id,
+                      <String>[scr.id, scr.code],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (fixtures.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _buildChipPickerSection(
+              context,
+              title: 'Jeux d’essais (FIX)',
+              chips: [
+                for (final fix in fixtures)
+                  FilterChip(
+                    label: Text(
+                      '${fix.code} · ${fix.name}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: _containsRef(_fixtureRefs, <String>[
+                      fix.id,
+                      fix.code,
+                    ]),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => _toggleRef(
+                      _fixtureRefs,
+                      fix.code.isNotEmpty && fix.code != 'FIX'
+                          ? fix.code
+                          : fix.id,
+                      <String>[fix.id, fix.code],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
@@ -3460,127 +3449,121 @@ class _GherkinStepFormDialogState extends State<_GherkinStepFormDialog> {
   @override
   Widget build(BuildContext context) {
     final catalogChoices = _matchingCatalogEntries;
-    return AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      actionsOverflowButtonSpacing: 8,
+    return FormDialog(
       title: Text(widget.dialogTitle),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<GherkinStepKeyword>(
-                key: ValueKey('qa-step-keyword-${_keyword.name}'),
-                initialValue: _keyword,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Mot-clé Gherkin',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final kw in GherkinStepKeyword.values)
-                    DropdownMenuItem(
-                      value: kw,
-                      child: Text(
-                        '${kw.keywordFor(widget.language)} (${kw.name.toUpperCase()})',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _keyword = val);
-                },
-              ),
-              if (catalogChoices.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  key: ValueKey('qa-step-catalog-picker-$_stepCatalogId'),
-                  initialValue:
-                      catalogChoices.any((c) => c.id == _stepCatalogId)
-                      ? _stepCatalogId
-                      : '',
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Réutiliser une phrase du catalogue BDD',
-                    border: OutlineInputBorder(),
+      width: 640,
+      required: {'Énoncé du pas': _textCtrl},
+      content: Column(
+        spacing: 12,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<GherkinStepKeyword>(
+            key: ValueKey('qa-step-keyword-${_keyword.name}'),
+            initialValue: _keyword,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Mot-clé Gherkin',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final kw in GherkinStepKeyword.values)
+                DropdownMenuItem(
+                  value: kw,
+                  child: Text(
+                    '${kw.keywordFor(widget.language)} (${kw.name.toUpperCase()})',
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  items: [
-                    const DropdownMenuItem<String>(
-                      value: '',
-                      child: Text('— Étape libre (hors catalogue) —'),
-                    ),
-                    for (final entry in catalogChoices)
-                      DropdownMenuItem<String>(
-                        value: entry.id,
-                        child: Text(
-                          '[${entry.keyword.name.toUpperCase()}] ${entry.pattern}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (selectedId) {
-                    if (selectedId == null) return;
-                    setState(() {
-                      _stepCatalogId = selectedId;
-                      if (selectedId.isNotEmpty) {
-                        final entry = catalogChoices
-                            .where((e) => e.id == selectedId)
-                            .firstOrNull;
-                        if (entry != null) {
-                          _textCtrl.text = entry.pattern;
-                          _textError = null;
-                        }
-                      }
-                    });
-                  },
                 ),
-              ],
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('qa-step-text-input'),
-                controller: _textCtrl,
-                autofocus: widget.existing == null,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  labelText: 'Énoncé du pas (sans mot-clé initial) *',
-                  hintText: widget.isOutlineContext
-                      ? 'Ex: l’utilisateur saisit le montant <montant>'
-                      : 'Ex: la commande FIX-001 est enregistrée',
-                  errorText: _textError,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (_textError != null) setState(() => _textError = null);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('qa-step-datatable-input'),
-                controller: _dataTableCtrl,
-                maxLines: 3,
-                style: const TextStyle(fontFamily: 'Consolas', fontSize: 12.5),
-                decoration: const InputDecoration(
-                  labelText: 'Table de données optionnelle (pipe | ou CSV)',
-                  hintText: '| champ | valeur |\n| statut | VALIDE |',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('qa-step-docstring-input'),
-                controller: _docStringCtrl,
-                maxLines: 3,
-                style: const TextStyle(fontFamily: 'Consolas', fontSize: 12.5),
-                decoration: const InputDecoration(
-                  labelText: 'DocString optionnel (""" ... """)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
             ],
+            onChanged: (val) {
+              if (val != null) setState(() => _keyword = val);
+            },
           ),
-        ),
+          if (catalogChoices.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              key: ValueKey('qa-step-catalog-picker-$_stepCatalogId'),
+              initialValue: catalogChoices.any((c) => c.id == _stepCatalogId)
+                  ? _stepCatalogId
+                  : '',
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Réutiliser une phrase du catalogue BDD',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem<String>(
+                  value: '',
+                  child: Text('— Étape libre (hors catalogue) —'),
+                ),
+                for (final entry in catalogChoices)
+                  DropdownMenuItem<String>(
+                    value: entry.id,
+                    child: Text(
+                      '[${entry.keyword.name.toUpperCase()}] ${entry.pattern}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (selectedId) {
+                if (selectedId == null) return;
+                setState(() {
+                  _stepCatalogId = selectedId;
+                  if (selectedId.isNotEmpty) {
+                    final entry = catalogChoices
+                        .where((e) => e.id == selectedId)
+                        .firstOrNull;
+                    if (entry != null) {
+                      _textCtrl.text = entry.pattern;
+                      _textError = null;
+                    }
+                  }
+                });
+              },
+            ),
+          ],
+
+          TextField(
+            key: const ValueKey('qa-step-text-input'),
+            controller: _textCtrl,
+            autofocus: widget.existing == null,
+            maxLines: 2,
+            decoration: InputDecoration(
+              labelText: 'Énoncé du pas (sans mot-clé initial) *',
+              hintText: widget.isOutlineContext
+                  ? 'Ex: l’utilisateur saisit le montant <montant>'
+                  : 'Ex: la commande FIX-001 est enregistrée',
+              errorText: _textError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_textError != null) setState(() => _textError = null);
+            },
+          ),
+
+          TextField(
+            key: const ValueKey('qa-step-datatable-input'),
+            controller: _dataTableCtrl,
+            maxLines: 3,
+            style: const TextStyle(fontFamily: 'Consolas', fontSize: 12.5),
+            decoration: const InputDecoration(
+              labelText: 'Table de données optionnelle (pipe | ou CSV)',
+              hintText: '| champ | valeur |\n| statut | VALIDE |',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('qa-step-docstring-input'),
+            controller: _docStringCtrl,
+            maxLines: 3,
+            style: const TextStyle(fontFamily: 'Consolas', fontSize: 12.5),
+            decoration: const InputDecoration(
+              labelText: 'DocString optionnel (""" ... """)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -3716,74 +3699,67 @@ class _ExamplesTableEditorDialogState
         for (final h in parsed.$1) h.toLowerCase(),
     };
 
-    return AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      actionsOverflowButtonSpacing: 8,
+    return FormDialog(
+      icon: Icons.science_outlined,
       title: Text('Éditer les Exemples — ${widget.scenario.code}'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Saisissez la 1re ligne pour les en-têtes de colonnes, puis une ligne par jeu d’essai (syntaxe Gherkin `| col1 | col2 |` ou CSV `col1, col2`).',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-              if (outlineVars.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final v in outlineVars)
-                      _OutlineVariableBadge(
-                        variableName: v,
-                        isCovered: currentHeadersLower.contains(
-                          v.toLowerCase(),
-                        ),
-                      ),
-                    TextButton.icon(
-                      key: const ValueKey('qa-examples-prefill-vars-btn'),
-                      onPressed: _prefillDetectedVariables,
-                      icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
-                      label: const Text('Ajouter <variables> aux colonnes'),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('qa-examples-table-input'),
-                controller: _tableCtrl,
-                autofocus: true,
-                maxLines: 8,
-                style: const TextStyle(fontFamily: 'Consolas', fontSize: 13),
-                decoration: InputDecoration(
-                  labelText: 'Table Exemples (en-têtes + lignes)',
-                  hintText: '| montant | plafond | resultat |\n| 120     | 500     | accepte  |\n| 650     | 500     | rejete   |',
-                  errorText: _errorText,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) => setState(() => _errorText = null),
-              ),
-              if (parsed != null && parsed.$1.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text(
-                  'Aperçu : ${parsed.$1.length} colonne(s) · ${parsed.$2.length} ligne(s)',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ],
+      width: 640,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Saisissez la 1re ligne pour les en-têtes de colonnes, puis une ligne par jeu d’essai (syntaxe Gherkin `| col1 | col2 |` ou CSV `col1, col2`).',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
           ),
-        ),
+          if (outlineVars.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final v in outlineVars)
+                  _OutlineVariableBadge(
+                    variableName: v,
+                    isCovered: currentHeadersLower.contains(v.toLowerCase()),
+                  ),
+                TextButton.icon(
+                  key: const ValueKey('qa-examples-prefill-vars-btn'),
+                  onPressed: _prefillDetectedVariables,
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
+                  label: const Text('Ajouter <variables> aux colonnes'),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('qa-examples-table-input'),
+            controller: _tableCtrl,
+            autofocus: true,
+            maxLines: 8,
+            style: const TextStyle(fontFamily: 'Consolas', fontSize: 13),
+            decoration: InputDecoration(
+              labelText: 'Table Exemples (en-têtes + lignes)',
+              hintText: '| montant | plafond | resultat |\n| 120     | 500     | accepte  |\n| 650     | 500     | rejete   |',
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() => _errorText = null),
+          ),
+          if (parsed != null && parsed.$1.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Aperçu : ${parsed.$1.length} colonne(s) · ${parsed.$2.length} ligne(s)',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(

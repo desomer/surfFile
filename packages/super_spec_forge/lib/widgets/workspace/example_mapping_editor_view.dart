@@ -19,6 +19,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../services/example_mapping_operations.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -1574,96 +1575,85 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => FormDialog(
+          icon: Icons.checklist_rounded,
           title: Text(
             existing == null
                 ? 'Nouvelle Story (Jaune)'
                 : 'Modifier ${existing.code}',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: codeCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Code (EM-xxx)',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Titre de la story / périmètre',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: descCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(labelText: 'Description'),
-                  ),
-                  const SizedBox(height: 8),
-                  if (project.businessObjects.isNotEmpty)
-                    DropdownButtonFormField<String>(
-                      initialValue:
-                          project.businessObjects.any(
-                            (o) => o.id == selectedObjectId,
-                          )
-                          ? selectedObjectId
-                          : '',
-                      decoration: const InputDecoration(
-                        labelText: 'Objet métier cible',
-                      ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: '',
-                          child: Text('— Aucun —'),
-                        ),
-                        for (final obj in project.businessObjects)
-                          DropdownMenuItem(
-                            value: obj.id,
-                            child: Text('${obj.name} (${obj.technicalName})'),
-                          ),
-                      ],
-                      onChanged: (val) =>
-                          setDialogState(() => selectedObjectId = val ?? ''),
-                    ),
-                  const SizedBox(height: 8),
-                  if (project.cahierDesCharges.useCases.isNotEmpty)
-                    DropdownButtonFormField<String>(
-                      initialValue:
-                          project.cahierDesCharges.useCases.any(
-                            (u) => u.id == selectedUseCaseId,
-                          )
-                          ? selectedUseCaseId
-                          : '',
-                      decoration: const InputDecoration(
-                        labelText: 'Capacité fonctionnelle liée (optionnel)',
-                      ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: '',
-                          child: Text('— Aucun —'),
-                        ),
-                        for (final uc in project.cahierDesCharges.useCases)
-                          DropdownMenuItem(value: uc.id, child: Text(uc.title)),
-                      ],
-                      onChanged: (val) =>
-                          setDialogState(() => selectedUseCaseId = val ?? ''),
-                    ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: reqsCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Exigences EXF liées (séparées par virgules)',
-                    ),
-                  ),
-                ],
+          width: 840,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: codeCtrl,
+                decoration: const InputDecoration(labelText: 'Code (EM-xxx)'),
               ),
-            ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Titre de la story / périmètre',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: descCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Description'),
+              ),
+              const SizedBox(height: 8),
+              if (project.businessObjects.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  initialValue:
+                      project.businessObjects.any(
+                        (o) => o.id == selectedObjectId,
+                      )
+                      ? selectedObjectId
+                      : '',
+                  decoration: const InputDecoration(
+                    labelText: 'Objet métier cible',
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('— Aucun —')),
+                    for (final obj in project.businessObjects)
+                      DropdownMenuItem(
+                        value: obj.id,
+                        child: Text('${obj.name} (${obj.technicalName})'),
+                      ),
+                  ],
+                  onChanged: (val) =>
+                      setDialogState(() => selectedObjectId = val ?? ''),
+                ),
+              const SizedBox(height: 8),
+              if (project.cahierDesCharges.useCases.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  initialValue:
+                      project.cahierDesCharges.useCases.any(
+                        (u) => u.id == selectedUseCaseId,
+                      )
+                      ? selectedUseCaseId
+                      : '',
+                  decoration: const InputDecoration(
+                    labelText: 'Capacité fonctionnelle liée (optionnel)',
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('— Aucun —')),
+                    for (final uc in project.cahierDesCharges.useCases)
+                      DropdownMenuItem(value: uc.id, child: Text(uc.title)),
+                  ],
+                  onChanged: (val) =>
+                      setDialogState(() => selectedUseCaseId = val ?? ''),
+                ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: reqsCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Exigences EXF liées (séparées par virgules)',
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -1731,54 +1721,51 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => FormDialog(
+          icon: Icons.rule_rounded,
           title: Text(
             existing == null
                 ? 'Nouvelle règle (Bleue)'
                 : 'Modifier la règle bleue',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Énoncé de la règle',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<BusinessRuleCategory>(
-                    initialValue: category,
-                    decoration: const InputDecoration(labelText: 'Catégorie'),
-                    items: [
-                      for (final cat in BusinessRuleCategory.values)
-                        DropdownMenuItem(value: cat, child: Text(cat.label)),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setDialogState(() => category = val);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: descCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Précision métier (optionnel)',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: attrsCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Attributs cibles (ex. Commande.montantHt, Commande.statut)',
-                    ),
-                  ),
-                ],
+          width: 640,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Énoncé de la règle',
+                ),
               ),
-            ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<BusinessRuleCategory>(
+                initialValue: category,
+                decoration: const InputDecoration(labelText: 'Catégorie'),
+                items: [
+                  for (final cat in BusinessRuleCategory.values)
+                    DropdownMenuItem(value: cat, child: Text(cat.label)),
+                ],
+                onChanged: (val) {
+                  if (val != null) setDialogState(() => category = val);
+                },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: descCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Précision métier (optionnel)',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: attrsCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Attributs cibles (ex. Commande.montantHt, Commande.statut)',
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -1873,93 +1860,90 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => FormDialog(
+          icon: Icons.science_outlined,
           title: Text(
             existing == null
                 ? 'Nouvel exemple (Vert)'
                 : 'Modifier l’exemple vert',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Titre du scénario concret',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<ExampleMapExampleKind>(
-                    initialValue: kind,
-                    decoration: const InputDecoration(labelText: 'Nature'),
-                    items: [
-                      for (final k in ExampleMapExampleKind.values)
-                        DropdownMenuItem(value: k, child: Text(k.label)),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setDialogState(() => kind = val);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: givenCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Étant donné (contexte initial)',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: whenCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Quand (action / événement)',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: thenCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Alors (résultat attendu)',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: inputsCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Valeurs d’entrée JSON (optionnel)',
-                      hintText: '{"montantHt": 500, "statut": "brouillon"}',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: outcomeCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Sorties attendues JSON (optionnel)',
-                      hintText: '{"tauxRemise": 10, "statut": "validee"}',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: discoveredCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Attributs / états découverts (virgules)',
-                    ),
-                  ),
-                  if (jsonError != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      jsonError!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ],
+          width: 840,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Titre du scénario concret',
+                ),
               ),
-            ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<ExampleMapExampleKind>(
+                initialValue: kind,
+                decoration: const InputDecoration(labelText: 'Nature'),
+                items: [
+                  for (final k in ExampleMapExampleKind.values)
+                    DropdownMenuItem(value: k, child: Text(k.label)),
+                ],
+                onChanged: (val) {
+                  if (val != null) setDialogState(() => kind = val);
+                },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: givenCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Étant donné (contexte initial)',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: whenCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Quand (action / événement)',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: thenCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Alors (résultat attendu)',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: inputsCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Valeurs d’entrée JSON (optionnel)',
+                  hintText: '{"montantHt": 500, "statut": "brouillon"}',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: outcomeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Sorties attendues JSON (optionnel)',
+                  hintText: '{"tauxRemise": 10, "statut": "validee"}',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: discoveredCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Attributs / états découverts (virgules)',
+                ),
+              ),
+              if (jsonError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  jsonError!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ],
           ),
           actions: [
             TextButton(
@@ -2040,40 +2024,39 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => FormDialog(
+        icon: Icons.help_outline_rounded,
         title: Text(
           existing == null
               ? 'Nouvelle question (Rouge)'
               : 'Modifier la question rouge',
         ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: questionCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Question / Zone d’ombre',
-                ),
+        width: 640,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: questionCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Question / Zone d’ombre',
               ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: impactCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Impact sur l’objet ou les règles (optionnel)',
-                ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: impactCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Impact sur l’objet ou les règles (optionnel)',
               ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: attrCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Attribut concerné (optionnel)',
-                ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: attrCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Attribut concerné (optionnel)',
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -2139,29 +2122,28 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
     final answerCtrl = TextEditingController(text: q.answer);
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => FormDialog(
+        icon: Icons.help_outline_rounded,
         title: const Text('Résoudre la question rouge'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                q.question,
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(fontWeight: FontWeight.w600),
+        width: 640,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              q.question,
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: answerCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Décision / Réponse retenue',
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: answerCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Décision / Réponse retenue',
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -2383,7 +2365,7 @@ class _ExampleClauseTile extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: colors.outlineVariant),
       ),

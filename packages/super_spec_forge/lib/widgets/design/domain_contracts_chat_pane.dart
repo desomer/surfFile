@@ -19,6 +19,7 @@ import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_stage_quick_actions.dart';
 import 'contract_entry_view.dart';
@@ -357,7 +358,7 @@ class _DomainContractsChatPaneState extends State<DomainContractsChatPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

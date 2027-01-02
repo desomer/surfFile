@@ -26,6 +26,8 @@ import '../../../services/spec_forge_controller.dart';
 import '../../spec_chat_focus.dart';
 import '../../build/build_application_selector.dart'
     show iconForDomainSystemKind;
+import '../../form_dialog.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_split_handle.dart';
 import '../contract_entry_view.dart'
     show ContractPhaseStatusStrip, contractStatusColor;
@@ -379,233 +381,232 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
           versionCtrl,
         ],
         child: StatefulBuilder(
-          builder: (dialogCtx, setLocal) => AlertDialog(
-          title: Text(
-            existing == null
-                ? 'Nouvel écran Frontend'
-                : 'Modifier ${existing.technicalName}',
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: [
-                  if (dialogError != null)
-                    Text(
-                      dialogError!,
-                      style: TextStyle(
-                        color: Theme.of(dialogCtx).colorScheme.error,
-                        fontWeight: FontWeight.w600,
+          builder: (dialogCtx, setLocal) => FormDialog(
+            icon: Icons.dashboard_customize_outlined,
+            title: Text(
+              existing == null
+                  ? 'Nouvel écran Frontend'
+                  : 'Modifier ${existing.technicalName}',
+            ),
+            width: 640,
+            required: {'Intitulé métier': nameCtrl, 'Nom technique': techCtrl},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                if (dialogError != null)
+                  Text(
+                    dialogError!,
+                    style: TextStyle(
+                      color: Theme.of(dialogCtx).colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    SizedBox(
+                      width: 130,
+                      child: TextField(
+                        key: const ValueKey('front-screen-dialog-code'),
+                        controller: codeCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Code écran',
+                          hintText: 'SCR-001',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
                       ),
                     ),
-                  Row(
-                    spacing: 12,
-                    children: [
-                      SizedBox(
-                        width: 130,
-                        child: TextField(
-                          key: const ValueKey('front-screen-dialog-code'),
-                          controller: codeCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Code écran',
-                            hintText: 'SCR-001',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('front-screen-dialog-name'),
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Intitulé métier *',
+                          hintText: 'ex. Explorateur des commandes',
+                          isDense: true,
+                          border: OutlineInputBorder(),
                         ),
+                        onChanged: (value) {
+                          if (!techManuallyEdited) {
+                            techCtrl.text = _suggestScreenTechnicalName(value);
+                          }
+                        },
                       ),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('front-screen-dialog-name'),
-                          controller: nameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Intitulé métier *',
-                            hintText: 'ex. Explorateur des commandes',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (value) {
-                            if (!techManuallyEdited) {
-                              techCtrl.text = _suggestScreenTechnicalName(
-                                value,
-                              );
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    spacing: 12,
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('front-screen-dialog-tech-name'),
-                          controller: techCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nom technique (PascalCase) *',
-                            hintText: 'ex. OrdersExplorerScreen',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (_) => techManuallyEdited = true,
-                        ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('front-screen-dialog-route'),
-                          controller: routeCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Chemin de route (/…)',
-                            hintText: '/orders',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    spacing: 12,
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<UxScreenPattern>(
-                          key: const ValueKey('front-screen-dialog-pattern'),
-                          isExpanded: true,
-                          initialValue: pattern,
-                          decoration: const InputDecoration(
-                            labelText: 'Pattern spatial',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            for (final item in UxScreenPattern.values)
-                              DropdownMenuItem<UxScreenPattern>(
-                                value: item,
-                                child: Text(item.label),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setLocal(() => pattern = value);
-                            }
-                          },
-                        ),
-                      ),
-                      SizedBox(
-                        width: 140,
-                        child: TextField(
-                          key: const ValueKey('front-screen-dialog-version'),
-                          controller: versionCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Version (x.y.z)',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (frontApps.isNotEmpty)
-                    DropdownButtonFormField<String?>(
-                      key: const ValueKey('front-screen-dialog-app-scope'),
-                      isExpanded: true,
-                      initialValue: appId,
-                      decoration: const InputDecoration(
-                        labelText: 'Applicatif Front cible',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('Tous les fronts (Partagé)'),
-                        ),
-                        for (final app in frontApps)
-                          DropdownMenuItem<String?>(
-                            value: app.id,
-                            child: Text('${app.name} (${app.kind.shortLabel})'),
-                          ),
-                      ],
-                      onChanged: (value) => setLocal(() => appId = value),
                     ),
-                ],
+                  ],
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('front-screen-dialog-tech-name'),
+                        controller: techCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nom technique (PascalCase) *',
+                          hintText: 'ex. OrdersExplorerScreen',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => techManuallyEdited = true,
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('front-screen-dialog-route'),
+                        controller: routeCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Chemin de route (/…)',
+                          hintText: '/orders',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<UxScreenPattern>(
+                        key: const ValueKey('front-screen-dialog-pattern'),
+                        isExpanded: true,
+                        initialValue: pattern,
+                        decoration: const InputDecoration(
+                          labelText: 'Pattern spatial',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        items: [
+                          for (final item in UxScreenPattern.values)
+                            DropdownMenuItem<UxScreenPattern>(
+                              value: item,
+                              child: Text(item.label),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            setLocal(() => pattern = value);
+                          }
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: 140,
+                      child: TextField(
+                        key: const ValueKey('front-screen-dialog-version'),
+                        controller: versionCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Version (x.y.z)',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (frontApps.isNotEmpty)
+                  DropdownButtonFormField<String?>(
+                    key: const ValueKey('front-screen-dialog-app-scope'),
+                    isExpanded: true,
+                    initialValue: appId,
+                    decoration: const InputDecoration(
+                      labelText: 'Applicatif Front cible',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Tous les fronts (Partagé)'),
+                      ),
+                      for (final app in frontApps)
+                        DropdownMenuItem<String?>(
+                          value: app.id,
+                          child: Text('${app.name} (${app.kind.shortLabel})'),
+                        ),
+                    ],
+                    onChanged: (value) => setLocal(() => appId = value),
+                  ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Annuler'),
               ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              key: const ValueKey('front-screen-dialog-save-btn'),
-              onPressed: () {
-                final cleanName = nameCtrl.text.trim();
-                final cleanTech = techCtrl.text.trim();
-                final cleanVer = versionCtrl.text.trim().isEmpty
-                    ? '0.1.0'
-                    : versionCtrl.text.trim();
-                if (cleanName.isEmpty) {
-                  setLocal(
-                    () => dialogError = 'L’intitulé de l’écran est obligatoire.',
-                  );
-                  return;
-                }
-                if (!_asciiScreenIdPattern.hasMatch(cleanTech)) {
-                  setLocal(
-                    () => dialogError =
-                        'Le nom technique doit être un identifiant ASCII valide (ex. OrdersScreen).',
-                  );
-                  return;
-                }
-                if (!_semVerScreenPattern.hasMatch(cleanVer)) {
-                  setLocal(
-                    () => dialogError =
-                        'La version doit suivre le format sémantique x.y.z.',
-                  );
-                  return;
-                }
-                final duplicate = spec.screens.any(
-                  (s) =>
-                      s.id != existing?.id &&
-                      s.applicationId == appId &&
-                      s.technicalName.toLowerCase() == cleanTech.toLowerCase(),
-                );
-                if (duplicate) {
-                  setLocal(
-                    () => dialogError =
-                        'Un écran « $cleanTech » existe déjà pour cette portée applicative.',
-                  );
-                  return;
-                }
-                final next = (existing ??
-                        FrontendScreenDesignSpec(
-                          id: 'fscr_${shortid.generate()}',
-                          technicalName: cleanTech,
-                          name: cleanName,
-                        ))
-                    .copyWith(
-                      code: codeCtrl.text.trim(),
-                      technicalName: cleanTech,
-                      name: cleanName,
-                      routePath: FrontendScreenDesignSpec.normalizeRoutePath(
-                        routeCtrl.text,
-                      ),
-                      pattern: pattern,
-                      applicationId: appId,
-                      clearApplicationId: appId == null,
-                      version: cleanVer,
+              FilledButton(
+                key: const ValueKey('front-screen-dialog-save-btn'),
+                onPressed: () {
+                  final cleanName = nameCtrl.text.trim();
+                  final cleanTech = techCtrl.text.trim();
+                  final cleanVer = versionCtrl.text.trim().isEmpty
+                      ? '0.1.0'
+                      : versionCtrl.text.trim();
+                  if (cleanName.isEmpty) {
+                    setLocal(
+                      () => dialogError =
+                          'L’intitulé de l’écran est obligatoire.',
                     );
-                Navigator.of(dialogCtx).pop(next);
-              },
-              child: Text(existing == null ? 'Créer' : 'Enregistrer'),
-            ),
-          ],
-        ),
+                    return;
+                  }
+                  if (!_asciiScreenIdPattern.hasMatch(cleanTech)) {
+                    setLocal(
+                      () => dialogError = 'Le nom technique doit être un identifiant ASCII valide (ex. OrdersScreen).',
+                    );
+                    return;
+                  }
+                  if (!_semVerScreenPattern.hasMatch(cleanVer)) {
+                    setLocal(
+                      () => dialogError =
+                          'La version doit suivre le format sémantique x.y.z.',
+                    );
+                    return;
+                  }
+                  final duplicate = spec.screens.any(
+                    (s) =>
+                        s.id != existing?.id &&
+                        s.applicationId == appId &&
+                        s.technicalName.toLowerCase() ==
+                            cleanTech.toLowerCase(),
+                  );
+                  if (duplicate) {
+                    setLocal(
+                      () => dialogError =
+                          'Un écran « $cleanTech » existe déjà pour cette portée applicative.',
+                    );
+                    return;
+                  }
+                  final next =
+                      (existing ??
+                              FrontendScreenDesignSpec(
+                                id: 'fscr_${shortid.generate()}',
+                                technicalName: cleanTech,
+                                name: cleanName,
+                              ))
+                          .copyWith(
+                            code: codeCtrl.text.trim(),
+                            technicalName: cleanTech,
+                            name: cleanName,
+                            routePath:
+                                FrontendScreenDesignSpec.normalizeRoutePath(
+                                  routeCtrl.text,
+                                ),
+                            pattern: pattern,
+                            applicationId: appId,
+                            clearApplicationId: appId == null,
+                            version: cleanVer,
+                          );
+                  Navigator.of(dialogCtx).pop(next);
+                },
+                child: Text(existing == null ? 'Créer' : 'Enregistrer'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -649,172 +650,166 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
           notesCtrl,
         ],
         child: StatefulBuilder(
-          builder: (dialogCtx, setLocal) => AlertDialog(
-          title: Text(
-            existing == null
-                ? 'Ajouter un emplacement (slot)'
-                : 'Modifier le slot « ${existing.title} »',
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: [
-                  if (dialogError != null)
-                    Text(
-                      dialogError!,
-                      style: TextStyle(
-                        color: Theme.of(dialogCtx).colorScheme.error,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  Row(
-                    spacing: 12,
-                    children: [
-                      SizedBox(
-                        width: 170,
-                        child: DropdownButtonFormField<UxLayoutZoneName>(
-                          key: const ValueKey('front-screen-slot-zone-field'),
-                          isExpanded: true,
-                          initialValue: zone,
-                          decoration: const InputDecoration(
-                            labelText: 'Zone de layout',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            for (final z in UxLayoutZoneName.values)
-                              DropdownMenuItem<UxLayoutZoneName>(
-                                value: z,
-                                child: Text('${z.label} (${z.name})'),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setLocal(() => zone = value);
-                            }
-                          },
-                        ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('front-screen-slot-title-field'),
-                          controller: titleCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Titre de la section *',
-                            hintText: 'ex. Tableau filtrable des commandes',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  DropdownButtonFormField<String?>(
-                    key: const ValueKey('front-screen-slot-component-field'),
-                    isExpanded: true,
-                    initialValue: componentId,
-                    decoration: const InputDecoration(
-                      labelText: 'Composant UI lié (Design System)',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Aucun composant lié'),
-                      ),
-                      for (final comp in availableComponents)
-                        DropdownMenuItem<String?>(
-                          value: comp.id,
-                          child: Text(
-                            '${comp.technicalName} — ${comp.name} (${comp.atomicLevel.label})',
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) => setLocal(() => componentId = value),
-                  ),
-                  Row(
-                    spacing: 12,
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey(
-                            'front-screen-slot-contract-field',
-                          ),
-                          controller: contractCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Contrat / DTO / ReadModel lié',
-                            hintText: 'ex. OrderSummaryViewModel',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey(
-                            'front-screen-slot-testkey-field',
-                          ),
-                          controller: testKeyCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Clé de test (testKey)',
-                            hintText: 'ex. orders-screen-table-slot',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  TextField(
-                    key: const ValueKey('front-screen-slot-notes-field'),
-                    controller: notesCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Notes d’agencement & comportement',
-                      isDense: true,
-                      border: OutlineInputBorder(),
+          builder: (dialogCtx, setLocal) => FormDialog(
+            icon: Icons.dashboard_customize_outlined,
+            title: Text(
+              existing == null
+                  ? 'Ajouter un emplacement (slot)'
+                  : 'Modifier le slot « ${existing.title} »',
+            ),
+            width: 640,
+            required: {'Titre de la section': titleCtrl},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                if (dialogError != null)
+                  Text(
+                    dialogError!,
+                    style: TextStyle(
+                      color: Theme.of(dialogCtx).colorScheme.error,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ],
+                Row(
+                  spacing: 12,
+                  children: [
+                    SizedBox(
+                      width: 170,
+                      child: DropdownButtonFormField<UxLayoutZoneName>(
+                        key: const ValueKey('front-screen-slot-zone-field'),
+                        isExpanded: true,
+                        initialValue: zone,
+                        decoration: const InputDecoration(
+                          labelText: 'Zone de layout',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        items: [
+                          for (final z in UxLayoutZoneName.values)
+                            DropdownMenuItem<UxLayoutZoneName>(
+                              value: z,
+                              child: Text('${z.label} (${z.name})'),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            setLocal(() => zone = value);
+                          }
+                        },
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('front-screen-slot-title-field'),
+                        controller: titleCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Titre de la section *',
+                          hintText: 'ex. Tableau filtrable des commandes',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                DropdownButtonFormField<String?>(
+                  key: const ValueKey('front-screen-slot-component-field'),
+                  isExpanded: true,
+                  initialValue: componentId,
+                  decoration: const InputDecoration(
+                    labelText: 'Composant UI lié (Design System)',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Aucun composant lié'),
+                    ),
+                    for (final comp in availableComponents)
+                      DropdownMenuItem<String?>(
+                        value: comp.id,
+                        child: Text(
+                          '${comp.technicalName} — ${comp.name} (${comp.atomicLevel.label})',
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) => setLocal(() => componentId = value),
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('front-screen-slot-contract-field'),
+                        controller: contractCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Contrat / DTO / ReadModel lié',
+                          hintText: 'ex. OrderSummaryViewModel',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('front-screen-slot-testkey-field'),
+                        controller: testKeyCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Clé de test (testKey)',
+                          hintText: 'ex. orders-screen-table-slot',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                TextField(
+                  key: const ValueKey('front-screen-slot-notes-field'),
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes d’agencement & comportement',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Annuler'),
               ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              key: const ValueKey('front-screen-slot-save-btn'),
-              onPressed: () {
-                final cleanTitle = titleCtrl.text.trim();
-                if (cleanTitle.isEmpty) {
-                  setLocal(
-                    () => dialogError = 'Le titre du slot est obligatoire.',
+              FilledButton(
+                key: const ValueKey('front-screen-slot-save-btn'),
+                onPressed: () {
+                  final cleanTitle = titleCtrl.text.trim();
+                  if (cleanTitle.isEmpty) {
+                    setLocal(
+                      () => dialogError = 'Le titre du slot est obligatoire.',
+                    );
+                    return;
+                  }
+                  Navigator.of(dialogCtx).pop(
+                    FrontendScreenSlotSpec(
+                      id: existing?.id ?? 'fslot_${shortid.generate()}',
+                      zone: zone,
+                      title: cleanTitle,
+                      componentId: componentId,
+                      boundContractName: contractCtrl.text.trim(),
+                      testKey: testKeyCtrl.text.trim(),
+                      notes: notesCtrl.text.trim(),
+                    ),
                   );
-                  return;
-                }
-                Navigator.of(dialogCtx).pop(
-                  FrontendScreenSlotSpec(
-                    id: existing?.id ?? 'fslot_${shortid.generate()}',
-                    zone: zone,
-                    title: cleanTitle,
-                    componentId: componentId,
-                    boundContractName: contractCtrl.text.trim(),
-                    testKey: testKeyCtrl.text.trim(),
-                    notes: notesCtrl.text.trim(),
-                  ),
-                );
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        ),
+                },
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -874,196 +869,189 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
           voCtrl,
         ],
         child: StatefulBuilder(
-          builder: (dialogCtx, setLocal) => AlertDialog(
-          title: Text(
-            existing == null
-                ? 'Ajouter un champ de formulaire'
-                : 'Modifier le champ ${existing.name}',
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: [
-                  if (dialogError != null)
-                    Text(
-                      dialogError!,
-                      style: TextStyle(
-                        color: Theme.of(dialogCtx).colorScheme.error,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  Row(
-                    spacing: 12,
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('front-screen-field-name-input'),
-                          controller: nameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nom technique *',
-                            hintText: 'ex. customerEmail',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('front-screen-field-label-input'),
-                          controller: labelCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Libellé affiché *',
-                            hintText: 'ex. Adresse e-mail client',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    spacing: 12,
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          key: const ValueKey(
-                            'front-screen-field-control-input',
-                          ),
-                          isExpanded: true,
-                          initialValue: controlType,
-                          decoration: const InputDecoration(
-                            labelText: 'Type de contrôle',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            for (final option in controlOptions)
-                              DropdownMenuItem<String>(
-                                value: option,
-                                child: Text(option),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setLocal(() => controlType = value);
-                            }
-                          },
-                        ),
-                      ),
-                      Expanded(
-                        child: CheckboxListTile(
-                          key: const ValueKey(
-                            'front-screen-field-required-input',
-                          ),
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          value: isRequired,
-                          title: const Text('Champ obligatoire'),
-                          onChanged: (v) =>
-                              setLocal(() => isRequired = v == true),
-                        ),
-                      ),
-                    ],
-                  ),
-                  TextField(
-                    key: const ValueKey('front-screen-field-validation-input'),
-                    controller: ruleCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Règle de validation côté client',
-                      hintText:
-                          'ex. Format RFC 5322, max 254 caractères, message immédiat au blur',
-                      isDense: true,
-                      border: OutlineInputBorder(),
+          builder: (dialogCtx, setLocal) => FormDialog(
+            title: Text(
+              existing == null
+                  ? 'Ajouter un champ de formulaire'
+                  : 'Modifier le champ ${existing.name}',
+            ),
+            width: 640,
+            required: {'Nom technique': nameCtrl, 'Libellé affiché': labelCtrl},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                if (dialogError != null)
+                  Text(
+                    dialogError!,
+                    style: TextStyle(
+                      color: Theme.of(dialogCtx).colorScheme.error,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  Row(
-                    spacing: 12,
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey(
-                            'front-screen-field-rulecode-input',
-                          ),
-                          controller: ruleCodeCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Code règle métier (RG-xxx)',
-                            hintText: 'ex. RG-004',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('front-screen-field-name-input'),
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nom technique *',
+                          hintText: 'ex. customerEmail',
+                          isDense: true,
+                          border: OutlineInputBorder(),
                         ),
                       ),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('front-screen-field-vo-input'),
-                          controller: voCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Value Object lié',
-                            hintText: 'ex. EmailAddress',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('front-screen-field-label-input'),
+                        controller: labelCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Libellé affiché *',
+                          hintText: 'ex. Adresse e-mail client',
+                          isDense: true,
+                          border: OutlineInputBorder(),
                         ),
                       ),
-                    ],
-                  ),
-                  if (availableVos.isNotEmpty)
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final vo in availableVos.take(8))
-                          ActionChip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(vo.spec.technicalName),
-                            onPressed: () => setLocal(
-                              () => voCtrl.text = vo.spec.technicalName,
+                    ),
+                  ],
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        key: const ValueKey('front-screen-field-control-input'),
+                        isExpanded: true,
+                        initialValue: controlType,
+                        decoration: const InputDecoration(
+                          labelText: 'Type de contrôle',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        items: [
+                          for (final option in controlOptions)
+                            DropdownMenuItem<String>(
+                              value: option,
+                              child: Text(option),
                             ),
-                          ),
-                      ],
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            setLocal(() => controlType = value);
+                          }
+                        },
+                      ),
                     ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              key: const ValueKey('front-screen-field-save-btn'),
-              onPressed: () {
-                final cleanName = nameCtrl.text.trim();
-                final cleanLabel = labelCtrl.text.trim();
-                if (cleanName.isEmpty || cleanLabel.isEmpty) {
-                  setLocal(
-                    () => dialogError =
-                        'Le nom technique et le libellé du champ sont obligatoires.',
-                  );
-                  return;
-                }
-                Navigator.of(dialogCtx).pop(
-                  FrontendFormFieldSpec(
-                    name: cleanName,
-                    label: cleanLabel,
-                    controlType: controlType,
-                    required: isRequired,
-                    validationRule: ruleCtrl.text.trim(),
-                    linkedRuleCode: ruleCodeCtrl.text.trim(),
-                    linkedValueObjectName: voCtrl.text.trim(),
+                    Expanded(
+                      child: CheckboxListTile(
+                        key: const ValueKey(
+                          'front-screen-field-required-input',
+                        ),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: isRequired,
+                        title: const Text('Champ obligatoire'),
+                        onChanged: (v) =>
+                            setLocal(() => isRequired = v == true),
+                      ),
+                    ),
+                  ],
+                ),
+                TextField(
+                  key: const ValueKey('front-screen-field-validation-input'),
+                  controller: ruleCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Règle de validation côté client',
+                    hintText: 'ex. Format RFC 5322, max 254 caractères, message immédiat au blur',
+                    isDense: true,
+                    border: OutlineInputBorder(),
                   ),
-                );
-              },
-              child: const Text('Enregistrer'),
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey(
+                          'front-screen-field-rulecode-input',
+                        ),
+                        controller: ruleCodeCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Code règle métier (RG-xxx)',
+                          hintText: 'ex. RG-004',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('front-screen-field-vo-input'),
+                        controller: voCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Value Object lié',
+                          hintText: 'ex. EmailAddress',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (availableVos.isNotEmpty)
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final vo in availableVos.take(8))
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(vo.spec.technicalName),
+                          onPressed: () => setLocal(
+                            () => voCtrl.text = vo.spec.technicalName,
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                key: const ValueKey('front-screen-field-save-btn'),
+                onPressed: () {
+                  final cleanName = nameCtrl.text.trim();
+                  final cleanLabel = labelCtrl.text.trim();
+                  if (cleanName.isEmpty || cleanLabel.isEmpty) {
+                    setLocal(
+                      () => dialogError = 'Le nom technique et le libellé du champ sont obligatoires.',
+                    );
+                    return;
+                  }
+                  Navigator.of(dialogCtx).pop(
+                    FrontendFormFieldSpec(
+                      name: cleanName,
+                      label: cleanLabel,
+                      controlType: controlType,
+                      required: isRequired,
+                      validationRule: ruleCtrl.text.trim(),
+                      linkedRuleCode: ruleCodeCtrl.text.trim(),
+                      linkedValueObjectName: voCtrl.text.trim(),
+                    ),
+                  );
+                },
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1338,7 +1326,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
           Container(
             key: const ValueKey('front-screens-chat-collapsed'),
             width: 38,
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               spacing: 8,
@@ -1601,7 +1589,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
     return Material(
       color: selected
           ? colors.primaryContainer.withValues(alpha: 0.55)
-          : colors.surfaceContainerLow,
+          : SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: readyForDev
@@ -1793,7 +1781,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Wrap(
             spacing: 10,
@@ -1884,7 +1872,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
           ),
         ),
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: TabBar(
             controller: _subTabController,
             isScrollable: true,
@@ -1991,7 +1979,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
@@ -2259,7 +2247,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(

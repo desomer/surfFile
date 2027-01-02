@@ -15,6 +15,7 @@ import '../../../models/domain_catalog.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
 import '../../../services/context_map_moderation_tracker.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../applicatif_card.dart' show iconForApplicatifKind;
 
@@ -92,7 +93,7 @@ class _ContextMapFilterBarState extends State<ContextMapFilterBar> {
     return Container(
       key: const ValueKey('context-map-global-filter-bar'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

@@ -10,6 +10,7 @@ import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../implementation_state_widgets.dart';
 import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
@@ -326,95 +327,41 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                               children: [
                                 Row(
                                   children: [
-                                    Chip(
-                                      label: Text(rule.code),
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    SpecChatFocusToggle(itemId: rule.id),
-                                    const SizedBox(width: 6),
-                                    Chip(
-                                      label: Text(rule.category.label),
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Chip(
-                                      label: Text(rule.priority.label),
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    if (rule.parentRuleCode.isNotEmpty) ...[
-                                      const SizedBox(width: 6),
-                                      Tooltip(
-                                        message:
-                                            'Règle micro rattachée à la règle macro ${rule.parentRuleCode}',
-                                        child: Chip(
-                                          key: ValueKey(
-                                            'rule-parent-chip-${rule.id}',
-                                          ),
-                                          avatar: const Icon(
-                                            Icons
-                                                .subdirectory_arrow_right_rounded,
-                                            size: 14,
-                                          ),
-                                          label: Text(rule.parentRuleCode),
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(width: 10),
                                     Expanded(
                                       child: Wrap(
-                                        spacing: 8,
+                                        spacing: 6,
                                         runSpacing: 4,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
-                                          Text(
-                                            rule.title,
-                                            style: theme.textTheme.titleSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                ),
+                                          Chip(
+                                            label: Text(rule.code),
+                                            visualDensity: VisualDensity.compact,
                                           ),
-                                          if (project
-                                                  .implementationStates[rule.id]
-                                              case final state?)
-                                            ImplementationStateChip(
-                                              key: ValueKey(
-                                                'spec-state-${rule.id}',
+                                          SpecChatFocusToggle(itemId: rule.id),
+                                          Chip(
+                                            label: Text(rule.category.label),
+                                            visualDensity: VisualDensity.compact,
+                                          ),
+                                          Chip(
+                                            label: Text(rule.priority.label),
+                                            visualDensity: VisualDensity.compact,
+                                          ),
+                                          if (rule.parentRuleCode.isNotEmpty)
+                                            Tooltip(
+                                              message:
+                                                  'Règle micro rattachée à la règle macro ${rule.parentRuleCode}',
+                                              child: Chip(
+                                                key: ValueKey(
+                                                  'rule-parent-chip-${rule.id}',
+                                                ),
+                                                avatar: const Icon(
+                                                  Icons
+                                                      .subdirectory_arrow_right_rounded,
+                                                  size: 14,
+                                                ),
+                                                label: Text(rule.parentRuleCode),
+                                                visualDensity: VisualDensity.compact,
                                               ),
-                                              controller: widget.controller,
-                                              artifactIds: [rule.id],
-                                              state: state,
-                                              enabled: cardPrism.canEdit,
-                                            ),
-                                          if (modEntry != null)
-                                            ReverseSpecModerationBadge(
-                                              entry: modEntry,
-                                              showQuickApprove:
-                                                  cardPrism.canEdit,
-                                              onModerate: cardPrism.canEdit
-                                                  ? (status, {reviewerNote}) =>
-                                                        widget.controller
-                                                            .moderateReverseSpecArtifact(
-                                                              kind:
-                                                                  ReverseSpecArtifactKind
-                                                                      .businessRule,
-                                                              artifactId:
-                                                                  rule.id,
-                                                              status: status,
-                                                              reviewerNote:
-                                                                  reviewerNote,
-                                                            )
-                                                  : null,
-                                              onDismiss: cardPrism.canEdit
-                                                  ? () => widget.controller
-                                                        .dismissReverseSpecArtifact(
-                                                          kind:
-                                                              ReverseSpecArtifactKind
-                                                                  .businessRule,
-                                                          artifactId: rule.id,
-                                                        )
-                                                  : null,
                                             ),
                                         ],
                                       ),
@@ -461,6 +408,63 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                         },
                                       ),
                                     ],
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment:
+                                      WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      rule.title,
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                    if (project
+                                            .implementationStates[rule.id]
+                                        case final state?)
+                                      ImplementationStateChip(
+                                        key: ValueKey(
+                                          'spec-state-${rule.id}',
+                                        ),
+                                        controller: widget.controller,
+                                        artifactIds: [rule.id],
+                                        state: state,
+                                        enabled: cardPrism.canEdit,
+                                      ),
+                                    if (modEntry != null)
+                                      ReverseSpecModerationBadge(
+                                        entry: modEntry,
+                                        showQuickApprove:
+                                            cardPrism.canEdit,
+                                        onModerate: cardPrism.canEdit
+                                            ? (status, {reviewerNote}) =>
+                                                  widget.controller
+                                                      .moderateReverseSpecArtifact(
+                                                        kind:
+                                                            ReverseSpecArtifactKind
+                                                                .businessRule,
+                                                        artifactId:
+                                                            rule.id,
+                                                        status: status,
+                                                        reviewerNote:
+                                                            reviewerNote,
+                                                      )
+                                            : null,
+                                        onDismiss: cardPrism.canEdit
+                                            ? () => widget.controller
+                                                  .dismissReverseSpecArtifact(
+                                                    kind:
+                                                        ReverseSpecArtifactKind
+                                                            .businessRule,
+                                                    artifactId: rule.id,
+                                                  )
+                                            : null,
+                                      ),
                                   ],
                                 ),
                                 if (rule.description.isNotEmpty) ...[
@@ -556,148 +560,140 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) => FormDialog(
+          icon: Icons.rule_rounded,
           title: Text(
             existing == null
                 ? 'Nouvelle règle de gestion'
                 : 'Modifier ${existing.code}',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+          width: 840,
+          required: {'Intitulé': titleCtrl},
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 120,
-                        child: TextField(
-                          controller: codeCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Code',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
+                  SizedBox(
+                    width: 120,
+                    child: TextField(
+                      controller: codeCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Code',
+                        border: OutlineInputBorder(),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<BusinessRuleCategory>(
-                          initialValue: category,
-                          decoration: const InputDecoration(
-                            labelText: 'Catégorie',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            for (final c in BusinessRuleCategory.values)
-                              DropdownMenuItem(
-                                value: c,
-                                child: Text(c.label),
-                              ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setDialogState(() => category = v);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<BusinessRulePriority>(
-                          initialValue: priority,
-                          decoration: const InputDecoration(
-                            labelText: 'Criticité',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            for (final p in BusinessRulePriority.values)
-                              DropdownMenuItem(
-                                value: p,
-                                child: Text(p.label),
-                              ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setDialogState(() => priority = v);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Intitulé *',
-                      border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: descCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Description',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  if (project.businessObjects.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    const Text('Objets métiers concernés :'),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final obj in project.businessObjects)
-                          FilterChip(
-                            label: Text(obj.name),
-                            selected: selectedObjectIds.contains(obj.id),
-                            onSelected: (sel) => setDialogState(() {
-                              if (sel) {
-                                selectedObjectIds.add(obj.id);
-                              } else {
-                                selectedObjectIds.remove(obj.id);
-                              }
-                            }),
-                          ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<BusinessRuleCategory>(
+                      initialValue: category,
+                      decoration: const InputDecoration(
+                        labelText: 'Catégorie',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        for (final c in BusinessRuleCategory.values)
+                          DropdownMenuItem(value: c, child: Text(c.label)),
                       ],
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: triggerCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Quand (déclencheur)',
-                      border: OutlineInputBorder(),
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => category = v);
+                      },
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: condCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Si (condition)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: effectCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Alors (effet / action)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: errCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Message d’erreur utilisateur',
-                      border: OutlineInputBorder(),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<BusinessRulePriority>(
+                      initialValue: priority,
+                      decoration: const InputDecoration(
+                        labelText: 'Criticité',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        for (final p in BusinessRulePriority.values)
+                          DropdownMenuItem(value: p, child: Text(p.label)),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => priority = v);
+                      },
                     ),
                   ),
                 ],
               ),
-            ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Intitulé *',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: descCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Description',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (project.businessObjects.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                const Text('Objets métiers concernés :'),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final obj in project.businessObjects)
+                      FilterChip(
+                        label: Text(obj.name),
+                        selected: selectedObjectIds.contains(obj.id),
+                        onSelected: (sel) => setDialogState(() {
+                          if (sel) {
+                            selectedObjectIds.add(obj.id);
+                          } else {
+                            selectedObjectIds.remove(obj.id);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextField(
+                controller: triggerCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Quand (déclencheur)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: condCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Si (condition)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: effectCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Alors (effet / action)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: errCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Message d’erreur utilisateur',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -867,7 +863,7 @@ class _RuleClause extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: colors.outlineVariant),
       ),

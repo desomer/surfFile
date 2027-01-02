@@ -23,6 +23,7 @@ import '../../services/run_catalog_store.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/user_story_slicing_engine.dart';
 import '../build/markdown_rules_preview.dart';
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'codebase_folders_picker.dart';
@@ -904,7 +905,7 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
     final typeColor = runRequestTypeColor(_type, colors);
 
     return Container(
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         spacing: 12,
@@ -976,7 +977,7 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
               child: Text(
                 'Modifié',
                 style: theme.textTheme.labelSmall?.copyWith(
-                  color: Colors.amber.shade800,
+                  color: SpecForgeGlass.tone(Colors.amber.shade800, colors),
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -1017,7 +1018,7 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
       children: [
         // Onglets des 3 champs Markdown + sélecteur Split / Édition / Aperçu
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Wrap(
             spacing: 10,
@@ -1065,7 +1066,7 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
         if (_mdMode != _MarkdownPaneMode.preview)
           Container(
             key: const ValueKey('request-editor-md-toolbar'),
-            color: colors.surfaceContainerLowest,
+            color: SpecForgeGlass.fill(colors),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Wrap(
               spacing: 4,
@@ -1304,7 +1305,7 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
   ) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      color: colors.surface,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.all(14),
       child: TextField(
         key: ValueKey('request-editor-md-input-${_activeMdTab.name}'),
@@ -1335,7 +1336,7 @@ class _RunRequestEditorViewState extends State<RunRequestEditorView> {
     final trimmed = markdown.trim();
     return Container(
       key: ValueKey('request-editor-md-preview-${_activeMdTab.name}'),
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2750,7 +2751,7 @@ class _MdToolButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(6),
           side: BorderSide(
@@ -2815,7 +2816,7 @@ class _WizardTargetRow extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected
               ? spaceColor.withValues(alpha: 0.10)
-              : colors.surfaceContainerLow,
+              : SpecForgeGlass.fill(colors),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: selected
@@ -2957,11 +2958,12 @@ class _SpecForgeWizardPickerDialogState
           t,
     ];
 
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('request-editor-wizards-picker-dialog'),
       title: const Text('Lier des wizards & pages SpecForge'),
+      width: 688,
+      scrollable: false,
       content: SizedBox(
-        width: 640,
         height: 500,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3015,7 +3017,7 @@ class _SpecForgeWizardPickerDialogState
                   return Material(
                     color: isSelected
                         ? spaceColor.withValues(alpha: 0.08)
-                        : colors.surfaceContainerLow,
+                        : SpecForgeGlass.fill(colors),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                       side: BorderSide(

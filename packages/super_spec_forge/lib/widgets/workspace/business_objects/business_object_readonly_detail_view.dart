@@ -424,7 +424,7 @@ class _BusinessObjectReadOnlyDetailViewState
     final headerColumnWidth = ((treeWidth - 36) * 0.58).clamp(110.0, 210.0);
 
     return Container(
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -443,7 +443,7 @@ class _BusinessObjectReadOnlyDetailViewState
             child: Material(
               color: isRootSelected
                   ? colors.primaryContainer.withValues(alpha: 0.45)
-                  : colors.surfaceContainerLow,
+                  : SpecForgeGlass.fill(colors),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
                 side: BorderSide(

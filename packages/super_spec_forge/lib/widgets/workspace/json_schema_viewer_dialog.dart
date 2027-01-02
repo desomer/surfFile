@@ -21,6 +21,7 @@ import '../../services/exporters/spec_json_schema_html_builder.dart';
 import '../../services/exporters/spec_markdown_html_builder.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/json_schema_seed_fixer.dart';
+import '../form_dialog.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
@@ -554,17 +555,16 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
     );
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => FormDialog(
+        icon: Icons.file_upload_outlined,
         title: const Text('Exporter la documentation HTML'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: TextField(
-            key: const ValueKey('spec-schema-export-html-path'),
-            controller: pathCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Chemin du fichier .html',
-              border: OutlineInputBorder(),
-            ),
+        width: 640,
+        content: TextField(
+          key: const ValueKey('spec-schema-export-html-path'),
+          controller: pathCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Chemin du fichier .html',
+            border: OutlineInputBorder(),
           ),
         ),
         actions: [

@@ -31,7 +31,7 @@ enum _CapabilitySubView {
 Color strategicTypeColor(CapabilityStrategicType type, ColorScheme colors) =>
     switch (type) {
       CapabilityStrategicType.core => colors.primary,
-      CapabilityStrategicType.supporting => Colors.amber.shade800,
+      CapabilityStrategicType.supporting => SpecForgeGlass.tone(Colors.amber.shade800, colors),
       CapabilityStrategicType.generic => colors.outline,
     };
 

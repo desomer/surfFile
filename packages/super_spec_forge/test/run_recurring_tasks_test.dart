@@ -502,13 +502,13 @@ void main() {
         'Latence p99 > 2s sur Checkout API',
       );
       final dialogPayments = find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(Dialog),
         matching: find.text('Paiements'),
       );
       await tester.ensureVisible(dialogPayments);
       await tester.tap(dialogPayments);
       final dialogCheckout = find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(Dialog),
         matching: find.text('Checkout API'),
       );
       await tester.ensureVisible(dialogCheckout);

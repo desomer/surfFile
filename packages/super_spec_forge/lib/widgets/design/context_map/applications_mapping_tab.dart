@@ -1096,7 +1096,7 @@ class _ApplicationsMappingTabState extends State<ApplicationsMappingTab> {
                   _matrixLegendItem(
                     context,
                     badge: 'BC+R',
-                    color: Colors.green.shade700,
+                    color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                     label: 'Bounded Context + Realization directe',
                   ),
                   _matrixLegendItem(
@@ -1114,7 +1114,7 @@ class _ApplicationsMappingTabState extends State<ApplicationsMappingTab> {
                   _matrixLegendItem(
                     context,
                     badge: 'Doublon',
-                    color: Colors.deepOrange.shade700,
+                    color: SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
                     label: '2+ applicatifs internes de même type sur la capability',
                   ),
                 ],
@@ -1577,7 +1577,7 @@ class _FrozenCapabilitiesMatrixState extends State<_FrozenCapabilitiesMatrix> {
             width: frameWidth,
             height: frameHeight,
             decoration: BoxDecoration(
-              color: colors.surface,
+              color: SpecForgeGlass.fill(colors),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: gridBorderColor),
             ),
@@ -1893,7 +1893,7 @@ class _FrozenCapabilitiesMatrixState extends State<_FrozenCapabilitiesMatrix> {
                   child: Icon(
                     Icons.warning_amber_rounded,
                     size: 13,
-                    color: Colors.deepOrange.shade700,
+                    color: SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
                   ),
                 ),
             ],
@@ -2079,7 +2079,7 @@ class _FrozenCapabilitiesMatrixState extends State<_FrozenCapabilitiesMatrix> {
                             child: Text(
                               'Doublon',
                               style: theme.textTheme.labelSmall?.copyWith(
-                                color: Colors.deepOrange.shade700,
+                                color: SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -2126,7 +2126,7 @@ class _FrozenCapabilitiesMatrixState extends State<_FrozenCapabilitiesMatrix> {
           ? 'BC+R'
           : (hasDirect ? 'R' : 'BC');
       final cellColor = cell.viaBc && hasDirect
-          ? Colors.green.shade700
+          ? SpecForgeGlass.tone(Colors.green.shade700, colors)
           : (hasDirect ? colors.primary : colors.secondary);
       final tooltip = [
         '${cap.name} ↔ ${svc.name}',

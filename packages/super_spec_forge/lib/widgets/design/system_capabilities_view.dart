@@ -17,6 +17,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/system_capability.dart';
 import '../../services/capability_links_resolver.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
@@ -756,7 +757,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       children: [
         // En-tête du système & actions principales
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           child: Wrap(
             spacing: 12,
@@ -906,7 +907,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                     Container(
                       key: const ValueKey('system-capabilities-chat-collapsed'),
                       width: collapsedRailWidth,
-                      color: colors.surfaceContainerLow,
+                      color: SpecForgeGlass.fill(colors),
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Column(
                         children: [
@@ -1074,7 +1075,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
         Container(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
           decoration: BoxDecoration(
-            color: colors.surface,
+            color: SpecForgeGlass.fill(colors),
             border: Border(
               bottom: BorderSide(
                 color: colors.outlineVariant.withValues(alpha: 0.6),
@@ -1673,7 +1674,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       key: ValueKey('system-subcapability-card-${sub.id}'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: colors.outlineVariant.withValues(alpha: 0.65),
@@ -2209,211 +2210,203 @@ class _CapabilityFormDialogState extends State<_CapabilityFormDialog> {
         ? 'subcapability-dialog'
         : 'capability-dialog';
 
-    return AlertDialog(
+    return FormDialog(
       title: Text(widget.title),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
+      width: 640,
+      required: {'Nom': _nameCtrl, 'Code': _codeCtrl},
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            TextFormField(
+              key: ValueKey('$keyPrefix-name'),
+              controller: _nameCtrl,
+              decoration: InputDecoration(
+                labelText: 'Nom *',
+                hintText: widget.isSubCapability
+                    ? 'Validation du panier'
+                    : 'Gestion des commandes',
+              ),
+              validator: (val) => (val?.trim().length ?? 0) < 2
+                  ? 'Le nom doit contenir au moins 2 caractères.'
+                  : null,
+              onChanged: (val) {
+                if (!_codeManuallyEdited && val.trim().isNotEmpty) {
+                  _codeCtrl.text = SystemsServicesAiAgent.normalizeKebabCode(
+                    val,
+                  );
+                }
+              },
+            ),
+            TextFormField(
+              key: ValueKey('$keyPrefix-code'),
+              controller: _codeCtrl,
+              decoration: InputDecoration(
+                labelText: 'Code (kebab-case) *',
+                hintText: widget.isSubCapability
+                    ? 'validation-panier'
+                    : 'gestion-commandes',
+                errorText: _duplicateError,
+              ),
+              validator: _validateCode,
+              onChanged: (_) {
+                _codeManuallyEdited = true;
+                if (_duplicateError != null) {
+                  setState(() => _duplicateError = null);
+                }
+              },
+            ),
+            Row(
+              spacing: 10,
               children: [
-                TextFormField(
-                  key: ValueKey('$keyPrefix-name'),
-                  controller: _nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Nom *',
-                    hintText: widget.isSubCapability
-                        ? 'Validation du panier'
-                        : 'Gestion des commandes',
-                  ),
-                  validator: (val) => (val?.trim().length ?? 0) < 2
-                      ? 'Le nom doit contenir au moins 2 caractères.'
-                      : null,
-                  onChanged: (val) {
-                    if (!_codeManuallyEdited && val.trim().isNotEmpty) {
-                      _codeCtrl.text = SystemsServicesAiAgent.normalizeKebabCode(
-                        val,
-                      );
-                    }
-                  },
-                ),
-                TextFormField(
-                  key: ValueKey('$keyPrefix-code'),
-                  controller: _codeCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Code (kebab-case) *',
-                    hintText: widget.isSubCapability
-                        ? 'validation-panier'
-                        : 'gestion-commandes',
-                    errorText: _duplicateError,
-                  ),
-                  validator: _validateCode,
-                  onChanged: (_) {
-                    _codeManuallyEdited = true;
-                    if (_duplicateError != null) {
-                      setState(() => _duplicateError = null);
-                    }
-                  },
-                ),
-                Row(
-                  spacing: 10,
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<CapabilityStrategicType>(
-                        key: ValueKey('$keyPrefix-strategic-type'),
-                        initialValue: _strategicType,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Type stratégique DDD',
-                        ),
-                        items: [
-                          for (final type in CapabilityStrategicType.values)
-                            DropdownMenuItem(
-                              value: type,
-                              child: Text(
-                                '${type.label} · ${type.description}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) setState(() => _strategicType = val);
-                        },
-                      ),
+                Expanded(
+                  child: DropdownButtonFormField<CapabilityStrategicType>(
+                    key: ValueKey('$keyPrefix-strategic-type'),
+                    initialValue: _strategicType,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Type stratégique DDD',
                     ),
-                    Expanded(
-                      child: DropdownButtonFormField<CapabilityMaturity>(
-                        key: ValueKey('$keyPrefix-maturity'),
-                        initialValue: _maturity,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Maturité / Statut',
+                    items: [
+                      for (final type in CapabilityStrategicType.values)
+                        DropdownMenuItem(
+                          value: type,
+                          child: Text(
+                            '${type.label} · ${type.description}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        items: [
-                          for (final mat in CapabilityMaturity.values)
-                            DropdownMenuItem(
-                              value: mat,
-                              child: Text(
-                                mat.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) setState(() => _maturity = val);
-                        },
-                      ),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) setState(() => _strategicType = val);
+                    },
+                  ),
+                ),
+                Expanded(
+                  child: DropdownButtonFormField<CapabilityMaturity>(
+                    key: ValueKey('$keyPrefix-maturity'),
+                    initialValue: _maturity,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Maturité / Statut',
                     ),
-                  ],
-                ),
-                TextFormField(
-                  key: ValueKey('$keyPrefix-owner'),
-                  controller: _ownerCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Responsable / Équipe métier (owner)',
-                    hintText: 'Ex. Squad Checkout, Équipe Finance',
-                  ),
-                ),
-                if (widget.siblingSystems.isNotEmpty)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 6,
-                    children: [
-                      Text(
-                        'Applicatifs associés du domaine applicatif',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
+                    items: [
+                      for (final mat in CapabilityMaturity.values)
+                        DropdownMenuItem(
+                          value: mat,
+                          child: Text(
+                            mat.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final sys in widget.siblingSystems)
-                            FilterChip(
-                              key: ValueKey('$keyPrefix-link-${sys.id}'),
-                              visualDensity: VisualDensity.compact,
-                              label: Text(
-                                '${sys.name} (${sys.kind.shortLabel})',
-                              ),
-                              selected: _linkedSystemIds.contains(sys.id),
-                              onSelected: (selected) => setState(() {
-                                if (selected) {
-                                  _linkedSystemIds.add(sys.id);
-                                } else {
-                                  _linkedSystemIds.remove(sys.id);
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
                     ],
+                    onChanged: (val) {
+                      if (val != null) setState(() => _maturity = val);
+                    },
                   ),
-                if (!widget.isSubCapability &&
-                    widget.availableEnterpriseCapabilities.isNotEmpty)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 6,
-                    children: [
-                      Text(
-                        'Business Capabilities réalisées (ArchiMate Realization)',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Wrap(
-                        key: const ValueKey('capability-dialog-biz-cap-chips'),
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final bcap
-                              in widget.availableEnterpriseCapabilities)
-                            FilterChip(
-                              key: ValueKey('$keyPrefix-biz-cap-${bcap.id}'),
-                              visualDensity: VisualDensity.compact,
-                              label: Text(bcap.name),
-                              selected: _linkedEnterpriseCapIds.contains(
-                                bcap.id,
-                              ),
-                              onSelected: (selected) => setState(() {
-                                if (selected) {
-                                  _linkedEnterpriseCapIds.add(bcap.id);
-                                } else {
-                                  _linkedEnterpriseCapIds.remove(bcap.id);
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                TextFormField(
-                  key: ValueKey('$keyPrefix-description'),
-                  controller: _descCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Description / Périmètre fonctionnel',
-                  ),
-                ),
-                SwitchListTile(
-                  key: ValueKey('$keyPrefix-active'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('Actif'),
-                  value: _isActive,
-                  onChanged: (val) => setState(() => _isActive = val),
                 ),
               ],
             ),
-          ),
+            TextFormField(
+              key: ValueKey('$keyPrefix-owner'),
+              controller: _ownerCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Responsable / Équipe métier (owner)',
+                hintText: 'Ex. Squad Checkout, Équipe Finance',
+              ),
+            ),
+            if (widget.siblingSystems.isNotEmpty)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  Text(
+                    'Applicatifs associés du domaine applicatif',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final sys in widget.siblingSystems)
+                        FilterChip(
+                          key: ValueKey('$keyPrefix-link-${sys.id}'),
+                          visualDensity: VisualDensity.compact,
+                          label: Text('${sys.name} (${sys.kind.shortLabel})'),
+                          selected: _linkedSystemIds.contains(sys.id),
+                          onSelected: (selected) => setState(() {
+                            if (selected) {
+                              _linkedSystemIds.add(sys.id);
+                            } else {
+                              _linkedSystemIds.remove(sys.id);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            if (!widget.isSubCapability &&
+                widget.availableEnterpriseCapabilities.isNotEmpty)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  Text(
+                    'Business Capabilities réalisées (ArchiMate Realization)',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Wrap(
+                    key: const ValueKey('capability-dialog-biz-cap-chips'),
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final bcap in widget.availableEnterpriseCapabilities)
+                        FilterChip(
+                          key: ValueKey('$keyPrefix-biz-cap-${bcap.id}'),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(bcap.name),
+                          selected: _linkedEnterpriseCapIds.contains(bcap.id),
+                          onSelected: (selected) => setState(() {
+                            if (selected) {
+                              _linkedEnterpriseCapIds.add(bcap.id);
+                            } else {
+                              _linkedEnterpriseCapIds.remove(bcap.id);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            TextFormField(
+              key: ValueKey('$keyPrefix-description'),
+              controller: _descCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Description / Périmètre fonctionnel',
+              ),
+            ),
+            SwitchListTile(
+              key: ValueKey('$keyPrefix-active'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Actif'),
+              value: _isActive,
+              onChanged: (val) => setState(() => _isActive = val),
+            ),
+          ],
         ),
       ),
       actions: [

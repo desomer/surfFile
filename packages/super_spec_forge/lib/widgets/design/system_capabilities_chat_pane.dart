@@ -14,6 +14,7 @@ import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 
 /// Conversation dédiée avec l'Architecte Capacitaire pour cartographier,
@@ -143,7 +144,7 @@ class _SystemCapabilitiesChatPaneState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -372,7 +373,7 @@ class _SystemCapabilitiesChatPaneState
             key: const ValueKey('$_keyPrefix-readonly-banner'),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
+              color: SpecForgeGlass.fill(colors),
               border: Border(top: BorderSide(color: colors.outlineVariant)),
             ),
             child: Row(

@@ -284,7 +284,7 @@ class _GroupHeader extends StatelessWidget {
       // Laisse voir la bordure du groupe.
       padding: const EdgeInsets.all(1),
       child: Material(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         clipBehavior: Clip.antiAlias,
         borderRadius: BorderRadius.vertical(
           top: radius,
@@ -381,7 +381,7 @@ class WorkflowNotice extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(

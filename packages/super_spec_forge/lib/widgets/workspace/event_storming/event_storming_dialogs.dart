@@ -12,6 +12,7 @@ import '../../../models/domain_catalog.dart';
 import '../../../models/event_storming_spec.dart';
 import '../../../services/event_storming_operations.dart';
 import '../../../services/exporters/event_storming_dsl_codec.dart';
+import '../../form_dialog.dart';
 import '../../spec_forge_glass.dart';
 import 'event_storming_step_column.dart';
 
@@ -207,83 +208,85 @@ Future<EventStormDocument?> showEventStormDocumentDialog(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setLocal) => AlertDialog(
+      builder: (ctx, setLocal) => FormDialog(
+        icon: Icons.category_outlined,
         title: Text(
           document == null
               ? 'Nouveau Bounded Context (.es.yaml)'
               : 'Métadonnées — ${document.fileName}',
         ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 10,
+        width: 640,
+        required: {
+          'Domaine métier': domainCtrl,
+          'Bounded Context': bcCtrl,
+          'Date ISO': dateCtrl,
+        },
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            TextField(
+              key: const ValueKey('spec-es-doc-domain-field'),
+              controller: domainCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Domaine métier (`meta.domain`) *',
+                hintText: 'E-Commerce',
+              ),
+            ),
+            TextField(
+              key: const ValueKey('spec-es-doc-bc-field'),
+              controller: bcCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Bounded Context (`meta.bounded_context`) *',
+                hintText: 'Gestion des commandes',
+              ),
+            ),
+            DropdownButtonFormField<EventStormFormat>(
+              initialValue: format,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Format d’atelier (`meta.format`)',
+              ),
+              items: [
+                for (final f in EventStormFormat.values)
+                  DropdownMenuItem(
+                    value: f,
+                    child: Text(
+                      '${f.label} (${f.yamlValue})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) setLocal(() => format = v);
+              },
+            ),
+            Row(
               children: [
-                TextField(
-                  key: const ValueKey('spec-es-doc-domain-field'),
-                  controller: domainCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Domaine métier (`meta.domain`) *',
-                    hintText: 'E-Commerce',
-                  ),
-                ),
-                TextField(
-                  key: const ValueKey('spec-es-doc-bc-field'),
-                  controller: bcCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Bounded Context (`meta.bounded_context`) *',
-                    hintText: 'Gestion des commandes',
-                  ),
-                ),
-                DropdownButtonFormField<EventStormFormat>(
-                  initialValue: format,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Format d’atelier (`meta.format`)',
-                  ),
-                  items: [
-                    for (final f in EventStormFormat.values)
-                      DropdownMenuItem(
-                        value: f,
-                        child: Text(
-                          '${f.label} (${f.yamlValue})',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setLocal(() => format = v);
-                  },
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: dateCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Date ISO (`YYYY-MM-DD`) *',
-                          hintText: '2026-11-24',
-                        ),
-                      ),
+                Expanded(
+                  child: TextField(
+                    controller: dateCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Date ISO (`YYYY-MM-DD`) *',
+                      hintText: '2026-11-24',
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: facilitatorCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Facilitateur',
-                          hintText: 'Product Owner',
-                        ),
-                      ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: facilitatorCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Facilitateur',
+                      hintText: 'Product Owner',
                     ),
-                  ],
+                  ),
                 ),
               ],
             ),
-          ),
+          ],
         ),
         actions: [
           TextButton(
@@ -338,121 +341,116 @@ Future<EventStormCatalogItem?> showEventStormCatalogItemDialog(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setLocal) => AlertDialog(
+      builder: (ctx, setLocal) => FormDialog(
         title: Text(
           item == null
               ? 'Ajouter un ${category.label.toLowerCase()} (${category.prefix}-*)'
               : 'Modifier ${item.id}',
         ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 10,
-              children: [
-                if (category == EventStormCatalogCategory.externalSystem &&
-                    item == null &&
-                    externalSuggestions.isNotEmpty) ...[
-                  Text(
-                    'Suggestions depuis Applicatifs :',
-                    style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final cand in externalSuggestions)
-                        ActionChip(
-                          key: ValueKey(
-                            'spec-es-ext-suggestion-${cand.service.id}',
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          avatar: Icon(
-                            cand.isDirectExternalApp
-                                ? Icons.public_rounded
-                                : (cand.isOpenSourceTool
-                                      ? Icons.handyman_rounded
-                                      : Icons.hub_outlined),
-                            size: 14,
-                          ),
-                          tooltip: cand.badgeLabel,
-                          label: Text(
+        width: 640,
+        required: {'Nom': nameCtrl},
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            if (category == EventStormCatalogCategory.externalSystem &&
+                item == null &&
+                externalSuggestions.isNotEmpty) ...[
+              Text(
+                'Suggestions depuis Applicatifs :',
+                style: Theme.of(ctx).textTheme.labelMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final cand in externalSuggestions)
+                    ActionChip(
+                      key: ValueKey(
+                        'spec-es-ext-suggestion-${cand.service.id}',
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      avatar: Icon(
+                        cand.isDirectExternalApp
+                            ? Icons.public_rounded
+                            : (cand.isOpenSourceTool
+                                  ? Icons.handyman_rounded
+                                  : Icons.hub_outlined),
+                        size: 14,
+                      ),
+                      tooltip: cand.badgeLabel,
+                      label: Text(
+                        cand.service.name,
+                        style: Theme.of(ctx).textTheme.labelSmall,
+                      ),
+                      onPressed: () {
+                        setLocal(() {
+                          nameCtrl.text = cand.service.name;
+                          idCtrl.text = EventStormingOperations.nextCatalogId(
+                            category.prefix,
                             cand.service.name,
-                            style: Theme.of(ctx).textTheme.labelSmall,
-                          ),
-                          onPressed: () {
-                            setLocal(() {
-                              nameCtrl.text = cand.service.name;
-                              idCtrl.text =
-                                  EventStormingOperations.nextCatalogId(
-                                    category.prefix,
-                                    cand.service.name,
-                                    existingIds,
-                                  );
-                            });
-                          },
-                        ),
-                    ],
-                  ),
-                ],
-                TextField(
-                  key: const ValueKey('spec-es-cat-name-field'),
-                  controller: nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Nom *',
-                    hintText: switch (category) {
-                      EventStormCatalogCategory.actor => 'Client',
-                      EventStormCatalogCategory.aggregate => 'Commande',
-                      EventStormCatalogCategory.externalSystem => 'Stripe',
-                    },
-                  ),
-                  onChanged: (val) {
-                    if (item == null && val.trim().isNotEmpty) {
-                      idCtrl.text = EventStormingOperations.nextCatalogId(
-                        category.prefix,
-                        val,
-                        existingIds,
-                      );
-                    }
-                  },
-                ),
-                TextField(
-                  key: const ValueKey('spec-es-cat-id-field'),
-                  controller: idCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Identifiant canonique (${category.prefix}-*) *',
-                    hintText: '${category.prefix}-EXEMPLE',
-                  ),
-                ),
-                if (category == EventStormCatalogCategory.actor)
-                  DropdownButtonFormField<EventStormActorType>(
-                    initialValue: actorType,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Type d’acteur (`type`)',
+                            existingIds,
+                          );
+                        });
+                      },
                     ),
-                    items: [
-                      for (final t in EventStormActorType.values)
-                        DropdownMenuItem(
-                          value: t,
-                          child: Text(
-                            '${t.label} (${t.yamlValue})',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setLocal(() => actorType = v);
-                    },
-                  ),
-              ],
+                ],
+              ),
+            ],
+            TextField(
+              key: const ValueKey('spec-es-cat-name-field'),
+              controller: nameCtrl,
+              decoration: InputDecoration(
+                labelText: 'Nom *',
+                hintText: switch (category) {
+                  EventStormCatalogCategory.actor => 'Client',
+                  EventStormCatalogCategory.aggregate => 'Commande',
+                  EventStormCatalogCategory.externalSystem => 'Stripe',
+                },
+              ),
+              onChanged: (val) {
+                if (item == null && val.trim().isNotEmpty) {
+                  idCtrl.text = EventStormingOperations.nextCatalogId(
+                    category.prefix,
+                    val,
+                    existingIds,
+                  );
+                }
+              },
             ),
-          ),
+            TextField(
+              key: const ValueKey('spec-es-cat-id-field'),
+              controller: idCtrl,
+              decoration: InputDecoration(
+                labelText: 'Identifiant canonique (${category.prefix}-*) *',
+                hintText: '${category.prefix}-EXEMPLE',
+              ),
+            ),
+            if (category == EventStormCatalogCategory.actor)
+              DropdownButtonFormField<EventStormActorType>(
+                initialValue: actorType,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Type d’acteur (`type`)',
+                ),
+                items: [
+                  for (final t in EventStormActorType.values)
+                    DropdownMenuItem(
+                      value: t,
+                      child: Text(
+                        '${t.label} (${t.yamlValue})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setLocal(() => actorType = v);
+                },
+              ),
+          ],
         ),
         actions: [
           TextButton(
@@ -779,7 +777,8 @@ Future<EventStormStep?> showEventStormStepDialog(
   final result = await showDialog<EventStormStep>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setLocal) => AlertDialog(
+      builder: (ctx, setLocal) => FormDialog(
+        icon: Icons.bolt_rounded,
         title: Row(
           children: [
             Expanded(
@@ -797,534 +796,527 @@ Future<EventStormStep?> showEventStormStepDialog(
             ),
           ],
         ),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 580,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 10,
+        width: 840,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            if (validationError != null)
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Theme.of(ctx).colorScheme.errorContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  validationError!,
+                  style: TextStyle(
+                    color: Theme.of(ctx).colorScheme.onErrorContainer,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+
+            // Étape + Backlog
+            Row(
               children: [
-                if (validationError != null)
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Theme.of(ctx).colorScheme.errorContainer,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      validationError!,
-                      style: TextStyle(
-                        color: Theme.of(ctx).colorScheme.onErrorContainer,
-                        fontSize: 12,
-                      ),
+                SizedBox(
+                  width: 90,
+                  child: TextField(
+                    controller: stepNumCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Step *'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: epicCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Backlog Epic',
+                      hintText: 'EPIC-01',
                     ),
                   ),
-
-                // Étape + Backlog
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 90,
-                      child: TextField(
-                        controller: stepNumCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Step *'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: epicCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Backlog Epic',
-                          hintText: 'EPIC-01',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: storyCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Backlog Story',
-                          hintText: 'US-101',
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
-
-                // Déclencheur causal (`triggered_by`)
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: triggerKind,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Déclencheur (`triggered_by`)',
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'none',
-                            child: Text(
-                              'Aucun',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'single',
-                            child: Text(
-                              'Événement simple (EVT-* / CTX:EVT-*)',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'all_of',
-                            child: Text(
-                              'Synchronisation ET (all_of)',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'any_of',
-                            child: Text(
-                              'Convergence OU (any_of)',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setLocal(() => triggerKind = v);
-                        },
-                      ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: storyCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Backlog Story',
+                      hintText: 'US-101',
                     ),
-                    if (triggerKind != 'none') ...[
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: triggerEventsCtrl,
-                          decoration: InputDecoration(
-                            labelText: triggerKind == 'single'
-                                ? 'ID événement (ex. EVT-01 ou CMD:EVT-02A)'
-                                : 'IDs séparés par virgules (min 2)',
-                            helperText: availableEventIds.isEmpty
-                                ? null
-                                : 'Locaux : ${availableEventIds.join(', ')}',
-                          ),
+                  ),
+                ),
+              ],
+            ),
+
+            // Déclencheur causal (`triggered_by`)
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue: triggerKind,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Déclencheur (`triggered_by`)',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'none',
+                        child: Text(
+                          'Aucun',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: 'single',
+                        child: Text(
+                          'Événement simple (EVT-* / CTX:EVT-*)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: 'all_of',
+                        child: Text(
+                          'Synchronisation ET (all_of)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: 'any_of',
+                        child: Text(
+                          'Convergence OU (any_of)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
-                  ],
+                    onChanged: (v) {
+                      if (v != null) setLocal(() => triggerKind = v);
+                    },
+                  ),
                 ),
+                if (triggerKind != 'none') ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: triggerEventsCtrl,
+                      decoration: InputDecoration(
+                        labelText: triggerKind == 'single'
+                            ? 'ID événement (ex. EVT-01 ou CMD:EVT-02A)'
+                            : 'IDs séparés par virgules (min 2)',
+                        helperText: availableEventIds.isEmpty
+                            ? null
+                            : 'Locaux : ${availableEventIds.join(', ')}',
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
 
-                // Commande (Bleu — obligatoire)
-                const Divider(),
+            // Commande (Bleu — obligatoire)
+            const Divider(),
+            Text(
+              'Commande (Bleu — verbe à l’infinitif)',
+              style: Theme.of(ctx).textTheme.labelLarge,
+            ),
+            TextField(
+              key: const ValueKey('spec-es-step-cmd-name-field'),
+              controller: cmdNameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nom de la commande *',
+                hintText: 'Valider le panier',
+              ),
+            ),
+            TextField(
+              controller: cmdPayloadCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Payload (champs séparés par virgules)',
+                hintText: 'panier_id, mode_paiement_id',
+              ),
+            ),
+
+            // Acteur / Agrégat / Système externe (depuis catalog)
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue:
+                        document.catalog.actors.any(
+                          (a) => a.id == selectedActor,
+                        )
+                        ? selectedActor
+                        : '',
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Acteur (`ACT-*`)',
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text(
+                          'Aucun',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      for (final a in document.catalog.actors)
+                        DropdownMenuItem(
+                          value: a.id,
+                          child: Text(
+                            '${a.id} · ${a.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) => setLocal(() => selectedActor = v ?? ''),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue:
+                        document.catalog.aggregates.any(
+                          (a) => a.id == selectedAggregate,
+                        )
+                        ? selectedAggregate
+                        : '',
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Agrégat (`AGG-*`)',
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text(
+                          'Aucun',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      for (final a in document.catalog.aggregates)
+                        DropdownMenuItem(
+                          value: a.id,
+                          child: Text(
+                            '${a.id} · ${a.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) =>
+                        setLocal(() => selectedAggregate = v ?? ''),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue:
+                        document.catalog.externalSystems.any(
+                          (e) => e.id == selectedExternal,
+                        )
+                        ? selectedExternal
+                        : '',
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Système externe (`EXT-*`)',
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text(
+                          'Aucun',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      for (final e in document.catalog.externalSystems)
+                        DropdownMenuItem(
+                          value: e.id,
+                          child: Text(
+                            '${e.id} · ${e.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) =>
+                        setLocal(() => selectedExternal = v ?? ''),
+                  ),
+                ),
+              ],
+            ),
+
+            // Politique (Violet — optionnel)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Politique réactive (Violet — optionnel)'),
+              initiallyExpanded: step?.policy != null,
+              children: [
+                TextField(
+                  controller: polNameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom de la politique',
+                    hintText: 'Déclencher l’encaissement',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: polRuleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Règle (`Quand ..., alors ...`)',
+                    hintText: 'Quand Panier validé, alors Demander le paiement',
+                  ),
+                ),
+              ],
+            ),
+
+            // Read Model (Vert — optionnel)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Read Model / Écran (Vert — optionnel)'),
+              initiallyExpanded: step?.readModel != null,
+              children: [
+                TextField(
+                  controller: rmNameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom du Read Model',
+                    hintText: 'Écran récapitulatif panier',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: rmSourceCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Événements sources (`source_events`)',
+                    hintText: 'EVT-00',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: rmFieldsCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Champs affichés (`fields`)',
+                    hintText: 'lignes_panier, montant_ttc',
+                  ),
+                ),
+              ],
+            ),
+
+            // Sortie : domain_event XOR outcomes
+            const Divider(),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
                 Text(
-                  'Commande (Bleu — verbe à l’infinitif)',
+                  'Sortie (Orange — passé composé)',
                   style: Theme.of(ctx).textTheme.labelLarge,
                 ),
-                TextField(
-                  key: const ValueKey('spec-es-step-cmd-name-field'),
-                  controller: cmdNameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom de la commande *',
-                    hintText: 'Valider le panier',
-                  ),
-                ),
-                TextField(
-                  controller: cmdPayloadCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Payload (champs séparés par virgules)',
-                    hintText: 'panier_id, mode_paiement_id',
-                  ),
-                ),
-
-                // Acteur / Agrégat / Système externe (depuis catalog)
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue:
-                            document.catalog.actors.any(
-                              (a) => a.id == selectedActor,
-                            )
-                            ? selectedActor
-                            : '',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Acteur (`ACT-*`)',
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text(
-                              'Aucun',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          for (final a in document.catalog.actors)
-                            DropdownMenuItem(
-                              value: a.id,
-                              child: Text(
-                                '${a.id} · ${a.name}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) =>
-                            setLocal(() => selectedActor = v ?? ''),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue:
-                            document.catalog.aggregates.any(
-                              (a) => a.id == selectedAggregate,
-                            )
-                            ? selectedAggregate
-                            : '',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Agrégat (`AGG-*`)',
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text(
-                              'Aucun',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          for (final a in document.catalog.aggregates)
-                            DropdownMenuItem(
-                              value: a.id,
-                              child: Text(
-                                '${a.id} · ${a.name}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) =>
-                            setLocal(() => selectedAggregate = v ?? ''),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue:
-                            document.catalog.externalSystems.any(
-                              (e) => e.id == selectedExternal,
-                            )
-                            ? selectedExternal
-                            : '',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Système externe (`EXT-*`)',
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text(
-                              'Aucun',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          for (final e in document.catalog.externalSystems)
-                            DropdownMenuItem(
-                              value: e.id,
-                              child: Text(
-                                '${e.id} · ${e.name}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) =>
-                            setLocal(() => selectedExternal = v ?? ''),
-                      ),
-                    ),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Événement')),
+                    ButtonSegment(value: true, label: Text('Outcomes (OU)')),
                   ],
+                  selected: {useOutcomes},
+                  onSelectionChanged: (s) =>
+                      setLocal(() => useOutcomes = s.first),
                 ),
-
-                // Politique (Violet — optionnel)
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('Politique réactive (Violet — optionnel)'),
-                  initiallyExpanded: step?.policy != null,
-                  children: [
-                    TextField(
-                      controller: polNameCtrl,
+              ],
+            ),
+            if (!useOutcomes) ...[
+              Row(
+                children: [
+                  SizedBox(
+                    width: 120,
+                    child: TextField(
+                      controller: evtIdCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Nom de la politique',
-                        hintText: 'Déclencher l’encaissement',
+                        labelText: 'ID (`EVT-*`) *',
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: polRuleCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Règle (`Quand ..., alors ...`)',
-                        hintText:
-                            'Quand Panier validé, alors Demander le paiement',
-                      ),
-                    ),
-                  ],
-                ),
-
-                // Read Model (Vert — optionnel)
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('Read Model / Écran (Vert — optionnel)'),
-                  initiallyExpanded: step?.readModel != null,
-                  children: [
-                    TextField(
-                      controller: rmNameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Nom du Read Model',
-                        hintText: 'Écran récapitulatif panier',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: rmSourceCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Événements sources (`source_events`)',
-                        hintText: 'EVT-00',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: rmFieldsCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Champs affichés (`fields`)',
-                        hintText: 'lignes_panier, montant_ttc',
-                      ),
-                    ),
-                  ],
-                ),
-
-                // Sortie : domain_event XOR outcomes
-                const Divider(),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    Text(
-                      'Sortie (Orange — passé composé)',
-                      style: Theme.of(ctx).textTheme.labelLarge,
-                    ),
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment(value: false, label: Text('Événement')),
-                        ButtonSegment(value: true, label: Text('Outcomes (OU)')),
-                      ],
-                      selected: {useOutcomes},
-                      onSelectionChanged: (s) =>
-                          setLocal(() => useOutcomes = s.first),
-                    ),
-                  ],
-                ),
-                if (!useOutcomes) ...[
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 120,
-                        child: TextField(
-                          controller: evtIdCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'ID (`EVT-*`) *',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('spec-es-step-evt-name-field'),
-                          controller: evtNameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nom au passé composé *',
-                            hintText: 'Panier validé',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  TextField(
-                    controller: evtDataCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Données émises (`data`)',
-                      hintText: 'commande_id, montant_ttc',
                     ),
                   ),
-                ] else ...[
-                  for (var i = 0; i < outcomeDrafts.length; i++)
-                    Card(
-                      elevation: 0,
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Column(
-                          spacing: 6,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('spec-es-step-evt-name-field'),
+                      controller: evtNameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nom au passé composé *',
+                        hintText: 'Panier validé',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              TextField(
+                controller: evtDataCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Données émises (`data`)',
+                  hintText: 'commande_id, montant_ttc',
+                ),
+              ),
+            ] else ...[
+              for (var i = 0; i < outcomeDrafts.length; i++)
+                Card(
+                  elevation: 0,
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Column(
+                      spacing: 6,
+                      children: [
+                        Row(
                           children: [
-                            Row(
-                              children: [
-                                Text(
-                                  'Branche ${i + 1}',
-                                  style: Theme.of(ctx).textTheme.labelMedium,
-                                ),
-                                const Spacer(),
-                                Checkbox(
-                                  value: outcomeDrafts[i].isError,
-                                  onChanged: (v) => setLocal(
-                                    () => outcomeDrafts[i].isError = v == true,
-                                  ),
-                                ),
-                                const Text('Erreur (`is_error`)'),
-                                if (outcomeDrafts.length > 2)
-                                  IconButton(
-                                    iconSize: 16,
-                                    onPressed: () => setLocal(
-                                      () => outcomeDrafts.removeAt(i),
-                                    ),
-                                    icon: const Icon(Icons.delete_outline),
-                                  ),
-                              ],
+                            Text(
+                              'Branche ${i + 1}',
+                              style: Theme.of(ctx).textTheme.labelMedium,
                             ),
-                            TextField(
-                              controller: outcomeDrafts[i].condition,
-                              decoration: const InputDecoration(
-                                labelText: 'Condition *',
+                            const Spacer(),
+                            Checkbox(
+                              value: outcomeDrafts[i].isError,
+                              onChanged: (v) => setLocal(
+                                () => outcomeDrafts[i].isError = v == true,
                               ),
                             ),
-                            Row(
-                              children: [
-                                SizedBox(
-                                  width: 110,
-                                  child: TextField(
-                                    controller: outcomeDrafts[i].eventId,
-                                    decoration: const InputDecoration(
-                                      labelText: 'ID `EVT-*` *',
-                                    ),
-                                  ),
+                            const Text('Erreur (`is_error`)'),
+                            if (outcomeDrafts.length > 2)
+                              IconButton(
+                                iconSize: 16,
+                                onPressed: () =>
+                                    setLocal(() => outcomeDrafts.removeAt(i)),
+                                icon: const Icon(Icons.delete_outline),
+                              ),
+                          ],
+                        ),
+                        TextField(
+                          controller: outcomeDrafts[i].condition,
+                          decoration: const InputDecoration(
+                            labelText: 'Condition *',
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            SizedBox(
+                              width: 110,
+                              child: TextField(
+                                controller: outcomeDrafts[i].eventId,
+                                decoration: const InputDecoration(
+                                  labelText: 'ID `EVT-*` *',
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: TextField(
-                                    controller: outcomeDrafts[i].eventName,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Événement (passé composé) *',
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
-                            TextField(
-                              controller: outcomeDrafts[i].eventData,
-                              decoration: const InputDecoration(
-                                labelText: 'Données (`data`)',
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: outcomeDrafts[i].eventName,
+                                decoration: const InputDecoration(
+                                  labelText: 'Événement (passé composé) *',
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => setLocal(() {
-                        final letter = String.fromCharCode(
-                          65 + (outcomeDrafts.length % 26),
-                        );
-                        outcomeDrafts.add(
-                          _OutcomeDraft(
-                            condition: TextEditingController(),
-                            isError: false,
-                            eventId: TextEditingController(
-                              text:
-                                  'EVT-${nextStepNum.toString().padLeft(2, '0')}$letter',
-                            ),
-                            eventName: TextEditingController(),
-                            eventData: TextEditingController(),
+                        TextField(
+                          controller: outcomeDrafts[i].eventData,
+                          decoration: const InputDecoration(
+                            labelText: 'Données (`data`)',
                           ),
-                        );
-                      }),
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('Ajouter une branche outcome'),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-
-                // Hotspots (Rose vif)
-                const Divider(),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    Text(
-                      'Hotspots (Rose vif — ${hotspotDrafts.length})',
-                      style: Theme.of(ctx).textTheme.labelLarge,
-                    ),
-                    TextButton.icon(
-                      onPressed: () => setLocal(() {
-                        final nextNum =
-                            document.allHotspots.length +
-                            hotspotDrafts.length +
-                            1;
-                        hotspotDrafts.add(
-                          _HotspotDraft(
-                            id: TextEditingController(
-                              text: 'HS-${nextNum.toString().padLeft(2, '0')}',
-                            ),
-                            question: TextEditingController(),
-                            severity: EventStormHotspotSeverity.medium,
-                            owner: TextEditingController(),
-                            status: EventStormHotspotStatus.open,
-                            resolution: TextEditingController(),
-                          ),
-                        );
-                      }),
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('Ajouter hotspot'),
-                    ),
-                  ],
                 ),
-                for (var i = 0; i < hotspotDrafts.length; i++)
-                  Card(
-                    elevation: 0,
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Column(
-                        spacing: 6,
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setLocal(() {
+                    final letter = String.fromCharCode(
+                      65 + (outcomeDrafts.length % 26),
+                    );
+                    outcomeDrafts.add(
+                      _OutcomeDraft(
+                        condition: TextEditingController(),
+                        isError: false,
+                        eventId: TextEditingController(
+                          text:
+                              'EVT-${nextStepNum.toString().padLeft(2, '0')}$letter',
+                        ),
+                        eventName: TextEditingController(),
+                        eventData: TextEditingController(),
+                      ),
+                    );
+                  }),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Ajouter une branche outcome'),
+                ),
+              ),
+            ],
+
+            // Hotspots (Rose vif)
+            const Divider(),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Text(
+                  'Hotspots (Rose vif — ${hotspotDrafts.length})',
+                  style: Theme.of(ctx).textTheme.labelLarge,
+                ),
+                TextButton.icon(
+                  onPressed: () => setLocal(() {
+                    final nextNum =
+                        document.allHotspots.length + hotspotDrafts.length + 1;
+                    hotspotDrafts.add(
+                      _HotspotDraft(
+                        id: TextEditingController(
+                          text: 'HS-${nextNum.toString().padLeft(2, '0')}',
+                        ),
+                        question: TextEditingController(),
+                        severity: EventStormHotspotSeverity.medium,
+                        owner: TextEditingController(),
+                        status: EventStormHotspotStatus.open,
+                        resolution: TextEditingController(),
+                      ),
+                    );
+                  }),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Ajouter hotspot'),
+                ),
+              ],
+            ),
+            for (var i = 0; i < hotspotDrafts.length; i++)
+              Card(
+                elevation: 0,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    spacing: 6,
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              SizedBox(
-                                width: 95,
-                                child: TextField(
-                                  controller: hotspotDrafts[i].id,
-                                  decoration: const InputDecoration(
-                                    labelText: 'ID `HS-*`',
-                                  ),
-                                ),
+                          SizedBox(
+                            width: 95,
+                            child: TextField(
+                              controller: hotspotDrafts[i].id,
+                              decoration: const InputDecoration(
+                                labelText: 'ID `HS-*`',
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: DropdownButtonFormField<
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child:
+                                DropdownButtonFormField<
                                   EventStormHotspotSeverity
                                 >(
                                   initialValue: hotspotDrafts[i].severity,
@@ -1352,10 +1344,11 @@ Future<EventStormStep?> showEventStormStepDialog(
                                     }
                                   },
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: DropdownButtonFormField<
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child:
+                                DropdownButtonFormField<
                                   EventStormHotspotStatus
                                 >(
                                   initialValue: hotspotDrafts[i].status,
@@ -1383,45 +1376,39 @@ Future<EventStormStep?> showEventStormStepDialog(
                                     }
                                   },
                                 ),
-                              ),
-                              IconButton(
-                                iconSize: 16,
-                                onPressed: () => setLocal(
-                                  () => hotspotDrafts.removeAt(i),
-                                ),
-                                icon: const Icon(Icons.delete_outline),
-                              ),
-                            ],
                           ),
-                          TextField(
-                            controller: hotspotDrafts[i].question,
-                            decoration: const InputDecoration(
-                              labelText: 'Question / risque *',
-                            ),
-                          ),
-                          TextField(
-                            controller: hotspotDrafts[i].owner,
-                            decoration: const InputDecoration(
-                              labelText: 'Owner',
-                            ),
-                          ),
-                          TextField(
-                            controller: hotspotDrafts[i].resolution,
-                            minLines: 1,
-                            maxLines: 3,
-                            decoration: const InputDecoration(
-                              labelText: 'Réponse / Décision (`resolution`)',
-                              hintText:
-                                  'Décision métier retenue (visible par l’équipe et l’IA)',
-                            ),
+                          IconButton(
+                            iconSize: 16,
+                            onPressed: () =>
+                                setLocal(() => hotspotDrafts.removeAt(i)),
+                            icon: const Icon(Icons.delete_outline),
                           ),
                         ],
                       ),
-                    ),
+                      TextField(
+                        controller: hotspotDrafts[i].question,
+                        decoration: const InputDecoration(
+                          labelText: 'Question / risque *',
+                        ),
+                      ),
+                      TextField(
+                        controller: hotspotDrafts[i].owner,
+                        decoration: const InputDecoration(labelText: 'Owner'),
+                      ),
+                      TextField(
+                        controller: hotspotDrafts[i].resolution,
+                        minLines: 1,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: 'Réponse / Décision (`resolution`)',
+                          hintText: 'Décision métier retenue (visible par l’équipe et l’IA)',
+                        ),
+                      ),
+                    ],
                   ),
-              ],
-            ),
-          ),
+                ),
+              ),
+          ],
         ),
         actions: [
           TextButton(
@@ -1487,123 +1474,105 @@ Future<EventStormHotspot?> showEventStormHotspotResolveDialog(
     context: context,
     builder: (ctx) {
       final theme = Theme.of(ctx);
-      final colors = theme.colorScheme;
       final isDark = theme.brightness == Brightness.dark;
       final badgePalette = isEditingResolved
           ? EventStormPostItColors.hotspotResolved(isDark)
           : EventStormPostItColors.hotspot(isDark);
 
-      return AlertDialog(
+      return FormDialog(
         key: ValueKey('spec-es-hotspot-resolve-dialog-${hotspot.id}'),
-        title: Row(
-          children: [
-            Icon(
-              isEditingResolved
-                  ? Icons.edit_note_rounded
-                  : Icons.task_alt_rounded,
-              size: 22,
-              color: colors.primary,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                isEditingResolved
-                    ? 'Modifier la résolution — ${hotspot.id}'
-                    : 'Résoudre le hotspot — ${hotspot.id}',
-              ),
-            ),
-          ],
+        icon: isEditingResolved
+            ? Icons.edit_note_rounded
+            : Icons.task_alt_rounded,
+        title: Text(
+          isEditingResolved
+              ? 'Modifier la résolution — ${hotspot.id}'
+              : 'Résoudre le hotspot — ${hotspot.id}',
         ),
-        content: SizedBox(
-          width: 520,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: badgePalette.background,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: badgePalette.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
+        width: 568,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: badgePalette.background,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: badgePalette.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: badgePalette.badgeBackground,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              '${hotspot.id} · ${hotspot.severity.label.toUpperCase()}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: badgePalette.foreground,
-                              ),
-                            ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgePalette.badgeBackground,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '${hotspot.id} · ${hotspot.severity.label.toUpperCase()}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: badgePalette.foreground,
                           ),
-                          Text(
-                            'Étape #$stepNumber · $commandName',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: badgePalette.foreground.withValues(
-                                alpha: 0.85,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                       Text(
-                        hotspot.question,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: badgePalette.foreground,
+                        'Étape #$stepNumber · $commandName',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: badgePalette.foreground.withValues(
+                            alpha: 0.85,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ),
-                TextField(
-                  key: const ValueKey('spec-es-hotspot-resolution-field'),
-                  controller: resolutionCtrl,
-                  minLines: 3,
-                  maxLines: 6,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Réponse / Décision retenue (`resolution`)',
-                    hintText:
-                        'Ex. Appliquer le code promo sur le sous-total HT avant les frais de port.',
-                    helperText:
-                        'Affichée sur la carte et transmise aux agents IA. Recommandée pour lever l’alerte de cohérence.',
-                    helperMaxLines: 2,
-                    border: OutlineInputBorder(),
-                    alignLabelWithHint: true,
+                  Text(
+                    hotspot.question,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: badgePalette.foreground,
+                    ),
                   ),
-                ),
-                TextField(
-                  key: const ValueKey('spec-es-hotspot-owner-field'),
-                  controller: ownerCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Responsable / Décideur (`owner`)',
-                    hintText: 'Ex. PO + Métier Pricing',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+            TextField(
+              key: const ValueKey('spec-es-hotspot-resolution-field'),
+              controller: resolutionCtrl,
+              minLines: 3,
+              maxLines: 6,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Réponse / Décision retenue (`resolution`)',
+                hintText: 'Ex. Appliquer le code promo sur le sous-total HT avant les frais de port.',
+                helperText: 'Affichée sur la carte et transmise aux agents IA. Recommandée pour lever l’alerte de cohérence.',
+                helperMaxLines: 2,
+                border: OutlineInputBorder(),
+                alignLabelWithHint: true,
+              ),
+            ),
+            TextField(
+              key: const ValueKey('spec-es-hotspot-owner-field'),
+              controller: ownerCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Responsable / Décideur (`owner`)',
+                hintText: 'Ex. PO + Métier Pricing',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -1648,10 +1617,11 @@ Future<String?> showEventStormYamlImportDialog(
   final result = await showDialog<String>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setLocal) => AlertDialog(
+      builder: (ctx, setLocal) => FormDialog(
         title: Text(title),
+        width: 640,
+        scrollable: false,
         content: SizedBox(
-          width: double.maxFinite,
           height: 460,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1681,8 +1651,7 @@ Future<String?> showEventStormYamlImportDialog(
                   textAlignVertical: TextAlignVertical.top,
                   style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                   decoration: const InputDecoration(
-                    hintText:
-                        '# yaml-language-server: \$schema=./es-dsl.schema.json\nevent_storming:\n  dsl_version: "1.0"\n  ...',
+                    hintText: '# yaml-language-server: \$schema=./es-dsl.schema.json\nevent_storming:\n  dsl_version: "1.0"\n  ...',
                     border: OutlineInputBorder(),
                   ),
                 ),

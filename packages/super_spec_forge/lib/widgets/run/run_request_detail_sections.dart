@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/run/run_recurring_task.dart';
 import '../../models/run/run_request.dart';
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import 'run_requests_view.dart';
 
@@ -74,7 +75,7 @@ class RunRequestSlaAndContextCard extends StatelessWidget {
                   icon: Icons.schedule_rounded,
                   label:
                       'Dans « ${request.status.shortLabel} » : ${RunRequest.formatShortDuration(age)}',
-                  accent: stagnant ? Colors.deepOrange.shade700 : colors.primary,
+                  accent: stagnant ? SpecForgeGlass.tone(Colors.deepOrange.shade700, colors) : colors.primary,
                   highlight: stagnant,
                 ),
                 _TimingPill(
@@ -94,7 +95,7 @@ class RunRequestSlaAndContextCard extends StatelessWidget {
                         : (request.status.isOpen && remaining != null
                               ? 'SLA ${slaTarget}h · reste ${RunRequest.formatShortDuration(remaining)}'
                               : 'SLA ${slaTarget}h · Clôturée'),
-                    accent: breached ? colors.error : Colors.green.shade700,
+                    accent: breached ? colors.error : SpecForgeGlass.tone(Colors.green.shade700, colors),
                     highlight: breached,
                   ),
               ],
@@ -423,7 +424,7 @@ class _RunRequestRelationsCardState extends State<RunRequestRelationsCard> {
       shape: RoundedRectangleBorder(
         borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
-          color: isBlocked ? Colors.deepOrange.shade600 : SpecForgeGlass.border(colors),
+          color: isBlocked ? SpecForgeGlass.tone(Colors.deepOrange.shade600, colors) : SpecForgeGlass.border(colors),
         ),
       ),
       child: Padding(
@@ -439,7 +440,7 @@ class _RunRequestRelationsCardState extends State<RunRequestRelationsCard> {
                   Icons.device_hub_rounded,
                   size: 18,
                   color: isBlocked
-                      ? Colors.deepOrange.shade700
+                      ? SpecForgeGlass.tone(Colors.deepOrange.shade700, colors)
                       : colors.primary,
                 ),
                 Expanded(
@@ -466,7 +467,7 @@ class _RunRequestRelationsCardState extends State<RunRequestRelationsCard> {
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
-                        color: Colors.deepOrange.shade700,
+                        color: SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
                       ),
                     ),
                   ),
@@ -721,7 +722,7 @@ class _RunRequestActivityCardState extends State<RunRequestActivityCard> {
                       decoration: BoxDecoration(
                         color: entry.kind == RunRequestActivityKind.comment
                             ? colors.primaryContainer.withValues(alpha: 0.22)
-                            : colors.surfaceContainerLow,
+                            : SpecForgeGlass.fill(colors),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Row(
@@ -1069,11 +1070,13 @@ class _SubtaskSingleWizardPickerDialogState
           t,
     ];
 
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('subtask-wizard-picker-dialog'),
+      icon: Icons.checklist_rounded,
       title: const Text('Associer un atelier SpecForge à la sous-tâche'),
+      width: 628,
+      scrollable: false,
       content: SizedBox(
-        width: 580,
         height: 440,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1128,7 +1131,7 @@ class _SubtaskSingleWizardPickerDialogState
                   return Material(
                     color: selected
                         ? spaceColor.withValues(alpha: 0.10)
-                        : colors.surfaceContainerLow,
+                        : SpecForgeGlass.fill(colors),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                       side: BorderSide(

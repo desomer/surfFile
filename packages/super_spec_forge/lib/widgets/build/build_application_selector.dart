@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/build_tech_stack_profile.dart';
 import '../../models/domain_catalog.dart';
+import '../spec_forge_glass.dart';
 
 /// Retourne l'icône représentative d'une catégorie d'urbanisme [DomainSystemKind].
 IconData iconForDomainSystemKind(DomainSystemKind kind) => switch (kind) {
@@ -118,7 +119,7 @@ class DomainApplicationSelector extends StatelessWidget {
           ),
           color: effectiveValue != null
               ? colors.secondaryContainer.withValues(alpha: 0.45)
-              : colors.surface,
+              : SpecForgeGlass.fill(colors),
         ),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<String?>(

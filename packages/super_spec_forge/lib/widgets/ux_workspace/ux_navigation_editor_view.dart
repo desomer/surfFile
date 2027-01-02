@@ -18,6 +18,7 @@ import '../spec_forge_prism_scope.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/ux_project_aggregator.dart';
+import '../form_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
@@ -636,7 +637,7 @@ class _RouteTreeTile extends StatelessWidget {
             modStyle.cardBg ??
             (isSelected
                 ? colors.primaryContainer.withValues(alpha: 0.42)
-                : colors.surfaceContainerLow),
+                : SpecForgeGlass.fill(colors)),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
           side: BorderSide(
@@ -717,7 +718,7 @@ class _RouteTreeTile extends StatelessWidget {
                           child: Icon(
                             Icons.star_rounded,
                             size: 18,
-                            color: Colors.amber.shade700,
+                            color: SpecForgeGlass.tone(Colors.amber.shade700, colors),
                           ),
                         ),
                       _RouteChip(
@@ -1032,320 +1033,311 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
       return a.code.compareTo(b.code);
     });
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.route_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouvelle route applicative'
             : 'Modifier ${widget.existing!.path}',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.only(top: 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      width: 840,
+      required: {'Intitulé': _titleCtrl, 'Chemin': _pathCtrl},
+      content: Column(
+        spacing: 12,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _titleCtrl,
-                      autofocus: widget.existing == null,
-                      decoration: InputDecoration(
-                        labelText: 'Intitulé *',
-                        errorText: _titleError,
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: (val) {
-                        if (_titleError != null) {
-                          setState(() => _titleError = null);
-                        }
-                        if (!_pathManuallyEdited && val.trim().isNotEmpty) {
-                          _pathCtrl.text =
-                              '/${_UxNavigationEditorViewState._slugify(val)}';
-                        }
-                      },
-                    ),
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: _titleCtrl,
+                  autofocus: widget.existing == null,
+                  decoration: InputDecoration(
+                    labelText: 'Intitulé *',
+                    errorText: _titleError,
+                    border: const OutlineInputBorder(),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: _pathCtrl,
-                      decoration: InputDecoration(
-                        labelText: 'Chemin *',
-                        hintText: '/commandes',
-                        errorText: _pathError,
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: (_) {
-                        _pathManuallyEdited = true;
-                        if (_pathError != null) {
-                          setState(() => _pathError = null);
-                        }
-                      },
-                    ),
-                  ),
-                ],
+                  onChanged: (val) {
+                    if (_titleError != null) {
+                      setState(() => _titleError = null);
+                    }
+                    if (!_pathManuallyEdited && val.trim().isNotEmpty) {
+                      _pathCtrl.text =
+                          '/${_UxNavigationEditorViewState._slugify(val)}';
+                    }
+                  },
+                ),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<EditorPageType>(
-                      key: ValueKey('route_page_type_${_pageType.name}'),
-                      initialValue: _pageType,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Type de page',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final t in EditorPageType.values)
-                          DropdownMenuItem(
-                            value: t,
-                            child: Row(
-                              children: [
-                                Icon(t.icon, size: 17),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    t.label,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) {
-                        if (val == null) return;
-                        setState(() {
-                          final wasModal = _pageType.isModal;
-                          _pageType = val;
-                          if (val.isModal && !wasModal) {
-                            _showInPrimaryNav = false;
-                            _shellId = '';
-                          } else if (!val.isModal && wasModal) {
-                            _showInPrimaryNav = true;
-                          }
-                        });
-                      },
-                    ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: _pathCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Chemin *',
+                    hintText: '/commandes',
+                    errorText: _pathError,
+                    border: const OutlineInputBorder(),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _iconCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Nom d’icône Material',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
+                  onChanged: (_) {
+                    _pathManuallyEdited = true;
+                    if (_pathError != null) {
+                      setState(() => _pathError = null);
+                    }
+                  },
+                ),
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  for (final iconName in _iconSuggestions)
-                    ActionChip(
-                      label: Text(iconName),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => setState(() => _iconCtrl.text = iconName),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey('route_mod_$_moduleId'),
-                      initialValue: _moduleId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Module fonctionnel',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: '',
-                          child: Text(
-                            'Aucun module',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        for (final mod in modules)
-                          DropdownMenuItem(
-                            value: mod.id,
-                            child: Text(
-                              mod.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) =>
-                          setState(() => _moduleId = val ?? ''),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey('route_parent_$_parentRouteId'),
-                      initialValue: _parentRouteId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Route parente',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: '',
-                          child: Text(
-                            'Aucune (racine)',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        for (final parent in parentChoices)
-                          DropdownMenuItem(
-                            value: parent.id,
-                            child: Text(
-                              '${parent.path} — ${parent.title}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) =>
-                          setState(() => _parentRouteId = val ?? ''),
-                    ),
-                  ),
-                ],
-              ),
-              if (widget.project.uxSpec.navigation.shells.isNotEmpty &&
-                  !_pageType.isModal) ...[
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  key: ValueKey('ux-route-shell-dropdown-$_shellId'),
-                  initialValue: _shellId,
+            ],
+          ),
+
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<EditorPageType>(
+                  key: ValueKey('route_page_type_${_pageType.name}'),
+                  initialValue: _pageType,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: 'Cadre applicatif (Shell SuperDesigner)',
+                    labelText: 'Type de page',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final t in EditorPageType.values)
+                      DropdownMenuItem(
+                        value: t,
+                        child: Row(
+                          children: [
+                            Icon(t.icon, size: 17),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                t.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    setState(() {
+                      final wasModal = _pageType.isModal;
+                      _pageType = val;
+                      if (val.isModal && !wasModal) {
+                        _showInPrimaryNav = false;
+                        _shellId = '';
+                      } else if (!val.isModal && wasModal) {
+                        _showInPrimaryNav = true;
+                      }
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _iconCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom d’icône Material',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final iconName in _iconSuggestions)
+                ActionChip(
+                  label: Text(iconName),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _iconCtrl.text = iconName),
+                ),
+            ],
+          ),
+
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('route_mod_$_moduleId'),
+                  initialValue: _moduleId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Module fonctionnel',
                     border: OutlineInputBorder(),
                   ),
                   items: [
                     const DropdownMenuItem(
                       value: '',
                       child: Text(
-                        'Aucun cadre (page autonome)',
+                        'Aucun module',
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    for (final shell in widget.project.uxSpec.navigation.shells)
+                    for (final mod in modules)
                       DropdownMenuItem(
-                        value: shell.id,
+                        value: mod.id,
+                        child: Text(mod.name, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (val) => setState(() => _moduleId = val ?? ''),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('route_parent_$_parentRouteId'),
+                  initialValue: _parentRouteId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Route parente',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text(
+                        'Aucune (racine)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    for (final parent in parentChoices)
+                      DropdownMenuItem(
+                        value: parent.id,
                         child: Text(
-                          '${shell.name} (${shell.pattern.label})',
+                          '${parent.path} — ${parent.title}',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                   ],
-                  onChanged: (val) => setState(() => _shellId = val ?? ''),
+                  onChanged: (val) =>
+                      setState(() => _parentRouteId = val ?? ''),
                 ),
-              ],
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('Afficher dans la navigation primaire'),
-                subtitle: const Text(
-                  'Inclut cette entrée dans le rail ou la barre principale du shell.',
-                ),
-                value: _showInPrimaryNav,
-                onChanged: (val) => setState(() => _showInPrimaryNav = val),
               ),
-              if (personas.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text(
-                  'Personas autorisés (vide = accès ouvert à tous)',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final persona in personas)
-                      FilterChip(
-                        label: Text(persona.name),
-                        selected: _allowedPersonaIds.contains(persona.id),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (selected) => setState(() {
-                          if (selected) {
-                            _allowedPersonaIds.add(persona.id);
-                          } else {
-                            _allowedPersonaIds.remove(persona.id);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-              if (sortedRules.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Règles d’habilitation & de permission liées',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final rule in sortedRules)
-                      FilterChip(
-                        avatar: rule.category == BusinessRuleCategory.permission
-                            ? const Icon(Icons.verified_user_outlined, size: 15)
-                            : null,
-                        label: Text('${rule.code} · ${rule.title}'),
-                        selected:
-                            _permissionRuleIds.contains(rule.id) ||
-                            _permissionRuleIds.contains(rule.code),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (selected) => setState(() {
-                          _permissionRuleIds.remove(rule.code);
-                          if (selected) {
-                            _permissionRuleIds.add(rule.id);
-                          } else {
-                            _permissionRuleIds.remove(rule.id);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
             ],
           ),
-        ),
+          if (widget.project.uxSpec.navigation.shells.isNotEmpty &&
+              !_pageType.isModal) ...[
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('ux-route-shell-dropdown-$_shellId'),
+              initialValue: _shellId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Cadre applicatif (Shell SuperDesigner)',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem(
+                  value: '',
+                  child: Text(
+                    'Aucun cadre (page autonome)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                for (final shell in widget.project.uxSpec.navigation.shells)
+                  DropdownMenuItem(
+                    value: shell.id,
+                    child: Text(
+                      '${shell.name} (${shell.pattern.label})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (val) => setState(() => _shellId = val ?? ''),
+            ),
+          ],
+
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('Afficher dans la navigation primaire'),
+            subtitle: const Text(
+              'Inclut cette entrée dans le rail ou la barre principale du shell.',
+            ),
+            value: _showInPrimaryNav,
+            onChanged: (val) => setState(() => _showInPrimaryNav = val),
+          ),
+          if (personas.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Personas autorisés (vide = accès ouvert à tous)',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final persona in personas)
+                  FilterChip(
+                    label: Text(persona.name),
+                    selected: _allowedPersonaIds.contains(persona.id),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) => setState(() {
+                      if (selected) {
+                        _allowedPersonaIds.add(persona.id);
+                      } else {
+                        _allowedPersonaIds.remove(persona.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          if (sortedRules.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Règles d’habilitation & de permission liées',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final rule in sortedRules)
+                  FilterChip(
+                    avatar: rule.category == BusinessRuleCategory.permission
+                        ? const Icon(Icons.verified_user_outlined, size: 15)
+                        : null,
+                    label: Text('${rule.code} · ${rule.title}'),
+                    selected:
+                        _permissionRuleIds.contains(rule.id) ||
+                        _permissionRuleIds.contains(rule.code),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) => setState(() {
+                      _permissionRuleIds.remove(rule.code);
+                      if (selected) {
+                        _permissionRuleIds.add(rule.id);
+                      } else {
+                        _permissionRuleIds.remove(rule.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Annuler'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text('Enregistrer'),
-        ),
+        FilledButton(onPressed: _submit, child: const Text('Enregistrer')),
       ],
     );
   }

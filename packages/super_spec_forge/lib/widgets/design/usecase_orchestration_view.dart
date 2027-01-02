@@ -25,6 +25,7 @@ import '../../services/design_evolution_analyzer.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
@@ -543,7 +544,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -666,7 +667,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     Container(
                       key: const ValueKey('usecase-orchestration-chat-collapsed'),
                       width: 38,
-                      color: colors.surfaceContainerLow,
+                      color: SpecForgeGlass.fill(colors),
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Column(
                         spacing: 8,
@@ -754,7 +755,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         ColoredBox(
-                          color: colors.surfaceContainerLow,
+                          color: SpecForgeGlass.fill(colors),
                           child: TabBar(
                             controller: _tabController,
                             isScrollable: true,
@@ -1518,62 +1519,67 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
       context: context,
       builder: (dialogContext) => _DialogDisposalScope(
         disposables: [ctxCtrl, descCtrl, ucCtrl, sagaCtrl, notesCtrl],
-        child: AlertDialog(
+        child: FormDialog(
+          icon: Icons.category_outlined,
           title: Text(
             existing == null
                 ? 'Ajouter un Bounded Context'
                 : 'Modifier ${existing.boundedContext}',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Form(
-              key: formKey,
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  TextFormField(
-                    key: const ValueKey('usecase-carto-field-context'),
-                    controller: ctxCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Bounded Context *',
-                      hintText: 'Catalogue Produits',
-                    ),
-                    validator: (v) => (v?.trim().isEmpty ?? true)
-                        ? 'Nom du Bounded Context requis.'
-                        : null,
+          width: 640,
+          required: {'Bounded Context': ctxCtrl},
+          content: Form(
+            key: formKey,
+            child: Column(
+              spacing: 12,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  key: const ValueKey('usecase-carto-field-context'),
+                  controller: ctxCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Bounded Context *',
+                    hintText: 'Catalogue Produits',
                   ),
-                  TextFormField(
-                    key: const ValueKey('usecase-carto-field-description'),
-                    controller: descCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(labelText: 'Responsabilité'),
+                  validator: (v) => (v?.trim().isEmpty ?? true)
+                      ? 'Nom du Bounded Context requis.'
+                      : null,
+                ),
+                TextFormField(
+                  key: const ValueKey('usecase-carto-field-description'),
+                  controller: descCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Responsabilité',
                   ),
-                  TextFormField(
-                    key: const ValueKey('usecase-carto-field-usecases'),
-                    controller: ucCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Use Cases associés (séparés par virgule ou ligne)',
-                      hintText: 'UC-001, UC-002',
-                    ),
+                ),
+                TextFormField(
+                  key: const ValueKey('usecase-carto-field-usecases'),
+                  controller: ucCtrl,
+                  decoration: const InputDecoration(
+                    labelText:
+                        'Use Cases associés (séparés par virgule ou ligne)',
+                    hintText: 'UC-001, UC-002',
                   ),
-                  TextFormField(
-                    key: const ValueKey('usecase-carto-field-sagas'),
-                    controller: sagaCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Sagas associées (séparées par virgule ou ligne)',
-                      hintText: 'SAGA-001',
-                    ),
+                ),
+                TextFormField(
+                  key: const ValueKey('usecase-carto-field-sagas'),
+                  controller: sagaCtrl,
+                  decoration: const InputDecoration(
+                    labelText:
+                        'Sagas associées (séparées par virgule ou ligne)',
+                    hintText: 'SAGA-001',
                   ),
-                  TextFormField(
-                    key: const ValueKey('usecase-carto-field-notes'),
-                    controller: notesCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Notes d’architecture',
-                    ),
+                ),
+                TextFormField(
+                  key: const ValueKey('usecase-carto-field-notes'),
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes d’architecture',
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           actions: [
@@ -1719,68 +1725,65 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
           refsCtrl,
         ],
         child: StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
+          builder: (context, setDialogState) => FormDialog(
+            icon: Icons.account_tree_outlined,
             title: Text(
               existing == null
                   ? 'Ajouter un Use Case'
                   : 'Modifier ${existing.code} · ${existing.name}',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: Form(
-                key: formKey,
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    Row(
-                      spacing: 10,
-                      children: [
-                        SizedBox(
-                          width: 110,
-                          child: TextFormField(
-                            key: const ValueKey('usecase-form-code'),
-                            controller: codeCtrl,
-                            decoration: const InputDecoration(labelText: 'Code'),
-                          ),
+            width: 840,
+            required: {'Nom technique': nameCtrl, 'Version': versionCtrl},
+            content: Form(
+              key: formKey,
+              child: Column(
+                spacing: 12,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    spacing: 10,
+                    children: [
+                      SizedBox(
+                        width: 110,
+                        child: TextFormField(
+                          key: const ValueKey('usecase-form-code'),
+                          controller: codeCtrl,
+                          decoration: const InputDecoration(labelText: 'Code'),
                         ),
-                        Expanded(
-                          child: TextFormField(
-                            key: const ValueKey('usecase-form-name'),
-                            controller: nameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom technique *',
-                              hintText: 'UpdateProductPrice',
-                            ),
-                            validator: (v) => (v?.trim().isEmpty ?? true)
-                                ? 'Nom requis.'
-                                : null,
+                      ),
+                      Expanded(
+                        child: TextFormField(
+                          key: const ValueKey('usecase-form-name'),
+                          controller: nameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Nom technique *',
+                            hintText: 'UpdateProductPrice',
                           ),
+                          validator: (v) => (v?.trim().isEmpty ?? true)
+                              ? 'Nom requis.'
+                              : null,
                         ),
-                        SizedBox(
-                          width: 155,
-                          child: DropdownButtonFormField<UseCaseCqrsType>(
-                            key: const ValueKey('usecase-form-cqrs'),
-                            isExpanded: true,
-                            initialValue: cqrsType,
-                            decoration: const InputDecoration(
-                              labelText: 'CQRS',
-                            ),
-                            items: [
-                              for (final t in UseCaseCqrsType.values)
-                                DropdownMenuItem(
-                                  value: t,
-                                  child: Text(t.label),
-                                ),
-                            ],
-                            onChanged: (value) {
-                              if (value != null) {
-                                setDialogState(() => cqrsType = value);
-                              }
-                            },
-                          ),
+                      ),
+                      SizedBox(
+                        width: 155,
+                        child: DropdownButtonFormField<UseCaseCqrsType>(
+                          key: const ValueKey('usecase-form-cqrs'),
+                          isExpanded: true,
+                          initialValue: cqrsType,
+                          decoration: const InputDecoration(labelText: 'CQRS'),
+                          items: [
+                            for (final t in UseCaseCqrsType.values)
+                              DropdownMenuItem(value: t, child: Text(t.label)),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              setDialogState(() => cqrsType = value);
+                            }
+                          },
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
+                  ),
                   Row(
                     spacing: 10,
                     children: [
@@ -1827,9 +1830,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                         for (final svc in backendServices)
                           DropdownMenuItem<String?>(
                             value: svc.id,
-                            child: Text(
-                              '${svc.name} (${svc.kind.shortLabel})',
-                            ),
+                            child: Text('${svc.name} (${svc.kind.shortLabel})'),
                           ),
                       ],
                       onChanged: (value) =>
@@ -1925,7 +1926,8 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     controller: outputsCtrl,
                     maxLines: 3,
                     decoration: const InputDecoration(
-                      labelText: '6. Sortie / Output (1 champ par ligne : nom: type)',
+                      labelText:
+                          '6. Sortie / Output (1 champ par ligne : nom: type)',
                     ),
                   ),
                   TextFormField(
@@ -1954,8 +1956,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     controller: objectsCtrl,
                     maxLines: 3,
                     decoration: const InputDecoration(
-                      labelText:
-                          'Objets utilisés (1 par ligne, ex. Order : lecture, écriture)',
+                      labelText: 'Objets utilisés (1 par ligne, ex. Order : lecture, écriture)',
                     ),
                   ),
                   TextFormField(
@@ -1964,14 +1965,13 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       labelText: 'Références Spec liées (EXF-xxx, RG-xxx)',
                     ),
                   ),
-                  const SizedBox(height: 12),
+
                   Text(
                     'Design Patterns (Refactoring Guru)',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: Theme.of(context).textTheme.labelMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
-                  const SizedBox(height: 6),
+
                   DesignPatternChipsBar(
                     patterns: designPatterns,
                     editButtonKey: const ValueKey('usecase-form-patterns-btn'),
@@ -1989,7 +1989,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       }
                     },
                   ),
-                  const SizedBox(height: 8),
+
                   for (final stage in ContractStage.values)
                     DropdownButtonFormField<ContractStatus>(
                       initialValue: states[stage] ?? ContractStatus.pending,
@@ -2013,58 +2013,60 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                 ],
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                key: const ValueKey('usecase-form-save-btn'),
+                onPressed: () {
+                  if (!formKey.currentState!.validate()) return;
+                  Navigator.pop(
+                    dialogContext,
+                    ApplicationUseCaseSpec(
+                      id: existing?.id ?? 'uc_${shortid.generate()}',
+                      code: codeCtrl.text.trim().isEmpty
+                          ? 'UC-${(spec.useCases.length + 1).toString().padLeft(3, '0')}'
+                          : codeCtrl.text.trim(),
+                      name: nameCtrl.text.trim(),
+                      title: titleCtrl.text.trim(),
+                      version: versionCtrl.text.trim(),
+                      boundedContext: bcCtrl.text.trim(),
+                      cqrsType: cqrsType,
+                      targetAggregate: aggCtrl.text.trim(),
+                      businessGoal: goalCtrl.text.trim(),
+                      triggerInputs: _parseFieldLines(inputsCtrl.text),
+                      businessRules: _splitLines(rulesCtrl.text),
+                      inboundPort: inboundCtrl.text.trim(),
+                      outboundPorts: _splitLines(outboundCtrl.text),
+                      emittedEvents: _splitLines(eventsCtrl.text),
+                      detailedProcess: _splitLines(processCtrl.text),
+                      outputs: _parseFieldLines(outputsCtrl.text),
+                      possibleErrors: _splitLines(errorsCtrl.text),
+                      scenarios: existing?.scenarios ?? const [],
+                      acceptanceCriteria: _splitLines(acCtrl.text),
+                      nonGoals: _splitLines(nonGoalsCtrl.text),
+                      concurrencyAndIdempotency: concurrencyCtrl.text.trim(),
+                      linkedSpecRefs: _splitCommasOrLines(refsCtrl.text),
+                      usedObjects: UseCaseObjectUsage.merge(const [], [
+                        for (final line in _splitLines(objectsCtrl.text))
+                          UseCaseObjectUsage.parseLine(line),
+                      ]),
+                      designPatterns: designPatterns,
+                      states: states,
+                      serviceId:
+                          selectedServiceId ??
+                          (backendServices.isEmpty
+                              ? existing?.serviceId
+                              : null),
+                    ),
+                  );
+                },
+                child: const Text('Enregistrer'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              key: const ValueKey('usecase-form-save-btn'),
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-                Navigator.pop(
-                  dialogContext,
-                  ApplicationUseCaseSpec(
-                    id: existing?.id ?? 'uc_${shortid.generate()}',
-                    code: codeCtrl.text.trim().isEmpty
-                        ? 'UC-${(spec.useCases.length + 1).toString().padLeft(3, '0')}'
-                        : codeCtrl.text.trim(),
-                    name: nameCtrl.text.trim(),
-                    title: titleCtrl.text.trim(),
-                    version: versionCtrl.text.trim(),
-                    boundedContext: bcCtrl.text.trim(),
-                    cqrsType: cqrsType,
-                    targetAggregate: aggCtrl.text.trim(),
-                    businessGoal: goalCtrl.text.trim(),
-                    triggerInputs: _parseFieldLines(inputsCtrl.text),
-                    businessRules: _splitLines(rulesCtrl.text),
-                    inboundPort: inboundCtrl.text.trim(),
-                    outboundPorts: _splitLines(outboundCtrl.text),
-                    emittedEvents: _splitLines(eventsCtrl.text),
-                    detailedProcess: _splitLines(processCtrl.text),
-                    outputs: _parseFieldLines(outputsCtrl.text),
-                    possibleErrors: _splitLines(errorsCtrl.text),
-                    scenarios: existing?.scenarios ?? const [],
-                    acceptanceCriteria: _splitLines(acCtrl.text),
-                    nonGoals: _splitLines(nonGoalsCtrl.text),
-                    concurrencyAndIdempotency: concurrencyCtrl.text.trim(),
-                    linkedSpecRefs: _splitCommasOrLines(refsCtrl.text),
-                    usedObjects: UseCaseObjectUsage.merge(const [], [
-                      for (final line in _splitLines(objectsCtrl.text))
-                        UseCaseObjectUsage.parseLine(line),
-                    ]),
-                    designPatterns: designPatterns,
-                    states: states,
-                    serviceId: selectedServiceId ??
-                        (backendServices.isEmpty ? existing?.serviceId : null),
-                  ),
-                );
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        ),
       ),
     ),
     );
@@ -2145,68 +2147,65 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
           mermaidCtrl,
         ],
         child: StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
+          builder: (context, setDialogState) => FormDialog(
+            icon: Icons.account_tree_outlined,
             title: Text(
               existing == null
                   ? 'Ajouter une Saga'
                   : 'Modifier ${existing.code} · ${existing.name}',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: Form(
-                key: formKey,
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    Row(
-                      spacing: 10,
-                      children: [
-                        SizedBox(
-                          width: 110,
-                          child: TextFormField(
-                            controller: codeCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Code',
-                            ),
-                          ),
+            width: 840,
+            required: {'Nom technique': nameCtrl, 'Version': versionCtrl},
+            content: Form(
+              key: formKey,
+              child: Column(
+                spacing: 12,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    spacing: 10,
+                    children: [
+                      SizedBox(
+                        width: 110,
+                        child: TextFormField(
+                          controller: codeCtrl,
+                          decoration: const InputDecoration(labelText: 'Code'),
                         ),
-                        Expanded(
-                          child: TextFormField(
-                            key: const ValueKey('usecase-saga-form-name'),
-                            controller: nameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom technique *',
-                              hintText: 'OrderFulfillmentSaga',
-                            ),
-                            validator: (v) => (v?.trim().isEmpty ?? true)
-                                ? 'Nom requis.'
-                                : null,
+                      ),
+                      Expanded(
+                        child: TextFormField(
+                          key: const ValueKey('usecase-saga-form-name'),
+                          controller: nameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Nom technique *',
+                            hintText: 'OrderFulfillmentSaga',
                           ),
+                          validator: (v) => (v?.trim().isEmpty ?? true)
+                              ? 'Nom requis.'
+                              : null,
                         ),
-                        SizedBox(
-                          width: 170,
-                          child: DropdownButtonFormField<SagaCoordinationMode>(
-                            isExpanded: true,
-                            initialValue: mode,
-                            decoration: const InputDecoration(
-                              labelText: 'Coordination',
-                            ),
-                            items: [
-                              for (final m in SagaCoordinationMode.values)
-                                DropdownMenuItem(
-                                  value: m,
-                                  child: Text(m.label),
-                                ),
-                            ],
-                            onChanged: (value) {
-                              if (value != null) {
-                                setDialogState(() => mode = value);
-                              }
-                            },
+                      ),
+                      SizedBox(
+                        width: 170,
+                        child: DropdownButtonFormField<SagaCoordinationMode>(
+                          isExpanded: true,
+                          initialValue: mode,
+                          decoration: const InputDecoration(
+                            labelText: 'Coordination',
                           ),
+                          items: [
+                            for (final m in SagaCoordinationMode.values)
+                              DropdownMenuItem(value: m, child: Text(m.label)),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              setDialogState(() => mode = value);
+                            }
+                          },
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
+                  ),
                   Row(
                     spacing: 10,
                     children: [
@@ -2252,9 +2251,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                         for (final svc in backendServices)
                           DropdownMenuItem<String?>(
                             value: svc.id,
-                            child: Text(
-                              '${svc.name} (${svc.kind.shortLabel})',
-                            ),
+                            child: Text('${svc.name} (${svc.kind.shortLabel})'),
                           ),
                       ],
                       onChanged: (value) =>
@@ -2307,14 +2304,13 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       hintText: 'sequenceDiagram\n  ...',
                     ),
                   ),
-                  const SizedBox(height: 12),
+
                   Text(
                     'Design Patterns (Refactoring Guru)',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: Theme.of(context).textTheme.labelMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
-                  const SizedBox(height: 6),
+
                   DesignPatternChipsBar(
                     patterns: designPatterns,
                     editButtonKey: const ValueKey(
@@ -2334,7 +2330,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       }
                     },
                   ),
-                  const SizedBox(height: 8),
+
                   for (final stage in ContractStage.values)
                     DropdownButtonFormField<ContractStatus>(
                       initialValue: states[stage] ?? ContractStatus.pending,
@@ -2358,45 +2354,47 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                 ],
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                key: const ValueKey('usecase-saga-form-save-btn'),
+                onPressed: () {
+                  if (!formKey.currentState!.validate()) return;
+                  Navigator.pop(
+                    dialogContext,
+                    OrchestrationSagaSpec(
+                      id: existing?.id ?? 'saga_${shortid.generate()}',
+                      code: codeCtrl.text.trim().isEmpty
+                          ? 'SAGA-${(spec.sagas.length + 1).toString().padLeft(3, '0')}'
+                          : codeCtrl.text.trim(),
+                      name: nameCtrl.text.trim(),
+                      title: titleCtrl.text.trim(),
+                      version: versionCtrl.text.trim(),
+                      boundedContexts: _splitCommasOrLines(contextsCtrl.text),
+                      coordinationMode: mode,
+                      triggerEventOrCommand: triggerCtrl.text.trim(),
+                      correlationKey: correlationCtrl.text.trim(),
+                      failureRecoveryStrategy: recoveryCtrl.text.trim(),
+                      mermaidDiagram: mermaidCtrl.text.trim(),
+                      compensationMatrix:
+                          existing?.compensationMatrix ?? const [],
+                      designPatterns: designPatterns,
+                      states: states,
+                      serviceId:
+                          selectedServiceId ??
+                          (backendServices.isEmpty
+                              ? existing?.serviceId
+                              : null),
+                    ),
+                  );
+                },
+                child: const Text('Enregistrer'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              key: const ValueKey('usecase-saga-form-save-btn'),
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-                Navigator.pop(
-                  dialogContext,
-                  OrchestrationSagaSpec(
-                    id: existing?.id ?? 'saga_${shortid.generate()}',
-                    code: codeCtrl.text.trim().isEmpty
-                        ? 'SAGA-${(spec.sagas.length + 1).toString().padLeft(3, '0')}'
-                        : codeCtrl.text.trim(),
-                    name: nameCtrl.text.trim(),
-                    title: titleCtrl.text.trim(),
-                    version: versionCtrl.text.trim(),
-                    boundedContexts: _splitCommasOrLines(contextsCtrl.text),
-                    coordinationMode: mode,
-                    triggerEventOrCommand: triggerCtrl.text.trim(),
-                    correlationKey: correlationCtrl.text.trim(),
-                    failureRecoveryStrategy: recoveryCtrl.text.trim(),
-                    mermaidDiagram: mermaidCtrl.text.trim(),
-                    compensationMatrix:
-                        existing?.compensationMatrix ?? const [],
-                    designPatterns: designPatterns,
-                    states: states,
-                    serviceId: selectedServiceId ??
-                        (backendServices.isEmpty ? existing?.serviceId : null),
-                  ),
-                );
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        ),
       ),
     ),
     );
@@ -2445,94 +2443,91 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
           timeoutCtrl,
         ],
         child: StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
+          builder: (context, setDialogState) => FormDialog(
+            icon: Icons.science_outlined,
             title: Text(
               existing == null
                   ? 'Ajouter une étape de compensation'
                   : 'Modifier l’étape « ${existing.step} »',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: Form(
-                key: formKey,
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    TextFormField(
-                      key: const ValueKey('usecase-comp-field-step'),
-                      controller: stepCtrl,
-                      decoration: const InputDecoration(labelText: 'Étape *'),
-                      validator: (v) => (v?.trim().isEmpty ?? true)
-                          ? 'Étape requise.'
-                          : null,
+            width: 840,
+            required: {'Étape': stepCtrl},
+            content: Form(
+              key: formKey,
+              child: Column(
+                spacing: 12,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextFormField(
+                    key: const ValueKey('usecase-comp-field-step'),
+                    controller: stepCtrl,
+                    decoration: const InputDecoration(labelText: 'Étape *'),
+                    validator: (v) =>
+                        (v?.trim().isEmpty ?? true) ? 'Étape requise.' : null,
+                  ),
+                  TextFormField(
+                    controller: nominalCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Action Nominale',
                     ),
-                    TextFormField(
-                      controller: nominalCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Action Nominale',
+                  ),
+                  TextFormField(
+                    controller: compCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Action de Compensation (Rollback)',
+                    ),
+                  ),
+                  TextFormField(
+                    controller: triggerCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Déclencheur du Rollback',
+                    ),
+                  ),
+                  Row(
+                    spacing: 10,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<SagaStepCriticality>(
+                          isExpanded: true,
+                          initialValue: criticality,
+                          decoration: const InputDecoration(
+                            labelText: 'Criticité',
+                          ),
+                          items: [
+                            for (final c in SagaStepCriticality.values)
+                              DropdownMenuItem(value: c, child: Text(c.label)),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setDialogState(() => criticality = v);
+                            }
+                          },
+                        ),
                       ),
-                    ),
-                    TextFormField(
-                      controller: compCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Action de Compensation (Rollback)',
-                      ),
-                    ),
-                    TextFormField(
-                      controller: triggerCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Déclencheur du Rollback',
-                      ),
-                    ),
-                    Row(
-                      spacing: 10,
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<SagaStepCriticality>(
-                            isExpanded: true,
-                            initialValue: criticality,
-                            decoration: const InputDecoration(
-                              labelText: 'Criticité',
-                            ),
-                            items: [
-                              for (final c in SagaStepCriticality.values)
-                                DropdownMenuItem(
-                                  value: c,
-                                  child: Text(c.label),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                setDialogState(() => criticality = v);
-                              }
-                            },
+                      SizedBox(
+                        width: 120,
+                        child: TextFormField(
+                          controller: timeoutCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Timeout',
                           ),
                         ),
-                        SizedBox(
-                          width: 120,
-                          child: TextFormField(
-                            controller: timeoutCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Timeout',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Idempotente'),
-                      value: idempotent,
-                      onChanged: (v) => setDialogState(() => idempotent = v),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Retryable'),
-                      value: retryable,
-                      onChanged: (v) => setDialogState(() => retryable = v),
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Idempotente'),
+                    value: idempotent,
+                    onChanged: (v) => setDialogState(() => idempotent = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Retryable'),
+                    value: retryable,
+                    onChanged: (v) => setDialogState(() => retryable = v),
+                  ),
+                ],
               ),
             ),
             actions: [
@@ -2891,8 +2886,8 @@ class _UseCaseCard extends StatelessWidget {
                                       ? Colors.teal.withValues(alpha: 0.16)
                                       : Colors.indigo.withValues(alpha: 0.16),
                                   foreground: isQuery
-                                      ? Colors.teal.shade700
-                                      : Colors.indigo.shade700,
+                                      ? SpecForgeGlass.tone(Colors.teal.shade700, colors)
+                                      : SpecForgeGlass.tone(Colors.indigo.shade700, colors),
                                 ),
                                 _PillBadge(
                                   label: 'v${useCase.version}',
@@ -3308,7 +3303,7 @@ class _ScenarioTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: scenario.isNominal
@@ -3353,7 +3348,7 @@ class _ScenarioTile extends StatelessWidget {
                         ? Colors.green.withValues(alpha: 0.14)
                         : colors.errorContainer,
                     foreground: scenario.isNominal
-                        ? Colors.green.shade700
+                        ? SpecForgeGlass.tone(Colors.green.shade700, colors)
                         : colors.onErrorContainer,
                   ),
                 ],

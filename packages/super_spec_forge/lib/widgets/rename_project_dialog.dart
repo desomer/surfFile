@@ -3,6 +3,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'form_dialog.dart';
+
 /// Ouvre une boîte de dialogue demandant un nouveau nom pour un projet [currentName].
 ///
 /// Retourne le nouveau nom nettoyé si validé et différent de [currentName],
@@ -64,28 +66,28 @@ class _RenameProjectDialogState extends State<_RenameProjectDialog> {
     final trimmed = _nameController.text.trim();
     final canConfirm = trimmed.isNotEmpty;
 
-    return AlertDialog(
+    return FormDialog(
       key: ValueKey('${widget.keyPrefix}-dialog'),
+      icon: Icons.drive_file_rename_outline_rounded,
       title: const Text('Renommer le projet / évolution'),
-      content: SizedBox(
-        width: 440,
-        child: TextField(
-          key: ValueKey('${widget.keyPrefix}-field'),
-          controller: _nameController,
-          autofocus: true,
-          textInputAction: TextInputAction.done,
-          onChanged: (_) => setState(() {}),
-          onSubmitted: (_) {
-            if (canConfirm) _submit();
-          },
-          decoration: InputDecoration(
-            labelText: 'Nom du projet / évolution *',
-            hintText: 'Ex. Portail de gestion des commandes B2B',
-            border: const OutlineInputBorder(),
-            errorText: _nameController.text.isNotEmpty && trimmed.isEmpty
-                ? 'Le nom ne peut pas être vide.'
-                : null,
-          ),
+      width: 488,
+      required: {'Nom du projet / évolution': _nameController},
+      content: TextField(
+        key: ValueKey('${widget.keyPrefix}-field'),
+        controller: _nameController,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) {
+          if (canConfirm) _submit();
+        },
+        decoration: InputDecoration(
+          labelText: 'Nom du projet / évolution *',
+          hintText: 'Ex. Portail de gestion des commandes B2B',
+          border: const OutlineInputBorder(),
+          errorText: _nameController.text.isNotEmpty && trimmed.isEmpty
+              ? 'Le nom ne peut pas être vide.'
+              : null,
         ),
       ),
       actions: [

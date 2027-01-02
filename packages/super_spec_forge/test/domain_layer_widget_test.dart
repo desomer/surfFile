@@ -788,7 +788,7 @@ void main() {
         find.byKey(const ValueKey('contract-domain-layer-page')),
         findsOneWidget,
       );
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
     },
   );
 
@@ -1333,7 +1333,7 @@ void main() {
       // Clic sur « Domaine global » -> affecte Shipping BFF sans ouvrir _ContractForm.
       await tester.tap(adrServiceBadge);
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
       await tester.tap(
         find.byKey(
           const ValueKey('service-option-models.AdresseLivraison-svc_shipping'),

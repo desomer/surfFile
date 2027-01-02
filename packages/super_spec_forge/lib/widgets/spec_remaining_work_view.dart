@@ -10,6 +10,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_remaining_work.dart';
 import '../models/spec_screens_scope.dart';
+import 'spec_forge_glass.dart';
 import 'workflow_page_widgets.dart';
 
 enum _WorkTab { decide, complete, clean }
@@ -428,7 +429,7 @@ class _SpecRemainingWorkViewState extends State<SpecRemainingWorkView> {
     return DecoratedBox(
       key: const ValueKey('remaining-work-progress'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(

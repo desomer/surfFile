@@ -16,10 +16,10 @@ import '../workspace/event_storming/event_storming_step_column.dart'
 
 Color _adrStatusColor(AdrStatus status, ColorScheme colors) => switch (status) {
   AdrStatus.proposed => colors.tertiary,
-  AdrStatus.accepted => Colors.green.shade700,
+  AdrStatus.accepted => SpecForgeGlass.tone(Colors.green.shade700, colors),
   AdrStatus.rejected => colors.error,
   AdrStatus.deprecated => colors.outline,
-  AdrStatus.superseded => Colors.deepOrange.shade700,
+  AdrStatus.superseded => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
 };
 
 /// Variante d'affichage d'[ApplicatifCard].
@@ -266,7 +266,7 @@ class ApplicatifCard extends StatelessWidget {
           : (isDetailed
                 ? (service.isActive
                       ? SpecForgeGlass.fill(colors)
-                      : colors.surfaceContainerLowest)
+                      : SpecForgeGlass.fill(colors))
                 : SpecForgeGlass.fill(colors)),
       shape: RoundedRectangleBorder(
         borderRadius: SpecForgeGlass.borderRadius,

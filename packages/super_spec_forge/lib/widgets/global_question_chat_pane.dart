@@ -16,6 +16,7 @@ import 'collab/workshop_collab_launcher_bar.dart';
 import 'collab/workshop_collab_target_factory.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_forge_glass.dart';
 import 'spec_stage_quick_actions.dart';
 import 'workspace/markdown_viewer_dialog.dart';
 
@@ -455,7 +456,7 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
         if (_pendingAttachments.isNotEmpty)
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             child: Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -473,7 +474,7 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
         Container(
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: WorkshopCollabLauncherBar(
             config: WorkshopCollabTargetFactory.build(
               controller: widget.controller,
@@ -545,7 +546,7 @@ class _GlobalChatHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: Wrap(

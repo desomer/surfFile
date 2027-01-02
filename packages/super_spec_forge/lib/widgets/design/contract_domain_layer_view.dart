@@ -20,6 +20,8 @@ import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'contract_business_rules_tab.dart';
 import 'contract_domain_layer_chat_pane.dart';
@@ -248,7 +250,7 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
                         Container(
                           key: const ValueKey('domain-layer-chat-collapsed'),
                           width: 38,
-                          color: colors.surfaceContainerLow,
+                          color: SpecForgeGlass.fill(colors),
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Column(
                             spacing: 8,
@@ -338,7 +340,7 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             ColoredBox(
-                              color: colors.surfaceContainerLow,
+                              color: SpecForgeGlass.fill(colors),
                               child: TabBar(
                                 controller: _tabController,
                                 isScrollable: true,
@@ -1997,39 +1999,35 @@ class _FieldFormDialogState extends State<_FieldFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('domain-layer-item-form-dialog'),
       title: Text(widget.title),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 10,
-              children: [
-                for (final (i, field) in widget.fields.indexed)
-                  TextFormField(
-                    key: ValueKey('domain-layer-field-${field.key}'),
-                    controller: _controllers[field.key],
-                    autofocus: i == 0,
-                    maxLines: field.maxLines,
-                    decoration: InputDecoration(
-                      labelText: field.label,
-                      hintText: field.hint.isEmpty ? null : field.hint,
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    validator: field.required
-                        ? (v) => (v == null || v.trim().isEmpty)
-                              ? 'Champ requis.'
-                              : null
-                        : null,
-                  ),
-              ],
-            ),
-          ),
+      width: 640,
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 10,
+          children: [
+            for (final (i, field) in widget.fields.indexed)
+              TextFormField(
+                key: ValueKey('domain-layer-field-${field.key}'),
+                controller: _controllers[field.key],
+                autofocus: i == 0,
+                maxLines: field.maxLines,
+                decoration: InputDecoration(
+                  labelText: field.label,
+                  hintText: field.hint.isEmpty ? null : field.hint,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+                validator: field.required
+                    ? (v) => (v == null || v.trim().isEmpty)
+                          ? 'Champ requis.'
+                          : null
+                    : null,
+              ),
+          ],
         ),
       ),
       actions: [
@@ -2103,109 +2101,107 @@ class _PersistenceBehaviorDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('domain-layer-persistence-behavior-dialog'),
+      icon: Icons.rule_rounded,
       title: Text(
         widget.existing == null
             ? 'Nouvelle méthode ou règle de persistance'
             : 'Modifier ${widget.existing!.effectiveTitle}',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 10,
-              children: [
-                InputDecorator(
-                  decoration: const InputDecoration(
-                    labelText: 'Catégorie',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<PersistenceBehaviorCategory>(
-                      key: const ValueKey(
-                        'domain-layer-persistence-category-dropdown',
-                      ),
-                      value: _category,
-                      isDense: true,
-                      isExpanded: true,
-                      items: [
-                        for (final cat in PersistenceBehaviorCategory.values)
-                          DropdownMenuItem(value: cat, child: Text(cat.label)),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) setState(() => _category = value);
-                      },
-                    ),
-                  ),
+      width: 840,
+      required: {'Titre': _titleCtrl},
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 10,
+          children: [
+            InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Catégorie',
+                border: OutlineInputBorder(),
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
                 ),
-                TextFormField(
-                  key: const ValueKey('domain-layer-persistence-title-field'),
-                  controller: _titleCtrl,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Titre (FR)',
-                    hintText: 'Rechercher par statut ou contrainte d’unicité sur code',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<PersistenceBehaviorCategory>(
+                  key: const ValueKey(
+                    'domain-layer-persistence-category-dropdown',
                   ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Champ requis.' : null,
+                  value: _category,
+                  isDense: true,
+                  isExpanded: true,
+                  items: [
+                    for (final cat in PersistenceBehaviorCategory.values)
+                      DropdownMenuItem(value: cat, child: Text(cat.label)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setState(() => _category = value);
+                  },
                 ),
-                TextFormField(
-                  key: const ValueKey('domain-layer-persistence-desc-field'),
-                  controller: _descCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Descriptif (FR)',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                TextFormField(
-                  key: const ValueKey('domain-layer-persistence-rules-field'),
-                  controller: _rulesCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Rules — unicité, index de recherche, transactions (1 par ligne)',
-                    hintText: 'Index B-Tree sur statut et dateCreation.',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                TextFormField(
-                  key: const ValueKey('domain-layer-persistence-method-field'),
-                  controller: _methodCtrl,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    labelText: 'Associated internal methods (EN — 1 par ligne, vide autorisé si règle pure)',
-                    hintText:
-                        'findByStatus${widget.modelTechnicalName}(status)',
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                TextFormField(
-                  key: const ValueKey('domain-layer-persistence-attrs-field'),
-                  controller: _attrsCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Attributs du modèle concernés (virgule)',
-                    hintText: 'id, montantHt',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
+            TextFormField(
+              key: const ValueKey('domain-layer-persistence-title-field'),
+              controller: _titleCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Titre (FR)',
+                hintText:
+                    'Rechercher par statut ou contrainte d’unicité sur code',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Champ requis.' : null,
+            ),
+            TextFormField(
+              key: const ValueKey('domain-layer-persistence-desc-field'),
+              controller: _descCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Descriptif (FR)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            TextFormField(
+              key: const ValueKey('domain-layer-persistence-rules-field'),
+              controller: _rulesCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Rules — unicité, index de recherche, transactions (1 par ligne)',
+                hintText: 'Index B-Tree sur statut et dateCreation.',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            TextFormField(
+              key: const ValueKey('domain-layer-persistence-method-field'),
+              controller: _methodCtrl,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: 'Associated internal methods (EN — 1 par ligne, vide autorisé si règle pure)',
+                hintText: 'findByStatus${widget.modelTechnicalName}(status)',
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            TextFormField(
+              key: const ValueKey('domain-layer-persistence-attrs-field'),
+              controller: _attrsCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Attributs du modèle concernés (virgule)',
+                hintText: 'id, montantHt',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -2288,110 +2284,100 @@ class _PersistencePolicyDialogState extends State<_PersistencePolicyDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('domain-layer-persistence-policy-dialog'),
       title: const Text('Configurer la Persistence policy'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: [
-              TextField(
-                key: const ValueKey('domain-layer-policy-port-name'),
-                controller: _portNameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nom du port sortant Repository',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              TextField(
-                key: const ValueKey('domain-layer-policy-boundary'),
-                controller: _boundaryCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Frontière transactionnelle de l’agrégat',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Stratégie de concurrence',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<DomainConcurrencyStrategy>(
-                    key: const ValueKey('domain-layer-policy-concurrency'),
-                    value: _concurrency,
-                    isDense: true,
-                    isExpanded: true,
-                    items: [
-                      for (final item in DomainConcurrencyStrategy.values)
-                        DropdownMenuItem(value: item, child: Text(item.label)),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) setState(() => _concurrency = value);
-                    },
-                  ),
-                ),
-              ),
-              InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Stratégie de suppression / rétention',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<DomainDeletionStrategy>(
-                    key: const ValueKey('domain-layer-policy-deletion'),
-                    value: _deletion,
-                    isDense: true,
-                    isExpanded: true,
-                    items: [
-                      for (final item in DomainDeletionStrategy.values)
-                        DropdownMenuItem(value: item, child: Text(item.label)),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) setState(() => _deletion = value);
-                    },
-                  ),
-                ),
-              ),
-              TextField(
-                key: const ValueKey('domain-layer-policy-rules'),
-                controller: _rulesCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Règles globales : contraintes d’unicité, index de recherche & transactions (1 par ligne)',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              TextField(
-                key: const ValueKey('domain-layer-policy-notes'),
-                controller: _notesCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Notes & archivage',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ],
+      width: 840,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          TextField(
+            key: const ValueKey('domain-layer-policy-port-name'),
+            controller: _portNameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Nom du port sortant Repository',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
           ),
-        ),
+          TextField(
+            key: const ValueKey('domain-layer-policy-boundary'),
+            controller: _boundaryCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Frontière transactionnelle de l’agrégat',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          InputDecorator(
+            decoration: const InputDecoration(
+              labelText: 'Stratégie de concurrence',
+              border: OutlineInputBorder(),
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<DomainConcurrencyStrategy>(
+                key: const ValueKey('domain-layer-policy-concurrency'),
+                value: _concurrency,
+                isDense: true,
+                isExpanded: true,
+                items: [
+                  for (final item in DomainConcurrencyStrategy.values)
+                    DropdownMenuItem(value: item, child: Text(item.label)),
+                ],
+                onChanged: (value) {
+                  if (value != null) setState(() => _concurrency = value);
+                },
+              ),
+            ),
+          ),
+          InputDecorator(
+            decoration: const InputDecoration(
+              labelText: 'Stratégie de suppression / rétention',
+              border: OutlineInputBorder(),
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<DomainDeletionStrategy>(
+                key: const ValueKey('domain-layer-policy-deletion'),
+                value: _deletion,
+                isDense: true,
+                isExpanded: true,
+                items: [
+                  for (final item in DomainDeletionStrategy.values)
+                    DropdownMenuItem(value: item, child: Text(item.label)),
+                ],
+                onChanged: (value) {
+                  if (value != null) setState(() => _deletion = value);
+                },
+              ),
+            ),
+          ),
+          TextField(
+            key: const ValueKey('domain-layer-policy-rules'),
+            controller: _rulesCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Règles globales : contraintes d’unicité, index de recherche & transactions (1 par ligne)',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          TextField(
+            key: const ValueKey('domain-layer-policy-notes'),
+            controller: _notesCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Notes & archivage',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

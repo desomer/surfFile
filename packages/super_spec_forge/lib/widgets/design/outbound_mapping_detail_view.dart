@@ -28,6 +28,8 @@ import '../../services/endpoint_usecase_links_resolver.dart';
 import '../../services/exporters/endpoint_openapi_exporter.dart';
 import '../../services/exporters/outbound_acl_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'capability_links_dialog.dart';
 import 'contract_entry_view.dart';
@@ -411,7 +413,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
       children: [
         // 1. Onglets principaux
         Material(
-          color: colors.surface,
+          color: SpecForgeGlass.fill(colors),
           child: Container(
             decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: colors.outlineVariant)),
@@ -469,7 +471,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
           key: const ValueKey('outbound-detail-header-bar'),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Row(
@@ -606,7 +608,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                                 Icons.public_rounded,
                                 size: 13,
                                 color: linkedService != null
-                                    ? Colors.teal.shade700
+                                    ? SpecForgeGlass.tone(Colors.teal.shade700, colors)
                                     : colors.onSurfaceVariant,
                               ),
                               Text(
@@ -615,7 +617,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
                                   color: linkedService != null
-                                      ? Colors.teal.shade800
+                                      ? SpecForgeGlass.tone(Colors.teal.shade800, colors)
                                       : colors.onSurfaceVariant,
                                 ),
                               ),
@@ -787,7 +789,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
       children: [
         Container(
           decoration: BoxDecoration(
-            color: colors.surface,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: TabBar(
@@ -1369,7 +1371,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Row(
@@ -1429,7 +1431,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
         ),
         Expanded(
           child: Container(
-            color: colors.surface,
+            color: SpecForgeGlass.fill(colors),
             padding: const EdgeInsets.all(14),
             child: SingleChildScrollView(
               child: SelectableText(
@@ -1718,7 +1720,7 @@ class _SimpleDslTreeSplitState extends State<_SimpleDslTreeSplit> {
                     ? Icons.subdirectory_arrow_right_rounded
                     : Icons.label_outline_rounded));
     final leadingColor = item.isRecursiveRef
-        ? Colors.amber.shade700
+        ? SpecForgeGlass.tone(Colors.amber.shade700, colors)
         : (item.hasChildren && item.isRef
               ? Colors.teal
               : colors.onSurfaceVariant);
@@ -1915,7 +1917,7 @@ class _SimpleDslTreeSplitState extends State<_SimpleDslTreeSplit> {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
+                        color: SpecForgeGlass.fill(colors),
                         border: Border(
                           bottom: BorderSide(color: colors.outlineVariant),
                         ),
@@ -2141,93 +2143,91 @@ class _QuickCreateExternalSystemDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       title: const Text('Nouvel applicatif externe (« Applicatifs »)'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 10,
-            children: [
-              DropdownButtonFormField<DomainSystemKind>(
-                initialValue: _kind,
-                decoration: const InputDecoration(
-                  labelText: 'Catégorie',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: const [
-                  DropdownMenuItem(
-                    value: DomainSystemKind.externalApp,
-                    child: Text('Application externe (API tierce / SaaS)'),
-                  ),
-                  DropdownMenuItem(
-                    value: DomainSystemKind.dataStore,
-                    child: Text('Base de données / Stockage (MongoDB, Postgres…)'),
-                  ),
-                  DropdownMenuItem(
-                    value: DomainSystemKind.messaging,
-                    child: Text('Broker / Bus / Gateway (Kafka, RabbitMQ…)'),
-                  ),
-                  DropdownMenuItem(
-                    value: DomainSystemKind.openSourceTool,
-                    child: Text('Tools openSource (Keycloak, Camunda…)'),
-                  ),
-                  DropdownMenuItem(
-                    value: DomainSystemKind.microservice,
-                    child: Text('(Micro)Service interne'),
-                  ),
-                  DropdownMenuItem(
-                    value: DomainSystemKind.worker,
-                    child: Text('Batch / Worker / CLI interne'),
-                  ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _kind = v);
-                },
+      width: 840,
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 10,
+          children: [
+            DropdownButtonFormField<DomainSystemKind>(
+              initialValue: _kind,
+              decoration: const InputDecoration(
+                labelText: 'Catégorie',
+                border: OutlineInputBorder(),
+                isDense: true,
               ),
-              TextFormField(
-                key: const ValueKey('quick-ext-system-code'),
-                controller: _codeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Code technique (kebab-case)',
-                  hintText: 'ex. stripe-api',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+              items: const [
+                DropdownMenuItem(
+                  value: DomainSystemKind.externalApp,
+                  child: Text('Application externe (API tierce / SaaS)'),
                 ),
-                validator: (v) =>
-                    RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$').hasMatch(
-                      v?.trim() ?? '',
-                    )
-                    ? null
-                    : 'Attendu en kebab-case (2+ caractères)',
-              ),
-              TextFormField(
-                key: const ValueKey('quick-ext-system-name'),
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nom affiché',
-                  hintText: 'ex. Stripe Payments API',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+                DropdownMenuItem(
+                  value: DomainSystemKind.dataStore,
+                  child: Text(
+                    'Base de données / Stockage (MongoDB, Postgres…)',
+                  ),
                 ),
-                validator: (v) => (v?.trim().length ?? 0) >= 2
-                    ? null
-                    : 'Minimum 2 caractères',
-              ),
-              TextFormField(
-                controller: _vendorCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Éditeur / Fournisseur (optionnel)',
-                  hintText: 'ex. Stripe Inc.',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+                DropdownMenuItem(
+                  value: DomainSystemKind.messaging,
+                  child: Text('Broker / Bus / Gateway (Kafka, RabbitMQ…)'),
                 ),
+                DropdownMenuItem(
+                  value: DomainSystemKind.openSourceTool,
+                  child: Text('Tools openSource (Keycloak, Camunda…)'),
+                ),
+                DropdownMenuItem(
+                  value: DomainSystemKind.microservice,
+                  child: Text('(Micro)Service interne'),
+                ),
+                DropdownMenuItem(
+                  value: DomainSystemKind.worker,
+                  child: Text('Batch / Worker / CLI interne'),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _kind = v);
+              },
+            ),
+            TextFormField(
+              key: const ValueKey('quick-ext-system-code'),
+              controller: _codeCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Code technique (kebab-case)',
+                hintText: 'ex. stripe-api',
+                border: OutlineInputBorder(),
+                isDense: true,
               ),
-            ],
-          ),
+              validator: (v) =>
+                  RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
+                      .hasMatch(v?.trim() ?? '')
+                  ? null
+                  : 'Attendu en kebab-case (2+ caractères)',
+            ),
+            TextFormField(
+              key: const ValueKey('quick-ext-system-name'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nom affiché',
+                hintText: 'ex. Stripe Payments API',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              validator: (v) =>
+                  (v?.trim().length ?? 0) >= 2 ? null : 'Minimum 2 caractères',
+            ),
+            TextFormField(
+              controller: _vendorCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Éditeur / Fournisseur (optionnel)',
+                hintText: 'ex. Stripe Inc.',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
         ),
       ),
       actions: [

@@ -469,7 +469,7 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
   Widget _buildCollapsedChatRail(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       child: Column(
         children: [
           const SizedBox(height: 8),
@@ -493,7 +493,7 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Wrap(
         spacing: 12,
@@ -798,7 +798,7 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           decoration: BoxDecoration(
-            color: colors.surface,
+            color: SpecForgeGlass.fill(colors),
             border: Border(
               bottom: BorderSide(
                 color: colors.outlineVariant.withValues(alpha: 0.6),

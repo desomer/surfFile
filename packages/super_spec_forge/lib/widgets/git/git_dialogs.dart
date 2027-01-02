@@ -4,6 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/spec_git_service.dart';
+import '../form_dialog.dart';
 
 /// Résultat du dialogue de configuration d'un dépôt distant.
 @immutable
@@ -85,55 +86,57 @@ class _GitRemoteDialogState extends State<_GitRemoteDialog> {
   @override
   Widget build(BuildContext context) {
     final hasExisting = widget.currentRemote != null;
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('git-remote-dialog'),
+      icon: Icons.account_tree_outlined,
       title: Text(
         hasExisting
             ? 'Configurer le dépôt distant'
             : 'Connecter un dépôt distant',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              key: const ValueKey('git-remote-name-field'),
-              controller: _nameController,
-              enabled: !hasExisting,
-              decoration: const InputDecoration(
-                labelText: 'Nom du remote',
-                hintText: 'origin',
-                border: OutlineInputBorder(),
+      width: 640,
+      required: {
+        'Nom du remote': _nameController,
+        'URL du dépôt distant': _urlController,
+      },
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('git-remote-name-field'),
+            controller: _nameController,
+            enabled: !hasExisting,
+            decoration: const InputDecoration(
+              labelText: 'Nom du remote',
+              hintText: 'origin',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('git-remote-url-field'),
+            controller: _urlController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'URL du dépôt distant (HTTPS ou SSH)',
+              hintText: 'https://github.com/org/mon-workspace.git',
+              helperText: 'L’authentification s’appuie sur votre clé SSH ou Git Credential Manager.',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 12,
               ),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('git-remote-url-field'),
-              controller: _urlController,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'URL du dépôt distant (HTTPS ou SSH)',
-                hintText: 'https://github.com/org/mon-workspace.git',
-                helperText:
-                    'L’authentification s’appuie sur votre clé SSH ou Git Credential Manager.',
-                border: OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => _submit(),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.error,
-                  fontSize: 12,
-                ),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
       actions: [
         if (hasExisting)
@@ -218,53 +221,56 @@ class _GitIdentityDialogState extends State<_GitIdentityDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('git-identity-dialog'),
+      icon: Icons.person_outline_rounded,
       title: const Text('Identité Git du dépôt'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+      width: 640,
+      required: {
+        'Nom complet': _nameController,
+        'Adresse email': _emailController,
+      },
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Enregistrée localement dans ce dépôt (git config user.name / user.email).',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('git-identity-name-field'),
+            controller: _nameController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Nom complet (user.name)',
+              hintText: 'Ada Lovelace',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('git-identity-email-field'),
+            controller: _emailController,
+            decoration: const InputDecoration(
+              labelText: 'Adresse email (user.email)',
+              hintText: 'ada@exemple.fr',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
             Text(
-              'Enregistrée localement dans ce dépôt (git config user.name / user.email).',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('git-identity-name-field'),
-              controller: _nameController,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Nom complet (user.name)',
-                hintText: 'Ada Lovelace',
-                border: OutlineInputBorder(),
+              _error!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 12,
               ),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('git-identity-email-field'),
-              controller: _emailController,
-              decoration: const InputDecoration(
-                labelText: 'Adresse email (user.email)',
-                hintText: 'ada@exemple.fr',
-                border: OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => _submit(),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.error,
-                  fontSize: 12,
-                ),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
       actions: [
         TextButton(
@@ -326,54 +332,53 @@ class _GitCreateBranchDialogState extends State<_GitCreateBranchDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('git-create-branch-dialog'),
+      icon: Icons.account_tree_outlined,
       title: const Text('Nouvelle branche Git'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.currentBranch.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  'Créée à partir de la branche active « ${widget.currentBranch} ».',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+      width: 640,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.currentBranch.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Créée à partir de la branche active « ${widget.currentBranch} ».',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            TextField(
-              key: const ValueKey('git-branch-name-field'),
-              controller: _nameController,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Nom de la branche',
-                hintText: 'feat/lot-facturation',
-                border: OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => _submit(),
             ),
-            const SizedBox(height: 8),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              title: const Text('Basculer immédiatement sur cette branche'),
-              value: _checkout,
-              onChanged: (value) => setState(() => _checkout = value ?? true),
+          TextField(
+            key: const ValueKey('git-branch-name-field'),
+            controller: _nameController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Nom de la branche',
+              hintText: 'feat/lot-facturation',
+              border: OutlineInputBorder(),
             ),
-            if (_error != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                _error!,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.error,
-                  fontSize: 12,
-                ),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 8),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('Basculer immédiatement sur cette branche'),
+            value: _checkout,
+            onChanged: (value) => setState(() => _checkout = value ?? true),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _error!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 12,
               ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
       actions: [
         TextButton(

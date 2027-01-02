@@ -42,7 +42,9 @@ import '../reverse_spec_moderation_badge.dart';
 import '../spec_focus_highlight.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../design/glossary_governance_guard_banner.dart';
+import '../form_dialog.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'attribute_constraints_editor.dart';
@@ -1392,7 +1394,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
               key: const ValueKey('spec-objects-tree-pane'),
               width: treeWidth,
               child: Container(
-                color: colors.surfaceContainerLowest,
+                color: SpecForgeGlass.fill(colors),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -2265,7 +2267,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                   ),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: colors.surface,
+                      color: SpecForgeGlass.fill(colors),
                       border: Border(
                         left: BorderSide(color: borderColor, width: borderWidth),
                         right: BorderSide(
@@ -2310,7 +2312,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
             else if (isExpanded)
               DecoratedSliver(
                 decoration: BoxDecoration(
-                  color: colors.surface,
+                  color: SpecForgeGlass.fill(colors),
                   border: Border(
                     left: BorderSide(color: borderColor, width: borderWidth),
                     right: BorderSide(color: borderColor, width: borderWidth),
@@ -2893,120 +2895,117 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
               (nameCheck?.hasBlockingViolation ?? false) ||
               (techCheck?.hasBlockingViolation ?? false);
 
-          return AlertDialog(
+          return FormDialog(
+            icon: Icons.data_object_rounded,
             title: Text(
               existing == null
                   ? 'Nouvel objet métier'
                   : 'Modifier ${existing.name}',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
+            width: 640,
+            required: {'Nom métier': nameCtrl},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  key: const ValueKey('spec-object-name-field'),
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom métier *',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setDialogState(() {}),
+                ),
+                if (nameCheck != null &&
+                    (nameCheck.hasViolations ||
+                        nameCheck.exemptedViolations.isNotEmpty))
+                  GlossaryGovernanceGuardBanner(
+                    checkResult: nameCheck,
+                    compact: true,
+                    onApplySuggestion: (suggestion) {
+                      nameCtrl.text = suggestion;
+                      setDialogState(() {});
+                    },
+                  ),
+                if (showTechnicalInfo) ...[
+                  const SizedBox(height: 10),
                   TextField(
-                    key: const ValueKey('spec-object-name-field'),
-                    controller: nameCtrl,
+                    key: const ValueKey('spec-object-tech-name-field'),
+                    controller: techCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Nom métier *',
+                      labelText: 'Nom technique PascalCase (optionnel)',
                       border: OutlineInputBorder(),
                     ),
                     onChanged: (_) => setDialogState(() {}),
                   ),
-                  if (nameCheck != null &&
-                      (nameCheck.hasViolations ||
-                          nameCheck.exemptedViolations.isNotEmpty))
+                  if (techCheck != null &&
+                      (techCheck.hasViolations ||
+                          techCheck.exemptedViolations.isNotEmpty))
                     GlossaryGovernanceGuardBanner(
-                      checkResult: nameCheck,
+                      checkResult: techCheck,
                       compact: true,
                       onApplySuggestion: (suggestion) {
-                        nameCtrl.text = suggestion;
+                        techCtrl.text = suggestion;
                         setDialogState(() {});
                       },
                     ),
-                  if (showTechnicalInfo) ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      key: const ValueKey('spec-object-tech-name-field'),
-                      controller: techCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Nom technique PascalCase (optionnel)',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => setDialogState(() {}),
-                    ),
-                    if (techCheck != null &&
-                        (techCheck.hasViolations ||
-                            techCheck.exemptedViolations.isNotEmpty))
-                      GlossaryGovernanceGuardBanner(
-                        checkResult: techCheck,
-                        compact: true,
-                        onApplySuggestion: (suggestion) {
-                          techCtrl.text = suggestion;
-                          setDialogState(() {});
-                        },
-                      ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      key: const ValueKey('spec-object-repo-alias-field'),
-                      controller: aliasCtrl,
-                      decoration: InputDecoration(
-                        labelText: 'Alias de repository (optionnel)',
-                        hintText: autoAlias,
-                        helperText: autoTruncated
-                            ? 'Attention : alias auto « $autoAlias » tronqué à $repositoryIdMaxLength car. — saisissez un alias court si besoin.'
-                            : 'Auto : $autoAlias (a-z, 0-9, _, max $repositoryIdMaxLength car.)',
-                        helperMaxLines: 2,
-                        errorText: aliasInvalid
-                            ? 'Format requis : a-z, 0-9 et _ (1 à $repositoryIdMaxLength car.)'
-                            : null,
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => setDialogState(() {}),
-                    ),
-                  ],
                   const SizedBox(height: 10),
                   TextField(
-                    controller: descCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Description',
-                      border: OutlineInputBorder(),
+                    key: const ValueKey('spec-object-repo-alias-field'),
+                    controller: aliasCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Alias de repository (optionnel)',
+                      hintText: autoAlias,
+                      helperText: autoTruncated
+                          ? 'Attention : alias auto « $autoAlias » tronqué à $repositoryIdMaxLength car. — saisissez un alias court si besoin.'
+                          : 'Auto : $autoAlias (a-z, 0-9, _, max $repositoryIdMaxLength car.)',
+                      helperMaxLines: 2,
+                      errorText: aliasInvalid
+                          ? 'Format requis : a-z, 0-9 et _ (1 à $repositoryIdMaxLength car.)'
+                          : null,
+                      border: const OutlineInputBorder(),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      showTechnicalInfo
-                          ? 'Agrégat racine (entité principale)'
-                          : 'Objet principal',
-                    ),
-                    value: aggregateRoot,
-                    onChanged: (v) => setDialogState(() => aggregateRoot = v),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<ImplementationState>(
-                    key: const ValueKey('spec-object-state-field'),
-                    initialValue: implementationState,
-                    decoration: const InputDecoration(
-                      labelText: 'État dans le SI',
-                      helperText: 'Seul l’écart à réaliser est chiffré.',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final state in ImplementationState.values)
-                        DropdownMenuItem(
-                          value: state,
-                          child: Text(state.label),
-                        ),
-                    ],
-                    onChanged: (v) => setDialogState(
-                      () => implementationState = v ?? implementationState,
-                    ),
+                    onChanged: (_) => setDialogState(() {}),
                   ),
                 ],
-              ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Description',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    showTechnicalInfo
+                        ? 'Agrégat racine (entité principale)'
+                        : 'Objet principal',
+                  ),
+                  value: aggregateRoot,
+                  onChanged: (v) => setDialogState(() => aggregateRoot = v),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<ImplementationState>(
+                  key: const ValueKey('spec-object-state-field'),
+                  initialValue: implementationState,
+                  decoration: const InputDecoration(
+                    labelText: 'État dans le SI',
+                    helperText: 'Seul l’écart à réaliser est chiffré.',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final state in ImplementationState.values)
+                      DropdownMenuItem(value: state, child: Text(state.label)),
+                  ],
+                  onChanged: (v) => setDialogState(
+                    () => implementationState = v ?? implementationState,
+                  ),
+                ),
+              ],
             ),
             actions: [
               TextButton(

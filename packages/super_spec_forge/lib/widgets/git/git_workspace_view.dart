@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_git_service.dart';
+import '../spec_forge_glass.dart';
 import 'git_dialogs.dart';
 
 /// Onglet actif dans le panneau de détail droit de [GitWorkspaceView].
@@ -1257,7 +1258,7 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     final canSync = !_busy && remote != null && !status.isDetachedHead;
 
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Wrap(
         spacing: 8,
@@ -1803,7 +1804,7 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Wrap(
             spacing: 12,

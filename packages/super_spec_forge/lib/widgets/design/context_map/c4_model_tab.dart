@@ -12,6 +12,7 @@ import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/spec_forge_page_visibility.dart';
+import '../../form_dialog.dart';
 import '../../reverse_spec_moderation_badge.dart';
 import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
@@ -1316,7 +1317,7 @@ class _C4ModelTabState extends State<C4ModelTab> {
             return Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: colors.primary.withValues(alpha: 0.4),
@@ -1633,43 +1634,43 @@ class _C4ActorDialogState extends State<_C4ActorDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
+    icon: Icons.person_outline_rounded,
     title: Text(
       widget.existing == null ? 'Nouvel acteur C4' : 'Modifier l’acteur C4',
     ),
-    content: SizedBox(
-      width: 440,
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 12,
-          children: [
-            TextFormField(
-              key: const ValueKey('c4-actor-name-field'),
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Nom de l’acteur *',
-                hintText: 'Ex. Client Final, Opérateur',
-              ),
-              validator: (v) => (v == null || v.trim().length < 2)
-                  ? 'Au moins 2 caractères requis.'
-                  : null,
+    width: 488,
+    required: {'Nom de l’acteur': _nameCtrl},
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          TextFormField(
+            key: const ValueKey('c4-actor-name-field'),
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Nom de l’acteur *',
+              hintText: 'Ex. Client Final, Opérateur',
             ),
-            TextFormField(
-              controller: _descCtrl,
-              minLines: 2,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Description / Rôle'),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Acteur externe (Person_Ext)'),
-              value: _isExternal,
-              onChanged: (v) => setState(() => _isExternal = v),
-            ),
-          ],
-        ),
+            validator: (v) => (v == null || v.trim().length < 2)
+                ? 'Au moins 2 caractères requis.'
+                : null,
+          ),
+          TextFormField(
+            controller: _descCtrl,
+            minLines: 2,
+            maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Description / Rôle'),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Acteur externe (Person_Ext)'),
+            value: _isExternal,
+            onChanged: (v) => setState(() => _isExternal = v),
+          ),
+        ],
       ),
     ),
     actions: [
@@ -1737,84 +1738,83 @@ class _C4ContainerDialogState extends State<_C4ContainerDialog> {
   @override
   Widget build(BuildContext context) {
     final bcs = widget.catalog.boundedContexts;
-    return AlertDialog(
+    return FormDialog(
       title: Text(
         widget.existing == null
             ? 'Nouveau conteneur C4'
             : 'Modifier le conteneur C4',
       ),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: [
-              TextFormField(
-                key: const ValueKey('c4-container-name-field'),
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nom du conteneur *',
-                  hintText: 'Ex. Orders DB, Kafka Broker, Orders API',
-                ),
-                validator: (v) => (v == null || v.trim().length < 2)
-                    ? 'Au moins 2 caractères requis.'
-                    : null,
+      width: 528,
+      required: {'Nom du conteneur': _nameCtrl},
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            TextFormField(
+              key: const ValueKey('c4-container-name-field'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nom du conteneur *',
+                hintText: 'Ex. Orders DB, Kafka Broker, Orders API',
               ),
-              DropdownButtonFormField<C4ContainerKind>(
+              validator: (v) => (v == null || v.trim().length < 2)
+                  ? 'Au moins 2 caractères requis.'
+                  : null,
+            ),
+            DropdownButtonFormField<C4ContainerKind>(
+              isExpanded: true,
+              initialValue: _kind,
+              decoration: const InputDecoration(labelText: 'Type C4'),
+              items: [
+                for (final k in C4ContainerKind.values)
+                  DropdownMenuItem(
+                    value: k,
+                    child: Text(k.label, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _kind = v);
+              },
+            ),
+            TextFormField(
+              controller: _techCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Technologie',
+                hintText: 'Ex. PostgreSQL 16, Spring Boot, Flutter Web',
+              ),
+            ),
+            if (bcs.isNotEmpty)
+              DropdownButtonFormField<String?>(
                 isExpanded: true,
-                initialValue: _kind,
-                decoration: const InputDecoration(labelText: 'Type C4'),
+                initialValue: bcs.any((b) => b.id == _bcId) ? _bcId : null,
+                decoration: const InputDecoration(
+                  labelText: 'Bounded Context parent (System Boundary)',
+                ),
                 items: [
-                  for (final k in C4ContainerKind.values)
-                    DropdownMenuItem(
-                      value: k,
-                      child: Text(k.label, overflow: TextOverflow.ellipsis),
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text(
+                      'Aucun (Transverse / Externe)',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  for (final bc in bcs)
+                    DropdownMenuItem<String?>(
+                      value: bc.id,
+                      child: Text(bc.name, overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _kind = v);
-                },
+                onChanged: (v) => setState(() => _bcId = v),
               ),
-              TextFormField(
-                controller: _techCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Technologie',
-                  hintText: 'Ex. PostgreSQL 16, Spring Boot, Flutter Web',
-                ),
-              ),
-              if (bcs.isNotEmpty)
-                DropdownButtonFormField<String?>(
-                  isExpanded: true,
-                  initialValue: bcs.any((b) => b.id == _bcId) ? _bcId : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Bounded Context parent (System Boundary)',
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text(
-                        'Aucun (Transverse / Externe)',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    for (final bc in bcs)
-                      DropdownMenuItem<String?>(
-                        value: bc.id,
-                        child: Text(bc.name, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _bcId = v),
-                ),
-              TextFormField(
-                controller: _descCtrl,
-                minLines: 2,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-            ],
-          ),
+            TextFormField(
+              controller: _descCtrl,
+              minLines: 2,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'Description'),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -1883,74 +1883,74 @@ class _C4RelationDialogState extends State<_C4RelationDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
+    icon: Icons.route_outlined,
     title: Text(
       widget.existing == null ? 'Nouveau flux C4' : 'Modifier le flux C4',
     ),
-    content: SizedBox(
-      width: 480,
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 12,
-          children: [
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _sourceId,
-              decoration: const InputDecoration(labelText: 'Source *'),
-              items: [
-                for (final e in widget.nodes.entries)
-                  DropdownMenuItem(
-                    value: e.key,
-                    child: Text(e.value, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _sourceId = v);
-              },
+    width: 528,
+    required: {'Interaction / Action': _labelCtrl},
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _sourceId,
+            decoration: const InputDecoration(labelText: 'Source *'),
+            items: [
+              for (final e in widget.nodes.entries)
+                DropdownMenuItem(
+                  value: e.key,
+                  child: Text(e.value, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _sourceId = v);
+            },
+          ),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _targetId,
+            decoration: const InputDecoration(labelText: 'Cible *'),
+            items: [
+              for (final e in widget.nodes.entries)
+                DropdownMenuItem(
+                  value: e.key,
+                  child: Text(e.value, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            validator: (v) =>
+                v == _sourceId ? 'Choisissez une cible distincte.' : null,
+            onChanged: (v) {
+              if (v != null) setState(() => _targetId = v);
+            },
+          ),
+          TextFormField(
+            controller: _labelCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Interaction / Action *',
+              hintText: 'Ex. Soumet une commande, Lit/Écrit',
             ),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _targetId,
-              decoration: const InputDecoration(labelText: 'Cible *'),
-              items: [
-                for (final e in widget.nodes.entries)
-                  DropdownMenuItem(
-                    value: e.key,
-                    child: Text(e.value, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              validator: (v) =>
-                  v == _sourceId ? 'Choisissez une cible distincte.' : null,
-              onChanged: (v) {
-                if (v != null) setState(() => _targetId = v);
-              },
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'Libellé requis.' : null,
+          ),
+          TextFormField(
+            controller: _techCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Protocole / Technologie',
+              hintText: 'Ex. HTTPS / JSON, Kafka, SQL / TCP',
             ),
-            TextFormField(
-              controller: _labelCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Interaction / Action *',
-                hintText: 'Ex. Soumet une commande, Lit/Écrit',
-              ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Libellé requis.' : null,
-            ),
-            TextFormField(
-              controller: _techCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Protocole / Technologie',
-                hintText: 'Ex. HTTPS / JSON, Kafka, SQL / TCP',
-              ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Flux asynchrone'),
-              value: _isAsync,
-              onChanged: (v) => setState(() => _isAsync = v),
-            ),
-          ],
-        ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Flux asynchrone'),
+            value: _isAsync,
+            onChanged: (v) => setState(() => _isAsync = v),
+          ),
+        ],
       ),
     ),
     actions: [
@@ -2021,90 +2021,88 @@ class _C4ComponentDialogState extends State<_C4ComponentDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
+    icon: Icons.dashboard_customize_outlined,
     title: Text(
       widget.existing == null
           ? 'Nouveau composant C4 (L3)'
           : 'Modifier le composant C4 (L3)',
     ),
-    content: SizedBox(
-      width: 480,
-      child: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: [
-              DropdownButtonFormField<String>(
-                key: const ValueKey('c4-component-container-field'),
-                isExpanded: true,
-                initialValue: widget.containers.any((c) => c.id == _containerId)
-                    ? _containerId
-                    : widget.containers.first.id,
-                decoration: const InputDecoration(
-                  labelText: 'Conteneur C4 parent (L2) *',
+    width: 528,
+    required: {'Nom du composant': _nameCtrl},
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          DropdownButtonFormField<String>(
+            key: const ValueKey('c4-component-container-field'),
+            isExpanded: true,
+            initialValue: widget.containers.any((c) => c.id == _containerId)
+                ? _containerId
+                : widget.containers.first.id,
+            decoration: const InputDecoration(
+              labelText: 'Conteneur C4 parent (L2) *',
+            ),
+            items: [
+              for (final c in widget.containers)
+                DropdownMenuItem(
+                  value: c.id,
+                  child: Text(c.name, overflow: TextOverflow.ellipsis),
                 ),
-                items: [
-                  for (final c in widget.containers)
-                    DropdownMenuItem(
-                      value: c.id,
-                      child: Text(c.name, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _containerId = v);
-                },
-              ),
-              TextFormField(
-                key: const ValueKey('c4-component-name-field'),
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nom du composant *',
-                  hintText: 'Ex. OrderController, OrderAggregate',
-                ),
-                validator: (v) => (v == null || v.trim().length < 2)
-                    ? 'Au moins 2 caractères requis.'
-                    : null,
-              ),
-              DropdownButtonFormField<C4ComponentKind>(
-                isExpanded: true,
-                initialValue: _kind,
-                decoration: const InputDecoration(labelText: 'Catégorie L3'),
-                items: [
-                  for (final k in C4ComponentKind.values)
-                    DropdownMenuItem(
-                      value: k,
-                      child: Text(k.label, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _kind = v);
-                },
-              ),
-              TextFormField(
-                controller: _techCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Technologie / Pattern',
-                  hintText: 'Ex. NestJS Controller, Hexagonal Aggregate',
-                ),
-              ),
-              TextFormField(
-                controller: _descCtrl,
-                minLines: 2,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-              TextFormField(
-                controller: _respCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Responsabilités (séparées par des virgules)',
-                  hintText: 'Ex. validateOrder, publishOrderSubmitted',
-                ),
-              ),
             ],
+            onChanged: (v) {
+              if (v != null) setState(() => _containerId = v);
+            },
           ),
-        ),
+          TextFormField(
+            key: const ValueKey('c4-component-name-field'),
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Nom du composant *',
+              hintText: 'Ex. OrderController, OrderAggregate',
+            ),
+            validator: (v) => (v == null || v.trim().length < 2)
+                ? 'Au moins 2 caractères requis.'
+                : null,
+          ),
+          DropdownButtonFormField<C4ComponentKind>(
+            isExpanded: true,
+            initialValue: _kind,
+            decoration: const InputDecoration(labelText: 'Catégorie L3'),
+            items: [
+              for (final k in C4ComponentKind.values)
+                DropdownMenuItem(
+                  value: k,
+                  child: Text(k.label, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _kind = v);
+            },
+          ),
+          TextFormField(
+            controller: _techCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Technologie / Pattern',
+              hintText: 'Ex. NestJS Controller, Hexagonal Aggregate',
+            ),
+          ),
+          TextFormField(
+            controller: _descCtrl,
+            minLines: 2,
+            maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Description'),
+          ),
+          TextFormField(
+            controller: _respCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Responsabilités (séparées par des virgules)',
+              hintText: 'Ex. validateOrder, publishOrderSubmitted',
+            ),
+          ),
+        ],
       ),
     ),
     actions: [

@@ -13,6 +13,7 @@ import '../../models/domain_iteration_snapshot.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../wizard_dialog_widgets.dart';
 
 const String _kMenuActionDisableBaseline = '_disable_baseline_';
@@ -955,103 +956,93 @@ class _CreateIterationSnapshotDialogState
         '${counts.useCases} Use Cases, '
         '${counts.sagas} Sagas';
 
-    return AlertDialog(
-      title: Row(
-        spacing: 10,
+    return FormDialog(
+      icon: Icons.bookmark_add_rounded,
+      title: Text(
+        'Figer un jalon d’itération — ${widget.domain.name}',
+        overflow: TextOverflow.ellipsis,
+      ),
+      width: 640,
+      required: {'Libellé du jalon': _labelCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
         children: [
-          Icon(Icons.bookmark_add_rounded, color: colors.primary),
-          Expanded(
-            child: Text(
-              'Figer un jalon d’itération — ${widget.domain.name}',
-              overflow: TextOverflow.ellipsis,
+          Container(
+            key: const ValueKey('create-snapshot-preview'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: colors.outlineVariant),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
+              children: [
+                Text(
+                  'Périmètre capturé (Itération #$_nextIterationNumber)',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  previewSummary,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_error != null)
+            Container(
+              key: const ValueKey('create-snapshot-error'),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.errorContainer,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                _error!,
+                style: TextStyle(color: colors.onErrorContainer),
+              ),
+            ),
+          TextField(
+            key: const ValueKey('create-snapshot-label-field'),
+            controller: _labelCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Libellé du jalon *',
+              hintText: 'Ex. Itération 1 — Socle MVP Facturation',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          TextField(
+            key: const ValueKey('create-snapshot-notes-field'),
+            controller: _notesCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Notes de livraison / périmètre (optionnel)',
+              hintText: 'Ex. Périmètre livré en sprint 3, contrats validés avec le BFF…',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          CheckboxListTile(
+            key: const ValueKey('create-snapshot-activate-checkbox'),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _activateAsBaseline,
+            onChanged: _submitting
+                ? null
+                : (v) => setState(() => _activateAsBaseline = v ?? true),
+            title: const Text('Définir comme jalon de référence actif'),
+            subtitle: const Text(
+              'Active immédiatement la détection de dérive par rapport à ce jalon.',
             ),
           ),
         ],
-      ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              Container(
-                key: const ValueKey('create-snapshot-preview'),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 6,
-                  children: [
-                    Text(
-                      'Périmètre capturé (Itération #$_nextIterationNumber)',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Text(
-                      previewSummary,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (_error != null)
-                Container(
-                  key: const ValueKey('create-snapshot-error'),
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colors.errorContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    _error!,
-                    style: TextStyle(color: colors.onErrorContainer),
-                  ),
-                ),
-              TextField(
-                key: const ValueKey('create-snapshot-label-field'),
-                controller: _labelCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Libellé du jalon *',
-                  hintText: 'Ex. Itération 1 — Socle MVP Facturation',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              TextField(
-                key: const ValueKey('create-snapshot-notes-field'),
-                controller: _notesCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Notes de livraison / périmètre (optionnel)',
-                  hintText: 'Ex. Périmètre livré en sprint 3, contrats validés avec le BFF…',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              CheckboxListTile(
-                key: const ValueKey('create-snapshot-activate-checkbox'),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: _activateAsBaseline,
-                onChanged: _submitting
-                    ? null
-                    : (v) => setState(() => _activateAsBaseline = v ?? true),
-                title: const Text('Définir comme jalon de référence actif'),
-                subtitle: const Text(
-                  'Active immédiatement la détection de dérive par rapport à ce jalon.',
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
       actions: [
         TextButton(

@@ -26,6 +26,8 @@ import '../../services/exporters/endpoint_asyncapi_exporter.dart';
 import '../../services/exporters/endpoint_graphql_exporter.dart';
 import '../../services/exporters/endpoint_openapi_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'capability_links_dialog.dart';
 import 'contract_entry_view.dart';
@@ -535,7 +537,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
       children: [
         // 1. Barre d'onglets principale
         Material(
-          color: colors.surface,
+          color: SpecForgeGlass.fill(colors),
           child: Container(
             decoration: BoxDecoration(
               border: Border(
@@ -596,7 +598,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
           key: const ValueKey('inbound-detail-header-bar'),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(
               bottom: BorderSide(color: colors.outlineVariant),
             ),
@@ -863,7 +865,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
       children: [
         Container(
           decoration: BoxDecoration(
-            color: colors.surface,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: TabBar(
@@ -1885,7 +1887,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Row(
@@ -2462,7 +2464,7 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Row(
@@ -2655,7 +2657,7 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
                 Container(
                   width: 34,
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
+                    color: SpecForgeGlass.fill(colors),
                     border: Border(
                       right: BorderSide(color: colors.outlineVariant),
                     ),
@@ -2819,7 +2821,7 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
                     ? Icons.subdirectory_arrow_right_rounded
                     : Icons.label_outline_rounded));
     final leadingColor = item.isRecursiveRef
-        ? Colors.amber.shade700
+        ? SpecForgeGlass.tone(Colors.amber.shade700, colors)
         : (item.hasChildren && item.isRef
               ? Colors.teal
               : colors.onSurfaceVariant);
@@ -2979,7 +2981,7 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
             Text(
               'DEPRECATED',
               style: theme.textTheme.labelSmall?.copyWith(
-                color: Colors.orange.shade800,
+                color: SpecForgeGlass.tone(Colors.orange.shade800, colors),
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -3086,51 +3088,47 @@ class _PropertyMetaDialogState extends State<_PropertyMetaDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       title: Text('${widget.nodePath} (${widget.nodeType})'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 10,
-            children: [
-              TextField(
-                key: const ValueKey('prop-meta-description-field'),
-                controller: _descCtrl,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Description',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              TextField(
-                key: const ValueKey('prop-meta-example-field'),
-                controller: _exampleCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Exemple',
-                  hintText: 'ex. EUR, 42.50, 550e8400-e29b…',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              TextField(
-                controller: _formatCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Format OpenAPI (optionnel)',
-                  hintText: 'ex. uuid, date-time, int64, email',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Propriété dépréciée'),
-                value: _deprecated,
-                onChanged: (v) => setState(() => _deprecated = v),
-              ),
-            ],
+      width: 640,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 10,
+        children: [
+          TextField(
+            key: const ValueKey('prop-meta-description-field'),
+            controller: _descCtrl,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Description',
+              border: OutlineInputBorder(),
+            ),
           ),
-        ),
+          TextField(
+            key: const ValueKey('prop-meta-example-field'),
+            controller: _exampleCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Exemple',
+              hintText: 'ex. EUR, 42.50, 550e8400-e29b…',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          TextField(
+            controller: _formatCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Format OpenAPI (optionnel)',
+              hintText: 'ex. uuid, date-time, int64, email',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Propriété dépréciée'),
+            value: _deprecated,
+            onChanged: (v) => setState(() => _deprecated = v),
+          ),
+        ],
       ),
       actions: [
         TextButton(

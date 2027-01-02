@@ -12,6 +12,7 @@ import '../../../models/domain_catalog.dart';
 import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
+import '../../form_dialog.dart';
 import '../../reverse_spec_moderation_badge.dart';
 import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
@@ -1555,101 +1556,97 @@ class _BusinessFunctionDialogState extends State<_BusinessFunctionDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
+    icon: Icons.account_tree_outlined,
     title: Text(
       widget.existing == null
           ? 'Nouvelle fonction métier'
           : 'Modifier la fonction métier',
     ),
-    content: SizedBox(
-      width: 480,
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              TextFormField(
-                key: const ValueKey('bfn-name-field'),
-                controller: _nameCtrl,
-                decoration: const InputDecoration(labelText: 'Nom *'),
-                validator: (v) => (v == null || v.trim().length < 2)
-                    ? 'Au moins 2 caractères.'
-                    : null,
-              ),
-              TextFormField(
-                key: const ValueKey('bfn-code-field'),
-                controller: _codeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Code kebab-case (auto si vide)',
-                ),
-                validator: (v) {
-                  final s = v?.trim() ?? '';
-                  if (s.isNotEmpty && !_codeRegex.hasMatch(s)) {
-                    return 'Format kebab-case requis.';
-                  }
-                  return null;
-                },
-              ),
-              if (widget.catalog.enterpriseCapabilities.isNotEmpty)
-                DropdownButtonFormField<String?>(
-                  initialValue: widget.catalog.enterpriseCapabilities.any(
+    width: 528,
+    required: {'Nom': _nameCtrl},
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          TextFormField(
+            key: const ValueKey('bfn-name-field'),
+            controller: _nameCtrl,
+            decoration: const InputDecoration(labelText: 'Nom *'),
+            validator: (v) => (v == null || v.trim().length < 2)
+                ? 'Au moins 2 caractères.'
+                : null,
+          ),
+          TextFormField(
+            key: const ValueKey('bfn-code-field'),
+            controller: _codeCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Code kebab-case (auto si vide)',
+            ),
+            validator: (v) {
+              final s = v?.trim() ?? '';
+              if (s.isNotEmpty && !_codeRegex.hasMatch(s)) {
+                return 'Format kebab-case requis.';
+              }
+              return null;
+            },
+          ),
+          if (widget.catalog.enterpriseCapabilities.isNotEmpty)
+            DropdownButtonFormField<String?>(
+              initialValue:
+                  widget.catalog.enterpriseCapabilities.any(
                     (c) => c.id == _capId,
                   )
-                      ? _capId
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Capability parente (optionnel)',
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('Aucune'),
-                    ),
-                    for (final c in widget.catalog.enterpriseCapabilities)
-                      DropdownMenuItem<String?>(
-                        value: c.id,
-                        child: Text(c.name),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _capId = v),
-                ),
-              TextFormField(
-                controller: _ownerCtrl,
-                decoration: const InputDecoration(labelText: 'Équipe owner'),
+                  ? _capId
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Capability parente (optionnel)',
               ),
-              TextFormField(
-                controller: _descCtrl,
-                minLines: 2,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description'),
-              ),
-              if (widget.catalog.boundedContexts.isNotEmpty) ...[
-                const Text('Bounded Contexts rattachés :'),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final bc in widget.catalog.boundedContexts)
-                      FilterChip(
-                        label: Text(bc.name),
-                        selected: _bcIds.contains(bc.id),
-                        onSelected: (sel) => setState(() {
-                          if (sel) {
-                            _bcIds.add(bc.id);
-                          } else {
-                            _bcIds.remove(bc.id);
-                          }
-                        }),
-                      ),
-                  ],
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Aucune'),
                 ),
+                for (final c in widget.catalog.enterpriseCapabilities)
+                  DropdownMenuItem<String?>(value: c.id, child: Text(c.name)),
               ],
-            ],
+              onChanged: (v) => setState(() => _capId = v),
+            ),
+          TextFormField(
+            controller: _ownerCtrl,
+            decoration: const InputDecoration(labelText: 'Équipe owner'),
           ),
-        ),
+          TextFormField(
+            controller: _descCtrl,
+            minLines: 2,
+            maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Description'),
+          ),
+          if (widget.catalog.boundedContexts.isNotEmpty) ...[
+            const Text('Bounded Contexts rattachés :'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final bc in widget.catalog.boundedContexts)
+                  FilterChip(
+                    label: Text(bc.name),
+                    selected: _bcIds.contains(bc.id),
+                    onSelected: (sel) => setState(() {
+                      if (sel) {
+                        _bcIds.add(bc.id);
+                      } else {
+                        _bcIds.remove(bc.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     ),
     actions: [
@@ -1736,148 +1733,140 @@ class _ProductDialogState extends State<_ProductDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
+    icon: Icons.data_object_rounded,
     title: Text(
       widget.existing == null ? 'Nouveau produit' : 'Modifier le produit',
     ),
-    content: SizedBox(
-      width: 500,
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
+    width: 548,
+    required: {'Nom du produit': _nameCtrl},
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          TextFormField(
+            key: const ValueKey('prod-name-field'),
+            controller: _nameCtrl,
+            decoration: const InputDecoration(labelText: 'Nom du produit *'),
+            validator: (v) => (v == null || v.trim().length < 2)
+                ? 'Au moins 2 caractères.'
+                : null,
+          ),
+          TextFormField(
+            key: const ValueKey('prod-code-field'),
+            controller: _codeCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Code kebab-case (auto si vide)',
+            ),
+          ),
+          Row(
+            spacing: 10,
             children: [
-              TextFormField(
-                key: const ValueKey('prod-name-field'),
-                controller: _nameCtrl,
-                decoration: const InputDecoration(labelText: 'Nom du produit *'),
-                validator: (v) => (v == null || v.trim().length < 2)
-                    ? 'Au moins 2 caractères.'
-                    : null,
-              ),
-              TextFormField(
-                key: const ValueKey('prod-code-field'),
-                controller: _codeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Code kebab-case (auto si vide)',
-                ),
-              ),
-              Row(
-                spacing: 10,
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<CapabilityStrategicType>(
-                      isExpanded: true,
-                      initialValue: _strategic,
-                      decoration: const InputDecoration(
-                        labelText: 'Stratégie',
-                      ),
-                      items: [
-                        for (final t in CapabilityStrategicType.values)
-                          DropdownMenuItem(value: t, child: Text(t.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _strategic = v);
-                      },
-                    ),
-                  ),
-                  Expanded(
-                    child: DropdownButtonFormField<CapabilityMaturity>(
-                      isExpanded: true,
-                      initialValue: _maturity,
-                      decoration: const InputDecoration(labelText: 'Maturité'),
-                      items: [
-                        for (final m in CapabilityMaturity.values)
-                          DropdownMenuItem(value: m, child: Text(m.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _maturity = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              if (widget.catalog.businessFunctions.isNotEmpty)
-                DropdownButtonFormField<String?>(
-                  initialValue: widget.catalog.businessFunctions.any(
-                    (f) => f.id == _fnId,
-                  )
-                      ? _fnId
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Fonction métier parente (optionnel)',
-                  ),
+              Expanded(
+                child: DropdownButtonFormField<CapabilityStrategicType>(
+                  isExpanded: true,
+                  initialValue: _strategic,
+                  decoration: const InputDecoration(labelText: 'Stratégie'),
                   items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('Aucune'),
-                    ),
-                    for (final fn in widget.catalog.businessFunctions)
-                      DropdownMenuItem<String?>(
-                        value: fn.id,
-                        child: Text(fn.name),
-                      ),
+                    for (final t in CapabilityStrategicType.values)
+                      DropdownMenuItem(value: t, child: Text(t.label)),
                   ],
-                  onChanged: (v) => setState(() => _fnId = v),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _strategic = v);
+                  },
                 ),
-              TextFormField(
-                controller: _poCtrl,
-                decoration: const InputDecoration(labelText: 'Product Owner'),
               ),
-              TextFormField(
-                controller: _descCtrl,
-                minLines: 2,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description'),
+              Expanded(
+                child: DropdownButtonFormField<CapabilityMaturity>(
+                  isExpanded: true,
+                  initialValue: _maturity,
+                  decoration: const InputDecoration(labelText: 'Maturité'),
+                  items: [
+                    for (final m in CapabilityMaturity.values)
+                      DropdownMenuItem(value: m, child: Text(m.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _maturity = v);
+                  },
+                ),
               ),
-              if (widget.catalog.boundedContexts.isNotEmpty) ...[
-                const Text('Bounded Contexts :'),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final bc in widget.catalog.boundedContexts)
-                      FilterChip(
-                        label: Text(bc.name),
-                        selected: _bcIds.contains(bc.id),
-                        onSelected: (sel) => setState(() {
-                          if (sel) {
-                            _bcIds.add(bc.id);
-                          } else {
-                            _bcIds.remove(bc.id);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-              if (widget.catalog.microservices.isNotEmpty) ...[
-                const Text('Applicatifs :'),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final svc in widget.catalog.microservices)
-                      FilterChip(
-                        label: Text(svc.name),
-                        selected: _sysIds.contains(svc.id),
-                        onSelected: (sel) => setState(() {
-                          if (sel) {
-                            _sysIds.add(svc.id);
-                          } else {
-                            _sysIds.remove(svc.id);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
             ],
           ),
-        ),
+          if (widget.catalog.businessFunctions.isNotEmpty)
+            DropdownButtonFormField<String?>(
+              initialValue:
+                  widget.catalog.businessFunctions.any((f) => f.id == _fnId)
+                  ? _fnId
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Fonction métier parente (optionnel)',
+              ),
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Aucune'),
+                ),
+                for (final fn in widget.catalog.businessFunctions)
+                  DropdownMenuItem<String?>(value: fn.id, child: Text(fn.name)),
+              ],
+              onChanged: (v) => setState(() => _fnId = v),
+            ),
+          TextFormField(
+            controller: _poCtrl,
+            decoration: const InputDecoration(labelText: 'Product Owner'),
+          ),
+          TextFormField(
+            controller: _descCtrl,
+            minLines: 2,
+            maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Description'),
+          ),
+          if (widget.catalog.boundedContexts.isNotEmpty) ...[
+            const Text('Bounded Contexts :'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final bc in widget.catalog.boundedContexts)
+                  FilterChip(
+                    label: Text(bc.name),
+                    selected: _bcIds.contains(bc.id),
+                    onSelected: (sel) => setState(() {
+                      if (sel) {
+                        _bcIds.add(bc.id);
+                      } else {
+                        _bcIds.remove(bc.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          if (widget.catalog.microservices.isNotEmpty) ...[
+            const Text('Applicatifs :'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final svc in widget.catalog.microservices)
+                  FilterChip(
+                    label: Text(svc.name),
+                    selected: _sysIds.contains(svc.id),
+                    onSelected: (sel) => setState(() {
+                      if (sel) {
+                        _sysIds.add(svc.id);
+                      } else {
+                        _sysIds.remove(svc.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     ),
     actions: [
@@ -1966,76 +1955,74 @@ class _ValueStreamDialogState extends State<_ValueStreamDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
+    icon: Icons.account_tree_outlined,
     title: Text(
       widget.existing == null
           ? 'Nouveau Value Stream'
           : 'Modifier le Value Stream',
     ),
-    content: SizedBox(
-      width: 480,
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              TextFormField(
-                key: const ValueKey('vs-name-field'),
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nom *',
-                  hintText: 'Ex. Order-to-Cash',
-                ),
-                validator: (v) => (v == null || v.trim().length < 2)
-                    ? 'Au moins 2 caractères.'
-                    : null,
-              ),
-              TextFormField(
-                controller: _codeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Code kebab-case (auto si vide)',
-                ),
-              ),
-              TextFormField(
-                controller: _segmentCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Segment client / Bénéficiaire',
-                ),
-              ),
-              TextFormField(
-                controller: _stepsCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Étapes (séparées par des virgules)',
-                  hintText: 'Ex. Acquisition, Commande, Facturation, Livraison',
-                ),
-              ),
-              if (widget.catalog.boundedContexts.isNotEmpty) ...[
-                const Text('Bounded Contexts traversés :'),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final bc in widget.catalog.boundedContexts)
-                      FilterChip(
-                        label: Text(bc.name),
-                        selected: _bcIds.contains(bc.id),
-                        onSelected: (sel) => setState(() {
-                          if (sel) {
-                            _bcIds.add(bc.id);
-                          } else {
-                            _bcIds.remove(bc.id);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-            ],
+    width: 528,
+    required: {'Nom': _nameCtrl},
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          TextFormField(
+            key: const ValueKey('vs-name-field'),
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Nom *',
+              hintText: 'Ex. Order-to-Cash',
+            ),
+            validator: (v) => (v == null || v.trim().length < 2)
+                ? 'Au moins 2 caractères.'
+                : null,
           ),
-        ),
+          TextFormField(
+            controller: _codeCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Code kebab-case (auto si vide)',
+            ),
+          ),
+          TextFormField(
+            controller: _segmentCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Segment client / Bénéficiaire',
+            ),
+          ),
+          TextFormField(
+            controller: _stepsCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Étapes (séparées par des virgules)',
+              hintText: 'Ex. Acquisition, Commande, Facturation, Livraison',
+            ),
+          ),
+          if (widget.catalog.boundedContexts.isNotEmpty) ...[
+            const Text('Bounded Contexts traversés :'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final bc in widget.catalog.boundedContexts)
+                  FilterChip(
+                    label: Text(bc.name),
+                    selected: _bcIds.contains(bc.id),
+                    onSelected: (sel) => setState(() {
+                      if (sel) {
+                        _bcIds.add(bc.id);
+                      } else {
+                        _bcIds.remove(bc.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     ),
     actions: [
@@ -2125,96 +2112,90 @@ class _BusinessProcessDialogState extends State<_BusinessProcessDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
+    icon: Icons.account_tree_outlined,
     title: Text(
       widget.existing == null
           ? 'Nouveau processus métier'
           : 'Modifier le processus métier',
     ),
-    content: SizedBox(
-      width: 480,
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              TextFormField(
-                key: const ValueKey('proc-name-field'),
-                controller: _nameCtrl,
-                decoration: const InputDecoration(labelText: 'Nom *'),
-                validator: (v) => (v == null || v.trim().length < 2)
-                    ? 'Au moins 2 caractères.'
-                    : null,
-              ),
-              TextFormField(
-                controller: _codeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Code kebab-case (auto si vide)',
-                ),
-              ),
-              if (widget.catalog.valueStreams.isNotEmpty)
-                DropdownButtonFormField<String?>(
-                  initialValue: widget.catalog.valueStreams.any(
-                    (v) => v.id == _vsId,
-                  )
-                      ? _vsId
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Value Stream associé (optionnel)',
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('Aucun'),
-                    ),
-                    for (final vs in widget.catalog.valueStreams)
-                      DropdownMenuItem<String?>(
-                        value: vs.id,
-                        child: Text(vs.name),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _vsId = v),
-                ),
-              TextFormField(
-                controller: _triggerCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Déclencheur',
-                  hintText: 'Ex. Commande validée par le client',
-                ),
-              ),
-              TextFormField(
-                controller: _stepsCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Étapes (séparées par des virgules)',
-                ),
-              ),
-              if (widget.catalog.boundedContexts.isNotEmpty) ...[
-                const Text('Bounded Contexts impliqués :'),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final bc in widget.catalog.boundedContexts)
-                      FilterChip(
-                        label: Text(bc.name),
-                        selected: _bcIds.contains(bc.id),
-                        onSelected: (sel) => setState(() {
-                          if (sel) {
-                            _bcIds.add(bc.id);
-                          } else {
-                            _bcIds.remove(bc.id);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-            ],
+    width: 528,
+    required: {'Nom': _nameCtrl},
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          TextFormField(
+            key: const ValueKey('proc-name-field'),
+            controller: _nameCtrl,
+            decoration: const InputDecoration(labelText: 'Nom *'),
+            validator: (v) => (v == null || v.trim().length < 2)
+                ? 'Au moins 2 caractères.'
+                : null,
           ),
-        ),
+          TextFormField(
+            controller: _codeCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Code kebab-case (auto si vide)',
+            ),
+          ),
+          if (widget.catalog.valueStreams.isNotEmpty)
+            DropdownButtonFormField<String?>(
+              initialValue:
+                  widget.catalog.valueStreams.any((v) => v.id == _vsId)
+                  ? _vsId
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Value Stream associé (optionnel)',
+              ),
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Aucun'),
+                ),
+                for (final vs in widget.catalog.valueStreams)
+                  DropdownMenuItem<String?>(value: vs.id, child: Text(vs.name)),
+              ],
+              onChanged: (v) => setState(() => _vsId = v),
+            ),
+          TextFormField(
+            controller: _triggerCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Déclencheur',
+              hintText: 'Ex. Commande validée par le client',
+            ),
+          ),
+          TextFormField(
+            controller: _stepsCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Étapes (séparées par des virgules)',
+            ),
+          ),
+          if (widget.catalog.boundedContexts.isNotEmpty) ...[
+            const Text('Bounded Contexts impliqués :'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final bc in widget.catalog.boundedContexts)
+                  FilterChip(
+                    label: Text(bc.name),
+                    selected: _bcIds.contains(bc.id),
+                    onSelected: (sel) => setState(() {
+                      if (sel) {
+                        _bcIds.add(bc.id);
+                      } else {
+                        _bcIds.remove(bc.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     ),
     actions: [

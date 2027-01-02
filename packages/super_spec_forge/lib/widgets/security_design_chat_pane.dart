@@ -14,6 +14,7 @@ import 'collab/workshop_collab_target_factory.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_focus.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_forge_glass.dart';
 import 'spec_split_handle.dart';
 
 /// Préfixe des clés du chat sécurité.
@@ -146,7 +147,7 @@ class _SecurityDesignChatPaneState extends State<SecurityDesignChatPane> {
       _scrollToEnd();
     }
     return ColoredBox(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -455,7 +456,7 @@ class _SecurityDesignChatLayoutState extends State<SecurityDesignChatLayout> {
           else
             Container(
               width: 38,
-              color: colors.surfaceContainerLow,
+              color: SpecForgeGlass.fill(colors),
               alignment: Alignment.topCenter,
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: IconButton(

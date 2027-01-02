@@ -1162,20 +1162,7 @@ void main() {
       final formPatternsBtn = find.byKey(
         const ValueKey('usecase-form-patterns-btn'),
       );
-      final dialogListScrollable = find
-          .descendant(
-            of: find.descendant(
-              of: find.byType(AlertDialog),
-              matching: find.byType(ListView),
-            ),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      await tester.scrollUntilVisible(
-        formPatternsBtn,
-        300,
-        scrollable: dialogListScrollable,
-      );
+      await tester.ensureVisible(formPatternsBtn);
       await tester.pumpAndSettle();
       await tester.tap(formPatternsBtn);
       await tester.pumpAndSettle();

@@ -18,6 +18,7 @@ import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_launcher_bar.dart';
 import '../collab/workshop_collab_target_factory.dart';
+import '../form_dialog.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_chat_focus.dart';
@@ -25,6 +26,7 @@ import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import '../workspace/lexicon_usage_widgets.dart';
+import 'import_export_dialog.dart';
 
 /// Éditeur complet du glossaire terminologique d'entreprise avec assistant IA,
 /// filtrage par statut/domaine, import/export et passerelle vers le projet actif.
@@ -368,7 +370,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
                     Container(
                       key: const ValueKey('company-glossary-chat-collapsed'),
                       width: collapsedRailWidth,
-                      color: colors.surfaceContainerLow,
+                      color: SpecForgeGlass.fill(colors),
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Column(
                         children: [
@@ -494,7 +496,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
     final draftCount = glossary.countByStatus(CompanyGlossaryStatus.draft);
 
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Wrap(
         spacing: 12,
@@ -1006,8 +1008,9 @@ class _AddStringItemDialogState extends State<_AddStringItemDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
     title: Text(widget.title),
+    width: 480,
     content: TextField(
       controller: _textCtrl,
       autofocus: true,
@@ -1083,167 +1086,158 @@ class _EditGlossaryTermDialogState extends State<_EditGlossaryTermDialog> {
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.menu_book_outlined,
       title: Text(
         existing == null
             ? 'Nouveau terme d’entreprise'
             : 'Modifier « ${existing.term} »',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      width: 840,
+      required: {'Terme canonique': _termCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      key: const ValueKey('company-glossary-field-term'),
-                      controller: _termCtrl,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Terme canonique *',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<CompanyGlossaryStatus>(
-                      key: const ValueKey('company-glossary-field-status'),
-                      initialValue: _status,
-                      decoration: const InputDecoration(
-                        labelText: 'Statut',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final s in CompanyGlossaryStatus.values)
-                          DropdownMenuItem(value: s, child: Text(s.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _status = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('company-glossary-field-domain'),
-                      controller: _domainCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Domaine métier',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('company-glossary-field-owner'),
-                      controller: _ownerCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Référent / Propriétaire',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('company-glossary-field-tech'),
-                controller: _techCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Indice de nommage technique (ex. DeliveryNote)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('company-glossary-field-definition'),
-                controller: _defCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Définition métier',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('company-glossary-field-synonyms'),
-                controller: _synCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Synonymes tolérés (séparés par virgule)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('company-glossary-field-forbidden'),
-                controller: _forbiddenCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Termes à proscrire (séparés par virgule)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('company-glossary-field-examples'),
-                controller: _exCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Exemples (un par ligne)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (existing != null &&
-                  (existing.createdAt != null ||
-                      existing.updatedAt != null)) ...[
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: SpecForgeGlass.panel(Theme.of(context).colorScheme, radius: SpecForgeGlass.innerRadius),
-                  child: Wrap(
-                    spacing: 16,
-                    runSpacing: 4,
-                    children: [
-                      if (existing.createdAt != null)
-                        Text(
-                          'Ajouté le ${_formatGlossaryDateTime(existing.createdAt!)}',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                        ),
-                      if (existing.updatedAt != null)
-                        Text(
-                          'Modifié le ${_formatGlossaryDateTime(existing.updatedAt!)}',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                        ),
-                    ],
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  key: const ValueKey('company-glossary-field-term'),
+                  controller: _termCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Terme canonique *',
+                    border: OutlineInputBorder(),
                   ),
                 ),
-              ],
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<CompanyGlossaryStatus>(
+                  key: const ValueKey('company-glossary-field-status'),
+                  initialValue: _status,
+                  decoration: const InputDecoration(
+                    labelText: 'Statut',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final s in CompanyGlossaryStatus.values)
+                      DropdownMenuItem(value: s, child: Text(s.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _status = v);
+                  },
+                ),
+              ),
             ],
           ),
-        ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('company-glossary-field-domain'),
+                  controller: _domainCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Domaine métier',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('company-glossary-field-owner'),
+                  controller: _ownerCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Référent / Propriétaire',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('company-glossary-field-tech'),
+            controller: _techCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Indice de nommage technique (ex. DeliveryNote)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('company-glossary-field-definition'),
+            controller: _defCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Définition métier',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('company-glossary-field-synonyms'),
+            controller: _synCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Synonymes tolérés (séparés par virgule)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('company-glossary-field-forbidden'),
+            controller: _forbiddenCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Termes à proscrire (séparés par virgule)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('company-glossary-field-examples'),
+            controller: _exCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Exemples (un par ligne)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (existing != null &&
+              (existing.createdAt != null || existing.updatedAt != null)) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: SpecForgeGlass.panel(
+                Theme.of(context).colorScheme,
+                radius: SpecForgeGlass.innerRadius,
+              ),
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 4,
+                children: [
+                  if (existing.createdAt != null)
+                    Text(
+                      'Ajouté le ${_formatGlossaryDateTime(existing.createdAt!)}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  if (existing.updatedAt != null)
+                    Text(
+                      'Modifié le ${_formatGlossaryDateTime(existing.updatedAt!)}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
@@ -1806,7 +1800,7 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2046,7 +2040,7 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
   }
 }
 
-class _GlossaryImportExportDialog extends StatefulWidget {
+class _GlossaryImportExportDialog extends StatelessWidget {
   const _GlossaryImportExportDialog({
     required this.controller,
     required this.glossary,
@@ -2059,342 +2053,73 @@ class _GlossaryImportExportDialog extends StatefulWidget {
   final bool canEdit;
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
 
-  @override
-  State<_GlossaryImportExportDialog> createState() =>
-      _GlossaryImportExportDialogState();
-}
-
-class _GlossaryImportExportDialogState
-    extends State<_GlossaryImportExportDialog> {
-  String _exportFormat = 'json';
-  late final TextEditingController _exportPathCtrl;
-  final TextEditingController _importTextCtrl = TextEditingController();
-  bool _replaceAll = false;
-  CompanyGlossaryImportPreview? _preview;
-  String? _importError;
-  String? _statusMessage;
-
-  @override
-  void initState() {
-    super.initState();
-    _exportPathCtrl = TextEditingController(text: _defaultExportPath('json'));
-  }
-
-  @override
-  void dispose() {
-    _exportPathCtrl.dispose();
-    _importTextCtrl.dispose();
-    super.dispose();
-  }
-
-  String _defaultExportPath(String format) {
-    final sep = Platform.pathSeparator;
-    final base =
-        '${widget.controller.glossaryStore.rootDirectory.path}$sep'
-        'exports';
-    return '$base${sep}company_glossary.$format';
-  }
-
-  String _currentExportContent() => switch (_exportFormat) {
-    'md' => CompanyGlossaryCodec.toMarkdown(widget.glossary),
-    'csv' => CompanyGlossaryCodec.toCsv(widget.glossary),
-    _ => CompanyGlossaryCodec.toJsonString(widget.glossary),
-  };
-
-  void _recomputePreview() {
-    final raw = _importTextCtrl.text.trim();
-    if (raw.isEmpty) {
-      setState(() {
-        _preview = null;
-        _importError = null;
-      });
-      return;
-    }
-    try {
-      final incoming = raw.startsWith('{') || raw.startsWith('[')
-          ? CompanyGlossaryCodec.parseJson(raw)
-          : CompanyGlossaryCodec.parseCsv(raw);
-      final preview = CompanyGlossaryCodec.previewMerge(
-        current: widget.glossary,
-        incoming: incoming,
-        replaceAll: _replaceAll,
-      );
-      setState(() {
-        _preview = preview;
-        _importError = null;
-      });
-    } catch (e) {
-      setState(() {
-        _preview = null;
-        _importError = e.toString();
-      });
-    }
-  }
-
-  Future<void> _pickImportFile() async {
-    try {
-      final picker = widget.pickAttachments ?? VibeChatAttachment.pickFiles;
-      final picked = await picker();
-      if (!mounted || picked.isEmpty) return;
-      final text = picked.first.textContent;
-      if (text == null || text.trim().isEmpty) {
-        setState(() {
-          _importError = 'Le fichier sélectionné ne contient pas de texte JSON ou CSV lisible.';
-        });
-        return;
-      }
-      _importTextCtrl.text = text;
-      _recomputePreview();
-    } catch (e) {
-      if (mounted) {
-        setState(() => _importError = 'Lecture du fichier impossible : $e');
-      }
-    }
+  ImportReview _readImport(String raw, bool replaceAll) {
+    final incoming = raw.startsWith('{') || raw.startsWith('[')
+        ? CompanyGlossaryCodec.parseJson(raw)
+        : CompanyGlossaryCodec.parseCsv(raw);
+    final preview = CompanyGlossaryCodec.previewMerge(
+      current: glossary,
+      incoming: incoming,
+      replaceAll: replaceAll,
+    );
+    final added = preview.addedTerms.length;
+    final updated = preview.updatedTerms.length;
+    return ImportReview(
+      metrics: [
+        (value: added, label: added > 1 ? 'ajouts' : 'ajout'),
+        (value: updated, label: updated > 1 ? 'mises à jour' : 'mise à jour'),
+        (
+          value: preview.unchangedCount,
+          label: preview.unchangedCount > 1 ? 'inchangés' : 'inchangé',
+        ),
+      ],
+      apply: () => controller.updateCompanyGlossary(preview.mergedGlossary),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final exportContent = _currentExportContent();
-    return AlertDialog(
-      title: const Text('Importer / Exporter le glossaire d’entreprise'),
-      content: SizedBox(
-        width: double.maxFinite,
-        height: 470,
-        child: DefaultTabController(
-          length: 2,
-          child: Column(
-            children: [
-              const TabBar(
-                tabs: [
-                  Tab(text: 'Exporter'),
-                  Tab(text: 'Importer (JSON / CSV)'),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: TabBarView(
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            ChoiceChip(
-                              label: const Text('JSON'),
-                              selected: _exportFormat == 'json',
-                              onSelected: (_) => setState(() {
-                                _exportFormat = 'json';
-                                _exportPathCtrl.text = _defaultExportPath(
-                                  'json',
-                                );
-                              }),
-                            ),
-                            ChoiceChip(
-                              label: const Text('Markdown (.md)'),
-                              selected: _exportFormat == 'md',
-                              onSelected: (_) => setState(() {
-                                _exportFormat = 'md';
-                                _exportPathCtrl.text = _defaultExportPath('md');
-                              }),
-                            ),
-                            ChoiceChip(
-                              label: const Text('CSV'),
-                              selected: _exportFormat == 'csv',
-                              onSelected: (_) => setState(() {
-                                _exportFormat = 'csv';
-                                _exportPathCtrl.text = _defaultExportPath(
-                                  'csv',
-                                );
-                              }),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .outlineVariant,
-                              ),
-                            ),
-                            child: SingleChildScrollView(
-                              child: SelectableText(
-                                exportContent,
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _exportPathCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Chemin d’enregistrement',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton.icon(
-                              onPressed: () async {
-                                await Clipboard.setData(
-                                  ClipboardData(text: exportContent),
-                                );
-                                if (mounted) {
-                                  setState(
-                                    () => _statusMessage =
-                                        'Contenu copié dans le presse-papiers.',
-                                  );
-                                }
-                              },
-                              icon: const Icon(Icons.copy_rounded, size: 16),
-                              label: const Text('Copier'),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton.icon(
-                              onPressed: () async {
-                                final file = File(_exportPathCtrl.text.trim());
-                                await file.parent.create(recursive: true);
-                                await file.writeAsString(exportContent);
-                                if (mounted) {
-                                  setState(
-                                    () => _statusMessage =
-                                        'Fichier enregistré : ${file.path}',
-                                  );
-                                }
-                              },
-                              icon: const Icon(
-                                Icons.save_alt_rounded,
-                                size: 16,
-                              ),
-                              label: const Text('Enregistrer'),
-                            ),
-                          ],
-                        ),
-                        if (_statusMessage != null) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            _statusMessage!,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: _pickImportFile,
-                              icon: const Icon(
-                                Icons.upload_file_rounded,
-                                size: 16,
-                              ),
-                              label: const Text('Charger un fichier…'),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: CheckboxListTile(
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                                value: _replaceAll,
-                                title: const Text(
-                                  'Remplacer tout le glossaire existant',
-                                ),
-                                onChanged: (v) {
-                                  setState(() => _replaceAll = v ?? false);
-                                  _recomputePreview();
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey(
-                              'company-glossary-import-text-input',
-                            ),
-                            controller: _importTextCtrl,
-                            maxLines: null,
-                            expands: true,
-                            textAlignVertical: TextAlignVertical.top,
-                            decoration: const InputDecoration(
-                              hintText: 'Collez ici un contenu JSON ou CSV…',
-                              border: OutlineInputBorder(),
-                            ),
-                            onChanged: (_) => _recomputePreview(),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        if (_importError != null)
-                          Text(
-                            _importError!,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                              fontSize: 12,
-                            ),
-                          )
-                        else if (_preview != null)
-                          Text(
-                            'Aperçu : +${_preview!.addedTerms.length} ajout(s), '
-                            '${_preview!.updatedTerms.length} mise(s) à jour, '
-                            '${_preview!.unchangedCount} inchangé(s).',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: FilledButton.icon(
-                            key: const ValueKey(
-                              'company-glossary-apply-import',
-                            ),
-                            onPressed: !widget.canEdit || _preview == null
-                                ? null
-                                : () async {
-                                    await widget.controller
-                                        .updateCompanyGlossary(
-                                          _preview!.mergedGlossary,
-                                        );
-                                    if (context.mounted) {
-                                      Navigator.pop(context);
-                                    }
-                                  },
-                            icon: const Icon(Icons.check_rounded, size: 16),
-                            label: const Text('Appliquer l’import'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+    final sep = Platform.pathSeparator;
+    return ImportExportDialog(
+      subject: 'le glossaire d’entreprise',
+      icon: Icons.menu_book_outlined,
+      formats: [
+        CatalogExportFormat(
+          label: 'JSON',
+          hint: 'Complet, à réimporter.',
+          icon: Icons.data_object_rounded,
+          extension: 'json',
+          content: () => CompanyGlossaryCodec.toJsonString(glossary),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Fermer'),
+        CatalogExportFormat(
+          label: 'Markdown',
+          hint: 'À lire ou à partager.',
+          icon: Icons.article_outlined,
+          extension: 'md',
+          content: () => CompanyGlossaryCodec.toMarkdown(glossary),
+        ),
+        CatalogExportFormat(
+          label: 'CSV',
+          hint: 'À ouvrir dans un tableur.',
+          icon: Icons.table_chart_outlined,
+          extension: 'csv',
+          content: () => CompanyGlossaryCodec.toCsv(glossary),
         ),
       ],
+      exportBasePath:
+          '${controller.glossaryStore.rootDirectory.path}$sep'
+          'exports${sep}company_glossary',
+      importLabel: 'Importer (JSON / CSV)',
+      importHint: 'Collez ici un contenu JSON ou CSV…',
+      importEffect: (replaceAll) => replaceAll
+          ? 'Les termes absents de ce contenu seront supprimés.'
+          : 'Les termes absents de ce contenu sont conservés.',
+      readImport: _readImport,
+      replaceAllLabel: 'Remplacer tout le glossaire',
+      canImport: canEdit,
+      pickAttachments: pickAttachments,
+      importTextKey: const ValueKey('company-glossary-import-text-input'),
+      importApplyKey: const ValueKey('company-glossary-apply-import'),
     );
   }
 }

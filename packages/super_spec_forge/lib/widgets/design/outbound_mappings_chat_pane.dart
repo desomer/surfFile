@@ -15,6 +15,7 @@ import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_glass.dart';
 
 /// Conversation avec l'Architecte Outbound & Anti-Corruption Layer pour
 /// proposer les appels d'API externes, les publications d'événements sortants
@@ -180,7 +181,7 @@ class _OutboundMappingsChatPaneState extends State<OutboundMappingsChatPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -16,6 +16,7 @@ import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
 import '../commit_on_release_slider.dart';
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import 'cost_calculation_help_dialog.dart';
@@ -663,7 +664,7 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
                       message:
                           '${canEdit ? 'Modifier les bornes' : 'Bornes'} PERT (O / M / P) de la taille ${preset.size.code}',
                       child: Material(
-                        color: colors.surfaceContainerLow,
+                        color: SpecForgeGlass.fill(colors),
                         borderRadius: BorderRadius.circular(8),
                         child: InkWell(
                           key: ValueKey(
@@ -774,69 +775,73 @@ class _CostAssumptionsEditorViewState extends State<CostAssumptionsEditorView> {
     final saved = await showDialog<CostProfileRate>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
+        builder: (ctx, setModal) => FormDialog(
+          icon: Icons.person_outline_rounded,
           title: Text(
-            existing == null ? 'Nouveau profil TJM' : 'Modifier ${existing.code}',
+            existing == null
+                ? 'Nouveau profil TJM'
+                : 'Modifier ${existing.code}',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+          width: 640,
+          required: {'Intitulé du profil': nameCtrl},
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: codeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Code (ex. PRF-BACK)',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Intitulé du profil',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: senCtrl,
+                decoration: const InputDecoration(labelText: 'Séniorité'),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<CostDiscipline>(
+                initialValue: discipline,
+                decoration: const InputDecoration(labelText: 'Discipline'),
+                items: [
+                  for (final d in CostDiscipline.values)
+                    DropdownMenuItem(value: d, child: Text(d.label)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setModal(() => discipline = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              Row(
                 children: [
-                  TextField(
-                    controller: codeCtrl,
-                    decoration: const InputDecoration(labelText: 'Code (ex. PRF-BACK)'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Intitulé du profil'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: senCtrl,
-                    decoration: const InputDecoration(labelText: 'Séniorité'),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<CostDiscipline>(
-                    initialValue: discipline,
-                    decoration: const InputDecoration(labelText: 'Discipline'),
-                    items: [
-                      for (final d in CostDiscipline.values)
-                        DropdownMenuItem(value: d, child: Text(d.label)),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setModal(() => discipline = v);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: intCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: 'TJM Interne (${spec.currency.symbol})',
-                          ),
-                        ),
+                  Expanded(
+                    child: TextField(
+                      controller: intCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'TJM Interne (${spec.currency.symbol})',
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: extCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: 'TJM ESN (${spec.currency.symbol})',
-                          ),
-                        ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: extCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'TJM ESN (${spec.currency.symbol})',
                       ),
-                    ],
+                    ),
                   ),
                 ],
               ),
-            ),
+            ],
           ),
           actions: [
             TextButton(
@@ -968,95 +973,96 @@ class _TShirtPresetEditDialogState extends State<_TShirtPresetEditDialog> {
       orElse: () => widget.preset,
     );
 
-    return AlertDialog(
+    return FormDialog(
       key: ValueKey('cost-tshirt-preset-dialog-${widget.preset.size.name}'),
+      icon: Icons.payments_outlined,
       title: Text(
         'Modifier l’abaque ${widget.preset.size.code} (${widget.preset.size.label})',
       ),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('cost-tshirt-dialog-o'),
-                    controller: _optCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Optimiste O (j/h)',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => setState(() {}),
+      width: 488,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('cost-tshirt-dialog-o'),
+                  controller: _optCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('cost-tshirt-dialog-m'),
-                    controller: _mostCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Probable M (j/h)',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Optimiste O (j/h)',
+                    border: OutlineInputBorder(),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('cost-tshirt-dialog-p'),
-                    controller: _pessCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Pessimiste P (j/h)',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
-              child: Text(
-                'Charge espérée PERT : ${CostCalculator.formatDays(preview.expectedDays)} '
-                '(O=${CostAssumptionsEditorView._formatPresetDays(preview.optimisticDays)}, '
-                'M=${CostAssumptionsEditorView._formatPresetDays(preview.mostLikelyDays)}, '
-                'P=${CostAssumptionsEditorView._formatPresetDays(preview.pessimisticDays)})',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontWeight: FontWeight.w600,
+                  onChanged: (_) => setState(() {}),
                 ),
               ),
-            ),
-            if (widget.matchingWbsCount > 0) ...[
-              const SizedBox(height: 8),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: _applyToExistingWbs,
-                onChanged: (v) =>
-                    setState(() => _applyToExistingWbs = v ?? true),
-                title: Text(
-                  'Répercuter sur les ${widget.matchingWbsCount} ${widget.matchingWbsCount <= 1 ? 'lot WBS existant' : 'lots WBS existants'} de taille ${widget.preset.size.code}',
-                  style: theme.textTheme.bodySmall,
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('cost-tshirt-dialog-m'),
+                  controller: _mostCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Probable M (j/h)',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('cost-tshirt-dialog-p'),
+                  controller: _pessCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Pessimiste P (j/h)',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setState(() {}),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: SpecForgeGlass.panel(
+              colors,
+              radius: SpecForgeGlass.innerRadius,
+            ),
+            child: Text(
+              'Charge espérée PERT : ${CostCalculator.formatDays(preview.expectedDays)} '
+              '(O=${CostAssumptionsEditorView._formatPresetDays(preview.optimisticDays)}, '
+              'M=${CostAssumptionsEditorView._formatPresetDays(preview.mostLikelyDays)}, '
+              'P=${CostAssumptionsEditorView._formatPresetDays(preview.pessimisticDays)})',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (widget.matchingWbsCount > 0) ...[
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _applyToExistingWbs,
+              onChanged: (v) => setState(() => _applyToExistingWbs = v ?? true),
+              title: Text(
+                'Répercuter sur les ${widget.matchingWbsCount} ${widget.matchingWbsCount <= 1 ? 'lot WBS existant' : 'lots WBS existants'} de taille ${widget.preset.size.code}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
           ],
-        ),
+        ],
       ),
       actions: [
         TextButton(
@@ -1080,10 +1086,9 @@ class _TShirtPresetEditDialogState extends State<_TShirtPresetEditDialog> {
         ),
         FilledButton(
           key: const ValueKey('cost-tshirt-dialog-save-btn'),
-          onPressed: () => Navigator.of(context).pop((
-            preset: _buildCandidate(),
-            applyToWbs: _applyToExistingWbs,
-          )),
+          onPressed: () => Navigator.of(
+            context,
+          ).pop((preset: _buildCandidate(), applyToWbs: _applyToExistingWbs)),
           child: const Text('Enregistrer'),
         ),
       ],
@@ -1117,7 +1122,7 @@ class _MetricBadgeCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: highlight
             ? colors.primaryContainer.withValues(alpha: 0.45)
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: highlight ? colors.primary : colors.outlineVariant,

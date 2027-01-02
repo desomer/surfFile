@@ -14,6 +14,7 @@ import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
@@ -1009,142 +1010,119 @@ class _UseCaseFormDialogState extends State<_UseCaseFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final isCreate = widget.existing == null;
 
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('spec-uc-edit-dialog'),
-      title: Row(
+      icon: isCreate ? Icons.add_task_rounded : Icons.edit_note_rounded,
+      title: Text(
+        isCreate
+            ? 'Nouvelle capacité fonctionnelle'
+            : 'Modifier la capacité fonctionnelle',
+      ),
+      width: 840,
+      required: {'Titre de la capacité fonctionnelle': _titleCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
         children: [
-          Icon(
-            isCreate ? Icons.add_task_rounded : Icons.edit_note_rounded,
-            size: 22,
-            color: colors.primary,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              isCreate
-                  ? 'Nouvelle capacité fonctionnelle'
-                  : 'Modifier la capacité fonctionnelle',
+          TextField(
+            key: const ValueKey('spec-uc-title-field'),
+            controller: _titleCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Titre de la capacité fonctionnelle *',
+              hintText: 'Ex. Valider une commande client',
+              border: OutlineInputBorder(),
             ),
           ),
-        ],
-      ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              TextField(
-                key: const ValueKey('spec-uc-title-field'),
-                controller: _titleCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Titre de la capacité fonctionnelle *',
-                  hintText: 'Ex. Valider une commande client',
-                  border: OutlineInputBorder(),
-                ),
+          DropdownButtonFormField<String>(
+            initialValue: _selectedActorOption,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Acteur principal',
+              border: OutlineInputBorder(),
+              prefixIcon: Icon(Icons.person_outline_rounded),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text('Non spécifié', overflow: TextOverflow.ellipsis),
               ),
-              DropdownButtonFormField<String>(
-                initialValue: _selectedActorOption,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Acteur principal',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.person_outline_rounded),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Non spécifié',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  for (final p in widget.personas)
-                    DropdownMenuItem(
-                      value: p.id,
-                      child: Text(
-                        p.role.trim().isEmpty
-                            ? p.name
-                            : '${p.name} — ${p.role}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  const DropdownMenuItem(
-                    value: _customActorSentinel,
-                    child: Text(
-                      'Autre acteur (saisie libre)…',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() => _selectedActorOption = val);
-                  }
-                },
-              ),
-              if (_selectedActorOption == _customActorSentinel)
-                TextField(
-                  controller: _customActorCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom de l’acteur',
-                    hintText: 'Ex. Gestionnaire de stock',
-                    border: OutlineInputBorder(),
+              for (final p in widget.personas)
+                DropdownMenuItem(
+                  value: p.id,
+                  child: Text(
+                    p.role.trim().isEmpty ? p.name : '${p.name} — ${p.role}',
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              TextField(
-                key: const ValueKey('spec-uc-preconditions-field'),
-                controller: _preconditionsCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Préconditions (une par ligne)',
-                  hintText:
-                      'La commande est au statut Brouillon\nAu moins une ligne produit est présente',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              TextField(
-                key: const ValueKey('spec-uc-mainflow-field'),
-                controller: _mainFlowCtrl,
-                maxLines: 5,
-                decoration: const InputDecoration(
-                  labelText: 'Scénario nominal (une étape par ligne)',
-                  hintText:
-                      'L’acteur sélectionne la commande à valider\nLe système contrôle le stock et les plafonds\nLa commande est confirmée',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              TextField(
-                key: const ValueKey('spec-uc-altflows-field'),
-                controller: _altFlowsCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText:
-                      'Scénarios alternatifs & cas d’erreur (un par ligne)',
-                  hintText:
-                      '2a. Stock insuffisant : blocage et proposition de reliquat',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              TextField(
-                key: const ValueKey('spec-uc-postconditions-field'),
-                controller: _postconditionsCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Postconditions garanties (une par ligne)',
-                  hintText:
-                      'La commande passe au statut Validée\nLe stock est réservé',
-                  border: OutlineInputBorder(),
+              const DropdownMenuItem(
+                value: _customActorSentinel,
+                child: Text(
+                  'Autre acteur (saisie libre)…',
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
+            onChanged: (val) {
+              if (val != null) {
+                setState(() => _selectedActorOption = val);
+              }
+            },
           ),
-        ),
+          if (_selectedActorOption == _customActorSentinel)
+            TextField(
+              controller: _customActorCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nom de l’acteur',
+                hintText: 'Ex. Gestionnaire de stock',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          TextField(
+            key: const ValueKey('spec-uc-preconditions-field'),
+            controller: _preconditionsCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Préconditions (une par ligne)',
+              hintText: 'La commande est au statut Brouillon\nAu moins une ligne produit est présente',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          TextField(
+            key: const ValueKey('spec-uc-mainflow-field'),
+            controller: _mainFlowCtrl,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              labelText: 'Scénario nominal (une étape par ligne)',
+              hintText: 'L’acteur sélectionne la commande à valider\nLe système contrôle le stock et les plafonds\nLa commande est confirmée',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          TextField(
+            key: const ValueKey('spec-uc-altflows-field'),
+            controller: _altFlowsCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Scénarios alternatifs & cas d’erreur (un par ligne)',
+              hintText:
+                  '2a. Stock insuffisant : blocage et proposition de reliquat',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          TextField(
+            key: const ValueKey('spec-uc-postconditions-field'),
+            controller: _postconditionsCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Postconditions garanties (une par ligne)',
+              hintText:
+                  'La commande passe au statut Validée\nLe stock est réservé',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -1202,7 +1180,7 @@ class _UseCasesEmptyState extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: colors.surface,
+              color: SpecForgeGlass.fill(colors),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(color: colors.outlineVariant),
             ),
@@ -1353,7 +1331,7 @@ class _UseCaseCard extends StatelessWidget {
         return Container(
           key: ValueKey('spec-uc-card-${useCase.id}'),
           decoration: BoxDecoration(
-            color: colors.surface,
+            color: SpecForgeGlass.fill(colors),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: isLocalExpert

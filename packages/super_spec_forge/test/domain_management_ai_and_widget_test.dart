@@ -863,9 +863,16 @@ void main() {
           findsOneWidget,
         );
 
-        // Vérifie que chaque onglet reste pleinement cliquable avec son badge compteur.
-        await tester.tap(find.byKey(const ValueKey('domain-tab-services')));
-        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TabBar>(find.byType(TabBar)).tabs.map((tab) => tab.key),
+          const [
+            ValueKey('domain-tab-services'),
+            ValueKey('domain-tab-delivered'),
+            ValueKey('domain-tab-audit'),
+            ValueKey('domain-tab-adr'),
+            ValueKey('domain-tab-environments'),
+          ],
+        );
         expect(
           find.byKey(const ValueKey('domain-applicatifs-list')),
           findsOneWidget,

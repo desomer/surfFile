@@ -15,6 +15,7 @@ import '../models/spec_stage_chat.dart';
 import 'collab/workshop_collab_launcher_bar.dart';
 import 'spec_ask_user_explain_dialog.dart';
 import 'spec_chat_focus.dart';
+import 'spec_forge_glass.dart';
 import 'spec_forge_prism_scope.dart';
 
 /// Préfixe des clés de widgets du chat des étapes de la spec.
@@ -800,7 +801,7 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             child: WorkshopCollabLauncherBar(
               config: widget.workshopCollab!,
               sending: widget.sending,
@@ -811,7 +812,7 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             child: Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -1147,7 +1148,7 @@ class _SpecChatInputBarState extends State<SpecChatInputBar> {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(top: BorderSide(color: colors.outlineVariant)),
       ),
       child: Row(

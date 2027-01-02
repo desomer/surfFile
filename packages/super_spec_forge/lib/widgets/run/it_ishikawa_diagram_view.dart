@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/run/run_recurring_task.dart';
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 
@@ -14,11 +15,11 @@ import '../spec_forge_prism_scope.dart';
 Color ishikawaCategoryColor(ItIshikawaCategory category, ColorScheme colors) =>
     switch (category) {
       ItIshikawaCategory.infrastructure => colors.primary,
-      ItIshikawaCategory.software => Colors.indigo.shade600,
-      ItIshikawaCategory.data => Colors.teal.shade700,
-      ItIshikawaCategory.configuration => Colors.deepOrange.shade700,
+      ItIshikawaCategory.software => SpecForgeGlass.tone(Colors.indigo.shade600, colors),
+      ItIshikawaCategory.data => SpecForgeGlass.tone(Colors.teal.shade700, colors),
+      ItIshikawaCategory.configuration => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
       ItIshikawaCategory.dependenciesSecurity => colors.error,
-      ItIshikawaCategory.operationsHuman => Colors.purple.shade700,
+      ItIshikawaCategory.operationsHuman => SpecForgeGlass.tone(Colors.purple.shade700, colors),
     };
 
 /// Icône associée à chaque branche IT d'Ishikawa.
@@ -38,8 +39,8 @@ Color ishikawaActionKindColor(
   ColorScheme colors,
 ) => switch (kind) {
   ItIshikawaActionKind.diagnostic => colors.primary,
-  ItIshikawaActionKind.remediation => Colors.deepOrange.shade700,
-  ItIshikawaActionKind.prevention => Colors.green.shade700,
+  ItIshikawaActionKind.remediation => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
+  ItIshikawaActionKind.prevention => SpecForgeGlass.tone(Colors.green.shade700, colors),
 };
 
 /// Ouvre le dialogue de création ou d'édition d'une action Ishikawa IT.
@@ -770,7 +771,7 @@ class _IshikawaBranchCard extends StatelessWidget {
     return Container(
       key: ValueKey('ishikawa-branch-${category.name}'),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: catColor.withValues(alpha: 0.55), width: 1.4),
       ),
@@ -862,7 +863,7 @@ class _IshikawaBranchCard extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: selected
                                 ? catColor.withValues(alpha: 0.12)
-                                : colors.surfaceContainerLow,
+                                : SpecForgeGlass.fill(colors),
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
                               color: selected
@@ -1106,146 +1107,144 @@ class _ItIshikawaActionDialogState extends State<_ItIshikawaActionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.checklist_rounded,
       title: Text(
         widget.existing == null
             ? 'Nouvelle action Ishikawa IT'
             : 'Modifier l’action Ishikawa IT',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      width: 640,
+      required: {'Action possible': _actionCtrl},
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DropdownButtonFormField<ItIshikawaCategory>(
+              key: const ValueKey('ishikawa-action-category-field'),
+              initialValue: _category,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Branche IT (axe Ishikawa)',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final cat in ItIshikawaCategory.values)
+                  DropdownMenuItem(
+                    value: cat,
+                    child: Text(
+                      '${cat.label} (${cat.hint})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _category = v);
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('ishikawa-action-cause-field'),
+              controller: _causeCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Cause / symptôme informatique',
+                hintText: 'Ex. Saturation pool de connexions SQL',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('ishikawa-action-title-field'),
+              controller: _actionCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Action possible *',
+                hintText:
+                    'Ex. Inspecter pg_stat_activity et recycler PgBouncer',
+                border: OutlineInputBorder(),
+              ),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Requis' : null,
+            ),
+            const SizedBox(height: 12),
+            Row(
               children: [
-                DropdownButtonFormField<ItIshikawaCategory>(
-                  key: const ValueKey('ishikawa-action-category-field'),
-                  initialValue: _category,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Branche IT (axe Ishikawa)',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final cat in ItIshikawaCategory.values)
-                      DropdownMenuItem(
-                        value: cat,
-                        child: Text(
-                          '${cat.label} (${cat.hint})',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _category = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  key: const ValueKey('ishikawa-action-cause-field'),
-                  controller: _causeCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Cause / symptôme informatique',
-                    hintText: 'Ex. Saturation pool de connexions SQL',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  key: const ValueKey('ishikawa-action-title-field'),
-                  controller: _actionCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Action possible *',
-                    hintText:
-                        'Ex. Inspecter pg_stat_activity et recycler PgBouncer',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Requis' : null,
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<ItIshikawaActionKind>(
-                        key: const ValueKey('ishikawa-action-kind-field'),
-                        initialValue: _kind,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Type d’action',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final k in ItIshikawaActionKind.values)
-                            DropdownMenuItem(
-                              value: k,
-                              child: Text(
-                                k.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _kind = v);
-                        },
-                      ),
+                Expanded(
+                  child: DropdownButtonFormField<ItIshikawaActionKind>(
+                    key: const ValueKey('ishikawa-action-kind-field'),
+                    initialValue: _kind,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Type d’action',
+                      border: OutlineInputBorder(),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DropdownButtonFormField<ItIshikawaActionRisk>(
-                        key: const ValueKey('ishikawa-action-risk-field'),
-                        initialValue: _risk,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Niveau de risque',
-                          border: OutlineInputBorder(),
+                    items: [
+                      for (final k in ItIshikawaActionKind.values)
+                        DropdownMenuItem(
+                          value: k,
+                          child: Text(
+                            k.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        items: [
-                          for (final r in ItIshikawaActionRisk.values)
-                            DropdownMenuItem(
-                              value: r,
-                              child: Text(
-                                r.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _risk = v);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  key: const ValueKey('ishikawa-action-command-field'),
-                  controller: _commandCtrl,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Commande CLI, requête ou procédure',
-                    hintText: 'Ex. kubectl get pods -A | grep CrashLoop',
-                    border: OutlineInputBorder(),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _kind = v);
+                    },
                   ),
                 ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  key: const ValueKey('ishikawa-action-auto-switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Action automatisée / scriptée'),
-                  value: _automated,
-                  onChanged: (v) => setState(() => _automated = v),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButtonFormField<ItIshikawaActionRisk>(
+                    key: const ValueKey('ishikawa-action-risk-field'),
+                    initialValue: _risk,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Niveau de risque',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final r in ItIshikawaActionRisk.values)
+                        DropdownMenuItem(
+                          value: r,
+                          child: Text(
+                            r.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _risk = v);
+                    },
+                  ),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('ishikawa-action-command-field'),
+              controller: _commandCtrl,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Commande CLI, requête ou procédure',
+                hintText: 'Ex. kubectl get pods -A | grep CrashLoop',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              key: const ValueKey('ishikawa-action-auto-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Action automatisée / scriptée'),
+              value: _automated,
+              onChanged: (v) => setState(() => _automated = v),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -1289,19 +1288,18 @@ class _IshikawaProblemDialogState extends State<_IshikawaProblemDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.checklist_rounded,
       title: const Text('Problème informatique cible (Tête Ishikawa)'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: TextField(
-          key: const ValueKey('ishikawa-problem-text-field'),
-          controller: _ctrl,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Effet / incident informatique redouté',
-            hintText: 'Ex. Indisponibilité API / Latence p99 > 2s',
-            border: OutlineInputBorder(),
-          ),
+      width: 640,
+      content: TextField(
+        key: const ValueKey('ishikawa-problem-text-field'),
+        controller: _ctrl,
+        maxLines: 3,
+        decoration: const InputDecoration(
+          labelText: 'Effet / incident informatique redouté',
+          hintText: 'Ex. Indisponibilité API / Latence p99 > 2s',
+          border: OutlineInputBorder(),
         ),
       ),
       actions: [

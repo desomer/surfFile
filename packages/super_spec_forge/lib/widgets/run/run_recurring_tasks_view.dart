@@ -13,6 +13,7 @@ import 'package:super_container_layout/super_container_layout.dart'
 import '../../models/domain_catalog.dart';
 import '../../models/run/run_recurring_task.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
@@ -24,7 +25,7 @@ import 'run_chat_pane.dart';
 Color runTaskPriorityColor(RunTaskPriority priority, ColorScheme colors) =>
     switch (priority) {
       RunTaskPriority.critical => colors.error,
-      RunTaskPriority.high => Colors.deepOrange.shade700,
+      RunTaskPriority.high => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
       RunTaskPriority.medium => colors.primary,
       RunTaskPriority.low => colors.outline,
     };
@@ -440,7 +441,7 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
   Widget _buildCollapsedChatRail(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       child: Column(
         children: [
           const SizedBox(height: 8),
@@ -468,7 +469,7 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
     final colors = theme.colorScheme;
 
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -640,7 +641,7 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
                           decoration: BoxDecoration(
                             color: isSelected
                                 ? colors.primaryContainer.withValues(alpha: 0.45)
-                                : colors.surface,
+                                : SpecForgeGlass.fill(colors),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: isSelected
@@ -682,7 +683,7 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
                                         : Icons.pause_circle_outline_rounded,
                                     size: 16,
                                     color: task.enabled
-                                        ? Colors.green.shade700
+                                        ? SpecForgeGlass.tone(Colors.green.shade700, colors)
                                         : colors.outline,
                                   ),
                                 ],
@@ -824,7 +825,7 @@ class _RunTaskDetailPane extends StatelessWidget {
           Container(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
             decoration: BoxDecoration(
-              color: colors.surface,
+              color: SpecForgeGlass.fill(colors),
               border: Border(bottom: BorderSide(color: colors.outlineVariant)),
             ),
             child: Column(
@@ -904,7 +905,7 @@ class _RunTaskDetailPane extends StatelessWidget {
                               task.enabled ? 'Active' : 'En pause',
                               style: theme.textTheme.labelMedium?.copyWith(
                                 color: task.enabled
-                                    ? Colors.green.shade700
+                                    ? SpecForgeGlass.tone(Colors.green.shade700, colors)
                                     : colors.outline,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -1493,397 +1494,388 @@ class _RunTaskEditDialogState extends State<_RunTaskEditDialog> {
     final environments = widget.domainCatalog.environments;
     final services = widget.domainCatalog.microservices;
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.checklist_rounded,
       title: Text(
         widget.existing == null
             ? 'Nouvelle tâche récurrente Run'
             : 'Modifier ${widget.existing!.code}',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      width: 840,
+      required: {'Titre de la tâche': _titleCtrl},
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 130,
-                      child: TextFormField(
-                        key: const ValueKey('run-dialog-code-field'),
-                        controller: _codeCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Code',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
+                SizedBox(
+                  width: 130,
+                  child: TextFormField(
+                    key: const ValueKey('run-dialog-code-field'),
+                    controller: _codeCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Code',
+                      border: OutlineInputBorder(),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        key: const ValueKey('run-dialog-title-field'),
-                        controller: _titleCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Titre de la tâche *',
-                          hintText:
-                              'Ex. Audit certificats TLS & rotation secrets',
-                          border: OutlineInputBorder(),
-                        ),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Requis' : null,
-                      ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    key: const ValueKey('run-dialog-title-field'),
+                    controller: _titleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Titre de la tâche *',
+                      hintText: 'Ex. Audit certificats TLS & rotation secrets',
+                      border: OutlineInputBorder(),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  key: const ValueKey('run-dialog-desc-field'),
-                  controller: _descCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Description opérationnelle',
-                    border: OutlineInputBorder(),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Requis' : null,
                   ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<RunTaskCadence>(
-                        key: const ValueKey('run-dialog-cadence-field'),
-                        initialValue: _cadence,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Cadence',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final c in RunTaskCadence.values)
-                            DropdownMenuItem(
-                              value: c,
-                              child: Text(
-                                c.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _cadence = v);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        key: const ValueKey('run-dialog-schedule-field'),
-                        controller: _scheduleCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Planification / Cron',
-                          hintText: 'Ex. Lundi 08:00 UTC',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: DropdownButtonFormField<RunTaskPriority>(
-                        key: const ValueKey('run-dialog-priority-field'),
-                        initialValue: _priority,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Priorité',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final p in RunTaskPriority.values)
-                            DropdownMenuItem(
-                              value: p,
-                              child: Text(
-                                p.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _priority = v);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Usage & exploitation',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<RunTaskUsageKind>(
-                        key: const ValueKey('run-dialog-usage-kind-field'),
-                        initialValue: _usageKind,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Type d’usage',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final u in RunTaskUsageKind.values)
-                            DropdownMenuItem(
-                              value: u,
-                              child: Text(
-                                u.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _usageKind = v);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: DropdownButtonFormField<RunTaskExecutionMode>(
-                        key: const ValueKey('run-dialog-exec-mode-field'),
-                        initialValue: _executionMode,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Mode d’exécution',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final m in RunTaskExecutionMode.values)
-                            DropdownMenuItem(
-                              value: m,
-                              child: Text(
-                                m.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _executionMode = v);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: TextFormField(
-                        key: const ValueKey('run-dialog-owner-field'),
-                        controller: _ownerCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Équipe / Rôle responsable',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        key: const ValueKey('run-dialog-duration-field'),
-                        controller: _durationCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Durée (min)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  key: const ValueKey('run-dialog-purpose-field'),
-                  controller: _purposeCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Usage détaillé (finalité & pannes évitées)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  key: const ValueKey('run-dialog-outcome-field'),
-                  controller: _outcomeCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Résultat attendu',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Scope & périmètre IT',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<RunTaskScopeLevel>(
-                  key: const ValueKey('run-dialog-scope-level-field'),
-                  initialValue: _scopeLevel,
-                  decoration: const InputDecoration(
-                    labelText: 'Niveau de scope',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final level in RunTaskScopeLevel.values)
-                      DropdownMenuItem(value: level, child: Text(level.label)),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _scopeLevel = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Couches techniques IT',
-                  style: theme.textTheme.labelMedium,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final layer in ItScopeLayer.values)
-                      FilterChip(
-                        label: Text(layer.label),
-                        selected: _itLayers.contains(layer),
-                        onSelected: (selected) => setState(() {
-                          if (selected) {
-                            _itLayers.add(layer);
-                          } else {
-                            _itLayers.remove(layer);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-                if (domains.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    'Domaines applicatifs',
-                    style: theme.textTheme.labelMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final domain in domains)
-                        FilterChip(
-                          label: Text(domain.name),
-                          selected: _domainIds.contains(domain.id),
-                          onSelected: (selected) => setState(() {
-                            if (selected) {
-                              _domainIds.add(domain.id);
-                            } else {
-                              _domainIds.remove(domain.id);
-                            }
-                          }),
-                        ),
-                    ],
-                  ),
-                ],
-                if (environments.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text('Environnements', style: theme.textTheme.labelMedium),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final env in environments)
-                        FilterChip(
-                          label: Text(env.name),
-                          selected: _environmentIds.contains(env.id),
-                          onSelected: (selected) => setState(() {
-                            if (selected) {
-                              _environmentIds.add(env.id);
-                            } else {
-                              _environmentIds.remove(env.id);
-                            }
-                          }),
-                        ),
-                    ],
-                  ),
-                ],
-                if (services.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    'Applicatifs / Services',
-                    style: theme.textTheme.labelMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final svc in services)
-                        FilterChip(
-                          label: Text(svc.name),
-                          selected: _serviceIds.contains(svc.id),
-                          onSelected: (selected) => setState(() {
-                            if (selected) {
-                              _serviceIds.add(svc.id);
-                            } else {
-                              _serviceIds.remove(svc.id);
-                            }
-                          }),
-                        ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 10),
-                TextFormField(
-                  key: const ValueKey('run-dialog-scope-notes-field'),
-                  controller: _scopeNotesCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Précisions de scope (cluster, région, tenant…)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Diagramme d’Ishikawa IT',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  key: const ValueKey('run-dialog-problem-field'),
-                  controller: _problemEffectCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Problème informatique cible (Tête Ishikawa)',
-                    hintText: 'Ex. Panne TLS / Saturation pool SQL',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Tâche active'),
-                  value: _enabled,
-                  onChanged: (v) => setState(() => _enabled = v),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 10),
+            TextFormField(
+              key: const ValueKey('run-dialog-desc-field'),
+              controller: _descCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Description opérationnelle',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<RunTaskCadence>(
+                    key: const ValueKey('run-dialog-cadence-field'),
+                    initialValue: _cadence,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Cadence',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final c in RunTaskCadence.values)
+                        DropdownMenuItem(
+                          value: c,
+                          child: Text(
+                            c.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _cadence = v);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextFormField(
+                    key: const ValueKey('run-dialog-schedule-field'),
+                    controller: _scheduleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Planification / Cron',
+                      hintText: 'Ex. Lundi 08:00 UTC',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<RunTaskPriority>(
+                    key: const ValueKey('run-dialog-priority-field'),
+                    initialValue: _priority,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Priorité',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final p in RunTaskPriority.values)
+                        DropdownMenuItem(
+                          value: p,
+                          child: Text(
+                            p.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _priority = v);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Usage & exploitation',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<RunTaskUsageKind>(
+                    key: const ValueKey('run-dialog-usage-kind-field'),
+                    initialValue: _usageKind,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Type d’usage',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final u in RunTaskUsageKind.values)
+                        DropdownMenuItem(
+                          value: u,
+                          child: Text(
+                            u.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _usageKind = v);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<RunTaskExecutionMode>(
+                    key: const ValueKey('run-dialog-exec-mode-field'),
+                    initialValue: _executionMode,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Mode d’exécution',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final m in RunTaskExecutionMode.values)
+                        DropdownMenuItem(
+                          value: m,
+                          child: Text(
+                            m.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _executionMode = v);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextFormField(
+                    key: const ValueKey('run-dialog-owner-field'),
+                    controller: _ownerCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Équipe / Rôle responsable',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextFormField(
+                    key: const ValueKey('run-dialog-duration-field'),
+                    controller: _durationCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Durée (min)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              key: const ValueKey('run-dialog-purpose-field'),
+              controller: _purposeCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Usage détaillé (finalité & pannes évitées)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              key: const ValueKey('run-dialog-outcome-field'),
+              controller: _outcomeCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Résultat attendu',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Scope & périmètre IT',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<RunTaskScopeLevel>(
+              key: const ValueKey('run-dialog-scope-level-field'),
+              initialValue: _scopeLevel,
+              decoration: const InputDecoration(
+                labelText: 'Niveau de scope',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final level in RunTaskScopeLevel.values)
+                  DropdownMenuItem(value: level, child: Text(level.label)),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _scopeLevel = v);
+              },
+            ),
+            const SizedBox(height: 10),
+            Text('Couches techniques IT', style: theme.textTheme.labelMedium),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final layer in ItScopeLayer.values)
+                  FilterChip(
+                    label: Text(layer.label),
+                    selected: _itLayers.contains(layer),
+                    onSelected: (selected) => setState(() {
+                      if (selected) {
+                        _itLayers.add(layer);
+                      } else {
+                        _itLayers.remove(layer);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+            if (domains.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('Domaines applicatifs', style: theme.textTheme.labelMedium),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final domain in domains)
+                    FilterChip(
+                      label: Text(domain.name),
+                      selected: _domainIds.contains(domain.id),
+                      onSelected: (selected) => setState(() {
+                        if (selected) {
+                          _domainIds.add(domain.id);
+                        } else {
+                          _domainIds.remove(domain.id);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ],
+            if (environments.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text('Environnements', style: theme.textTheme.labelMedium),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final env in environments)
+                    FilterChip(
+                      label: Text(env.name),
+                      selected: _environmentIds.contains(env.id),
+                      onSelected: (selected) => setState(() {
+                        if (selected) {
+                          _environmentIds.add(env.id);
+                        } else {
+                          _environmentIds.remove(env.id);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ],
+            if (services.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Applicatifs / Services',
+                style: theme.textTheme.labelMedium,
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final svc in services)
+                    FilterChip(
+                      label: Text(svc.name),
+                      selected: _serviceIds.contains(svc.id),
+                      onSelected: (selected) => setState(() {
+                        if (selected) {
+                          _serviceIds.add(svc.id);
+                        } else {
+                          _serviceIds.remove(svc.id);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextFormField(
+              key: const ValueKey('run-dialog-scope-notes-field'),
+              controller: _scopeNotesCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Précisions de scope (cluster, région, tenant…)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Diagramme d’Ishikawa IT',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              key: const ValueKey('run-dialog-problem-field'),
+              controller: _problemEffectCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Problème informatique cible (Tête Ishikawa)',
+                hintText: 'Ex. Panne TLS / Saturation pool SQL',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Tâche active'),
+              value: _enabled,
+              onChanged: (v) => setState(() => _enabled = v),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -1929,33 +1921,31 @@ class _RecordExecutionDialogState extends State<_RecordExecutionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.checklist_rounded,
       title: Text('Consigner une exécution · ${widget.task.code}'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              widget.task.title,
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+      width: 640,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            widget.task.title,
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('run-execution-notes-field'),
+            controller: _notesCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Observation / résultat constaté (optionnel)',
+              hintText: 'Ex. RAS — 100 % des certificats valides > 45j',
+              border: OutlineInputBorder(),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('run-execution-notes-field'),
-              controller: _notesCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Observation / résultat constaté (optionnel)',
-                hintText: 'Ex. RAS — 100 % des certificats valides > 45j',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

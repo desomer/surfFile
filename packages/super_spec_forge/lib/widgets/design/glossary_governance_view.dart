@@ -28,6 +28,7 @@ import '../../services/search/workspace_similarity_analyzer.dart';
 import '../collab/workshop_collab_launcher_bar.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_chat_focus.dart';
@@ -221,7 +222,7 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
                         'glossary-governance-chat-collapsed',
                       ),
                       width: collapsedRailWidth,
-                      color: colors.surfaceContainerLow,
+                      color: SpecForgeGlass.fill(colors),
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Column(
                         children: [
@@ -316,7 +317,7 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Material(
-                          color: colors.surfaceContainerLow,
+                          color: SpecForgeGlass.fill(colors),
                           child: TabBar(
                             controller: _tabController,
                             isScrollable: true,
@@ -461,11 +462,11 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
     final isStrict =
         catalog.policy.enforcementMode == GlossaryEnforcementMode.block;
     final scoreColor = report.complianceScore >= 90
-        ? Colors.green.shade700
+        ? SpecForgeGlass.tone(Colors.green.shade700, colors)
         : (report.complianceScore >= 70 ? colors.tertiary : colors.error);
 
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Wrap(
         spacing: 12,
@@ -1296,13 +1297,13 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
                       Icon(
                         Icons.check_circle_outline_rounded,
                         size: 16,
-                        color: Colors.green.shade700,
+                        color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                       ),
                       const SizedBox(width: 6),
                       Text(
                         'Aucune violation détectée pour « ${_sandboxCtrl.text.trim()} ».',
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: Colors.green.shade700,
+                          color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                         ),
                       ),
                     ],
@@ -2035,7 +2036,7 @@ class _ScopeStatChip extends StatelessWidget {
         size: 15,
         color: !enabled
             ? colors.outline
-            : (hasViolations ? colors.error : Colors.green.shade700),
+            : (hasViolations ? colors.error : SpecForgeGlass.tone(Colors.green.shade700, colors)),
       ),
       label: Text('${scope.shortLabel} : $violations / $scanned'),
       onSelected: (_) => onTap(),
@@ -2113,7 +2114,7 @@ class _ViolationCard extends StatelessWidget {
                           violation.suggestedReplacement,
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
-                            color: Colors.green.shade700,
+                            color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                           ),
                         ),
                       ],
@@ -2365,12 +2366,12 @@ class _RuleCard extends StatelessWidget {
                   Text(
                     'Composés autorisés :',
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: Colors.green.shade700,
+                      color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   for (final comp in rule.allowedCompounds)
-                    _SmallTag(label: comp, color: Colors.green.shade700),
+                    _SmallTag(label: comp, color: SpecForgeGlass.tone(Colors.green.shade700, colors)),
                 ],
               ),
             ],
@@ -2589,181 +2590,177 @@ class _ToxicSynonymRuleDialogState extends State<_ToxicSynonymRuleDialog> {
             ignoreScopePolicy: true,
           );
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.rule_rounded,
       title: Text(
         widget.existing == null
             ? 'Nouvelle règle anti-synonyme toxique'
             : 'Modifier la règle « ${widget.existing!.canonicalTerm} »',
       ),
-      content: SizedBox(
-        width: 580,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      width: 628,
+      required: {'Terme canonique officiel': _canonicalCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      key: const ValueKey('glossary-rule-canonical-field'),
-                      controller: _canonicalCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Terme canonique officiel *',
-                        hintText: 'ex. amount, customer, createdAt',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  key: const ValueKey('glossary-rule-canonical-field'),
+                  controller: _canonicalCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Terme canonique officiel *',
+                    hintText: 'ex. amount, customer, createdAt',
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _typeHintCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Type / VO recommandé',
-                        hintText: 'ex. Money VO',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('glossary-rule-synonyms-field'),
-                controller: _synonymsCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Synonymes toxiques interdits (séparés par virgule)',
-                  hintText: 'ex. price, cost, prix, cout, tarif, montant',
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _stemsCtrl,
-                decoration: const InputDecoration(
-                  labelText:
-                      'Radicaux explicites pour conjugaisons/dérivations (optionnel)',
-                  hintText: 'ex. tarif, factur, achet, paie',
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _allowedCtrl,
-                decoration: const InputDecoration(
-                  labelText:
-                      'Composés techniques autorisés (exemptés globalement)',
-                  hintText: 'ex. clientIp, userAgent',
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<GlossaryMatchStrategy>(
-                      initialValue: _strategy,
-                      decoration: const InputDecoration(
-                        labelText: 'Stratégie de détection',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final s in GlossaryMatchStrategy.values)
-                          DropdownMenuItem(value: s, child: Text(s.shortLabel)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _strategy = v);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<GlossaryRuleSeverity>(
-                      initialValue: _severity,
-                      decoration: const InputDecoration(
-                        labelText: 'Sévérité',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final s in GlossaryRuleSeverity.values)
-                          DropdownMenuItem(value: s, child: Text(s.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _severity = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _domainTagCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Domaine / Catégorie',
-                        hintText: 'ex. Finance, Identité, Transverse',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _ownerCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Propriétaire',
-                        hintText: 'ex. Architecture',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _rationaleCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Justification architecturale',
-                  border: OutlineInputBorder(),
+                  onChanged: (_) => setState(() {}),
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _previewCtrl,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  prefixIcon: Icon(Icons.science_outlined, size: 18),
-                  labelText: 'Tester un identifiant sur cette règle',
-                  hintText: 'ex. totalPrices, unit_price, tarification',
-                  border: OutlineInputBorder(),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _typeHintCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Type / VO recommandé',
+                    hintText: 'ex. Money VO',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-                onChanged: (_) => setState(() {}),
               ),
-              if (previewResult != null)
-                previewResult.hasViolations
-                    ? GlossaryGovernanceGuardBanner(
-                        checkResult: previewResult,
-                        compact: true,
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          'Aucune détection pour « ${_previewCtrl.text.trim()} ».',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
             ],
           ),
-        ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('glossary-rule-synonyms-field'),
+            controller: _synonymsCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Synonymes toxiques interdits (séparés par virgule)',
+              hintText: 'ex. price, cost, prix, cout, tarif, montant',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _stemsCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Radicaux explicites pour conjugaisons/dérivations (optionnel)',
+              hintText: 'ex. tarif, factur, achet, paie',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _allowedCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Composés techniques autorisés (exemptés globalement)',
+              hintText: 'ex. clientIp, userAgent',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<GlossaryMatchStrategy>(
+                  initialValue: _strategy,
+                  decoration: const InputDecoration(
+                    labelText: 'Stratégie de détection',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final s in GlossaryMatchStrategy.values)
+                      DropdownMenuItem(value: s, child: Text(s.shortLabel)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _strategy = v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<GlossaryRuleSeverity>(
+                  initialValue: _severity,
+                  decoration: const InputDecoration(
+                    labelText: 'Sévérité',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final s in GlossaryRuleSeverity.values)
+                      DropdownMenuItem(value: s, child: Text(s.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _severity = v);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _domainTagCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Domaine / Catégorie',
+                    hintText: 'ex. Finance, Identité, Transverse',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _ownerCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Propriétaire',
+                    hintText: 'ex. Architecture',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _rationaleCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Justification architecturale',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _previewCtrl,
+            decoration: const InputDecoration(
+              isDense: true,
+              prefixIcon: Icon(Icons.science_outlined, size: 18),
+              labelText: 'Tester un identifiant sur cette règle',
+              hintText: 'ex. totalPrices, unit_price, tarification',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          if (previewResult != null)
+            previewResult.hasViolations
+                ? GlossaryGovernanceGuardBanner(
+                    checkResult: previewResult,
+                    compact: true,
+                  )
+                : Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Aucune détection pour « ${_previewCtrl.text.trim()} ».',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+        ],
       ),
       actions: [
         TextButton(
@@ -2846,137 +2843,134 @@ class _ContextExceptionDialogState extends State<_ContextExceptionDialog> {
             _bcId.isNotEmpty ||
             _contextLabelCtrl.text.trim().isNotEmpty);
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.category_outlined,
       title: Text(
         widget.existing == null || widget.isNewFromViolation
             ? 'Nouvelle exception Domaine / Bounded Context'
             : 'Modifier l’exception',
       ),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue:
-                    _ruleId == '*' ||
-                        widget.catalog.rules.any((r) => r.id == _ruleId)
-                    ? _ruleId
-                    : '*',
-                decoration: const InputDecoration(
-                  labelText: 'Règle concernée',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '*',
-                    child: Text('Toutes les règles (*)'),
-                  ),
-                  for (final rule in widget.catalog.rules)
-                    DropdownMenuItem(
-                      value: rule.id,
-                      child: Text(rule.canonicalTerm),
-                    ),
-                ],
-                onChanged: (v) => setState(() => _ruleId = v ?? '*'),
+      width: 548,
+      required: {'Terme ou identifiant autorisé': _termCtrl},
+      content: Column(
+        spacing: 12,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue:
+                _ruleId == '*' ||
+                    widget.catalog.rules.any((r) => r.id == _ruleId)
+                ? _ruleId
+                : '*',
+            decoration: const InputDecoration(
+              labelText: 'Règle concernée',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '*',
+                child: Text('Toutes les règles (*)'),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _termCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Terme ou identifiant autorisé *',
-                  hintText: 'ex. client, unitPrice, ou *',
-                  border: OutlineInputBorder(),
+              for (final rule in widget.catalog.rules)
+                DropdownMenuItem(
+                  value: rule.id,
+                  child: Text(rule.canonicalTerm),
                 ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 10),
-              if (domains.isNotEmpty) ...[
-                DropdownButtonFormField<String>(
-                  initialValue: domains.any((d) => d.id == _domainId)
-                      ? _domainId
-                      : '',
-                  decoration: const InputDecoration(
-                    labelText: 'Domaine applicatif (optionnel)',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('Aucun')),
-                    for (final d in domains)
-                      DropdownMenuItem(value: d.id, child: Text(d.name)),
-                  ],
-                  onChanged: (v) {
-                    setState(() {
-                      _domainId = v ?? '';
-                      if (_domainId.isNotEmpty &&
-                          _contextLabelCtrl.text.trim().isEmpty) {
-                        final dom = domains
-                            .where((d) => d.id == _domainId)
-                            .firstOrNull;
-                        if (dom != null) _contextLabelCtrl.text = dom.name;
-                      }
-                    });
-                  },
-                ),
-                const SizedBox(height: 10),
-              ],
-              if (bcs.isNotEmpty) ...[
-                DropdownButtonFormField<String>(
-                  initialValue: bcs.any((b) => b.id == _bcId) ? _bcId : '',
-                  decoration: const InputDecoration(
-                    labelText: 'Bounded Context (optionnel)',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('Aucun')),
-                    for (final bc in bcs)
-                      DropdownMenuItem(value: bc.id, child: Text(bc.name)),
-                  ],
-                  onChanged: (v) {
-                    setState(() {
-                      _bcId = v ?? '';
-                      if (_bcId.isNotEmpty &&
-                          _contextLabelCtrl.text.trim().isEmpty) {
-                        final bc = bcs.where((b) => b.id == _bcId).firstOrNull;
-                        if (bc != null) _contextLabelCtrl.text = bc.name;
-                      }
-                    });
-                  },
-                ),
-                const SizedBox(height: 10),
-              ],
-              TextField(
-                controller: _contextLabelCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Libellé du contexte (Domaine / BC)',
-                  hintText: 'ex. BC Facturation ERP',
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _justificationCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Justification architecturale',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _approvedByCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Validé par (optionnel)',
-                  hintText: 'ex. Comité Architecture',
-                  border: OutlineInputBorder(),
-                ),
-              ),
             ],
+            onChanged: (v) => setState(() => _ruleId = v ?? '*'),
           ),
-        ),
+
+          TextField(
+            controller: _termCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Terme ou identifiant autorisé *',
+              hintText: 'ex. client, unitPrice, ou *',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+
+          if (domains.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              initialValue: domains.any((d) => d.id == _domainId)
+                  ? _domainId
+                  : '',
+              decoration: const InputDecoration(
+                labelText: 'Domaine applicatif (optionnel)',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Aucun')),
+                for (final d in domains)
+                  DropdownMenuItem(value: d.id, child: Text(d.name)),
+              ],
+              onChanged: (v) {
+                setState(() {
+                  _domainId = v ?? '';
+                  if (_domainId.isNotEmpty &&
+                      _contextLabelCtrl.text.trim().isEmpty) {
+                    final dom = domains
+                        .where((d) => d.id == _domainId)
+                        .firstOrNull;
+                    if (dom != null) _contextLabelCtrl.text = dom.name;
+                  }
+                });
+              },
+            ),
+          ],
+          if (bcs.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              initialValue: bcs.any((b) => b.id == _bcId) ? _bcId : '',
+              decoration: const InputDecoration(
+                labelText: 'Bounded Context (optionnel)',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Aucun')),
+                for (final bc in bcs)
+                  DropdownMenuItem(value: bc.id, child: Text(bc.name)),
+              ],
+              onChanged: (v) {
+                setState(() {
+                  _bcId = v ?? '';
+                  if (_bcId.isNotEmpty &&
+                      _contextLabelCtrl.text.trim().isEmpty) {
+                    final bc = bcs.where((b) => b.id == _bcId).firstOrNull;
+                    if (bc != null) _contextLabelCtrl.text = bc.name;
+                  }
+                });
+              },
+            ),
+          ],
+          TextField(
+            controller: _contextLabelCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Libellé du contexte (Domaine / BC)',
+              hintText: 'ex. BC Facturation ERP',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _justificationCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Justification architecturale',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _approvedByCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Validé par (optionnel)',
+              hintText: 'ex. Comité Architecture',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -3149,7 +3143,7 @@ class _GlossaryGovernanceAiChatPaneState
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 6,

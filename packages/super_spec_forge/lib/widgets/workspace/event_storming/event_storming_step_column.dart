@@ -8,6 +8,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/event_storming_spec.dart';
+import '../../spec_forge_glass.dart';
 
 /// Palette de couleurs fidèle aux post-its Event Storming DSL v1.0.
 class EventStormPostItColors {
@@ -264,7 +265,7 @@ class EventStormStepColumn extends StatelessWidget {
       child: Container(
         width: 312,
         decoration: BoxDecoration(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isFocused ? colors.primary : colors.outlineVariant,

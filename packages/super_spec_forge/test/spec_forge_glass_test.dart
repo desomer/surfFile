@@ -19,6 +19,27 @@ void main() {
     });
   });
 
+  test('tone garde les teintes lisibles sur un fond sombre', () {
+    final dark = ColorScheme.fromSeed(
+      seedColor: Colors.pink,
+      brightness: Brightness.dark,
+    );
+    final light = ColorScheme.fromSeed(seedColor: Colors.pink);
+    for (final tint in <Color>[
+      Colors.green.shade700,
+      Colors.indigo.shade700,
+      Colors.purple.shade700,
+      Colors.teal.shade700,
+    ]) {
+      expect(SpecForgeGlass.tone(tint, light), tint);
+      final contrast =
+          (SpecForgeGlass.tone(tint, dark).computeLuminance() + 0.05) /
+          (dark.surface.computeLuminance() + 0.05);
+      expect(contrast, greaterThan(4.5), reason: '$tint');
+    }
+    expect(SpecForgeGlass.tone(Colors.white, dark), Colors.white);
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('carte avec chiffre et état, texte agrandi ($brightness)', (
       tester,

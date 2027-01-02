@@ -144,7 +144,7 @@ extension _ShellSpecWizard on _SpecForgeShellState {
                           Container(
                             key: const ValueKey('spec-chat-collapsed-bar'),
                             width: collapsedRailWidth,
-                            color: colors.surfaceContainerLow,
+                            color: SpecForgeGlass.fill(colors),
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             child: Column(
                               children: [

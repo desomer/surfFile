@@ -93,7 +93,7 @@ class ReverseEngineeringWizardStepper extends StatelessWidget {
     return Container(
       key: const ValueKey('reverse-engineering-wizard-stepper'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -563,7 +563,7 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
     );
     return Material(
       key: const ValueKey('reverse-engineering-exposed-apis-section'),
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(color: colors.outlineVariant),
@@ -613,7 +613,7 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
     final colors = theme.colorScheme;
     return Material(
       key: const ValueKey('reverse-engineering-cross-context-flows-section'),
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(color: colors.outlineVariant),
@@ -656,7 +656,7 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
     final excluded = b.coverage.where((c) => c.status == 'excluded').length;
     return Material(
       key: const ValueKey('reverse-engineering-coverage-section'),
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(color: colors.outlineVariant),
@@ -1596,7 +1596,7 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
       key: ValueKey('reverse-engineering-feat-row-${feature.id}'),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: colors.outlineVariant),
       ),

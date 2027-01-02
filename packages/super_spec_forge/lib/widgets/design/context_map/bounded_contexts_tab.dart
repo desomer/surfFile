@@ -21,7 +21,9 @@ import '../../../ai/context_map_ai.dart';
 import '../../../models/system_capability.dart';
 import '../../../services/context_map_moderation_tracker.dart';
 import '../../../services/spec_forge_controller.dart';
+import '../../form_dialog.dart';
 import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../../spec_split_handle.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
@@ -972,7 +974,7 @@ class _BoundedContextsTabState extends State<BoundedContextsTab> {
                           Container(
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              color: colors.surfaceContainerLow,
+                              color: SpecForgeGlass.fill(colors),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Row(
@@ -2364,144 +2366,145 @@ class _BoundedContextEditDialogState extends State<_BoundedContextEditDialog> {
     final domainServices = widget.catalog.microservices
         .where((s) => s.domainId == _domainId)
         .toList();
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.category_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouveau Bounded Context'
             : 'Modifier le Bounded Context',
       ),
-      content: SizedBox(
-        width: 540,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      width: 588,
+      required: {
+        'Nom du Bounded Context': _nameCtrl,
+        'Code kebab-case': _codeCtrl,
+      },
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            DropdownButtonFormField<String>(
+              key: const ValueKey('bc-domain-field'),
+              isExpanded: true,
+              initialValue: _domainId,
+              decoration: const InputDecoration(
+                labelText: 'Domaine applicatif parent *',
+              ),
+              items: [
+                for (final d in widget.catalog.domains)
+                  DropdownMenuItem(value: d.id, child: Text(d.name)),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _domainId = v);
+              },
+            ),
+            TextFormField(
+              key: const ValueKey('bc-name-field'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nom du Bounded Context *',
+                hintText: 'Ex. Checkout & Commandes',
+              ),
+              validator: (v) => (v == null || v.trim().length < 2)
+                  ? 'Au moins 2 caractères requis.'
+                  : null,
+            ),
+            TextFormField(
+              key: const ValueKey('bc-code-field'),
+              controller: _codeCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Code kebab-case *',
+                hintText: 'Ex. checkout-orders',
+              ),
+              validator: (v) {
+                final s = v?.trim() ?? '';
+                if (s.length < 2 || !_bcCodeRegex.hasMatch(s)) {
+                  return 'Code kebab-case requis (2 à 64 caractères).';
+                }
+                final dup = widget.catalog.boundedContexts.any(
+                  (b) =>
+                      b.id != widget.existing?.id &&
+                      b.domainId == _domainId &&
+                      b.code.toLowerCase() == s.toLowerCase(),
+                );
+                if (dup) return 'Code déjà utilisé dans ce domaine.';
+                return null;
+              },
+            ),
+            Row(
               spacing: 12,
               children: [
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('bc-domain-field'),
-                  isExpanded: true,
-                  initialValue: _domainId,
-                  decoration: const InputDecoration(
-                    labelText: 'Domaine applicatif parent *',
-                  ),
-                  items: [
-                    for (final d in widget.catalog.domains)
-                      DropdownMenuItem(value: d.id, child: Text(d.name)),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _domainId = v);
-                  },
-                ),
-                TextFormField(
-                  key: const ValueKey('bc-name-field'),
-                  controller: _nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom du Bounded Context *',
-                    hintText: 'Ex. Checkout & Commandes',
-                  ),
-                  validator: (v) => (v == null || v.trim().length < 2)
-                      ? 'Au moins 2 caractères requis.'
-                      : null,
-                ),
-                TextFormField(
-                  key: const ValueKey('bc-code-field'),
-                  controller: _codeCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Code kebab-case *',
-                    hintText: 'Ex. checkout-orders',
-                  ),
-                  validator: (v) {
-                    final s = v?.trim() ?? '';
-                    if (s.length < 2 || !_bcCodeRegex.hasMatch(s)) {
-                      return 'Code kebab-case requis (2 à 64 caractères).';
-                    }
-                    final dup = widget.catalog.boundedContexts.any(
-                      (b) =>
-                          b.id != widget.existing?.id &&
-                          b.domainId == _domainId &&
-                          b.code.toLowerCase() == s.toLowerCase(),
-                    );
-                    if (dup) return 'Code déjà utilisé dans ce domaine.';
-                    return null;
-                  },
-                ),
-                Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        key: const ValueKey('bc-owner-team-field'),
-                        controller: _ownerTeamCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Owner Team',
-                          hintText: 'Ex. Squad Checkout',
-                        ),
-                      ),
+                Expanded(
+                  child: TextFormField(
+                    key: const ValueKey('bc-owner-team-field'),
+                    controller: _ownerTeamCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Owner Team',
+                      hintText: 'Ex. Squad Checkout',
                     ),
-                    Expanded(
-                      child: DropdownButtonFormField<CapabilityStrategicType>(
-                        key: const ValueKey('bc-strategic-type-field'),
-                        isExpanded: true,
-                        initialValue: _strategicType,
-                        decoration: const InputDecoration(
-                          labelText: 'Core / Supporting / Generic',
-                        ),
-                        items: [
-                          for (final t in CapabilityStrategicType.values)
-                            DropdownMenuItem(value: t, child: Text(t.label)),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _strategicType = v);
-                        },
-                      ),
+                  ),
+                ),
+                Expanded(
+                  child: DropdownButtonFormField<CapabilityStrategicType>(
+                    key: const ValueKey('bc-strategic-type-field'),
+                    isExpanded: true,
+                    initialValue: _strategicType,
+                    decoration: const InputDecoration(
+                      labelText: 'Core / Supporting / Generic',
                     ),
-                  ],
-                ),
-                TextFormField(
-                  controller: _descCtrl,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Responsabilité / Frontière métier',
-                  ),
-                ),
-                TextFormField(
-                  controller: _ubiqCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Langage ubiquitaire (concepts clés)',
-                    hintText: 'Ex. Commande, PanierValidé, LigneCommande',
-                  ),
-                ),
-                if (domainServices.isNotEmpty) ...[
-                  Text(
-                    'Applicatifs / Microservices rattachés',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final svc in domainServices)
-                        FilterChip(
-                          label: Text('${svc.name} (${svc.kind.shortLabel})'),
-                          selected: _systemIds.contains(svc.id),
-                          onSelected: (selected) => setState(() {
-                            if (selected) {
-                              _systemIds.add(svc.id);
-                            } else {
-                              _systemIds.remove(svc.id);
-                            }
-                          }),
-                        ),
+                    items: [
+                      for (final t in CapabilityStrategicType.values)
+                        DropdownMenuItem(value: t, child: Text(t.label)),
                     ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _strategicType = v);
+                    },
                   ),
-                ],
+                ),
               ],
             ),
-          ),
+            TextFormField(
+              controller: _descCtrl,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Responsabilité / Frontière métier',
+              ),
+            ),
+            TextFormField(
+              controller: _ubiqCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Langage ubiquitaire (concepts clés)',
+                hintText: 'Ex. Commande, PanierValidé, LigneCommande',
+              ),
+            ),
+            if (domainServices.isNotEmpty) ...[
+              Text(
+                'Applicatifs / Microservices rattachés',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final svc in domainServices)
+                    FilterChip(
+                      label: Text('${svc.name} (${svc.kind.shortLabel})'),
+                      selected: _systemIds.contains(svc.id),
+                      onSelected: (selected) => setState(() {
+                        if (selected) {
+                          _systemIds.add(svc.id);
+                        } else {
+                          _systemIds.remove(svc.id);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ],
+          ],
         ),
       ),
       actions: [
@@ -2572,96 +2575,95 @@ class _ExposedApiDialogState extends State<_ExposedApiDialog> {
     final services = widget.catalog.microservices
         .where((s) => s.domainId == widget.bc.domainId)
         .toList();
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.route_outlined,
       title: Text(
         widget.existing == null ? 'Nouvelle API exposée' : 'Modifier l’API',
       ),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: [
-              TextFormField(
-                key: const ValueKey('bc-api-name-field'),
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nom de l’API *',
-                  hintText: 'Ex. Orders API v1',
+      width: 528,
+      required: {'Nom de l’API': _nameCtrl, 'Protocole': _protocolCtrl},
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            TextFormField(
+              key: const ValueKey('bc-api-name-field'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nom de l’API *',
+                hintText: 'Ex. Orders API v1',
+              ),
+              validator: (v) => (v == null || v.trim().length < 2)
+                  ? 'Au moins 2 caractères requis.'
+                  : null,
+            ),
+            Row(
+              spacing: 12,
+              children: [
+                SizedBox(
+                  width: 130,
+                  child: TextFormField(
+                    controller: _protocolCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Protocole *',
+                      hintText: 'REST, gRPC…',
+                    ),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Requis.' : null,
+                  ),
                 ),
-                validator: (v) => (v == null || v.trim().length < 2)
-                    ? 'Au moins 2 caractères requis.'
+                Expanded(
+                  child: TextFormField(
+                    key: const ValueKey('bc-api-endpoint-field'),
+                    controller: _endpointCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Endpoint / Route',
+                      hintText: 'Ex. POST /api/v1/orders',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (services.isNotEmpty)
+              DropdownButtonFormField<String?>(
+                initialValue: services.any((s) => s.id == _ownerServiceId)
+                    ? _ownerServiceId
                     : null,
-              ),
-              Row(
-                spacing: 12,
-                children: [
-                  SizedBox(
-                    width: 130,
-                    child: TextFormField(
-                      controller: _protocolCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Protocole *',
-                        hintText: 'REST, gRPC…',
-                      ),
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Requis.'
-                          : null,
-                    ),
-                  ),
-                  Expanded(
-                    child: TextFormField(
-                      key: const ValueKey('bc-api-endpoint-field'),
-                      controller: _endpointCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Endpoint / Route',
-                        hintText: 'Ex. POST /api/v1/orders',
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (services.isNotEmpty)
-                DropdownButtonFormField<String?>(
-                  initialValue: services.any((s) => s.id == _ownerServiceId)
-                      ? _ownerServiceId
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Applicatif porteur (optionnel)',
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('Non spécifié'),
-                    ),
-                    for (final s in services)
-                      DropdownMenuItem<String?>(value: s.id, child: Text(s.name)),
-                  ],
-                  onChanged: (v) => setState(() => _ownerServiceId = v),
-                ),
-              TextFormField(
-                controller: _slaCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'SLA (optionnel)',
-                  hintText: 'Ex. 99.9% · p95 < 200ms',
+                  labelText: 'Applicatif porteur (optionnel)',
                 ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Non spécifié'),
+                  ),
+                  for (final s in services)
+                    DropdownMenuItem<String?>(value: s.id, child: Text(s.name)),
+                ],
+                onChanged: (v) => setState(() => _ownerServiceId = v),
               ),
-              TextFormField(
-                controller: _descCtrl,
-                minLines: 2,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description'),
+            TextFormField(
+              controller: _slaCtrl,
+              decoration: const InputDecoration(
+                labelText: 'SLA (optionnel)',
+                hintText: 'Ex. 99.9% · p95 < 200ms',
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('API exposée publiquement'),
-                value: _isPublic,
-                onChanged: (v) => setState(() => _isPublic = v),
-              ),
-            ],
-          ),
+            ),
+            TextFormField(
+              controller: _descCtrl,
+              minLines: 2,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'Description'),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('API exposée publiquement'),
+              value: _isPublic,
+              onChanged: (v) => setState(() => _isPublic = v),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -2745,72 +2747,72 @@ class _PublishedEventDialogState extends State<_PublishedEventDialog> {
     final services = widget.catalog.microservices
         .where((s) => s.domainId == widget.bc.domainId)
         .toList();
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.bolt_rounded,
       title: Text(
         widget.existing == null
             ? 'Nouvel Event publié'
             : 'Modifier l’Event publié',
       ),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: [
-              TextFormField(
-                key: const ValueKey('bc-event-name-field'),
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nom de l’événement *',
-                  hintText: 'Ex. OrderSubmitted',
-                ),
-                validator: (v) => (v == null || v.trim().length < 2)
-                    ? 'Au moins 2 caractères requis.'
+      width: 528,
+      required: {'Nom de l’événement': _nameCtrl},
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            TextFormField(
+              key: const ValueKey('bc-event-name-field'),
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nom de l’événement *',
+                hintText: 'Ex. OrderSubmitted',
+              ),
+              validator: (v) => (v == null || v.trim().length < 2)
+                  ? 'Au moins 2 caractères requis.'
+                  : null,
+            ),
+            TextFormField(
+              key: const ValueKey('bc-event-channel-field'),
+              controller: _channelCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Canal / Topic',
+                hintText: 'Ex. orders.events.v1',
+              ),
+            ),
+            TextFormField(
+              controller: _payloadCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Champs clés du payload (séparés par virgule)',
+                hintText: 'orderId, customerId, totalAmount',
+              ),
+            ),
+            if (services.isNotEmpty)
+              DropdownButtonFormField<String?>(
+                initialValue: services.any((s) => s.id == _ownerServiceId)
+                    ? _ownerServiceId
                     : null,
-              ),
-              TextFormField(
-                key: const ValueKey('bc-event-channel-field'),
-                controller: _channelCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Canal / Topic',
-                  hintText: 'Ex. orders.events.v1',
+                  labelText: 'Applicatif émetteur (optionnel)',
                 ),
-              ),
-              TextFormField(
-                controller: _payloadCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Champs clés du payload (séparés par virgule)',
-                  hintText: 'orderId, customerId, totalAmount',
-                ),
-              ),
-              if (services.isNotEmpty)
-                DropdownButtonFormField<String?>(
-                  initialValue: services.any((s) => s.id == _ownerServiceId)
-                      ? _ownerServiceId
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Applicatif émetteur (optionnel)',
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Non spécifié'),
                   ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('Non spécifié'),
-                    ),
-                    for (final s in services)
-                      DropdownMenuItem<String?>(value: s.id, child: Text(s.name)),
-                  ],
-                  onChanged: (v) => setState(() => _ownerServiceId = v),
-                ),
-              TextFormField(
-                controller: _descCtrl,
-                minLines: 2,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description'),
+                  for (final s in services)
+                    DropdownMenuItem<String?>(value: s.id, child: Text(s.name)),
+                ],
+                onChanged: (v) => setState(() => _ownerServiceId = v),
               ),
-            ],
-          ),
+            TextFormField(
+              controller: _descCtrl,
+              minLines: 2,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'Description'),
+            ),
+          ],
         ),
       ),
       actions: [

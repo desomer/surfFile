@@ -12,6 +12,7 @@ import '../../services/cost_calculator.dart';
 import '../../services/cost_project_aggregator.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
@@ -508,127 +509,125 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
     final saved = await showDialog<CostRunItemSpec>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
+        builder: (ctx, setModal) => FormDialog(
+          icon: Icons.payments_outlined,
           title: Text(
-            existing == null ? 'Nouveau poste Run OPEX' : 'Modifier ${existing.code}',
+            existing == null
+                ? 'Nouveau poste Run OPEX'
+                : 'Modifier ${existing.code}',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+          width: 840,
+          required: {'Nom du poste': nameCtrl},
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 120,
-                        child: TextField(
-                          controller: codeCtrl,
-                          decoration: const InputDecoration(labelText: 'Code'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('cost-run-dialog-name-input'),
-                          controller: nameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nom du poste *',
-                          ),
-                        ),
-                      ),
-                    ],
+                  SizedBox(
+                    width: 120,
+                    child: TextField(
+                      controller: codeCtrl,
+                      decoration: const InputDecoration(labelText: 'Code'),
+                    ),
                   ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<CostRunCategory>(
-                    initialValue: category,
-                    decoration: const InputDecoration(labelText: 'Catégorie'),
-                    items: [
-                      for (final c in CostRunCategory.values)
-                        DropdownMenuItem(value: c, child: Text(c.label)),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setModal(() => category = v);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<CostEnvironmentScope>(
-                          initialValue: env,
-                          decoration: const InputDecoration(
-                            labelText: 'Environnement',
-                          ),
-                          items: [
-                            for (final e in CostEnvironmentScope.values)
-                              DropdownMenuItem(value: e, child: Text(e.label)),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModal(() => env = v);
-                          },
-                        ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('cost-run-dialog-name-input'),
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nom du poste *',
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: DropdownButtonFormField<CostBillingCycle>(
-                          initialValue: cycle,
-                          decoration: const InputDecoration(labelText: 'Cycle'),
-                          items: [
-                            for (final b in CostBillingCycle.values)
-                              DropdownMenuItem(value: b, child: Text(b.label)),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModal(() => cycle = v);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: unitCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: 'Coût unitaire (${spec.currency.symbol})',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: qtyCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Quantité',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: growthCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Croissance %/an',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: descCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Notes / Dimensionnement',
                     ),
                   ),
                 ],
               ),
-            ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<CostRunCategory>(
+                initialValue: category,
+                decoration: const InputDecoration(labelText: 'Catégorie'),
+                items: [
+                  for (final c in CostRunCategory.values)
+                    DropdownMenuItem(value: c, child: Text(c.label)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setModal(() => category = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<CostEnvironmentScope>(
+                      initialValue: env,
+                      decoration: const InputDecoration(
+                        labelText: 'Environnement',
+                      ),
+                      items: [
+                        for (final e in CostEnvironmentScope.values)
+                          DropdownMenuItem(value: e, child: Text(e.label)),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setModal(() => env = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<CostBillingCycle>(
+                      initialValue: cycle,
+                      decoration: const InputDecoration(labelText: 'Cycle'),
+                      items: [
+                        for (final b in CostBillingCycle.values)
+                          DropdownMenuItem(value: b, child: Text(b.label)),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setModal(() => cycle = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: unitCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Coût unitaire (${spec.currency.symbol})',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: qtyCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Quantité'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: growthCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Croissance %/an',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: descCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Notes / Dimensionnement',
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -711,7 +710,7 @@ class _RunMetricTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: highlight
             ? colors.primaryContainer.withValues(alpha: 0.45)
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: highlight ? colors.primary : colors.outlineVariant,

@@ -19,6 +19,7 @@ import '../../ai/spec_ai_service.dart';
 import '../../models/spec_forge_prism.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/exporters/spec_markdown_html_builder.dart';
+import '../form_dialog.dart';
 import '../spec_forge_prism_scope.dart';
 import 'markdown_summary_config_dialog.dart';
 
@@ -377,17 +378,16 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
     );
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => FormDialog(
+        icon: Icons.file_upload_outlined,
         title: const Text('Exporter le document HTML autonome'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: TextField(
-            key: const ValueKey('spec-md-export-html-path'),
-            controller: pathCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Chemin du fichier .html',
-              border: OutlineInputBorder(),
-            ),
+        width: 640,
+        content: TextField(
+          key: const ValueKey('spec-md-export-html-path'),
+          controller: pathCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Chemin du fichier .html',
+            border: OutlineInputBorder(),
           ),
         ),
         actions: [

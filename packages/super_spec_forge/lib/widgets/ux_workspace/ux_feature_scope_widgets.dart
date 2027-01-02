@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/spec_forge_project.dart';
 import '../../services/ux_project_aggregator.dart';
+import '../spec_forge_glass.dart';
 
 /// Sélecteur compact permettant de basculer entre la **FEAT en cours** et **Tout le projet**.
 class UxScopeModeSelector extends StatelessWidget {
@@ -46,7 +47,7 @@ class UxScopeModeSelector extends StatelessWidget {
     return Container(
       key: const ValueKey('ux-scope-mode-selector'),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: colors.outlineVariant),
       ),

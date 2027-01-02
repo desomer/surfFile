@@ -73,7 +73,19 @@ class WizardDialog extends StatelessWidget {
           mainAxisSize: fillHeight ? MainAxisSize.max : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildHeader(context),
+            WizardBanner(
+              icon: icon,
+              title: title,
+              subtitle: subtitle,
+              steps: steps,
+              trailing: IconButton(
+                key: closeKey,
+                tooltip: closeTooltip,
+                color: Theme.of(context).colorScheme.onPrimaryContainer,
+                onPressed: onClose,
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
             Flexible(
               fit: fillHeight ? FlexFit.tight : FlexFit.loose,
               child: bodyBuilder(context, constraints.maxWidth >= 840),
@@ -84,8 +96,37 @@ class WizardDialog extends StatelessWidget {
       ),
     ),
   );
+}
 
-  Widget _buildHeader(BuildContext context) {
+/// Bandeau en dégradé : pictogramme, question, précision et étapes.
+class WizardBanner extends StatelessWidget {
+  /// Crée le bandeau.
+  const WizardBanner({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.steps = const [],
+    this.trailing,
+    super.key,
+  });
+
+  /// Pictogramme.
+  final IconData icon;
+
+  /// Question posée à l'utilisateur.
+  final String title;
+
+  /// Objet de la fenêtre ou de la page.
+  final String subtitle;
+
+  /// Étapes du parcours.
+  final List<Widget> steps;
+
+  /// Élément placé à droite, le plus souvent la fermeture.
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return DecoratedBox(
@@ -128,13 +169,7 @@ class WizardDialog extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton(
-                  key: closeKey,
-                  tooltip: closeTooltip,
-                  color: colors.onPrimaryContainer,
-                  onPressed: onClose,
-                  icon: const Icon(Icons.close_rounded),
-                ),
+                ?trailing,
               ],
             ),
             if (steps.isNotEmpty) ...[

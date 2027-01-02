@@ -13,6 +13,7 @@ import '../services/spec_forge_controller.dart';
 import 'collab/workshop_collab_target_factory.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_forge_glass.dart';
 
 /// Panneau de conversation IA intégré à [ProjectSearchView] pour simplifier
 /// la recherche, l'exploration multi-projets, la comparaison et le filtrage.
@@ -137,7 +138,7 @@ class _ProjectSearchChatPaneState extends State<ProjectSearchChatPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -668,7 +668,7 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
               Container(
                 key: const ValueKey('domain-contracts-chat-collapsed'),
                 width: 38,
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
                   spacing: 8,

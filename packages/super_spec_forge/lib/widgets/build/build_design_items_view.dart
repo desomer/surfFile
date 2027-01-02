@@ -35,6 +35,7 @@ import '../design/iteration_snapshot_dialogs.dart'
         DomainIterationSnapshotBar,
         EvolutionDriftBadge,
         SemVerBumpActionChip;
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'build_prompts_selection_view.dart';
@@ -1089,7 +1090,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
+        color: SpecForgeGlass.fill(colors),
         border: Border(
           bottom: BorderSide(
             color: colors.outlineVariant.withValues(alpha: 0.65),
@@ -1766,7 +1767,7 @@ class _StageFilterDropdown extends StatelessWidget {
         ),
         color: selectedStage != null
             ? colors.primaryContainer.withValues(alpha: 0.35)
-            : colors.surface,
+            : SpecForgeGlass.fill(colors),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<ContractStage?>(
@@ -1824,7 +1825,7 @@ class _StatusFilterDropdown extends StatelessWidget {
         ),
         color: selectedStatus != null
             ? colors.primaryContainer.withValues(alpha: 0.35)
-            : colors.surface,
+            : SpecForgeGlass.fill(colors),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<ContractStatus?>(
@@ -1958,7 +1959,7 @@ class _StageFlagFilterChip extends StatelessWidget {
             ),
             color: isActive
                 ? colors.primaryContainer.withValues(alpha: 0.35)
-                : colors.surface,
+                : SpecForgeGlass.fill(colors),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

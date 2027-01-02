@@ -16,6 +16,7 @@ import '../../../models/frontend_design_spec.dart';
 import '../../../services/spec_forge_controller.dart';
 import '../../build/build_application_selector.dart'
     show iconForDomainSystemKind;
+import '../../spec_forge_glass.dart';
 
 /// Signature injectable permettant d'ouvrir une URL HTTP/HTTPS dans le navigateur externe.
 typedef ExternalUrlLauncher = Future<void> Function(String url);
@@ -87,8 +88,8 @@ Future<void> launchExternalHttpUrl(String url) async {
 /// Retourne la couleur d'accentuation associée à un [FigmaSyncStatus].
 Color figmaSyncStatusColor(FigmaSyncStatus status, ColorScheme colors) =>
     switch (status) {
-      FigmaSyncStatus.readyForDev => Colors.green.shade700,
-      FigmaSyncStatus.outdated => Colors.orange.shade800,
+      FigmaSyncStatus.readyForDev => SpecForgeGlass.tone(Colors.green.shade700, colors),
+      FigmaSyncStatus.outdated => SpecForgeGlass.tone(Colors.orange.shade800, colors),
       FigmaSyncStatus.draft => colors.primary,
     };
 
@@ -149,7 +150,7 @@ class FrontendApplicationScopeSelector extends StatelessWidget {
           ),
           color: effectiveValue != null
               ? colors.secondaryContainer.withValues(alpha: 0.45)
-              : colors.surface,
+              : SpecForgeGlass.fill(colors),
         ),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<String?>(
@@ -787,7 +788,7 @@ class _MockupSnapshotsGalleryCardState
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
+                        color: SpecForgeGlass.fill(colors),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: file != null
@@ -944,7 +945,7 @@ class _MockupSnapshotsGalleryCardState
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
+                  color: SpecForgeGlass.fill(colors),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -980,7 +981,7 @@ class _MockupSnapshotsGalleryCardState
     return SizedBox(
       width: 196,
       child: Material(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
         child: Column(

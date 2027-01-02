@@ -97,12 +97,12 @@ class _RunRequestsMatrixViewState extends State<RunRequestsMatrixView> {
     if (widget.typeColorFor != null) return widget.typeColorFor!(type, colors);
     return switch (type) {
       RunRequestType.incident => colors.error,
-      RunRequestType.defect => Colors.deepOrange.shade700,
+      RunRequestType.defect => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
       RunRequestType.productEnhancement => colors.primary,
-      RunRequestType.technicalEnhancement => Colors.teal.shade700,
-      RunRequestType.technicalDebt => Colors.amber.shade800,
-      RunRequestType.architecture => Colors.indigo.shade700,
-      RunRequestType.aiInitiative => Colors.purple.shade700,
+      RunRequestType.technicalEnhancement => SpecForgeGlass.tone(Colors.teal.shade700, colors),
+      RunRequestType.technicalDebt => SpecForgeGlass.tone(Colors.amber.shade800, colors),
+      RunRequestType.architecture => SpecForgeGlass.tone(Colors.indigo.shade700, colors),
+      RunRequestType.aiInitiative => SpecForgeGlass.tone(Colors.purple.shade700, colors),
     };
   }
 
@@ -112,7 +112,7 @@ class _RunRequestsMatrixViewState extends State<RunRequestsMatrixView> {
     }
     return switch (level) {
       RunImpactLevel.critical => colors.error,
-      RunImpactLevel.high => Colors.deepOrange.shade700,
+      RunImpactLevel.high => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
       RunImpactLevel.medium => colors.primary,
       RunImpactLevel.low => colors.outline,
     };
@@ -196,14 +196,14 @@ class _RunRequestsMatrixViewState extends State<RunRequestsMatrixView> {
                 value: '$highImpactCount',
                 subtitle: 'Enjeu métier ou tech fort',
                 icon: Icons.bolt_rounded,
-                accent: Colors.deepOrange.shade700,
+                accent: SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
               ),
               _KpiTile(
                 label: 'Risque High',
                 value: '$highRiskCount',
                 subtitle: 'Cadrage / ADR recommandé',
                 icon: Icons.shield_outlined,
-                accent: Colors.purple.shade700,
+                accent: SpecForgeGlass.tone(Colors.purple.shade700, colors),
               ),
             ],
           ),
@@ -325,7 +325,7 @@ class _RunRequestsMatrixViewState extends State<RunRequestsMatrixView> {
                 children: [
                   TableRow(
                     decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
+                      color: SpecForgeGlass.fill(colors),
                     ),
                     children: [
                       Padding(

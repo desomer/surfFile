@@ -16,8 +16,10 @@ import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_inbound_endpoints.dart';
 import '../../models/reverse_spec_moderation.dart';
+import '../form_dialog.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
@@ -923,7 +925,7 @@ class _DomainInboundEndpointsEditorState
       key: const ValueKey('inbound-tree-toolbar'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: Wrap(
@@ -1609,7 +1611,7 @@ class _DomainInboundEndpointsEditorState
               if (detail.deprecated)
                 _MiniChip(
                   label: 'DEPRECATED',
-                  color: Colors.orange.shade800,
+                  color: SpecForgeGlass.tone(Colors.orange.shade800, colors),
                 ),
               if (hasAuth)
                 Tooltip(
@@ -1904,196 +1906,187 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
         : (_isGraphQl
               ? DomainInboundEndpoints.graphqlMethods
               : DomainInboundEndpoints.httpMethods);
-    return AlertDialog(
+    return FormDialog(
       title: Text(widget.node.name),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 10,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: methodChoices.contains(_method)
-                      ? _method
-                      : methodChoices.first,
-                  decoration: InputDecoration(
-                    labelText: _isAsync
-                        ? 'Opération AsyncAPI'
-                        : (_isGraphQl ? 'Opération GraphQL' : 'Méthode HTTP'),
-                  ),
-                  items: [
-                    for (final method in methodChoices)
-                      DropdownMenuItem(
-                        value: method,
-                        child: HttpMethodBadge(method: method),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) _method = value;
-                  },
-                ),
-                if (_isGraphQl)
-                  TextFormField(
-                    initialValue: _graphqlEndpoint,
-                    decoration: const InputDecoration(
-                      labelText: 'Chemin endpoint GraphQL (ex. /graphql)',
-                    ),
-                    onChanged: (value) => _graphqlEndpoint = value.trim(),
-                  ),
-                if (_isAsync) ...[
-                  DropdownButtonFormField<String>(
-                    initialValue:
-                        DomainInboundEndpoints.asyncProtocols.contains(
-                          _asyncProtocol,
-                        )
-                        ? _asyncProtocol
-                        : 'kafka',
-                    decoration: const InputDecoration(
-                      labelText: 'Protocole broker (AsyncAPI)',
-                    ),
-                    items: [
-                      for (final proto in DomainInboundEndpoints.asyncProtocols)
-                        DropdownMenuItem(
-                          value: proto,
-                          child: Text(proto.toUpperCase()),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) _asyncProtocol = value;
-                    },
-                  ),
-                  TextFormField(
-                    initialValue: _messageName,
-                    decoration: const InputDecoration(
-                      labelText: 'Nom du message AsyncAPI',
-                      hintText: 'ex. OrderCreatedEvent',
-                    ),
-                    onChanged: (value) => _messageName = value.trim(),
-                  ),
-                  DropdownButtonFormField<String>(
-                    initialValue:
-                        DomainInboundEndpoints.asyncContentTypes.contains(
-                          _contentType,
-                        )
-                        ? _contentType
-                        : 'application/json',
-                    decoration: const InputDecoration(labelText: 'Content-Type'),
-                    items: [
-                      for (final ct in DomainInboundEndpoints.asyncContentTypes)
-                        DropdownMenuItem(value: ct, child: Text(ct)),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) _contentType = value;
-                    },
-                  ),
-                  TextFormField(
-                    initialValue: _correlationId,
-                    decoration: const InputDecoration(
-                      labelText: 'Correlation ID (AsyncAPI)',
-                      hintText: r'ex. $message.header#/correlationId',
-                    ),
-                    onChanged: (value) => _correlationId = value.trim(),
-                  ),
-                ],
-                TextFormField(
-                  initialValue: _title,
-                  decoration: const InputDecoration(labelText: 'Résumé / Titre'),
-                  onChanged: (value) => _title = value,
-                ),
-                if (widget.backendServices.isNotEmpty)
-                  DropdownButtonFormField<String?>(
-                    key: const ValueKey('inbound-meta-service-dropdown'),
-                    initialValue: _serviceId,
-                    decoration: const InputDecoration(
-                      labelText: 'Service associé',
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Domaine applicatif global (partagé)'),
-                      ),
-                      for (final svc in widget.backendServices)
-                        DropdownMenuItem<String?>(
-                          value: svc.id,
-                          child: Text('${svc.name} (${svc.kind.shortLabel})'),
-                        ),
-                    ],
-                    onChanged: (value) => setState(() => _serviceId = value),
-                  ),
-                TextFormField(
-                  initialValue: _operationId,
-                  decoration: InputDecoration(
-                    labelText: _isAsync
-                        ? 'Operation ID (AsyncAPI)'
-                        : 'Operation ID (OpenAPI)',
-                    hintText: _isAsync ? 'ex. onOrderCreated' : 'ex. getRootPrice',
-                  ),
-                  onChanged: (value) => _operationId = value.trim(),
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue:
-                      DomainInboundEndpoints.securitySchemes.contains(_security)
-                      ? _security
-                      : '',
-                  decoration: const InputDecoration(labelText: 'Sécurité'),
-                  items: const [
-                    DropdownMenuItem(value: '', child: Text('Non spécifiée')),
-                    DropdownMenuItem(value: 'public', child: Text('Public')),
-                    DropdownMenuItem(
-                      value: 'bearerAuth',
-                      child: Text('Bearer JWT (bearerAuth)'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'apiKey',
-                      child: Text('API Key (apiKey)'),
-                    ),
-                    DropdownMenuItem(value: 'oauth2', child: Text('OAuth2')),
-                    DropdownMenuItem(
-                      value: 'basicAuth',
-                      child: Text('Basic Auth'),
-                    ),
-                  ],
-                  onChanged: (value) => _security = value ?? '',
-                ),
-                TextFormField(
-                  initialValue: _version,
-                  decoration: const InputDecoration(labelText: 'Version'),
-                  validator: (s) =>
-                      ContractDetails.versionPattern.hasMatch(s?.trim() ?? '')
-                      ? null
-                      : 'Version attendue : x.y.z',
-                  onChanged: (value) => _version = value.trim(),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Endpoint déprécié'),
-                  value: _deprecated,
-                  onChanged: (value) => setState(() => _deprecated = value),
-                ),
-                for (final stage in ContractStage.values)
-                  DropdownButtonFormField<ContractStatus>(
-                    initialValue: _states[stage] ?? ContractStatus.pending,
-                    decoration: InputDecoration(
-                      labelText: contractStageLabels[stage],
-                      icon: Icon(contractStageIcons[stage]),
-                    ),
-                    items: [
-                      for (final status in ContractStatus.values)
-                        DropdownMenuItem(
-                          value: status,
-                          child: Text(contractStatusLabels[status]!),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) _states[stage] = value;
-                    },
+      width: 840,
+      content: Form(
+        key: _form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 10,
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: methodChoices.contains(_method)
+                  ? _method
+                  : methodChoices.first,
+              decoration: InputDecoration(
+                labelText: _isAsync
+                    ? 'Opération AsyncAPI'
+                    : (_isGraphQl ? 'Opération GraphQL' : 'Méthode HTTP'),
+              ),
+              items: [
+                for (final method in methodChoices)
+                  DropdownMenuItem(
+                    value: method,
+                    child: HttpMethodBadge(method: method),
                   ),
               ],
+              onChanged: (value) {
+                if (value != null) _method = value;
+              },
             ),
-          ),
+            if (_isGraphQl)
+              TextFormField(
+                initialValue: _graphqlEndpoint,
+                decoration: const InputDecoration(
+                  labelText: 'Chemin endpoint GraphQL (ex. /graphql)',
+                ),
+                onChanged: (value) => _graphqlEndpoint = value.trim(),
+              ),
+            if (_isAsync) ...[
+              DropdownButtonFormField<String>(
+                initialValue:
+                    DomainInboundEndpoints.asyncProtocols.contains(
+                      _asyncProtocol,
+                    )
+                    ? _asyncProtocol
+                    : 'kafka',
+                decoration: const InputDecoration(
+                  labelText: 'Protocole broker (AsyncAPI)',
+                ),
+                items: [
+                  for (final proto in DomainInboundEndpoints.asyncProtocols)
+                    DropdownMenuItem(
+                      value: proto,
+                      child: Text(proto.toUpperCase()),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) _asyncProtocol = value;
+                },
+              ),
+              TextFormField(
+                initialValue: _messageName,
+                decoration: const InputDecoration(
+                  labelText: 'Nom du message AsyncAPI',
+                  hintText: 'ex. OrderCreatedEvent',
+                ),
+                onChanged: (value) => _messageName = value.trim(),
+              ),
+              DropdownButtonFormField<String>(
+                initialValue:
+                    DomainInboundEndpoints.asyncContentTypes.contains(
+                      _contentType,
+                    )
+                    ? _contentType
+                    : 'application/json',
+                decoration: const InputDecoration(labelText: 'Content-Type'),
+                items: [
+                  for (final ct in DomainInboundEndpoints.asyncContentTypes)
+                    DropdownMenuItem(value: ct, child: Text(ct)),
+                ],
+                onChanged: (value) {
+                  if (value != null) _contentType = value;
+                },
+              ),
+              TextFormField(
+                initialValue: _correlationId,
+                decoration: const InputDecoration(
+                  labelText: 'Correlation ID (AsyncAPI)',
+                  hintText: r'ex. $message.header#/correlationId',
+                ),
+                onChanged: (value) => _correlationId = value.trim(),
+              ),
+            ],
+            TextFormField(
+              initialValue: _title,
+              decoration: const InputDecoration(labelText: 'Résumé / Titre'),
+              onChanged: (value) => _title = value,
+            ),
+            if (widget.backendServices.isNotEmpty)
+              DropdownButtonFormField<String?>(
+                key: const ValueKey('inbound-meta-service-dropdown'),
+                initialValue: _serviceId,
+                decoration: const InputDecoration(labelText: 'Service associé'),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Domaine applicatif global (partagé)'),
+                  ),
+                  for (final svc in widget.backendServices)
+                    DropdownMenuItem<String?>(
+                      value: svc.id,
+                      child: Text('${svc.name} (${svc.kind.shortLabel})'),
+                    ),
+                ],
+                onChanged: (value) => setState(() => _serviceId = value),
+              ),
+            TextFormField(
+              initialValue: _operationId,
+              decoration: InputDecoration(
+                labelText: _isAsync
+                    ? 'Operation ID (AsyncAPI)'
+                    : 'Operation ID (OpenAPI)',
+                hintText: _isAsync ? 'ex. onOrderCreated' : 'ex. getRootPrice',
+              ),
+              onChanged: (value) => _operationId = value.trim(),
+            ),
+            DropdownButtonFormField<String>(
+              initialValue:
+                  DomainInboundEndpoints.securitySchemes.contains(_security)
+                  ? _security
+                  : '',
+              decoration: const InputDecoration(labelText: 'Sécurité'),
+              items: const [
+                DropdownMenuItem(value: '', child: Text('Non spécifiée')),
+                DropdownMenuItem(value: 'public', child: Text('Public')),
+                DropdownMenuItem(
+                  value: 'bearerAuth',
+                  child: Text('Bearer JWT (bearerAuth)'),
+                ),
+                DropdownMenuItem(
+                  value: 'apiKey',
+                  child: Text('API Key (apiKey)'),
+                ),
+                DropdownMenuItem(value: 'oauth2', child: Text('OAuth2')),
+                DropdownMenuItem(value: 'basicAuth', child: Text('Basic Auth')),
+              ],
+              onChanged: (value) => _security = value ?? '',
+            ),
+            TextFormField(
+              initialValue: _version,
+              decoration: const InputDecoration(labelText: 'Version'),
+              validator: (s) =>
+                  ContractDetails.versionPattern.hasMatch(s?.trim() ?? '')
+                  ? null
+                  : 'Version attendue : x.y.z',
+              onChanged: (value) => _version = value.trim(),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Endpoint déprécié'),
+              value: _deprecated,
+              onChanged: (value) => setState(() => _deprecated = value),
+            ),
+            for (final stage in ContractStage.values)
+              DropdownButtonFormField<ContractStatus>(
+                initialValue: _states[stage] ?? ContractStatus.pending,
+                decoration: InputDecoration(
+                  labelText: contractStageLabels[stage],
+                  icon: Icon(contractStageIcons[stage]),
+                ),
+                items: [
+                  for (final status in ContractStatus.values)
+                    DropdownMenuItem(
+                      value: status,
+                      child: Text(contractStatusLabels[status]!),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) _states[stage] = value;
+                },
+              ),
+          ],
         ),
       ),
       actions: [

@@ -104,7 +104,7 @@ class MarkdownRulesPreview extends StatelessWidget {
         Expanded(
           child: Container(
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLowest,
+              color: SpecForgeGlass.fill(colors),
               borderRadius: BorderRadius.circular(4),
               border: Border.all(color: colors.outline.withValues(alpha: 0.7)),
             ),
@@ -117,7 +117,7 @@ class MarkdownRulesPreview extends StatelessWidget {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
+                    color: SpecForgeGlass.fill(colors),
                     border: Border(
                       bottom: BorderSide(
                         color: colors.outlineVariant.withValues(alpha: 0.75),
@@ -491,7 +491,7 @@ class _MdImageView extends StatelessWidget {
         margin: const EdgeInsets.symmetric(vertical: 6),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: colors.outlineVariant),
         ),
@@ -550,7 +550,7 @@ class _MdImageView extends StatelessWidget {
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            color: colors.surfaceContainerLowest,
+            color: SpecForgeGlass.fill(colors),
             child: Row(
               spacing: 6,
               children: [

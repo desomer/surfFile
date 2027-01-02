@@ -35,6 +35,14 @@ abstract final class SpecForgeGlass {
       ? Colors.white.withValues(alpha: 0.13)
       : colors.outlineVariant.withValues(alpha: 0.85);
 
+  /// [color] lisible sur le verre : en thème sombre, une teinte foncée est
+  /// éclaircie ; en thème clair, elle est rendue telle quelle.
+  static Color tone(Color color, ColorScheme colors) {
+    if (!_isDark(colors)) return color;
+    final hsl = HSLColor.fromColor(color);
+    return hsl.lightness >= 0.7 ? color : hsl.withLightness(0.7).toColor();
+  }
+
   /// Décoration d'un panneau ou d'un encart ([innerRadius]).
   static BoxDecoration panel(ColorScheme colors, {double radius = SpecForgeGlass.radius}) =>
       BoxDecoration(

@@ -11,6 +11,7 @@ import '../../services/spec_forge_controller.dart';
 import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_glass.dart';
 
 /// Conversation avec l'agent qui crée et modifie les attributs d'un seul
 /// modèle ; l'historique est persisté avec le modèle dans le domaine. Les
@@ -119,7 +120,7 @@ class _ContractModelChatPaneState extends State<ContractModelChatPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

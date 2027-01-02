@@ -213,7 +213,7 @@ class _AttributeSchemaPreviewCardState
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: colors.surface,
+                      color: SpecForgeGlass.fill(colors),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: colors.outlineVariant),
                     ),
@@ -1028,7 +1028,7 @@ class _BusinessAttributeEditorDialogState
         children: [
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             child: Row(
               children: [
                 Expanded(

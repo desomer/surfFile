@@ -656,7 +656,7 @@ extension _ShellSpecContent on _SpecForgeShellState {
         Container(
           key: const ValueKey('spec-project-lexicon-banner'),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -737,7 +737,7 @@ extension _ShellSpecContent on _SpecForgeShellState {
                         'spec-project-lexicon-chat-collapsed',
                       ),
                       width: collapsedRailWidth,
-                      color: colors.surfaceContainerLow,
+                      color: SpecForgeGlass.fill(colors),
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Column(
                         children: [

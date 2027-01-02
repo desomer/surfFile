@@ -20,7 +20,9 @@ import '../../models/domain_inbound_endpoints.dart' show EndpointPropertyMeta;
 import '../../models/domain_outbound_mappings.dart';
 import '../../models/schema_type_index.dart';
 import '../../models/spec_coherence_issue.dart';
+import '../form_dialog.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'domain_inbound_endpoints_editor.dart' show httpStatusCodeColor;
 import 'schema_type_pill.dart';
@@ -483,7 +485,7 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
+              color: SpecForgeGlass.fill(colors),
               border: Border(bottom: BorderSide(color: colors.outlineVariant)),
             ),
             child: Wrap(
@@ -533,7 +535,7 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                             avatar: Icon(
                               Icons.warning_amber_rounded,
                               size: 15,
-                              color: Colors.orange.shade800,
+                              color: SpecForgeGlass.tone(Colors.orange.shade800, colors),
                             ),
                             tooltip:
                                 'Champs externes obligatoires non mappés — cliquer pour détails',
@@ -659,7 +661,7 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: SizedBox(
@@ -741,14 +743,14 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
           ),
         ),
         if (mapped)
-          Icon(Icons.check_circle, size: 13, color: Colors.green.shade700)
+          Icon(Icons.check_circle, size: 13, color: SpecForgeGlass.tone(Colors.green.shade700, colors))
         else if (showMissingRequiredWarning)
           Tooltip(
             message: 'Champ externe obligatoire non encore mappé',
             child: Icon(
               Icons.error_outline,
               size: 14,
-              color: Colors.orange.shade800,
+              color: SpecForgeGlass.tone(Colors.orange.shade800, colors),
             ),
           ),
       ],
@@ -952,7 +954,7 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                         final leadingColor = isLeaf && isSel
                             ? colors.primary
                             : (item.isRecursiveRef
-                                  ? Colors.amber.shade700
+                                  ? SpecForgeGlass.tone(Colors.amber.shade700, colors)
                                   : (item.hasChildren && item.isRef
                                         ? Colors.teal
                                         : colors.onSurfaceVariant));
@@ -1786,7 +1788,7 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                       err.retryable ? Icons.replay_rounded : Icons.block,
                       size: 16,
                       color: err.retryable
-                          ? Colors.orange.shade800
+                          ? SpecForgeGlass.tone(Colors.orange.shade800, colors)
                           : colors.outline,
                     ),
                   ),
@@ -1900,129 +1902,126 @@ class _FieldMappingRuleDialogState extends State<_FieldMappingRuleDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.rule_rounded,
       title: Text(
         widget.existing == null
             ? 'Nouvelle règle de mapping'
             : 'Modifier la règle de mapping',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 10,
-            children: [
-              if (widget.isRequestMode)
-                DropdownButtonFormField<OutboundFieldSourceKind>(
-                  initialValue: _sourceKind,
-                  decoration: const InputDecoration(
-                    labelText: 'Origine de la valeur',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: [
-                    for (final kind in OutboundFieldSourceKind.values)
-                      DropdownMenuItem(value: kind, child: Text(kind.label)),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _sourceKind = v);
-                  },
-                ),
-              TextField(
-                key: const ValueKey('mapping-rule-source-field'),
-                controller: _sourceCtrl,
-                decoration: InputDecoration(
-                  labelText: widget.isRequestMode
-                      ? (_sourceKind == OutboundFieldSourceKind.constant
-                            ? 'Valeur constante (ex. "EUR", 100)'
-                            : _sourceKind == OutboundFieldSourceKind.envSecret
-                            ? 'Clé Config / Secret (ex. STRIPE_ACCOUNT_ID)'
-                            : 'Champ source Domaine (ex. totalAmount)')
-                      : 'Champ source Réponse API (ex. 200.id, data.id)',
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
+      width: 640,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 10,
+        children: [
+          if (widget.isRequestMode)
+            DropdownButtonFormField<OutboundFieldSourceKind>(
+              initialValue: _sourceKind,
+              decoration: const InputDecoration(
+                labelText: 'Origine de la valeur',
+                border: OutlineInputBorder(),
+                isDense: true,
               ),
-              if (widget.isRequestMode &&
-                  _sourceKind == OutboundFieldSourceKind.envSecret &&
-                  widget.availableConfigKeys.isNotEmpty)
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final key in widget.availableConfigKeys)
-                      ActionChip(
-                        label: Text(key),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() => _sourceCtrl.text = key),
-                      ),
-                  ],
-                ),
-              TextField(
-                key: const ValueKey('mapping-rule-target-field'),
-                controller: _targetCtrl,
-                decoration: InputDecoration(
-                  labelText: widget.isRequestMode
-                      ? 'Champ cible API externe (ex. body.amount_cents, arguments.id)'
-                      : 'Champ cible Modèle Domaine (ex. externalRef)',
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              DropdownButtonFormField<OutboundTransformKind>(
-                initialValue: _transformKind,
-                decoration: const InputDecoration(
-                  labelText: 'Transformation',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: [
-                  for (final kind in OutboundTransformKind.values)
-                    DropdownMenuItem(
-                      value: kind,
-                      child: Text('${kind.label} (${kind.badge})'),
-                    ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _transformKind = v);
-                },
-              ),
-              if (_transformKind == OutboundTransformKind.formula ||
-                  _transformKind == OutboundTransformKind.dateFormat)
-                TextField(
-                  key: const ValueKey('mapping-rule-expression-field'),
-                  controller: _exprCtrl,
-                  decoration: InputDecoration(
-                    labelText: _transformKind == OutboundTransformKind.formula
-                        ? 'Formule / Expression (ex. (totalAmount * 100).round())'
-                        : 'Format de date (ex. ISO-8601 UTC, epochSeconds)',
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              if (_transformKind == OutboundTransformKind.enumMap)
-                TextField(
-                  controller: _enumsCtrl,
-                  minLines: 2,
-                  maxLines: 5,
-                  decoration: const InputDecoration(
-                    labelText: 'Correspondances Enum (source=cible par ligne)',
-                    hintText: 'paid=succeeded\nfailed=canceled',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              TextField(
-                controller: _notesCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Notes / Gestion du null',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ],
+              items: [
+                for (final kind in OutboundFieldSourceKind.values)
+                  DropdownMenuItem(value: kind, child: Text(kind.label)),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _sourceKind = v);
+              },
+            ),
+          TextField(
+            key: const ValueKey('mapping-rule-source-field'),
+            controller: _sourceCtrl,
+            decoration: InputDecoration(
+              labelText: widget.isRequestMode
+                  ? (_sourceKind == OutboundFieldSourceKind.constant
+                        ? 'Valeur constante (ex. "EUR", 100)'
+                        : _sourceKind == OutboundFieldSourceKind.envSecret
+                        ? 'Clé Config / Secret (ex. STRIPE_ACCOUNT_ID)'
+                        : 'Champ source Domaine (ex. totalAmount)')
+                  : 'Champ source Réponse API (ex. 200.id, data.id)',
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
           ),
-        ),
+          if (widget.isRequestMode &&
+              _sourceKind == OutboundFieldSourceKind.envSecret &&
+              widget.availableConfigKeys.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final key in widget.availableConfigKeys)
+                  ActionChip(
+                    label: Text(key),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _sourceCtrl.text = key),
+                  ),
+              ],
+            ),
+          TextField(
+            key: const ValueKey('mapping-rule-target-field'),
+            controller: _targetCtrl,
+            decoration: InputDecoration(
+              labelText: widget.isRequestMode
+                  ? 'Champ cible API externe (ex. body.amount_cents, arguments.id)'
+                  : 'Champ cible Modèle Domaine (ex. externalRef)',
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          DropdownButtonFormField<OutboundTransformKind>(
+            initialValue: _transformKind,
+            decoration: const InputDecoration(
+              labelText: 'Transformation',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: [
+              for (final kind in OutboundTransformKind.values)
+                DropdownMenuItem(
+                  value: kind,
+                  child: Text('${kind.label} (${kind.badge})'),
+                ),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _transformKind = v);
+            },
+          ),
+          if (_transformKind == OutboundTransformKind.formula ||
+              _transformKind == OutboundTransformKind.dateFormat)
+            TextField(
+              key: const ValueKey('mapping-rule-expression-field'),
+              controller: _exprCtrl,
+              decoration: InputDecoration(
+                labelText: _transformKind == OutboundTransformKind.formula
+                    ? 'Formule / Expression (ex. (totalAmount * 100).round())'
+                    : 'Format de date (ex. ISO-8601 UTC, epochSeconds)',
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          if (_transformKind == OutboundTransformKind.enumMap)
+            TextField(
+              controller: _enumsCtrl,
+              minLines: 2,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'Correspondances Enum (source=cible par ligne)',
+                hintText: 'paid=succeeded\nfailed=canceled',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          TextField(
+            controller: _notesCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Notes / Gestion du null',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -2100,78 +2099,75 @@ class _ErrorMappingRuleDialogState extends State<_ErrorMappingRuleDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       title: Text(
         widget.existing == null
             ? 'Nouvelle traduction d’erreur externe'
             : 'Modifier la traduction d’erreur',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 10,
-            children: [
-              TextField(
-                key: const ValueKey('error-rule-code-field'),
-                controller: _codeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Code HTTP / Erreur externe',
-                  hintText: 'ex. 402, 404, 429, 503, TIMEOUT',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              TextField(
-                key: const ValueKey('error-rule-domain-name-field'),
-                controller: _errorCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Erreur Métier du Domaine',
-                  hintText: 'ex. PaymentDeclinedError',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              if (widget.suggestedDomainErrors.isNotEmpty)
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final err in widget.suggestedDomainErrors.take(8))
-                      ActionChip(
-                        label: Text(err),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() => _errorCtrl.text = err),
-                      ),
-                  ],
-                ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Erreur transitoire (Retryable)'),
-                value: _retryable,
-                onChanged: (v) => setState(() => _retryable = v),
-              ),
-              TextField(
-                controller: _fallbackCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Stratégie de repli (optionnel)',
-                  hintText: 'ex. Retry-After, Cache stale, DLQ',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              TextField(
-                controller: _descCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Description',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ],
+      width: 640,
+      required: {'Code HTTP / Erreur externe': _codeCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 10,
+        children: [
+          TextField(
+            key: const ValueKey('error-rule-code-field'),
+            controller: _codeCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Code HTTP / Erreur externe',
+              hintText: 'ex. 402, 404, 429, 503, TIMEOUT',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
           ),
-        ),
+          TextField(
+            key: const ValueKey('error-rule-domain-name-field'),
+            controller: _errorCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Erreur Métier du Domaine',
+              hintText: 'ex. PaymentDeclinedError',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          if (widget.suggestedDomainErrors.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final err in widget.suggestedDomainErrors.take(8))
+                  ActionChip(
+                    label: Text(err),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _errorCtrl.text = err),
+                  ),
+              ],
+            ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Erreur transitoire (Retryable)'),
+            value: _retryable,
+            onChanged: (v) => setState(() => _retryable = v),
+          ),
+          TextField(
+            controller: _fallbackCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Stratégie de repli (optionnel)',
+              hintText: 'ex. Retry-After, Cache stale, DLQ',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          TextField(
+            controller: _descCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Description',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

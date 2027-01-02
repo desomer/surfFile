@@ -18,6 +18,7 @@ import '../../models/domain_layer_spec.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../build/build_application_selector.dart' show iconForDomainSystemKind;
+import '../form_dialog.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
 import '../spec_forge_prism_scope.dart';
@@ -1501,78 +1502,73 @@ class _ContractFormState extends State<_ContractForm> {
   late final _states = Map.of(widget.details.states);
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
     title: Text(widget.node.path),
-    content: SizedBox(
-      width: double.maxFinite,
-      child: SingleChildScrollView(
-        child: Form(
-          key: _form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: _type,
-                decoration: const InputDecoration(labelText: 'Type'),
-                items: [
-                  for (final type in DomainContracts.types)
-                    DropdownMenuItem(value: type, child: Text(type)),
-                ],
-                onChanged: (value) => _type = value!,
-              ),
-              if (widget.backendServices.isNotEmpty)
-                DropdownButtonFormField<String?>(
-                  key: const ValueKey('contract-form-service-dropdown'),
-                  initialValue: _serviceId,
-                  decoration: const InputDecoration(
-                    labelText: 'Service associé',
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('Domaine applicatif global (partagé)'),
-                    ),
-                    for (final svc in widget.backendServices)
-                      DropdownMenuItem<String?>(
-                        value: svc.id,
-                        child: Text('${svc.name} (${svc.kind.shortLabel})'),
-                      ),
-                  ],
-                  onChanged: (value) => setState(() => _serviceId = value),
-                ),
-              TextFormField(
-                initialValue: _title,
-                decoration: const InputDecoration(labelText: 'Titre'),
-                onChanged: (value) => _title = value,
-              ),
-              TextFormField(
-                initialValue: _version,
-                decoration: const InputDecoration(labelText: 'Version'),
-                validator: (s) =>
-                    ContractDetails.versionPattern.hasMatch(s?.trim() ?? '')
-                    ? null
-                    : 'Version attendue : x.y.z',
-                onChanged: (value) => _version = value.trim(),
-              ),
-              for (final stage in ContractStage.values)
-                DropdownButtonFormField<ContractStatus>(
-                  initialValue: _states[stage] ?? ContractStatus.pending,
-                  decoration: InputDecoration(
-                    labelText: contractStageLabels[stage],
-                    icon: Icon(contractStageIcons[stage]),
-                  ),
-                  items: [
-                    for (final status in ContractStatus.values)
-                      DropdownMenuItem(
-                        value: status,
-                        child: Text(contractStatusLabels[status]!),
-                      ),
-                  ],
-                  onChanged: (value) => _states[stage] = value!,
-                ),
+    width: 640,
+    content: Form(
+      key: _form,
+      child: Column(
+        spacing: 12,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: _type,
+            decoration: const InputDecoration(labelText: 'Type'),
+            items: [
+              for (final type in DomainContracts.types)
+                DropdownMenuItem(value: type, child: Text(type)),
             ],
+            onChanged: (value) => _type = value!,
           ),
-        ),
+          if (widget.backendServices.isNotEmpty)
+            DropdownButtonFormField<String?>(
+              key: const ValueKey('contract-form-service-dropdown'),
+              initialValue: _serviceId,
+              decoration: const InputDecoration(labelText: 'Service associé'),
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Domaine applicatif global (partagé)'),
+                ),
+                for (final svc in widget.backendServices)
+                  DropdownMenuItem<String?>(
+                    value: svc.id,
+                    child: Text('${svc.name} (${svc.kind.shortLabel})'),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _serviceId = value),
+            ),
+          TextFormField(
+            initialValue: _title,
+            decoration: const InputDecoration(labelText: 'Titre'),
+            onChanged: (value) => _title = value,
+          ),
+          TextFormField(
+            initialValue: _version,
+            decoration: const InputDecoration(labelText: 'Version'),
+            validator: (s) =>
+                ContractDetails.versionPattern.hasMatch(s?.trim() ?? '')
+                ? null
+                : 'Version attendue : x.y.z',
+            onChanged: (value) => _version = value.trim(),
+          ),
+          for (final stage in ContractStage.values)
+            DropdownButtonFormField<ContractStatus>(
+              initialValue: _states[stage] ?? ContractStatus.pending,
+              decoration: InputDecoration(
+                labelText: contractStageLabels[stage],
+                icon: Icon(contractStageIcons[stage]),
+              ),
+              items: [
+                for (final status in ContractStatus.values)
+                  DropdownMenuItem(
+                    value: status,
+                    child: Text(contractStatusLabels[status]!),
+                  ),
+              ],
+              onChanged: (value) => _states[stage] = value!,
+            ),
+        ],
       ),
     ),
     actions: [
@@ -1590,7 +1586,8 @@ class _ContractFormState extends State<_ContractForm> {
                 version: _version,
                 states: _states,
                 specOrigin: widget.details.specOrigin,
-                serviceId: _serviceId ??
+                serviceId:
+                    _serviceId ??
                     (widget.backendServices.isEmpty
                         ? widget.details.serviceId
                         : null),

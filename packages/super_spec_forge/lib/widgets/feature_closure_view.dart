@@ -14,6 +14,7 @@ import '../models/spec_initiative.dart';
 import '../models/spec_remaining_work.dart';
 import '../services/feature_closure_engine.dart';
 import '../services/spec_forge_controller.dart';
+import 'spec_forge_glass.dart';
 import 'workflow_page_widgets.dart';
 
 String _plural(int count, String one, String many) =>
@@ -1422,7 +1423,7 @@ class ClosedFeatureChatNotice extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Container(
       key: const ValueKey('closed-feature-chat-notice'),
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.all(16),
       child: Text(
         'Feature close : la conversation reste consultable. '
@@ -1480,7 +1481,7 @@ class _ProjectClosureProgressState extends State<_ProjectClosureProgress> {
     return DecoratedBox(
       key: const ValueKey('closure-project-progress'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Padding(

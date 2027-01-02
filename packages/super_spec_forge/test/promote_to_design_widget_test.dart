@@ -641,14 +641,14 @@ void main() {
         find.byKey(const ValueKey('promote-status-obj_client')),
         findsOneWidget,
       );
-      expect(find.text('Δ +1 / ~0 / -0'), findsOneWidget);
+      expect(find.text('1 ajout'), findsWidgets);
       expect(
         find.byKey(const ValueKey('promote-vo-preserved-obj_client')),
         findsOneWidget,
       );
-      expect(find.text('1 VO préservé(s)'), findsOneWidget);
+      expect(find.text('1 objet de valeur conservé'), findsOneWidget);
 
-      // 5. Ouverture et inspection de la modale « Aperçu du merge »
+      // 5. Ouverture et inspection de la modale de résultat
       await tester.tap(
         find.byKey(const ValueKey('promote-preview-obj_client')),
       );

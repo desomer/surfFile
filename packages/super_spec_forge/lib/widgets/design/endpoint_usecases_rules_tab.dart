@@ -221,7 +221,7 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Wrap(
@@ -540,7 +540,7 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
                       if (item.isExplicit)
                         _Badge(
                           label: 'Lien persisté',
-                          color: Colors.green.shade700,
+                          color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                           icon: Icons.push_pin_rounded,
                         ),
                       for (final reason in item.autoReasons)
@@ -984,9 +984,9 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
     final rule = item.rule;
     final opt = item.option;
     final priorityColor = switch (rule.priority) {
-      BusinessRulePriority.critical => Colors.red.shade700,
-      BusinessRulePriority.high => Colors.orange.shade800,
-      BusinessRulePriority.medium => Colors.blue.shade700,
+      BusinessRulePriority.critical => SpecForgeGlass.tone(Colors.red.shade700, colors),
+      BusinessRulePriority.high => SpecForgeGlass.tone(Colors.orange.shade800, colors),
+      BusinessRulePriority.medium => SpecForgeGlass.tone(Colors.blue.shade700, colors),
       BusinessRulePriority.low => colors.outline,
     };
 
@@ -1032,13 +1032,13 @@ class _EndpointUseCasesRulesTabState extends State<EndpointUseCasesRulesTab> {
                       _Badge(
                         label: opt.isPromoted ? 'Promue Design' : 'Spec',
                         color: opt.isPromoted
-                            ? Colors.teal.shade700
+                            ? SpecForgeGlass.tone(Colors.teal.shade700, colors)
                             : Colors.deepPurple,
                       ),
                       if (item.isExplicit)
                         _Badge(
                           label: 'Lien persisté',
-                          color: Colors.green.shade700,
+                          color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                           icon: Icons.push_pin_rounded,
                         ),
                       for (final reason in item.autoReasons)

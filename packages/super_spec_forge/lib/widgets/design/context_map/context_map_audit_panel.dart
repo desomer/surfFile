@@ -7,6 +7,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../services/context_map_coherence_analyzer.dart';
+import '../../spec_forge_glass.dart';
 
 /// Panneau d'audit d'urbanisme listant les [issues] issues de
 /// [ContextMapCoherenceAnalyzer.analyze].
@@ -54,7 +55,7 @@ class _ContextMapAuditPanelState extends State<ContextMapAuditPanel> {
   Color _severityColor(ContextMapIssueSeverity severity, ColorScheme colors) =>
       switch (severity) {
         ContextMapIssueSeverity.error => colors.error,
-        ContextMapIssueSeverity.warning => Colors.deepOrange.shade700,
+        ContextMapIssueSeverity.warning => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
         ContextMapIssueSeverity.info => colors.primary,
       };
 
@@ -87,7 +88,7 @@ class _ContextMapAuditPanelState extends State<ContextMapAuditPanel> {
       key: const ValueKey('context-map-audit-panel'),
       constraints: const BoxConstraints(maxHeight: 280),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: Column(
@@ -206,7 +207,7 @@ class _ContextMapAuditPanelState extends State<ContextMapAuditPanel> {
                   Icon(
                     Icons.verified_outlined,
                     size: 18,
-                    color: Colors.green.shade700,
+                    color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                   ),
                   Text(
                     issues.isEmpty
@@ -231,7 +232,7 @@ class _ContextMapAuditPanelState extends State<ContextMapAuditPanel> {
                   final issue = filtered[index];
                   final accent = _severityColor(issue.severity, colors);
                   return Material(
-                    color: colors.surface,
+                    color: SpecForgeGlass.fill(colors),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                       side: BorderSide(

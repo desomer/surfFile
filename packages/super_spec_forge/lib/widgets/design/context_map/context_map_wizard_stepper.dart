@@ -13,6 +13,7 @@ import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../../services/context_map_moderation_tracker.dart';
 import '../../spec_chat_focus.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../../spec_stage_quick_actions.dart';
 import '../../spec_wizard_stepper.dart' show WizardStepBadge;
@@ -180,7 +181,7 @@ class ContextMapWizardStepper extends StatelessWidget {
     return Container(
       key: const ValueKey('context-map-wizard-stepper'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

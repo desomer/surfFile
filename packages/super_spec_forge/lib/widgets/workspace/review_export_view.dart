@@ -868,7 +868,7 @@ class _ExportCodeTab extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: Wrap(
             spacing: 8,
             runSpacing: 6,

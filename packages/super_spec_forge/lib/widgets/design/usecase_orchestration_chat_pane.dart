@@ -15,6 +15,7 @@ import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 
 /// Conversation unifiée avec l'Architecte Couche Applicative (DDD, CQRS, Saga)
 /// pour remplir et affiner les 3 onglets (`Cartographie`, `Use Cases`,
@@ -132,7 +133,7 @@ class _UseCaseOrchestrationChatPaneState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

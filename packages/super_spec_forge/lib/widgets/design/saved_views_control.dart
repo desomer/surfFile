@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../wizard_dialog_widgets.dart';
 
@@ -953,90 +954,84 @@ class _SavedViewFormDialogState extends State<_SavedViewFormDialog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return AlertDialog(
+    return FormDialog(
       title: Text(widget.title),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 360, maxWidth: 440),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              key: ValueKey('${widget.texts.keyPrefix}-profile-name-field'),
-              controller: _nameCtrl,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: 'Nom de la vue',
-                hintText: widget.texts.nameHint,
-                border: const OutlineInputBorder(),
-                errorText: _errorText,
-              ),
-              onChanged: (_) {
-                if (_errorText != null) {
-                  setState(() => _errorText = null);
-                }
-              },
-              onSubmitted: (_) => _submit(),
+      width: 488,
+      required: {'Nom de la vue': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: ValueKey('${widget.texts.keyPrefix}-profile-name-field'),
+            controller: _nameCtrl,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: 'Nom de la vue',
+              hintText: widget.texts.nameHint,
+              border: const OutlineInputBorder(),
+              errorText: _errorText,
             ),
-            const SizedBox(height: 12),
-            TextField(
-              key: ValueKey(
-                '${widget.texts.keyPrefix}-profile-description-field',
-              ),
-              controller: _descriptionCtrl,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Description (optionnelle)',
-                hintText: 'Contexte d’usage ou public cible…',
-                border: OutlineInputBorder(),
-              ),
+            onChanged: (_) {
+              if (_errorText != null) {
+                setState(() => _errorText = null);
+              }
+            },
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: ValueKey(
+              '${widget.texts.keyPrefix}-profile-description-field',
             ),
+            controller: _descriptionCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Description (optionnelle)',
+              hintText: 'Contexte d’usage ou public cible…',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          CheckboxListTile(
+            key: ValueKey('${widget.texts.keyPrefix}-profile-default-checkbox'),
+            value: _isDefault,
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            dense: true,
+            title: Text(widget.texts.defaultLabel),
+            onChanged: (value) => setState(() => _isDefault = value ?? false),
+          ),
+          if (widget.capturedSummary != null) ...[
             const SizedBox(height: 8),
-            CheckboxListTile(
-              key: ValueKey(
-                '${widget.texts.keyPrefix}-profile-default-checkbox',
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: SpecForgeGlass.panel(
+                colors,
+                radius: SpecForgeGlass.innerRadius,
               ),
-              value: _isDefault,
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              dense: true,
-              title: Text(widget.texts.defaultLabel),
-              onChanged: (value) => setState(() => _isDefault = value ?? false),
-            ),
-            if (widget.capturedSummary != null) ...[
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: SpecForgeGlass.panel(
-                  colors,
-                  radius: SpecForgeGlass.innerRadius,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.tune_rounded,
-                      size: 15,
-                      color: colors.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Réglages enregistrés : ${widget.capturedSummary}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.tune_rounded,
+                    size: 15,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Réglages enregistrés : ${widget.capturedSummary}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
       actions: [
         TextButton(

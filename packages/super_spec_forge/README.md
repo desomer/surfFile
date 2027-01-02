@@ -46,7 +46,9 @@ modifications restent synchronisées avec le projet.
 
 Cartes et panneaux partagent `SpecForgeGlass` (`lib/widgets/spec_forge_glass.dart`) :
 une `Card` sans `color` ni `shape` prend ce style par le thème, un encart utilise
-`SpecForgeGlass.panel`. Ne pas ajouter de `BackdropFilter` : le fond
+`SpecForgeGlass.panel` et un fond de panneau ou de liste `SpecForgeGlass.fill`.
+Une couleur fixe (`Colors.green.shade700`…) passe par `SpecForgeGlass.tone`, qui
+l'éclaircit en thème sombre. Ne pas ajouter de `BackdropFilter` : le fond
 (`SpecForgeGlassBackdrop`) est déjà un dégradé doux. Un élément posé au-dessus
 d'un canevas garde un fond opaque. Sur les cartes de rubrique, le chiffre clé est
 déduit du sous-titre (`DesignLinkMetric`) et l'état s'ajoute avec `DesignLinkStatus`.
@@ -375,7 +377,7 @@ développer.
 ## Décisions d’architecture (ADR)
 
 Accessible depuis **Architecture du SI › Décisions d'architecture**
-ainsi que depuis le **4e onglet `ADR`** de **Gestion des domaines applicatifs**, la rubrique ADR
+ainsi que depuis l’onglet **ADR** de **Gestion des domaines applicatifs**, la rubrique ADR
 permet de formaliser le *« pourquoi »* des choix structurants au format MADR
 (`ADR-0001`, …) :
 - **Portée hybride** : décisions transverses à l’échelle du workspace (`AdrScope.workspace`)

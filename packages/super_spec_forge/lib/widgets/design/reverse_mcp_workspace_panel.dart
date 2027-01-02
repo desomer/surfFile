@@ -84,7 +84,7 @@ class ReverseWorkflowModeBar extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: colors.surface,
+                color: SpecForgeGlass.fill(colors),
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: colors.outlineVariant),
               ),
@@ -118,7 +118,7 @@ class ReverseWorkflowModeBar extends StatelessWidget {
     return Container(
       key: ValueKey('$keyPrefix-workflow-mode-bar'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -476,7 +476,7 @@ class ReverseScopeSummaryTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Material(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: colors.outlineVariant),
@@ -737,7 +737,7 @@ class _ReverseMcpWorkspacePanelState extends State<ReverseMcpWorkspacePanel> {
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(color: colors.outlineVariant),
       ),
-      tileColor: colors.surfaceContainerLow,
+      tileColor: SpecForgeGlass.fill(colors),
       title: const Text(
         'Pause de validation humaine après chaque prévisualisation (recommandé au 1er passage)',
       ),
@@ -765,7 +765,7 @@ class _ReverseMcpWorkspacePanelState extends State<ReverseMcpWorkspacePanel> {
           decoration: BoxDecoration(
             color: isSelected
                 ? colors.primaryContainer.withValues(alpha: 0.55)
-                : colors.surfaceContainerLow,
+                : SpecForgeGlass.fill(colors),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: isSelected ? colors.primary : colors.outlineVariant,

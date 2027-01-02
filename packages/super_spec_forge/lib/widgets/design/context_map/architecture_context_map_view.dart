@@ -21,6 +21,7 @@ import '../../../services/context_map_sync_service.dart';
 import '../../../services/exporters/context_map_markdown_exporter.dart';
 import '../../../services/spec_forge_controller.dart';
 import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../../spec_split_handle.dart';
 import '../../workspace/markdown_viewer_dialog.dart';
@@ -804,7 +805,7 @@ class _ArchitectureContextMapViewState
                         Container(
                           key: const ValueKey('context-map-chat-collapsed-bar'),
                           width: collapsedWidth,
-                          color: colors.surfaceContainerLow,
+                          color: SpecForgeGlass.fill(colors),
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Column(
                             children: [
@@ -962,7 +963,7 @@ class _ArchitectureContextMapViewState
       children: [
         // En-tête de l'étape active + actions
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           child: Wrap(
             spacing: 12,
@@ -1090,7 +1091,7 @@ class _ArchitectureContextMapViewState
                         size: 15,
                         color: auditAlertsCount > 0
                             ? colors.error
-                            : Colors.green.shade700,
+                            : SpecForgeGlass.tone(Colors.green.shade700, colors),
                       ),
                       label: Text(
                         auditIssues.isEmpty

@@ -296,7 +296,7 @@ class _UseCaseFieldsObjectTreeState extends State<UseCaseFieldsObjectTree> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
             child: Row(
               spacing: 8,
@@ -558,7 +558,7 @@ class _SelectedFieldInspectorStrip extends StatelessWidget {
     );
     return Container(
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(top: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),

@@ -10,6 +10,7 @@ import 'package:super_container_layout/super_container_layout.dart'
 import '../../../models/frontend_design_spec.dart';
 import '../../../services/figma_frame_reader.dart';
 import '../../../services/figma_token_store.dart';
+import '../../form_dialog.dart';
 
 /// Affiche le rendu de la référence de l'écran sélectionné sans l'importer.
 class FigmaFramePreview extends StatefulWidget {
@@ -55,34 +56,33 @@ class _FigmaFramePreviewState extends State<FigmaFramePreview> {
             }
           }
 
-          return AlertDialog(
+          return FormDialog(
+            icon: Icons.dashboard_customize_outlined,
             title: const Text('Accès à Figma'),
-            content: SizedBox(
-              width: 400,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 12,
-                children: [
-                  const Text(
-                    'Dans Figma, créez un jeton personnel avec le droit '
-                    'file_content:read. Après validation, le jeton est enregistré '
-                    'sous forme chiffrée dans ce workspace.',
+            width: 448,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 12,
+              children: [
+                const Text(
+                  'Dans Figma, créez un jeton personnel avec le droit '
+                  'file_content:read. Après validation, le jeton est enregistré '
+                  'sous forme chiffrée dans ce workspace.',
+                ),
+                TextField(
+                  key: const ValueKey('front-screen-figma-token-field'),
+                  autofocus: true,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (text) => setDialogState(() => input = text),
+                  onSubmitted: (_) => submit(),
+                  decoration: const InputDecoration(
+                    labelText: 'Jeton d’accès personnel',
+                    border: OutlineInputBorder(),
                   ),
-                  TextField(
-                    key: const ValueKey('front-screen-figma-token-field'),
-                    autofocus: true,
-                    obscureText: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    onChanged: (text) => setDialogState(() => input = text),
-                    onSubmitted: (_) => submit(),
-                    decoration: const InputDecoration(
-                      labelText: 'Jeton d’accès personnel',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
             actions: [
               TextButton(

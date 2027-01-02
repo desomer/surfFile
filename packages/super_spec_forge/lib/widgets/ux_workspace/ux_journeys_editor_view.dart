@@ -19,6 +19,7 @@ import '../spec_forge_prism_scope.dart';
 import '../../services/ux_project_aggregator.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
+import '../form_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
@@ -770,7 +771,7 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
               modStyle.cardBg ??
               (isSelected
                   ? colors.primaryContainer.withValues(alpha: 0.45)
-                  : colors.surfaceContainerLow),
+                  : SpecForgeGlass.fill(colors)),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
@@ -1320,7 +1321,7 @@ class _TimelineStepRow extends StatelessWidget {
             child: Card(
               elevation: 0,
               margin: EdgeInsets.zero,
-              color: colors.surfaceContainerLow,
+              color: SpecForgeGlass.fill(colors),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
                 side: BorderSide(color: colors.outlineVariant),
@@ -1556,7 +1557,7 @@ class _ExchangePane extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: colors.outlineVariant),
       ),
@@ -1797,194 +1798,189 @@ class _JourneyFormDialogState extends State<_JourneyFormDialog> {
     final requirements = widget.project.cahierDesCharges.functionalRequirements;
     final theme = Theme.of(context);
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.route_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouveau parcours utilisateur'
             : 'Modifier ${widget.existing!.code}',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      width: 840,
+      required: {'Intitulé du parcours': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 140,
-                    child: TextField(
-                      controller: _codeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Code',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<UxTargetChannel>(
-                      key: ValueKey('channel_${_channel.name}'),
-                      initialValue: _channel,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Canal cible',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final ch in UxTargetChannel.values)
-                          DropdownMenuItem(
-                            value: ch,
-                            child: Text(
-                              ch.label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setState(() => _channel = val);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _nameCtrl,
-                autofocus: widget.existing == null,
-                decoration: InputDecoration(
-                  labelText: 'Intitulé du parcours *',
-                  errorText: _errorText,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (_errorText != null) setState(() => _errorText = null);
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('persona_$_personaId'),
-                initialValue: _personaId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Persona principal',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Tous / Non spécifique',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  for (final persona in personas)
-                    DropdownMenuItem(
-                      value: persona.id,
-                      child: Text(
-                        persona.role.isEmpty
-                            ? persona.name
-                            : '${persona.name} (${persona.role})',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) => setState(() => _personaId = val ?? ''),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _triggerCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Déclencheur initial',
-                  hintText: 'Ex. Réception d’une alerte de rupture de stock',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _goalCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Objectif visé',
-                  hintText: 'Ex. Valider une commande de réapprovisionnement en moins de 3 clics',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (useCases.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Capacités fonctionnelles couvertes',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+              SizedBox(
+                width: 140,
+                child: TextField(
+                  controller: _codeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Code',
+                    border: OutlineInputBorder(),
                   ),
                 ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final uc in useCases)
-                      FilterChip(
-                        label: Text(uc.title),
-                        selected: _selectedUseCaseIds.contains(uc.id),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (selected) => setState(() {
-                          if (selected) {
-                            _selectedUseCaseIds.add(uc.id);
-                          } else {
-                            _selectedUseCaseIds.remove(uc.id);
-                          }
-                        }),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<UxTargetChannel>(
+                  key: ValueKey('channel_${_channel.name}'),
+                  initialValue: _channel,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Canal cible',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final ch in UxTargetChannel.values)
+                      DropdownMenuItem(
+                        value: ch,
+                        child: Text(ch.label, overflow: TextOverflow.ellipsis),
                       ),
                   ],
-                ),
-              ],
-              if (requirements.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Exigences fonctionnelles liées',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final req in requirements)
-                      FilterChip(
-                        label: Text('${req.code} · ${req.title}'),
-                        selected:
-                            _selectedRequirementIds.contains(req.id) ||
-                            _selectedRequirementIds.contains(req.code),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (selected) => setState(() {
-                          _selectedRequirementIds.remove(req.code);
-                          if (selected) {
-                            _selectedRequirementIds.add(req.id);
-                          } else {
-                            _selectedRequirementIds.remove(req.id);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 14),
-              TextField(
-                controller: _criteriaCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Critères de succès UX (un par ligne)',
-                  border: OutlineInputBorder(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => _channel = val);
+                  },
                 ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _nameCtrl,
+            autofocus: widget.existing == null,
+            decoration: InputDecoration(
+              labelText: 'Intitulé du parcours *',
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_errorText != null) setState(() => _errorText = null);
+            },
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: ValueKey('persona_$_personaId'),
+            initialValue: _personaId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Persona principal',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text(
+                  'Tous / Non spécifique',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              for (final persona in personas)
+                DropdownMenuItem(
+                  value: persona.id,
+                  child: Text(
+                    persona.role.isEmpty
+                        ? persona.name
+                        : '${persona.name} (${persona.role})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (val) => setState(() => _personaId = val ?? ''),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _triggerCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Déclencheur initial',
+              hintText: 'Ex. Réception d’une alerte de rupture de stock',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _goalCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Objectif visé',
+              hintText: 'Ex. Valider une commande de réapprovisionnement en moins de 3 clics',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (useCases.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Capacités fonctionnelles couvertes',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final uc in useCases)
+                  FilterChip(
+                    label: Text(uc.title),
+                    selected: _selectedUseCaseIds.contains(uc.id),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) => setState(() {
+                      if (selected) {
+                        _selectedUseCaseIds.add(uc.id);
+                      } else {
+                        _selectedUseCaseIds.remove(uc.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          if (requirements.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Exigences fonctionnelles liées',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final req in requirements)
+                  FilterChip(
+                    label: Text('${req.code} · ${req.title}'),
+                    selected:
+                        _selectedRequirementIds.contains(req.id) ||
+                        _selectedRequirementIds.contains(req.code),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) => setState(() {
+                      _selectedRequirementIds.remove(req.code);
+                      if (selected) {
+                        _selectedRequirementIds.add(req.id);
+                      } else {
+                        _selectedRequirementIds.remove(req.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          TextField(
+            controller: _criteriaCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Critères de succès UX (un par ligne)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -2072,123 +2068,120 @@ class _JourneyStepFormDialogState extends State<_JourneyStepFormDialog> {
         _targetRouteId.isNotEmpty &&
         !widget.routes.any((r) => r.id == _targetRouteId);
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.science_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouvelle étape (#${widget.nextOrder})'
             : 'Modifier l’étape #${widget.nextOrder}',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _titleCtrl,
-                autofocus: widget.existing == null,
-                decoration: InputDecoration(
-                  labelText: 'Intitulé de l’étape *',
-                  errorText: _errorText,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (_errorText != null) setState(() => _errorText = null);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _actorCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Action utilisateur',
-                  hintText: 'Ce que fait ou saisit le persona',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _systemCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Réponse système',
-                  hintText:
-                      'Retour visuel, calcul ou validation métier affiché',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('step_route_$_targetRouteId'),
-                initialValue: _targetRouteId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Route ou vue cible (optionnel)',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Aucune route liée',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (hasCustomRoute)
-                    DropdownMenuItem(
-                      value: _targetRouteId,
-                      child: Text(
-                        '$_targetRouteId (non cataloguée)',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  for (final route in widget.routes)
-                    DropdownMenuItem(
-                      value: route.id,
-                      child: Text(
-                        '${route.path} — ${route.title}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) => setState(() => _targetRouteId = val ?? ''),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _branchCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Condition d’embranchement (optionnel)',
-                  hintText: 'Ex. Si le plafond budgétaire est dépassé',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _painCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Point de friction résolu (optionnel)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (widget.personaPainPoints.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final pain in widget.personaPainPoints)
-                      ActionChip(
-                        label: Text(pain),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() => _painCtrl.text = pain),
-                      ),
-                  ],
-                ),
-              ],
-            ],
+      width: 840,
+      required: {'Intitulé de l’étape': _titleCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _titleCtrl,
+            autofocus: widget.existing == null,
+            decoration: InputDecoration(
+              labelText: 'Intitulé de l’étape *',
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_errorText != null) setState(() => _errorText = null);
+            },
           ),
-        ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _actorCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Action utilisateur',
+              hintText: 'Ce que fait ou saisit le persona',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _systemCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Réponse système',
+              hintText: 'Retour visuel, calcul ou validation métier affiché',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: ValueKey('step_route_$_targetRouteId'),
+            initialValue: _targetRouteId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Route ou vue cible (optionnel)',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text(
+                  'Aucune route liée',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (hasCustomRoute)
+                DropdownMenuItem(
+                  value: _targetRouteId,
+                  child: Text(
+                    '$_targetRouteId (non cataloguée)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              for (final route in widget.routes)
+                DropdownMenuItem(
+                  value: route.id,
+                  child: Text(
+                    '${route.path} — ${route.title}',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (val) => setState(() => _targetRouteId = val ?? ''),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _branchCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Condition d’embranchement (optionnel)',
+              hintText: 'Ex. Si le plafond budgétaire est dépassé',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _painCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Point de friction résolu (optionnel)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (widget.personaPainPoints.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final pain in widget.personaPainPoints)
+                  ActionChip(
+                    label: Text(pain),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _painCtrl.text = pain),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(

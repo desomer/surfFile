@@ -5,6 +5,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../spec_forge_glass.dart';
 import '../spec_wizard_stepper.dart' show WizardStepBadge;
 
 /// Pastille nommant un atelier pré-rempli par l'import.
@@ -97,7 +98,7 @@ class ReverseImportCheckboxCard extends StatelessWidget {
       child: Material(
         color: value
             ? colors.primaryContainer.withValues(alpha: 0.22)
-            : colors.surface,
+            : SpecForgeGlass.fill(colors),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(
@@ -219,7 +220,7 @@ class ReverseWizardStepper extends StatelessWidget {
     return Container(
       key: ValueKey('$keyPrefix-stepper'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

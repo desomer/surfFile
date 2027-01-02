@@ -21,6 +21,7 @@ import '../spec_forge_prism_scope.dart';
 import '../../services/ux_project_aggregator.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
+import '../form_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
@@ -1128,7 +1129,7 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
         // Sélecteur visuel des 3 régions A4 (En-tête, Corps, Pied)
         Card(
           elevation: 0,
-          color: colors.surfaceContainerLowest,
+          color: SpecForgeGlass.fill(colors),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -1266,7 +1267,7 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
         decoration: BoxDecoration(
           color: isSelected
               ? colors.primaryContainer.withValues(alpha: 0.45)
-              : colors.surface,
+              : SpecForgeGlass.fill(colors),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: isSelected ? colors.primary : colors.outlineVariant,
@@ -1489,140 +1490,137 @@ class _DocumentMetaDialogState extends State<_DocumentMetaDialog> {
     final objects = widget.project.businessObjects;
     final routes = widget.project.uxSpec.navigation.routes;
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.article_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouveau document A4 / PDF'
             : 'Métadonnées du document',
       ),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      width: 528,
+      required: {'Code': _codeCtrl, 'Nom du document': _nameCtrl},
+      content: Column(
+        spacing: 12,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 120,
-                    child: TextField(
-                      key: const ValueKey('ux-doc-meta-code-field'),
-                      controller: _codeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Code',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('ux-doc-meta-name-field'),
-                      controller: _nameCtrl,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Nom du document',
-                        hintText: 'Ex. Facture client détaillée',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _purposeCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Objectif métier / contexte d’émission',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<UxDocumentOrientation>(
-                      initialValue: _orientation,
-                      decoration: const InputDecoration(
-                        labelText: 'Orientation A4',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final o in UxDocumentOrientation.values)
-                          DropdownMenuItem(value: o, child: Text(o.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _orientation = v);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _fileCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Fichier PDF par défaut',
-                        hintText: 'facture.pdf',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: objects.any((o) => o.id == _primaryObjectId)
-                    ? _primaryObjectId
-                    : '',
-                decoration: const InputDecoration(
-                  labelText: 'Objet métier principal',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('Aucun')),
-                  for (final BusinessObjectSpec o in objects)
-                    DropdownMenuItem(
-                      value: o.id,
-                      child: Text('${o.name} (${o.technicalName})'),
-                    ),
-                ],
-                onChanged: (v) => setState(() => _primaryObjectId = v ?? ''),
-              ),
-              if (routes.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: routes.any((r) => r.id == _routeId)
-                      ? _routeId
-                      : '',
+              SizedBox(
+                width: 120,
+                child: TextField(
+                  key: const ValueKey('ux-doc-meta-code-field'),
+                  controller: _codeCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Route associée (optionnel)',
+                    labelText: 'Code',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('ux-doc-meta-name-field'),
+                  controller: _nameCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom du document',
+                    hintText: 'Ex. Facture client détaillée',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          TextField(
+            controller: _purposeCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Objectif métier / contexte d’émission',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<UxDocumentOrientation>(
+                  initialValue: _orientation,
+                  decoration: const InputDecoration(
+                    labelText: 'Orientation A4',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text('Auto (/documents/...)'),
-                    ),
-                    for (final r in routes)
-                      DropdownMenuItem(
-                        value: r.id,
-                        child: Text('${r.path} — ${r.title}'),
-                      ),
+                    for (final o in UxDocumentOrientation.values)
+                      DropdownMenuItem(value: o, child: Text(o.label)),
                   ],
-                  onChanged: (v) => setState(() => _routeId = v ?? ''),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _orientation = v);
+                  },
                 ),
-              ],
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _fileCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Fichier PDF par défaut',
+                    hintText: 'facture.pdf',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
             ],
           ),
-        ),
+
+          DropdownButtonFormField<String>(
+            initialValue: objects.any((o) => o.id == _primaryObjectId)
+                ? _primaryObjectId
+                : '',
+            decoration: const InputDecoration(
+              labelText: 'Objet métier principal',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Aucun')),
+              for (final BusinessObjectSpec o in objects)
+                DropdownMenuItem(
+                  value: o.id,
+                  child: Text('${o.name} (${o.technicalName})'),
+                ),
+            ],
+            onChanged: (v) => setState(() => _primaryObjectId = v ?? ''),
+          ),
+          if (routes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: routes.any((r) => r.id == _routeId) ? _routeId : '',
+              decoration: const InputDecoration(
+                labelText: 'Route associée (optionnel)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: [
+                const DropdownMenuItem(
+                  value: '',
+                  child: Text('Auto (/documents/...)'),
+                ),
+                for (final r in routes)
+                  DropdownMenuItem(
+                    value: r.id,
+                    child: Text('${r.path} — ${r.title}'),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _routeId = v ?? ''),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
@@ -1697,126 +1695,123 @@ class _DocumentSectionDialogState extends State<_DocumentSectionDialog> {
       UxWidgetKind.statusBanner,
     ];
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.article_outlined,
       title: Text(
         widget.existing == null ? 'Nouvelle section A4' : 'Modifier la section',
       ),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      width: 508,
+      required: {'Titre de la section': _titleCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('ux-doc-sec-title-field'),
+            controller: _titleCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Titre de la section',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
             children: [
-              TextField(
-                key: const ValueKey('ux-doc-sec-title-field'),
-                controller: _titleCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Titre de la section',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<UxDocumentRegion>(
-                      initialValue: _region,
-                      decoration: const InputDecoration(
-                        labelText: 'Région A4',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final r in UxDocumentRegion.values)
-                          DropdownMenuItem(value: r, child: Text(r.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _region = v);
-                      },
-                    ),
+              Expanded(
+                child: DropdownButtonFormField<UxDocumentRegion>(
+                  initialValue: _region,
+                  decoration: const InputDecoration(
+                    labelText: 'Région A4',
+                    border: OutlineInputBorder(),
+                    isDense: true,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<UxWidgetKind>(
-                      initialValue: allowedKinds.contains(_kind)
-                          ? _kind
-                          : UxWidgetKind.detailCard,
-                      decoration: const InputDecoration(
-                        labelText: 'Type de bloc',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final k in allowedKinds)
-                          DropdownMenuItem(value: k, child: Text(k.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _kind = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: widget.project.businessObjects.any(
-                  (o) => o.id == _objectId,
-                )
-                    ? _objectId
-                    : '',
-                decoration: const InputDecoration(
-                  labelText: 'Objet métier lié',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('Aucun')),
-                  for (final o in widget.project.businessObjects)
-                    DropdownMenuItem(value: o.id, child: Text(o.name)),
-                ],
-                onChanged: (v) => setState(() {
-                  _objectId = v ?? '';
-                  _selectedAttrs.clear();
-                }),
-              ),
-              if (selectedObj != null && selectedObj.attributes.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final attr in selectedObj.attributes)
-                      FilterChip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(attr.name),
-                        selected: _selectedAttrs.contains(attr.name),
-                        onSelected: (v) => setState(() {
-                          if (v) {
-                            _selectedAttrs.add(attr.name);
-                          } else {
-                            _selectedAttrs.remove(attr.name);
-                          }
-                        }),
-                      ),
+                  items: [
+                    for (final r in UxDocumentRegion.values)
+                      DropdownMenuItem(value: r, child: Text(r.label)),
                   ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _region = v);
+                  },
                 ),
-              ],
-              const SizedBox(height: 12),
-              TextField(
-                controller: _summaryCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Consignes / résumé de mise en forme',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<UxWidgetKind>(
+                  initialValue: allowedKinds.contains(_kind)
+                      ? _kind
+                      : UxWidgetKind.detailCard,
+                  decoration: const InputDecoration(
+                    labelText: 'Type de bloc',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: [
+                    for (final k in allowedKinds)
+                      DropdownMenuItem(value: k, child: Text(k.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _kind = v);
+                  },
                 ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue:
+                widget.project.businessObjects.any((o) => o.id == _objectId)
+                ? _objectId
+                : '',
+            decoration: const InputDecoration(
+              labelText: 'Objet métier lié',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Aucun')),
+              for (final o in widget.project.businessObjects)
+                DropdownMenuItem(value: o.id, child: Text(o.name)),
+            ],
+            onChanged: (v) => setState(() {
+              _objectId = v ?? '';
+              _selectedAttrs.clear();
+            }),
+          ),
+          if (selectedObj != null && selectedObj.attributes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final attr in selectedObj.attributes)
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(attr.name),
+                    selected: _selectedAttrs.contains(attr.name),
+                    onSelected: (v) => setState(() {
+                      if (v) {
+                        _selectedAttrs.add(attr.name);
+                      } else {
+                        _selectedAttrs.remove(attr.name);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          TextField(
+            controller: _summaryCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Consignes / résumé de mise en forme',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

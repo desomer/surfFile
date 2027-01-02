@@ -23,6 +23,7 @@ import '../../models/collab/workshop_collab_target.dart';
 import '../../models/run/three_amigos_session.dart';
 import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
+import '../form_dialog.dart';
 import '../spec_ask_user_explain_dialog.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
@@ -2013,39 +2014,39 @@ class _CustomCollabParticipantDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.person_outline_rounded,
       title: const Text('Nouveau persona personnalisé'),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Nom (ex. DPO / Juriste RGPD)',
-                border: OutlineInputBorder(),
-              ),
+      width: 488,
+      required: {'Nom': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Nom (ex. DPO / Juriste RGPD)',
+              border: OutlineInputBorder(),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _roleCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Rôle / Discipline',
-                border: OutlineInputBorder(),
-              ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _roleCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Rôle / Discipline',
+              border: OutlineInputBorder(),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _focusCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Angle d’analyse injecté à l’agent',
-                border: OutlineInputBorder(),
-              ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _focusCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Angle d’analyse injecté à l’agent',
+              border: OutlineInputBorder(),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -2101,39 +2102,41 @@ class _CustomElicitationLensDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       title: const Text('Nouvelle lentille d’élicitation'),
-      content: SizedBox(
-        width: 460,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Nom (ex. Audit Accessibilité RGAA)',
-                border: OutlineInputBorder(),
-              ),
+      width: 508,
+      required: {
+        'Nom': _nameCtrl,
+        'Consigne méthodologique pour l’agent Challenger': _promptCtrl,
+      },
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Nom (ex. Audit Accessibilité RGAA)',
+              border: OutlineInputBorder(),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _descCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Description courte',
-                border: OutlineInputBorder(),
-              ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _descCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Description courte',
+              border: OutlineInputBorder(),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _promptCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Consigne méthodologique pour l’agent Challenger',
-                border: OutlineInputBorder(),
-              ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _promptCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Consigne méthodologique pour l’agent Challenger',
+              border: OutlineInputBorder(),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -2149,7 +2152,9 @@ class _CustomElicitationLensDialogState
               ElicitationLens(
                 id: 'lens_custom_${shortid.generate()}',
                 name: name,
-                shortLabel: name.length > 22 ? '${name.substring(0, 22)}…' : name,
+                shortLabel: name.length > 22
+                    ? '${name.substring(0, 22)}…'
+                    : name,
                 category: ElicitationLensCategory.adversarial,
                 description: _descCtrl.text.trim().isEmpty
                     ? directive

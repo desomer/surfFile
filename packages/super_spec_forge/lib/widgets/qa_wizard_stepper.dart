@@ -10,6 +10,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../services/project_wizard_moderation_tracker.dart';
 import 'spec_anomaly_dialog.dart';
+import 'spec_forge_glass.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_wizard_stepper.dart';
 
@@ -87,7 +88,7 @@ class QaWizardStepper extends StatelessWidget {
     return Container(
       key: const ValueKey('qa-wizard-stepper'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: LayoutBuilder(

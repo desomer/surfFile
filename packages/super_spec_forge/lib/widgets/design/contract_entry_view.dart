@@ -27,6 +27,7 @@ import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../../services/value_object_primitive_detector.dart';
+import '../form_dialog.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
@@ -771,20 +772,18 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     final input = TextEditingController(text: _model.object.description);
     final description = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => FormDialog(
         title: Text('Description de ${widget.entry.name}'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: TextField(
-            key: const ValueKey('contract-model-description-field'),
-            controller: input,
-            autofocus: true,
-            minLines: 3,
-            maxLines: 8,
-            decoration: const InputDecoration(
-              hintText: 'Rôle métier du modèle',
-              border: OutlineInputBorder(),
-            ),
+        width: 640,
+        content: TextField(
+          key: const ValueKey('contract-model-description-field'),
+          controller: input,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 8,
+          decoration: const InputDecoration(
+            hintText: 'Rôle métier du modèle',
+            border: OutlineInputBorder(),
           ),
         ),
         actions: [
@@ -829,7 +828,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
             collapsedRail: Container(
               key: const ValueKey('contract-chat-collapsed'),
               width: 38,
-              color: colors.surfaceContainerLow,
+              color: SpecForgeGlass.fill(colors),
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Column(
                 spacing: 8,
@@ -1482,7 +1481,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     }
     return Container(
       key: const ValueKey('contract-model-tree-pane'),
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2218,7 +2217,7 @@ class _ModelInspector extends StatelessWidget {
             Card(
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 6),
-              color: colors.surfaceContainerLowest,
+              color: SpecForgeGlass.fill(colors),
               shape: RoundedRectangleBorder(
                 borderRadius: SpecForgeGlass.borderRadius,
                 side: BorderSide(

@@ -8,6 +8,7 @@ import '../models/reverse_spec_moderation.dart';
 import '../models/spec_forge_project.dart';
 import '../services/cost_project_aggregator.dart';
 import '../services/project_wizard_moderation_tracker.dart';
+import 'spec_forge_glass.dart';
 import 'spec_wizard_stepper.dart';
 import 'workspace/cost_scope_widgets.dart';
 
@@ -97,7 +98,7 @@ class CostWizardStepper extends StatelessWidget {
     return Container(
       key: const ValueKey('cost-wizard-stepper'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: LayoutBuilder(

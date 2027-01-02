@@ -234,7 +234,7 @@ class _McpServerViewState extends State<McpServerView> {
     final statusColor = isRunning ? const Color(0xFF22C55E) : colors.outline;
 
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       child: Wrap(
         spacing: 16,
@@ -839,7 +839,7 @@ class _McpServerViewState extends State<McpServerView> {
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          color: colors.surfaceContainerLowest,
+          color: SpecForgeGlass.fill(colors),
           child: Row(
             children: [
               SegmentedButton<_McpRightTab>(
@@ -1016,7 +1016,7 @@ class _McpServerViewState extends State<McpServerView> {
                       margin: EdgeInsets.zero,
                       color: enabled
                           ? SpecForgeGlass.fill(colors)
-                          : colors.surfaceContainerLowest,
+                          : SpecForgeGlass.fill(colors),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
@@ -1067,8 +1067,8 @@ class _McpServerViewState extends State<McpServerView> {
                                                 0xFFF59E0B,
                                               ).withValues(alpha: 0.18),
                                         foreground: tool.isReadOnly
-                                            ? const Color(0xFF0F766E)
-                                            : const Color(0xFFB45309),
+                                            ? SpecForgeGlass.tone(const Color(0xFF0F766E), colors)
+                                            : SpecForgeGlass.tone(const Color(0xFFB45309), colors),
                                       ),
                                       if (missingProject)
                                         _BadgeTag(

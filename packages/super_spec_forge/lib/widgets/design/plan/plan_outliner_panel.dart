@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../models/architecture_plan_graph.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../services/architecture_plan_builder.dart';
+import '../../spec_forge_glass.dart';
 
 enum _OutlinerTab {
   applications('Apps'),
@@ -123,7 +124,7 @@ class _PlanOutlinerPanelState extends State<PlanOutlinerPanel> {
         border: Border(right: BorderSide(color: colors.outlineVariant)),
       ),
       child: Material(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

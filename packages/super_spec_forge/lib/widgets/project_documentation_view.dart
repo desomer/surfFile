@@ -676,7 +676,7 @@ class _ProjectDocumentationViewState extends State<ProjectDocumentationView> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(
           bottom: BorderSide(
             color: colors.outlineVariant.withValues(alpha: 0.7),
@@ -793,7 +793,7 @@ class _ProjectDocumentationViewState extends State<ProjectDocumentationView> {
     return Container(
       width: 40,
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(
           right: BorderSide(
             color: colors.outlineVariant.withValues(alpha: 0.65),
@@ -1224,7 +1224,7 @@ class _ProjectDocumentationViewState extends State<ProjectDocumentationView> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLowest,
+                color: SpecForgeGlass.fill(colors),
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(
                   color: colors.outlineVariant.withValues(alpha: 0.65),
@@ -1390,7 +1390,7 @@ class _ProjectDocumentationViewState extends State<ProjectDocumentationView> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(
           bottom: BorderSide(
             color: colors.outlineVariant.withValues(alpha: 0.7),
@@ -1692,7 +1692,7 @@ class _ProjectDocumentationViewState extends State<ProjectDocumentationView> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
+            color: SpecForgeGlass.fill(colors),
             border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Row(
@@ -2067,7 +2067,7 @@ class _JalonNavTile extends StatelessWidget {
     return Material(
       color: selected
           ? colors.primaryContainer.withValues(alpha: 0.65)
-          : colors.surfaceContainerLowest,
+          : SpecForgeGlass.fill(colors),
       borderRadius: BorderRadius.circular(7),
       child: InkWell(
         borderRadius: BorderRadius.circular(7),

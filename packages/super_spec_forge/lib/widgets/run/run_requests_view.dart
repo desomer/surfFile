@@ -21,6 +21,7 @@ import '../../services/exporters/run_request_exporter.dart';
 import '../../services/search/workspace_similarity_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
@@ -161,12 +162,12 @@ IconData runRequestsViewModeIcon(RunRequestsViewMode mode) => switch (mode) {
 Color runRequestTypeColor(RunRequestType type, ColorScheme colors) =>
     switch (type) {
       RunRequestType.incident => colors.error,
-      RunRequestType.defect => Colors.deepOrange.shade700,
+      RunRequestType.defect => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
       RunRequestType.productEnhancement => colors.primary,
-      RunRequestType.technicalEnhancement => Colors.teal.shade700,
-      RunRequestType.technicalDebt => Colors.amber.shade800,
-      RunRequestType.architecture => Colors.indigo.shade700,
-      RunRequestType.aiInitiative => Colors.purple.shade700,
+      RunRequestType.technicalEnhancement => SpecForgeGlass.tone(Colors.teal.shade700, colors),
+      RunRequestType.technicalDebt => SpecForgeGlass.tone(Colors.amber.shade800, colors),
+      RunRequestType.architecture => SpecForgeGlass.tone(Colors.indigo.shade700, colors),
+      RunRequestType.aiInitiative => SpecForgeGlass.tone(Colors.purple.shade700, colors),
     };
 
 /// Icône associée à un [RunRequestType].
@@ -184,7 +185,7 @@ IconData runRequestTypeIcon(RunRequestType type) => switch (type) {
 Color runImpactLevelColor(RunImpactLevel level, ColorScheme colors) =>
     switch (level) {
       RunImpactLevel.critical => colors.error,
-      RunImpactLevel.high => Colors.deepOrange.shade700,
+      RunImpactLevel.high => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
       RunImpactLevel.medium => colors.primary,
       RunImpactLevel.low => colors.outline,
     };
@@ -193,19 +194,19 @@ Color runImpactLevelColor(RunImpactLevel level, ColorScheme colors) =>
 Color runRequestLevelColor(RunRequestLevel level, ColorScheme colors) =>
     switch (level) {
       RunRequestLevel.high => colors.error,
-      RunRequestLevel.medium => Colors.amber.shade800,
-      RunRequestLevel.low => Colors.teal.shade700,
+      RunRequestLevel.medium => SpecForgeGlass.tone(Colors.amber.shade800, colors),
+      RunRequestLevel.low => SpecForgeGlass.tone(Colors.teal.shade700, colors),
     };
 
 /// Couleur sémantique associée à un [RunRequestStatus].
 Color runRequestStatusColor(RunRequestStatus status, ColorScheme colors) =>
     switch (status) {
       RunRequestStatus.newRequest => colors.secondary,
-      RunRequestStatus.triage => Colors.amber.shade800,
+      RunRequestStatus.triage => SpecForgeGlass.tone(Colors.amber.shade800, colors),
       RunRequestStatus.qualified => colors.primary,
-      RunRequestStatus.planned => Colors.indigo.shade600,
-      RunRequestStatus.inProgress => Colors.teal.shade700,
-      RunRequestStatus.resolved => Colors.green.shade700,
+      RunRequestStatus.planned => SpecForgeGlass.tone(Colors.indigo.shade600, colors),
+      RunRequestStatus.inProgress => SpecForgeGlass.tone(Colors.teal.shade700, colors),
+      RunRequestStatus.resolved => SpecForgeGlass.tone(Colors.green.shade700, colors),
       RunRequestStatus.rejected => colors.outline,
     };
 
@@ -213,10 +214,10 @@ Color runRequestStatusColor(RunRequestStatus status, ColorScheme colors) =>
 Color specForgeTaskSpaceColor(SpecForgeTaskSpace space, ColorScheme colors) =>
     switch (space) {
       SpecForgeTaskSpace.spec => colors.primary,
-      SpecForgeTaskSpace.design => Colors.indigo.shade600,
-      SpecForgeTaskSpace.build => Colors.teal.shade700,
-      SpecForgeTaskSpace.run => Colors.deepOrange.shade700,
-      SpecForgeTaskSpace.ai => Colors.purple.shade700,
+      SpecForgeTaskSpace.design => SpecForgeGlass.tone(Colors.indigo.shade600, colors),
+      SpecForgeTaskSpace.build => SpecForgeGlass.tone(Colors.teal.shade700, colors),
+      SpecForgeTaskSpace.run => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
+      SpecForgeTaskSpace.ai => SpecForgeGlass.tone(Colors.purple.shade700, colors),
     };
 
 /// Icône associée à un [SpecForgeTaskTarget].
@@ -803,7 +804,7 @@ class _RunRequestsViewState extends State<RunRequestsView> {
   Widget _buildCollapsedChatRail(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       child: Column(
         children: [
           const SizedBox(height: 8),
@@ -1296,7 +1297,7 @@ class _RunRequestsViewState extends State<RunRequestsView> {
     final colors = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       child: Wrap(
         spacing: 12,
         runSpacing: 8,
@@ -2814,7 +2815,7 @@ class _RequestMasterTile extends StatelessWidget {
                       request.ageInCurrentStatus(),
                     ),
                     color: request.isStagnant()
-                        ? Colors.deepOrange.shade700
+                        ? SpecForgeGlass.tone(Colors.deepOrange.shade700, colors)
                         : colors.onSurfaceVariant,
                   ),
                   if (request.isSlaBreached())
@@ -2822,7 +2823,7 @@ class _RequestMasterTile extends StatelessWidget {
                   if (isBlocked)
                     _MiniTag(
                       label: 'Bloquée',
-                      color: Colors.deepOrange.shade700,
+                      color: SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
                     ),
                   if (request.subtasks.isNotEmpty)
                     _MiniTag(
@@ -2830,7 +2831,7 @@ class _RequestMasterTile extends StatelessWidget {
                           '✓ ${request.completedSubtasksCount}/${request.subtasks.length}',
                       color: request.completedSubtasksCount ==
                               request.subtasks.length
-                          ? Colors.green.shade700
+                          ? SpecForgeGlass.tone(Colors.green.shade700, colors)
                           : colors.primary,
                     ),
                 ],
@@ -3032,9 +3033,12 @@ class _SaveFilterViewDialogState extends State<_SaveFilterViewDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('run-requests-save-view-dialog'),
+      icon: Icons.bookmark_add_outlined,
       title: const Text('Enregistrer la vue rapide'),
+      width: 480,
+      required: {'Nom de la vue': _nameCtrl},
       content: TextField(
         key: const ValueKey('run-requests-save-view-name'),
         controller: _nameCtrl,
@@ -3083,7 +3087,7 @@ class _CompactDropdown<T> extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: colors.outlineVariant),
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
@@ -3606,447 +3610,484 @@ class _RunRequestEditDialogState extends State<_RunRequestEditDialog> {
       risk: _risk,
     ).priorityScore;
 
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('run-request-edit-dialog'),
+      icon: Icons.checklist_rounded,
       title: Text(
         widget.existing == null
             ? 'Nouvelle demande Run'
             : 'Modifier ${widget.existing!.code}',
       ),
-      content: SizedBox(
-        width: 780,
-        height: 640,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 14,
+      width: 828,
+      required: {'Titre de la demande': _titleCtrl},
+      content: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [
+            Row(
+              spacing: 12,
               children: [
-                Row(
-                  spacing: 12,
-                  children: [
-                    SizedBox(
-                      width: 130,
-                      child: TextFormField(
-                        key: const ValueKey('run-request-field-code'),
-                        controller: _codeCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Code',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
+                SizedBox(
+                  width: 130,
+                  child: TextFormField(
+                    key: const ValueKey('run-request-field-code'),
+                    controller: _codeCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Code',
+                      border: OutlineInputBorder(),
                     ),
-                    Expanded(
-                      child: TextFormField(
-                        key: const ValueKey('run-request-field-title'),
-                        controller: _titleCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Titre de la demande *',
-                          border: OutlineInputBorder(),
-                        ),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty)
-                                ? 'Le titre est obligatoire.'
-                                : null,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
+                Expanded(
+                  child: TextFormField(
+                    key: const ValueKey('run-request-field-title'),
+                    controller: _titleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Titre de la demande *',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Le titre est obligatoire.'
+                        : null,
+                  ),
+                ),
+              ],
+            ),
 
-                // Typologie (7 types)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            // Typologie (7 types)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
+              children: [
+                Text(
+                  'Type de demande',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Wrap(
                   spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    Text(
-                      'Type de demande',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    for (final type in RunRequestType.values)
+                      ChoiceChip(
+                        key: ValueKey('run-request-type-${type.name}'),
+                        avatar: Icon(
+                          runRequestTypeIcon(type),
+                          size: 16,
+                          color: runRequestTypeColor(type, colors),
+                        ),
+                        label: Text(type.label),
+                        selected: _type == type,
+                        onSelected: (_) => setState(() => _type = type),
                       ),
-                    ),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final type in RunRequestType.values)
-                          ChoiceChip(
-                            key: ValueKey('run-request-type-${type.name}'),
-                            avatar: Icon(
-                              runRequestTypeIcon(type),
-                              size: 16,
-                              color: runRequestTypeColor(type, colors),
-                            ),
-                            label: Text(type.label),
-                            selected: _type == type,
-                            onSelected: (_) => setState(() => _type = type),
-                          ),
-                      ],
-                    ),
-                    Text(
-                      _type.description,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
                   ],
                 ),
-
-                // Statut & Acteurs
-                Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<RunRequestStatus>(
-                        key: const ValueKey('run-request-field-status'),
-                        initialValue: _status,
-                        decoration: const InputDecoration(
-                          labelText: 'Statut',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final status in RunRequestStatus.values)
-                            DropdownMenuItem(
-                              value: status,
-                              child: Text(status.label),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _status = v);
-                        },
-                      ),
-                    ),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _requesterCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Demandeur / Source',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _ownerCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Responsable / Équipe',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
+                Text(
+                  _type.description,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
+              ],
+            ),
 
-                // Qualification Impact (business/technical), Complexity, Risk
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: SpecForgeGlass.panel(colors),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            // Statut & Acteurs
+            Row(
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<RunRequestStatus>(
+                    key: const ValueKey('run-request-field-status'),
+                    initialValue: _status,
+                    decoration: const InputDecoration(
+                      labelText: 'Statut',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final status in RunRequestStatus.values)
+                        DropdownMenuItem(
+                          value: status,
+                          child: Text(status.label),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _status = v);
+                    },
+                  ),
+                ),
+                Expanded(
+                  child: TextFormField(
+                    controller: _requesterCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Demandeur / Source',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: TextFormField(
+                    controller: _ownerCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Responsable / Équipe',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            // Qualification Impact (business/technical), Complexity, Risk
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: SpecForgeGlass.panel(colors),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
+                children: [
+                  Row(
                     spacing: 12,
                     children: [
-                      Row(
-                        spacing: 12,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Qualification (Impact · Complexité · Risque)',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                      Expanded(
+                        child: Text(
+                          'Qualification (Impact · Complexité · Risque)',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
-                          _BadgePill(
-                            label: 'Score : $previewScore',
-                            color: colors.primary,
-                            strong: true,
-                          ),
-                        ],
+                        ),
                       ),
-                      Row(
-                        spacing: 12,
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<RunImpactLevel>(
-                              key: const ValueKey(
-                                'run-request-field-impact-business',
-                              ),
-                              initialValue: _businessImpact,
-                              decoration: const InputDecoration(
-                                labelText: 'Impact Business',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: [
-                                for (final l in RunImpactLevel.values)
-                                  DropdownMenuItem(
-                                    value: l,
-                                    child: Text('${l.yamlLabel} (${l.labelFr})'),
-                                  ),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setState(() => _businessImpact = v);
-                                }
-                              },
-                            ),
-                          ),
-                          Expanded(
-                            child: DropdownButtonFormField<RunImpactLevel>(
-                              key: const ValueKey(
-                                'run-request-field-impact-technical',
-                              ),
-                              initialValue: _technicalImpact,
-                              decoration: const InputDecoration(
-                                labelText: 'Impact Technique',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: [
-                                for (final l in RunImpactLevel.values)
-                                  DropdownMenuItem(
-                                    value: l,
-                                    child: Text('${l.yamlLabel} (${l.labelFr})'),
-                                  ),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setState(() => _technicalImpact = v);
-                                }
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        spacing: 12,
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<RunRequestLevel>(
-                              key: const ValueKey(
-                                'run-request-field-complexity',
-                              ),
-                              initialValue: _complexity,
-                              decoration: const InputDecoration(
-                                labelText: 'Complexité',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: [
-                                for (final l in RunRequestLevel.values)
-                                  DropdownMenuItem(
-                                    value: l,
-                                    child: Text('${l.label} (${l.labelFr})'),
-                                  ),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) setState(() => _complexity = v);
-                              },
-                            ),
-                          ),
-                          Expanded(
-                            child: DropdownButtonFormField<RunRequestLevel>(
-                              key: const ValueKey('run-request-field-risk'),
-                              initialValue: _risk,
-                              decoration: const InputDecoration(
-                                labelText: 'Risque',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: [
-                                for (final l in RunRequestLevel.values)
-                                  DropdownMenuItem(
-                                    value: l,
-                                    child: Text('${l.label} (${l.labelFr})'),
-                                  ),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) setState(() => _risk = v);
-                              },
-                            ),
-                          ),
-                        ],
+                      _BadgePill(
+                        label: 'Score : $previewScore',
+                        color: colors.primary,
+                        strong: true,
                       ),
                     ],
                   ),
-                ),
+                  Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<RunImpactLevel>(
+                          key: const ValueKey(
+                            'run-request-field-impact-business',
+                          ),
+                          initialValue: _businessImpact,
+                          decoration: const InputDecoration(
+                            labelText: 'Impact Business',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: [
+                            for (final l in RunImpactLevel.values)
+                              DropdownMenuItem(
+                                value: l,
+                                child: Text('${l.yamlLabel} (${l.labelFr})'),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _businessImpact = v);
+                            }
+                          },
+                        ),
+                      ),
+                      Expanded(
+                        child: DropdownButtonFormField<RunImpactLevel>(
+                          key: const ValueKey(
+                            'run-request-field-impact-technical',
+                          ),
+                          initialValue: _technicalImpact,
+                          decoration: const InputDecoration(
+                            labelText: 'Impact Technique',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: [
+                            for (final l in RunImpactLevel.values)
+                              DropdownMenuItem(
+                                value: l,
+                                child: Text('${l.yamlLabel} (${l.labelFr})'),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _technicalImpact = v);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<RunRequestLevel>(
+                          key: const ValueKey('run-request-field-complexity'),
+                          initialValue: _complexity,
+                          decoration: const InputDecoration(
+                            labelText: 'Complexité',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: [
+                            for (final l in RunRequestLevel.values)
+                              DropdownMenuItem(
+                                value: l,
+                                child: Text('${l.label} (${l.labelFr})'),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _complexity = v);
+                          },
+                        ),
+                      ),
+                      Expanded(
+                        child: DropdownButtonFormField<RunRequestLevel>(
+                          key: const ValueKey('run-request-field-risk'),
+                          initialValue: _risk,
+                          decoration: const InputDecoration(
+                            labelText: 'Risque',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: [
+                            for (final l in RunRequestLevel.values)
+                              DropdownMenuItem(
+                                value: l,
+                                child: Text('${l.label} (${l.labelFr})'),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _risk = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
 
-                TextFormField(
-                  key: const ValueKey('run-request-field-description'),
-                  controller: _descriptionCtrl,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Description / Symptôme / Besoin',
-                    border: OutlineInputBorder(),
+            TextFormField(
+              key: const ValueKey('run-request-field-description'),
+              controller: _descriptionCtrl,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Description / Symptôme / Besoin',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            TextFormField(
+              controller: _criteriaCtrl,
+              minLines: 2,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Critères de résolution / Résultat attendu',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            TextFormField(
+              controller: _triageNotesCtrl,
+              minLines: 1,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Notes de triage & qualification',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            Row(
+              spacing: 12,
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextFormField(
+                    controller: _tagsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tags (séparés par virgules)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ),
-                TextFormField(
-                  controller: _criteriaCtrl,
-                  minLines: 2,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Critères de résolution / Résultat attendu',
-                    border: OutlineInputBorder(),
+                Expanded(
+                  flex: 2,
+                  child: TextFormField(
+                    controller: _externalRefCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Référence externe (ex. JIRA-123)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ),
-                TextFormField(
-                  controller: _triageNotesCtrl,
-                  minLines: 1,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Notes de triage & qualification',
-                    border: OutlineInputBorder(),
+                Expanded(
+                  flex: 1,
+                  child: TextFormField(
+                    key: const ValueKey('run-request-field-sla-hours'),
+                    controller: _slaHoursCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'SLA (h)',
+                      hintText: 'Auto',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ),
-                Row(
-                  spacing: 12,
+              ],
+            ),
+
+            _buildTypeContextualFields(context),
+
+            // Périmètre SI
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text(
+                'Périmètre SI (Domaines, Services, Couches IT)',
+              ),
+              children: [
+                DropdownButtonFormField<RunTaskScopeLevel>(
+                  initialValue: _scopeLevel,
+                  decoration: const InputDecoration(
+                    labelText: 'Portée',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final l in RunTaskScopeLevel.values)
+                      DropdownMenuItem(value: l, child: Text(l.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _scopeLevel = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                if (widget.domainCatalog.domains.isNotEmpty) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Domaines', style: theme.textTheme.labelMedium),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final d in widget.domainCatalog.domains)
+                        FilterChip(
+                          label: Text('${d.domainCode} · ${d.name}'),
+                          selected: _domainIds.contains(d.id),
+                          onSelected: (v) => setState(() {
+                            if (v) {
+                              _domainIds.add(d.id);
+                            } else {
+                              _domainIds.remove(d.id);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (widget.domainCatalog.environments.isNotEmpty) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Environnements',
+                      style: theme.textTheme.labelMedium,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final env in widget.domainCatalog.environments)
+                        FilterChip(
+                          label: Text('${env.environmentCode} · ${env.name}'),
+                          selected: _environmentIds.contains(env.id),
+                          onSelected: (v) => setState(() {
+                            if (v) {
+                              _environmentIds.add(env.id);
+                            } else {
+                              _environmentIds.remove(env.id);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (widget.domainCatalog.microservices.isNotEmpty) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Services / Applicatifs',
+                      style: theme.textTheme.labelMedium,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final svc in widget.domainCatalog.microservices)
+                        FilterChip(
+                          label: Text('${svc.serviceCode} · ${svc.name}'),
+                          selected: _serviceIds.contains(svc.id),
+                          onSelected: (v) => setState(() {
+                            if (v) {
+                              _serviceIds.add(svc.id);
+                            } else {
+                              _serviceIds.remove(svc.id);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Couches IT', style: theme.textTheme.labelMedium),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    Expanded(
-                      flex: 2,
-                      child: TextFormField(
-                        controller: _tagsCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Tags (séparés par virgules)',
-                          border: OutlineInputBorder(),
-                        ),
+                    for (final layer in ItScopeLayer.values)
+                      FilterChip(
+                        label: Text(layer.label),
+                        selected: _itLayers.contains(layer),
+                        onSelected: (v) => setState(() {
+                          if (v) {
+                            _itLayers.add(layer);
+                          } else {
+                            _itLayers.remove(layer);
+                          }
+                        }),
                       ),
-                    ),
-                    Expanded(
-                      flex: 2,
-                      child: TextFormField(
-                        controller: _externalRefCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Référence externe (ex. JIRA-123)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      flex: 1,
-                      child: TextFormField(
-                        key: const ValueKey('run-request-field-sla-hours'),
-                        controller: _slaHoursCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'SLA (h)',
-                          hintText: 'Auto',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _scopeNotesCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes de périmètre',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
 
-                _buildTypeContextualFields(context),
-
-                // Périmètre SI
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('Périmètre SI (Domaines, Services, Couches IT)'),
-                  children: [
-                    DropdownButtonFormField<RunTaskScopeLevel>(
-                      initialValue: _scopeLevel,
-                      decoration: const InputDecoration(
-                        labelText: 'Portée',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final l in RunTaskScopeLevel.values)
-                          DropdownMenuItem(value: l, child: Text(l.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _scopeLevel = v);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    if (widget.domainCatalog.domains.isNotEmpty) ...[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Domaines',
-                          style: theme.textTheme.labelMedium,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final d in widget.domainCatalog.domains)
-                            FilterChip(
-                              label: Text('${d.domainCode} · ${d.name}'),
-                              selected: _domainIds.contains(d.id),
-                              onSelected: (v) => setState(() {
-                                if (v) {
-                                  _domainIds.add(d.id);
-                                } else {
-                                  _domainIds.remove(d.id);
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    if (widget.domainCatalog.environments.isNotEmpty) ...[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Environnements',
-                          style: theme.textTheme.labelMedium,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final env in widget.domainCatalog.environments)
-                            FilterChip(
-                              label: Text('${env.environmentCode} · ${env.name}'),
-                              selected: _environmentIds.contains(env.id),
-                              onSelected: (v) => setState(() {
-                                if (v) {
-                                  _environmentIds.add(env.id);
-                                } else {
-                                  _environmentIds.remove(env.id);
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    if (widget.domainCatalog.microservices.isNotEmpty) ...[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Services / Applicatifs',
-                          style: theme.textTheme.labelMedium,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final svc in widget.domainCatalog.microservices)
-                            FilterChip(
-                              label: Text('${svc.serviceCode} · ${svc.name}'),
-                              selected: _serviceIds.contains(svc.id),
-                              onSelected: (v) => setState(() {
-                                if (v) {
-                                  _serviceIds.add(svc.id);
-                                } else {
-                                  _serviceIds.remove(svc.id);
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                    ],
+            // Liens Run Tasks & ADR
+            if (widget.runCatalog.tasks.isNotEmpty ||
+                widget.adrCatalog.records.isNotEmpty)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Liens Tâches Run & ADR Design'),
+                children: [
+                  if (widget.runCatalog.tasks.isNotEmpty) ...[
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        'Couches IT',
+                        'Tâches récurrentes Run',
                         style: theme.textTheme.labelMedium,
                       ),
                     ),
@@ -4055,100 +4096,53 @@ class _RunRequestEditDialogState extends State<_RunRequestEditDialog> {
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        for (final layer in ItScopeLayer.values)
+                        for (final task in widget.runCatalog.tasks)
                           FilterChip(
-                            label: Text(layer.label),
-                            selected: _itLayers.contains(layer),
+                            label: Text(task.displayLabel),
+                            selected: _runTaskIds.contains(task.id),
                             onSelected: (v) => setState(() {
                               if (v) {
-                                _itLayers.add(layer);
+                                _runTaskIds.add(task.id);
                               } else {
-                                _itLayers.remove(layer);
+                                _runTaskIds.remove(task.id);
                               }
                             }),
                           ),
                       ],
                     ),
                     const SizedBox(height: 10),
-                    TextFormField(
-                      controller: _scopeNotesCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Notes de périmètre',
-                        border: OutlineInputBorder(),
+                  ],
+                  if (widget.adrCatalog.records.isNotEmpty) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'ADR Design',
+                        style: theme.textTheme.labelMedium,
                       ),
                     ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final adr in widget.adrCatalog.records)
+                          FilterChip(
+                            label: Text('${adr.code} · ${adr.title}'),
+                            selected: _adrIds.contains(adr.id),
+                            onSelected: (v) => setState(() {
+                              if (v) {
+                                _adrIds.add(adr.id);
+                              } else {
+                                _adrIds.remove(adr.id);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
                   ],
-                ),
-
-                // Liens Run Tasks & ADR
-                if (widget.runCatalog.tasks.isNotEmpty ||
-                    widget.adrCatalog.records.isNotEmpty)
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: const Text('Liens Tâches Run & ADR Design'),
-                    children: [
-                      if (widget.runCatalog.tasks.isNotEmpty) ...[
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Tâches récurrentes Run',
-                            style: theme.textTheme.labelMedium,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final task in widget.runCatalog.tasks)
-                              FilterChip(
-                                label: Text(task.displayLabel),
-                                selected: _runTaskIds.contains(task.id),
-                                onSelected: (v) => setState(() {
-                                  if (v) {
-                                    _runTaskIds.add(task.id);
-                                  } else {
-                                    _runTaskIds.remove(task.id);
-                                  }
-                                }),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-                      if (widget.adrCatalog.records.isNotEmpty) ...[
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'ADR Design',
-                            style: theme.textTheme.labelMedium,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final adr in widget.adrCatalog.records)
-                              FilterChip(
-                                label: Text('${adr.code} · ${adr.title}'),
-                                selected: _adrIds.contains(adr.id),
-                                onSelected: (v) => setState(() {
-                                  if (v) {
-                                    _adrIds.add(adr.id);
-                                  } else {
-                                    _adrIds.remove(adr.id);
-                                  }
-                                }),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-              ],
-            ),
-          ),
+                ],
+              ),
+          ],
         ),
       ),
       actions: [

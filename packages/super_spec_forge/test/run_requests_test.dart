@@ -1055,7 +1055,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('run-request-edit-button')));
         await tester.pumpAndSettle();
 
-        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(Dialog), findsNothing);
         expect(
           find.byKey(const ValueKey('run-request-editor-page')),
           findsOneWidget,

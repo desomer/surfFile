@@ -30,6 +30,7 @@ import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
+import '../form_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_glass.dart';
@@ -540,7 +541,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
 
         return Container(
           key: const ValueKey('ux-screens-editor-view'),
-          color: colors.surface,
+          color: Colors.transparent,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -2348,7 +2349,7 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
+                  color: SpecForgeGlass.fill(colors),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -3598,7 +3599,7 @@ class _ReadOnlyRuleTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: rule == null
@@ -3748,10 +3749,12 @@ class _ReadOnlyRulePickerDialogState extends State<_ReadOnlyRulePickerDialog> {
                 rule.effect.toLowerCase().contains(query);
           }).toList();
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.rule_rounded,
       title: const Text('Ajouter des règles de lecture seule'),
+      width: 608,
+      scrollable: false,
       content: SizedBox(
-        width: 560,
         height: 420,
         child: availableRules.isEmpty
             ? Center(
@@ -4246,287 +4249,281 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
         ),
     ];
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.dashboard_customize_outlined,
       title: Text(
         isEditing
             ? 'Métadonnées de ${widget.existing!.code}'
             : 'Nouvel écran UX',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.only(top: 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+      width: 640,
+      required: {'Nom de l’écran': _nameCtrl},
+      content: Column(
+        spacing: 12,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 130,
-                    child: TextField(
-                      key: const ValueKey('ux-screen-code-field'),
-                      controller: _codeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Code',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
+              SizedBox(
+                width: 130,
+                child: TextField(
+                  key: const ValueKey('ux-screen-code-field'),
+                  controller: _codeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Code',
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('ux-screen-name-field'),
-                      controller: _nameCtrl,
-                      decoration: InputDecoration(
-                        labelText: 'Nom de l’écran *',
-                        errorText: _errorText,
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('ux-screen-name-field'),
+                  controller: _nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Nom de l’écran *',
+                    errorText: _errorText,
+                    border: const OutlineInputBorder(),
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: const ValueKey('ux-screen-route-dropdown'),
-                initialValue: _routeId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Route associée (routeId)',
-                  border: OutlineInputBorder(),
-                ),
-                items: routeItems,
-                onChanged: (val) {
-                  if (val == null) return;
-                  setState(() {
-                    _routeId = val;
-                    final matched = val.isEmpty
-                        ? null
-                        : routes.where((r) => r.id == val).firstOrNull;
-                    if (matched != null) {
-                      if (_nameCtrl.text.trim().isEmpty) {
-                        _nameCtrl.text = matched.title;
-                      }
-                      _routeShellId =
-                          !matched.pageType.isModal &&
-                              widget.project.uxSpec.navigation.shells.any(
-                                (s) => s.id == matched.shellId,
-                              )
-                          ? matched.shellId
-                          : '';
-                      _routeShellEdited = false;
-                    } else {
-                      _routeShellId = '';
-                      _routeShellEdited = false;
-                    }
-                  });
-                },
-              ),
-              if (widget.project.uxSpec.navigation.shells.isNotEmpty &&
-                  _routeId.isNotEmpty) ...[
-                () {
-                  final selectedRoute = routes
-                      .where((r) => r.id == _routeId)
-                      .firstOrNull;
-                  if (selectedRoute == null) return const SizedBox.shrink();
-                  if (selectedRoute.pageType.isModal) {
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Route modale (${selectedRoute.pageType.label}) : aucun cadre applicatif attaché dans SuperDesigner.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    );
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey('ux-screen-shell-dropdown-$_routeShellId'),
-                      initialValue: _routeShellId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Cadre applicatif de la route (Shell)',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem<String>(
-                          value: '',
-                          child: Text(
-                            'Sans cadre (page autonome)',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        for (final shell
-                            in widget.project.uxSpec.navigation.shells)
-                          DropdownMenuItem<String>(
-                            value: shell.id,
-                            child: Text(
-                              '${shell.name} (${shell.pattern.label})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) {
-                        if (val == null) return;
-                        setState(() {
-                          _routeShellId = val;
-                          _routeShellEdited = true;
-                        });
-                      },
-                    ),
-                  );
-                }(),
-              ],
-              const SizedBox(height: 12),
-              DropdownButtonFormField<UxScreenPattern>(
-                key: const ValueKey('ux-screen-pattern-dropdown'),
-                initialValue: _pattern,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Pattern spatial',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final p in UxScreenPattern.values)
-                    DropdownMenuItem<UxScreenPattern>(
-                      value: p,
-                      child: Text(p.label, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _pattern = val);
-                },
-              ),
-              if (isEditing) ...[
-                const SizedBox(height: 6),
-                CheckboxListTile(
-                  key: const ValueKey('ux-screen-reset-zones-checkbox'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  value: _resetZonesToPattern,
-                  title: const Text(
-                    'Réinitialiser les zones selon le pattern sélectionné',
-                  ),
-                  onChanged: (val) =>
-                      setState(() => _resetZonesToPattern = val ?? false),
-                ),
-              ],
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: const ValueKey('ux-screen-primary-object-dropdown'),
-                initialValue: _primaryObjectId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Objet métier principal (primaryObjectId)',
-                  border: OutlineInputBorder(),
-                ),
-                items: objectItems,
-                onChanged: (val) {
-                  if (val != null) setState(() => _primaryObjectId = val);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('ux-screen-purpose-field'),
-                controller: _purposeCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Intention fonctionnelle (purpose)',
-                  border: OutlineInputBorder(),
                 ),
               ),
-              if (personas.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Personas cibles',
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final p in personas)
-                      FilterChip(
-                        label: Text(p.name),
-                        selected: _containsAlias(_personaIds, [p.id, p.name]),
-                        onSelected: (sel) => setState(() {
-                          _personaIds = _toggleAlias(_personaIds, p.id, [
-                            p.id,
-                            p.name,
-                          ], selected: sel);
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-              if (useCases.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Capacités fonctionnelles couvertes',
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final uc in useCases)
-                      FilterChip(
-                        label: Text(uc.title),
-                        selected: _containsAlias(_useCaseIds, [
-                          uc.id,
-                          uc.title,
-                        ]),
-                        onSelected: (sel) => setState(() {
-                          _useCaseIds = _toggleAlias(_useCaseIds, uc.id, [
-                            uc.id,
-                            uc.title,
-                          ], selected: sel);
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-              if (requirements.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Exigences fonctionnelles (EXF-xxx)',
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final req in requirements)
-                      FilterChip(
-                        label: Text('${req.code} · ${req.title}'),
-                        selected: _containsAlias(_requirementIds, [
-                          req.id,
-                          req.code,
-                        ]),
-                        onSelected: (sel) => setState(() {
-                          final canonical = req.code.trim().isNotEmpty
-                              ? req.code.trim()
-                              : req.id;
-                          _requirementIds = _toggleAlias(
-                            _requirementIds,
-                            canonical,
-                            [req.id, req.code],
-                            selected: sel,
-                          );
-                        }),
-                      ),
-                  ],
-                ),
-              ],
             ],
           ),
-        ),
+
+          DropdownButtonFormField<String>(
+            key: const ValueKey('ux-screen-route-dropdown'),
+            initialValue: _routeId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Route associée (routeId)',
+              border: OutlineInputBorder(),
+            ),
+            items: routeItems,
+            onChanged: (val) {
+              if (val == null) return;
+              setState(() {
+                _routeId = val;
+                final matched = val.isEmpty
+                    ? null
+                    : routes.where((r) => r.id == val).firstOrNull;
+                if (matched != null) {
+                  if (_nameCtrl.text.trim().isEmpty) {
+                    _nameCtrl.text = matched.title;
+                  }
+                  _routeShellId =
+                      !matched.pageType.isModal &&
+                          widget.project.uxSpec.navigation.shells.any(
+                            (s) => s.id == matched.shellId,
+                          )
+                      ? matched.shellId
+                      : '';
+                  _routeShellEdited = false;
+                } else {
+                  _routeShellId = '';
+                  _routeShellEdited = false;
+                }
+              });
+            },
+          ),
+          if (widget.project.uxSpec.navigation.shells.isNotEmpty &&
+              _routeId.isNotEmpty) ...[
+            () {
+              final selectedRoute = routes
+                  .where((r) => r.id == _routeId)
+                  .firstOrNull;
+              if (selectedRoute == null) return const SizedBox.shrink();
+              if (selectedRoute.pageType.isModal) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Route modale (${selectedRoute.pageType.label}) : aucun cadre applicatif attaché dans SuperDesigner.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                );
+              }
+              return Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('ux-screen-shell-dropdown-$_routeShellId'),
+                  initialValue: _routeShellId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Cadre applicatif de la route (Shell)',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: '',
+                      child: Text(
+                        'Sans cadre (page autonome)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    for (final shell in widget.project.uxSpec.navigation.shells)
+                      DropdownMenuItem<String>(
+                        value: shell.id,
+                        child: Text(
+                          '${shell.name} (${shell.pattern.label})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    setState(() {
+                      _routeShellId = val;
+                      _routeShellEdited = true;
+                    });
+                  },
+                ),
+              );
+            }(),
+          ],
+
+          DropdownButtonFormField<UxScreenPattern>(
+            key: const ValueKey('ux-screen-pattern-dropdown'),
+            initialValue: _pattern,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Pattern spatial',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final p in UxScreenPattern.values)
+                DropdownMenuItem<UxScreenPattern>(
+                  value: p,
+                  child: Text(p.label, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (val) {
+              if (val != null) setState(() => _pattern = val);
+            },
+          ),
+          if (isEditing) ...[
+            const SizedBox(height: 6),
+            CheckboxListTile(
+              key: const ValueKey('ux-screen-reset-zones-checkbox'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: _resetZonesToPattern,
+              title: const Text(
+                'Réinitialiser les zones selon le pattern sélectionné',
+              ),
+              onChanged: (val) =>
+                  setState(() => _resetZonesToPattern = val ?? false),
+            ),
+          ],
+
+          DropdownButtonFormField<String>(
+            key: const ValueKey('ux-screen-primary-object-dropdown'),
+            initialValue: _primaryObjectId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Objet métier principal (primaryObjectId)',
+              border: OutlineInputBorder(),
+            ),
+            items: objectItems,
+            onChanged: (val) {
+              if (val != null) setState(() => _primaryObjectId = val);
+            },
+          ),
+
+          TextField(
+            key: const ValueKey('ux-screen-purpose-field'),
+            controller: _purposeCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Intention fonctionnelle (purpose)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (personas.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Personas cibles',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final p in personas)
+                  FilterChip(
+                    label: Text(p.name),
+                    selected: _containsAlias(_personaIds, [p.id, p.name]),
+                    onSelected: (sel) => setState(() {
+                      _personaIds = _toggleAlias(_personaIds, p.id, [
+                        p.id,
+                        p.name,
+                      ], selected: sel);
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          if (useCases.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Capacités fonctionnelles couvertes',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final uc in useCases)
+                  FilterChip(
+                    label: Text(uc.title),
+                    selected: _containsAlias(_useCaseIds, [uc.id, uc.title]),
+                    onSelected: (sel) => setState(() {
+                      _useCaseIds = _toggleAlias(_useCaseIds, uc.id, [
+                        uc.id,
+                        uc.title,
+                      ], selected: sel);
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          if (requirements.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Exigences fonctionnelles (EXF-xxx)',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final req in requirements)
+                  FilterChip(
+                    label: Text('${req.code} · ${req.title}'),
+                    selected: _containsAlias(_requirementIds, [
+                      req.id,
+                      req.code,
+                    ]),
+                    onSelected: (sel) => setState(() {
+                      final canonical = req.code.trim().isNotEmpty
+                          ? req.code.trim()
+                          : req.id;
+                      _requirementIds = _toggleAlias(
+                        _requirementIds,
+                        canonical,
+                        [req.id, req.code],
+                        selected: sel,
+                      );
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
@@ -4656,155 +4653,149 @@ class _ZoneSlotDialogState extends State<_ZoneSlotDialog> {
         ),
     ];
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.dashboard_customize_outlined,
       title: Text(
         widget.existing == null
             ? 'Ajouter un bloc dans la zone'
             : 'Modifier « ${widget.existing!.title} »',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.only(top: 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const ValueKey('ux-slot-title-field'),
-                controller: _titleCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Titre du bloc *',
-                  errorText: _errorText,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<UxWidgetKind>(
-                key: const ValueKey('ux-slot-kind-dropdown'),
-                initialValue: _kind,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Famille de composant (UxWidgetKind)',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final k in UxWidgetKind.values)
-                    DropdownMenuItem<UxWidgetKind>(
-                      value: k,
-                      child: Text(k.label, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val == null) return;
-                  final previousDefault = _kind.label;
-                  setState(() {
-                    if (_titleCtrl.text.trim().isEmpty ||
-                        _titleCtrl.text.trim() == previousDefault) {
-                      _titleCtrl.text = val.label;
-                    }
-                    _kind = val;
-                  });
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: const ValueKey('ux-slot-object-dropdown'),
-                initialValue: _businessObjectId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Objet métier lié (businessObjectId)',
-                  border: OutlineInputBorder(),
-                ),
-                items: objectItems,
-                onChanged: (val) {
-                  if (val == null) return;
-                  setState(() {
-                    _businessObjectId = val;
-                    final nextObj = val.isEmpty
-                        ? null
-                        : widget.project.findBusinessObject(val);
-                    final validNames = <String>{
-                      if (nextObj != null)
-                        for (final a in nextObj.attributes) a.name,
-                    };
-                    _attributeNames = _attributeNames
-                        .where(validNames.contains)
-                        .toList();
-                  });
-                },
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Attributs métiers projetés (attributeNames)',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 6),
-              if (availableAttrs.isEmpty)
-                Text(
-                  _businessObjectId.isEmpty
-                      ? 'Sélectionnez un objet métier pour choisir ses attributs.'
-                      : 'Cet objet métier ne possède pas encore d’attributs.',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final attr in availableAttrs)
-                      Tooltip(
-                        message:
-                            '${attr.type.label}${attr.required ? ' (requis)' : ''}${attr.description.isNotEmpty ? ' — ${attr.description}' : ''}',
-                        child: FilterChip(
-                          key: ValueKey('ux-slot-attr-chip-${attr.name}'),
-                          label: Text(attr.name),
-                          selected: _attributeNames.contains(attr.name),
-                          onSelected: (sel) => setState(() {
-                            if (sel) {
-                              if (!_attributeNames.contains(attr.name)) {
-                                _attributeNames = [
-                                  ..._attributeNames,
-                                  attr.name,
-                                ];
-                              }
-                            } else {
-                              _attributeNames = _attributeNames
-                                  .where((n) => n != attr.name)
-                                  .toList();
-                            }
-                          }),
-                        ),
-                      ),
-                    for (final extra in _attributeNames.where(
-                      (n) => !availableAttrNames.contains(n),
-                    ))
-                      FilterChip(
-                        label: Text(extra),
-                        selected: true,
-                        onSelected: (_) => setState(() {
-                          _attributeNames = _attributeNames
-                              .where((n) => n != extra)
-                              .toList();
-                        }),
-                      ),
-                  ],
-                ),
-              const SizedBox(height: 14),
-              TextField(
-                key: const ValueKey('ux-slot-summary-field'),
-                controller: _summaryCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Résumé / consignes d’agencement',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
+      width: 640,
+      required: {'Titre du bloc': _titleCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const ValueKey('ux-slot-title-field'),
+            controller: _titleCtrl,
+            decoration: InputDecoration(
+              labelText: 'Titre du bloc *',
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+            ),
           ),
-        ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<UxWidgetKind>(
+            key: const ValueKey('ux-slot-kind-dropdown'),
+            initialValue: _kind,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Famille de composant (UxWidgetKind)',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final k in UxWidgetKind.values)
+                DropdownMenuItem<UxWidgetKind>(
+                  value: k,
+                  child: Text(k.label, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (val) {
+              if (val == null) return;
+              final previousDefault = _kind.label;
+              setState(() {
+                if (_titleCtrl.text.trim().isEmpty ||
+                    _titleCtrl.text.trim() == previousDefault) {
+                  _titleCtrl.text = val.label;
+                }
+                _kind = val;
+              });
+            },
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: const ValueKey('ux-slot-object-dropdown'),
+            initialValue: _businessObjectId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Objet métier lié (businessObjectId)',
+              border: OutlineInputBorder(),
+            ),
+            items: objectItems,
+            onChanged: (val) {
+              if (val == null) return;
+              setState(() {
+                _businessObjectId = val;
+                final nextObj = val.isEmpty
+                    ? null
+                    : widget.project.findBusinessObject(val);
+                final validNames = <String>{
+                  if (nextObj != null)
+                    for (final a in nextObj.attributes) a.name,
+                };
+                _attributeNames = _attributeNames
+                    .where(validNames.contains)
+                    .toList();
+              });
+            },
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Attributs métiers projetés (attributeNames)',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          const SizedBox(height: 6),
+          if (availableAttrs.isEmpty)
+            Text(
+              _businessObjectId.isEmpty
+                  ? 'Sélectionnez un objet métier pour choisir ses attributs.'
+                  : 'Cet objet métier ne possède pas encore d’attributs.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final attr in availableAttrs)
+                  Tooltip(
+                    message:
+                        '${attr.type.label}${attr.required ? ' (requis)' : ''}${attr.description.isNotEmpty ? ' — ${attr.description}' : ''}',
+                    child: FilterChip(
+                      key: ValueKey('ux-slot-attr-chip-${attr.name}'),
+                      label: Text(attr.name),
+                      selected: _attributeNames.contains(attr.name),
+                      onSelected: (sel) => setState(() {
+                        if (sel) {
+                          if (!_attributeNames.contains(attr.name)) {
+                            _attributeNames = [..._attributeNames, attr.name];
+                          }
+                        } else {
+                          _attributeNames = _attributeNames
+                              .where((n) => n != attr.name)
+                              .toList();
+                        }
+                      }),
+                    ),
+                  ),
+                for (final extra in _attributeNames.where(
+                  (n) => !availableAttrNames.contains(n),
+                ))
+                  FilterChip(
+                    label: Text(extra),
+                    selected: true,
+                    onSelected: (_) => setState(() {
+                      _attributeNames = _attributeNames
+                          .where((n) => n != extra)
+                          .toList();
+                    }),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 14),
+          TextField(
+            key: const ValueKey('ux-slot-summary-field'),
+            controller: _summaryCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Résumé / consignes d’agencement',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -4987,154 +4978,149 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
         ),
     ];
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.dashboard_customize_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouvelle action d’écran'
             : 'Modifier « ${widget.existing!.label} »',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.only(top: 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const ValueKey('ux-action-label-field'),
-                controller: _labelCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Libellé du bouton / action *',
-                  errorText: _errorText,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('ux-action-description-field'),
-                controller: _descriptionCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Effet attendu / ce que l’action produit',
-                  hintText:
-                      'Ex. Vérifie les identifiants ReachFive, bloque après 5 échecs ou ouvre la session 30 jours.',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<UxActionHierarchy>(
-                key: const ValueKey('ux-action-hierarchy-dropdown'),
-                initialValue: _hierarchy,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Hiérarchie visuelle',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final h in UxActionHierarchy.values)
-                    DropdownMenuItem<UxActionHierarchy>(
-                      value: h,
-                      child: Text(h.label, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _hierarchy = val);
-                },
-              ),
-              if (esStepOptions.isNotEmpty || _eventStormStepRef.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('ux-action-event-storm-dropdown'),
-                  initialValue: _eventStormStepRef,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Commande Event Storming liée (eventStormStepRef)',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: eventStormItems,
-                  onChanged: (val) {
-                    if (val == null) return;
-                    setState(() {
-                      _eventStormStepRef = val;
-                      final picked = esStepOptions
-                          .where((o) => o.ref == val)
-                          .firstOrNull;
-                      if (picked != null && _labelCtrl.text.trim().isEmpty) {
-                        _labelCtrl.text = picked.step.command.name;
-                      }
-                    });
-                  },
-                ),
-                if (selectedEsOption != null) ...[
-                  const SizedBox(height: 8),
-                  _ActionEventStormBridgeBox(
-                    actionId: 'dialog_preview',
-                    document: selectedEsOption.doc,
-                    step: selectedEsOption.step,
-                  ),
-                ],
-              ],
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: const ValueKey('ux-action-route-dropdown'),
-                initialValue: _targetRouteId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Route ou modale cible (targetRouteId)',
-                  border: OutlineInputBorder(),
-                ),
-                items: routeItems,
-                onChanged: (val) {
-                  if (val != null) setState(() => _targetRouteId = val);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('ux-action-confirm-field'),
-                controller: _confirmCtrl,
-                decoration: const InputDecoration(
-                  labelText:
-                      'Message de confirmation (si sensible/destructrice)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Règles de gestion liées (RG-xxx)',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 6),
-              if (rules.isEmpty)
-                Text(
-                  'Aucune règle RG définie dans le projet / évolution.',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final rule in rules)
-                      FilterChip(
-                        key: ValueKey('ux-action-rule-chip-${rule.id}'),
-                        label: Text('${rule.code} · ${rule.title}'),
-                        selected: _containsRuleRef(_businessRuleIds, rule),
-                        onSelected: (sel) => setState(() {
-                          _businessRuleIds = _toggleRuleRef(
-                            _businessRuleIds,
-                            rule,
-                            selected: sel,
-                          );
-                        }),
-                      ),
-                  ],
+      width: 640,
+      required: {'Libellé du bouton / action': _labelCtrl},
+      content: Column(
+        spacing: 12,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const ValueKey('ux-action-label-field'),
+            controller: _labelCtrl,
+            decoration: InputDecoration(
+              labelText: 'Libellé du bouton / action *',
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+
+          TextField(
+            key: const ValueKey('ux-action-description-field'),
+            controller: _descriptionCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Effet attendu / ce que l’action produit',
+              hintText: 'Ex. Vérifie les identifiants ReachFive, bloque après 5 échecs ou ouvre la session 30 jours.',
+              border: OutlineInputBorder(),
+            ),
+          ),
+
+          DropdownButtonFormField<UxActionHierarchy>(
+            key: const ValueKey('ux-action-hierarchy-dropdown'),
+            initialValue: _hierarchy,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Hiérarchie visuelle',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final h in UxActionHierarchy.values)
+                DropdownMenuItem<UxActionHierarchy>(
+                  value: h,
+                  child: Text(h.label, overflow: TextOverflow.ellipsis),
                 ),
             ],
+            onChanged: (val) {
+              if (val != null) setState(() => _hierarchy = val);
+            },
           ),
-        ),
+          if (esStepOptions.isNotEmpty || _eventStormStepRef.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              key: const ValueKey('ux-action-event-storm-dropdown'),
+              initialValue: _eventStormStepRef,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Commande Event Storming liée (eventStormStepRef)',
+                border: OutlineInputBorder(),
+              ),
+              items: eventStormItems,
+              onChanged: (val) {
+                if (val == null) return;
+                setState(() {
+                  _eventStormStepRef = val;
+                  final picked = esStepOptions
+                      .where((o) => o.ref == val)
+                      .firstOrNull;
+                  if (picked != null && _labelCtrl.text.trim().isEmpty) {
+                    _labelCtrl.text = picked.step.command.name;
+                  }
+                });
+              },
+            ),
+            if (selectedEsOption != null) ...[
+              const SizedBox(height: 8),
+              _ActionEventStormBridgeBox(
+                actionId: 'dialog_preview',
+                document: selectedEsOption.doc,
+                step: selectedEsOption.step,
+              ),
+            ],
+          ],
+
+          DropdownButtonFormField<String>(
+            key: const ValueKey('ux-action-route-dropdown'),
+            initialValue: _targetRouteId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Route ou modale cible (targetRouteId)',
+              border: OutlineInputBorder(),
+            ),
+            items: routeItems,
+            onChanged: (val) {
+              if (val != null) setState(() => _targetRouteId = val);
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('ux-action-confirm-field'),
+            controller: _confirmCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Message de confirmation (si sensible/destructrice)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+
+          Text(
+            'Règles de gestion liées (RG-xxx)',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+
+          if (rules.isEmpty)
+            Text(
+              'Aucune règle RG définie dans le projet / évolution.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final rule in rules)
+                  FilterChip(
+                    key: ValueKey('ux-action-rule-chip-${rule.id}'),
+                    label: Text('${rule.code} · ${rule.title}'),
+                    selected: _containsRuleRef(_businessRuleIds, rule),
+                    onSelected: (sel) => setState(() {
+                      _businessRuleIds = _toggleRuleRef(
+                        _businessRuleIds,
+                        rule,
+                        selected: sel,
+                      );
+                    }),
+                  ),
+              ],
+            ),
+        ],
       ),
       actions: [
         TextButton(

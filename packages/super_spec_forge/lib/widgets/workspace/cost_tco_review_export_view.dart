@@ -22,6 +22,7 @@ import '../../services/exporters/cost_csv_exporter.dart';
 import '../../services/exporters/cost_markdown_exporter.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
@@ -808,72 +809,72 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
 
     final saved = await showDialog<CostRiskItemSpec>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => FormDialog(
+        icon: Icons.warning_amber_rounded,
         title: Text(
-          existing == null ? 'Nouveau risque financier' : 'Modifier ${existing.code}',
+          existing == null
+              ? 'Nouveau risque financier'
+              : 'Modifier ${existing.code}',
         ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+        width: 640,
+        required: {'Intitulé du risque': titleCtrl},
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: codeCtrl,
+              decoration: const InputDecoration(labelText: 'Code'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: titleCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Intitulé du risque *',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
               children: [
-                TextField(
-                  controller: codeCtrl,
-                  decoration: const InputDecoration(labelText: 'Code'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Intitulé du risque *',
+                Expanded(
+                  child: TextField(
+                    controller: probCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Probabilité (%)',
+                    ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: probCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Probabilité (%)',
-                        ),
-                      ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: daysCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Impact (j/h)',
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: daysCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Impact (j/h)',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: fixedCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          labelText: 'Coût fixe (${spec.currency.symbol})',
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: mitCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Plan de mitigation',
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: fixedCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Coût fixe (${spec.currency.symbol})',
+                    ),
                   ),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: mitCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Plan de mitigation',
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -988,7 +989,7 @@ class _ExecCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: highlight
             ? colors.primaryContainer.withValues(alpha: 0.45)
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: highlight ? colors.primary : colors.outlineVariant,

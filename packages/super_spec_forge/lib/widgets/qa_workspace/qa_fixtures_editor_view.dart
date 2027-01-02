@@ -19,6 +19,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -678,7 +679,7 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
               modStyle.cardBg ??
               (isSelected
                   ? colors.primaryContainer.withValues(alpha: 0.45)
-                  : colors.surfaceContainerLow),
+                  : SpecForgeGlass.fill(colors)),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
@@ -1565,229 +1566,219 @@ class _FixtureFormDialogState extends State<_FixtureFormDialog> {
     final hasCustomPersona =
         _personaId.isNotEmpty && !personas.any((p) => p.id == _personaId);
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.science_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouvelle fixture QA'
             : 'Modifier ${widget.existing!.code}',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final codeField = TextField(
-                    controller: _codeCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Code',
-                      border: OutlineInputBorder(),
-                    ),
-                  );
-                  final kindDropdown = DropdownButtonFormField<QaFixtureKind>(
-                    key: ValueKey('dlg_kind_${_kind.name}'),
-                    initialValue: _kind,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Catégorie',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final kind in QaFixtureKind.values)
-                        DropdownMenuItem(
-                          value: kind,
-                          child: Text(
-                            kind.label,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (val) {
-                      if (val == null) return;
-                      setState(() {
-                        _kind = val;
-                        if (val == QaFixtureKind.invalid) {
-                          _expectedValid = false;
-                        }
-                      });
-                    },
-                  );
-                  if (constraints.maxWidth >= 400) {
-                    return Row(
-                      children: [
-                        SizedBox(width: 130, child: codeField),
-                        const SizedBox(width: 10),
-                        Expanded(child: kindDropdown),
-                      ],
-                    );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      codeField,
-                      const SizedBox(height: 10),
-                      kindDropdown,
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _nameCtrl,
-                autofocus: widget.existing == null,
-                decoration: InputDecoration(
-                  labelText: 'Intitulé de la fixture *',
-                  errorText: _nameError,
-                  border: const OutlineInputBorder(),
+      width: 840,
+      required: {'Intitulé de la fixture': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final codeField = TextField(
+                controller: _codeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Code',
+                  border: OutlineInputBorder(),
                 ),
-                onChanged: (_) {
-                  if (_nameError != null) setState(() => _nameError = null);
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('dlg_obj_$_businessObjectId'),
-                initialValue: _businessObjectId,
+              );
+              final kindDropdown = DropdownButtonFormField<QaFixtureKind>(
+                key: ValueKey('dlg_kind_${_kind.name}'),
+                initialValue: _kind,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                  labelText: 'Objet métier cible',
+                  labelText: 'Catégorie',
                   border: OutlineInputBorder(),
                 ),
                 items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Aucun objet spécifique',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (hasCustomObj)
+                  for (final kind in QaFixtureKind.values)
                     DropdownMenuItem(
-                      value: _businessObjectId,
-                      child: Text(
-                        '$_businessObjectId (non catalogué)',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  for (final obj in objects)
-                    DropdownMenuItem(
-                      value: obj.id,
-                      child: Text(
-                        obj.technicalName.isEmpty
-                            ? obj.name
-                            : '${obj.name} (${obj.technicalName})',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      value: kind,
+                      child: Text(kind.label, overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: (val) =>
-                    setState(() => _businessObjectId = val ?? ''),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('dlg_persona_$_personaId'),
-                initialValue: _personaId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Persona associé',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Tous personas / Non spécifique',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (hasCustomPersona)
-                    DropdownMenuItem(
-                      value: _personaId,
-                      child: Text(
-                        '$_personaId (non catalogué)',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  for (final persona in personas)
-                    DropdownMenuItem(
-                      value: persona.id,
-                      child: Text(
-                        persona.role.isEmpty
-                            ? persona.name
-                            : '${persona.name} (${persona.role})',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) => setState(() => _personaId = val ?? ''),
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Jeu de données attendu comme valide'),
-                subtitle: Text(
-                  _expectedValid
-                      ? 'Doit passer la validation JSON Schema et métier'
-                      : 'Doit être rejeté avec une erreur explicite',
-                ),
-                value: _expectedValid,
-                onChanged: (val) => setState(() => _expectedValid = val),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _errorHintCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Code ou message d’erreur attendu (si invalide)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _descCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Description / Intention de test',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (rules.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Règles de gestion RG liées',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                onChanged: (val) {
+                  if (val == null) return;
+                  setState(() {
+                    _kind = val;
+                    if (val == QaFixtureKind.invalid) {
+                      _expectedValid = false;
+                    }
+                  });
+                },
+              );
+              if (constraints.maxWidth >= 400) {
+                return Row(
                   children: [
-                    for (final rule in rules)
-                      FilterChip(
-                        label: Text('${rule.code} · ${rule.title}'),
-                        selected:
-                            _selectedRuleIds.contains(rule.id) ||
-                            _selectedRuleIds.contains(rule.code),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (selected) => setState(() {
-                          _selectedRuleIds.remove(rule.id);
-                          if (selected) {
-                            _selectedRuleIds.add(rule.code);
-                          } else {
-                            _selectedRuleIds.remove(rule.code);
-                          }
-                        }),
-                      ),
+                    SizedBox(width: 130, child: codeField),
+                    const SizedBox(width: 10),
+                    Expanded(child: kindDropdown),
                   ],
-                ),
-              ],
-            ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [codeField, const SizedBox(height: 10), kindDropdown],
+              );
+            },
           ),
-        ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _nameCtrl,
+            autofocus: widget.existing == null,
+            decoration: InputDecoration(
+              labelText: 'Intitulé de la fixture *',
+              errorText: _nameError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_nameError != null) setState(() => _nameError = null);
+            },
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: ValueKey('dlg_obj_$_businessObjectId'),
+            initialValue: _businessObjectId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Objet métier cible',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text(
+                  'Aucun objet spécifique',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (hasCustomObj)
+                DropdownMenuItem(
+                  value: _businessObjectId,
+                  child: Text(
+                    '$_businessObjectId (non catalogué)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              for (final obj in objects)
+                DropdownMenuItem(
+                  value: obj.id,
+                  child: Text(
+                    obj.technicalName.isEmpty
+                        ? obj.name
+                        : '${obj.name} (${obj.technicalName})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (val) => setState(() => _businessObjectId = val ?? ''),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: ValueKey('dlg_persona_$_personaId'),
+            initialValue: _personaId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Persona associé',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text(
+                  'Tous personas / Non spécifique',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (hasCustomPersona)
+                DropdownMenuItem(
+                  value: _personaId,
+                  child: Text(
+                    '$_personaId (non catalogué)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              for (final persona in personas)
+                DropdownMenuItem(
+                  value: persona.id,
+                  child: Text(
+                    persona.role.isEmpty
+                        ? persona.name
+                        : '${persona.name} (${persona.role})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (val) => setState(() => _personaId = val ?? ''),
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Jeu de données attendu comme valide'),
+            subtitle: Text(
+              _expectedValid
+                  ? 'Doit passer la validation JSON Schema et métier'
+                  : 'Doit être rejeté avec une erreur explicite',
+            ),
+            value: _expectedValid,
+            onChanged: (val) => setState(() => _expectedValid = val),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _errorHintCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Code ou message d’erreur attendu (si invalide)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _descCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Description / Intention de test',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (rules.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Règles de gestion RG liées',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final rule in rules)
+                  FilterChip(
+                    label: Text('${rule.code} · ${rule.title}'),
+                    selected:
+                        _selectedRuleIds.contains(rule.id) ||
+                        _selectedRuleIds.contains(rule.code),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) => setState(() {
+                      _selectedRuleIds.remove(rule.id);
+                      if (selected) {
+                        _selectedRuleIds.add(rule.code);
+                      } else {
+                        _selectedRuleIds.remove(rule.code);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
@@ -1859,39 +1850,37 @@ class _FixturePayloadJsonDialogState extends State<_FixturePayloadJsonDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.science_outlined,
       title: Text('Éditer le JSON — ${widget.fixtureCode}'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                key: const ValueKey('qa-fixture-json-textfield'),
-                controller: _jsonCtrl,
-                autofocus: true,
-                minLines: 8,
-                maxLines: 18,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontFamily: 'Consolas',
-                  height: 1.4,
-                ),
-                decoration: InputDecoration(
-                  labelText: 'Enregistrement JSON ({ ... })',
-                  errorText: _validationError,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (_validationError != null) {
-                    setState(() => _validationError = null);
-                  }
-                },
-              ),
-            ],
+      width: 640,
+      required: {'Enregistrement JSON': _jsonCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('qa-fixture-json-textfield'),
+            controller: _jsonCtrl,
+            autofocus: true,
+            minLines: 8,
+            maxLines: 18,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontFamily: 'Consolas',
+              height: 1.4,
+            ),
+            decoration: InputDecoration(
+              labelText: 'Enregistrement JSON ({ ... })',
+              errorText: _validationError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_validationError != null) {
+                setState(() => _validationError = null);
+              }
+            },
           ),
-        ),
+        ],
       ),
       actions: [
         TextButton(

@@ -11,6 +11,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
@@ -486,41 +487,39 @@ class _VisionEditorViewState extends State<VisionEditorView> {
     );
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => FormDialog(
         title: const Text('Éditer la synthèse de cadrage'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: summaryCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Résumé de l’idée',
-                  border: OutlineInputBorder(),
-                ),
+        width: 640,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: summaryCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Résumé de l’idée',
+                border: OutlineInputBorder(),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: problemCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Problème adressé',
-                  border: OutlineInputBorder(),
-                ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: problemCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Problème adressé',
+                border: OutlineInputBorder(),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: valueCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Proposition de valeur',
-                  border: OutlineInputBorder(),
-                ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: valueCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Proposition de valeur',
+                border: OutlineInputBorder(),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -558,8 +557,9 @@ class _VisionEditorViewState extends State<VisionEditorView> {
     final textCtrl = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => FormDialog(
         title: Text(title),
+        width: 480,
         content: TextField(
           controller: textCtrl,
           autofocus: true,
@@ -599,50 +599,48 @@ class _VisionEditorViewState extends State<VisionEditorView> {
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => FormDialog(
+        icon: Icons.person_outline_rounded,
         title: Text(existing == null ? 'Nouvel acteur' : 'Modifier l’acteur'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom du rôle / persona *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: roleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Responsabilités',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: goalsCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Objectifs (un par ligne)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: painsCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Points de friction (un par ligne)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
+        width: 640,
+        required: {'Nom du rôle / persona': nameCtrl},
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nom du rôle / persona *',
+                border: OutlineInputBorder(),
+              ),
             ),
-          ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: roleCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Responsabilités',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: goalsCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Objectifs (un par ligne)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: painsCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Points de friction (un par ligne)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(

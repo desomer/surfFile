@@ -23,6 +23,7 @@ import '../../models/run/run_request.dart';
 import '../../models/run/three_amigos_session.dart';
 import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
+import '../form_dialog.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_ask_user_explain_dialog.dart';
 import '../spec_forge_glass.dart';
@@ -579,7 +580,7 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
     );
     final validRootCount = activeRoots.where((r) => r.existsOnDisk).length;
     return Container(
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Wrap(
         spacing: 12,
@@ -1146,7 +1147,7 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
       children: [
         // Bandeau participants + progression live
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1295,7 +1296,7 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
         // Zone actions rapides de fin de tour + relance / précision humaine
         const Divider(height: 1, thickness: 1),
         Container(
-          color: colors.surfaceContainerLowest,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1428,7 +1429,7 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Wrap(
             spacing: 10,
@@ -1468,7 +1469,7 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
                           child: Text(
                             'Appliqué',
                             style: theme.textTheme.labelSmall?.copyWith(
-                              color: Colors.green.shade700,
+                              color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -1827,7 +1828,7 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
                         child: Text(
                           'Découpé',
                           style: theme.textTheme.labelSmall?.copyWith(
-                            color: Colors.green.shade700,
+                            color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -2001,7 +2002,7 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
       key: ValueKey('three-amigos-split-ticket-${draft.tempId}'),
       elevation: 0,
       margin: EdgeInsets.zero,
-      color: colors.surface,
+      color: SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
         borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
@@ -2241,7 +2242,7 @@ class _ParticipantSelectionCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected
                 ? accent.withValues(alpha: 0.10)
-                : colors.surfaceContainerLow,
+                : SpecForgeGlass.fill(colors),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: selected ? accent : colors.outlineVariant,
@@ -2446,7 +2447,7 @@ class _ThreeAmigosTurnCard extends StatelessWidget {
                 title: 'Risques & vigilance',
                 items: turn.risksIdentified,
                 icon: Icons.warning_amber_rounded,
-                color: Colors.amber.shade800,
+                color: SpecForgeGlass.tone(Colors.amber.shade800, colors),
               ),
             if (turn.openQuestions.isNotEmpty)
               _TurnBulletsBlock(
@@ -2676,46 +2677,45 @@ class _CustomParticipantDialogState extends State<_CustomParticipantDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.person_outline_rounded,
       title: const Text('Ajouter un intervenant personnalisé'),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 12,
-          children: [
-            TextField(
-              key: const ValueKey('three-amigos-custom-name'),
-              controller: _nameCtrl,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Nom de l’intervenant *',
-                hintText: 'Ex. DBA PostgreSQL, DPO, Lead Mobile…',
-                border: OutlineInputBorder(),
-              ),
+      width: 488,
+      required: {'Nom de l’intervenant': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          TextField(
+            key: const ValueKey('three-amigos-custom-name'),
+            controller: _nameCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Nom de l’intervenant *',
+              hintText: 'Ex. DBA PostgreSQL, DPO, Lead Mobile…',
+              border: OutlineInputBorder(),
             ),
-            TextField(
-              key: const ValueKey('three-amigos-custom-role'),
-              controller: _roleCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Discipline / rôle court',
-                hintText: 'Ex. Performance SQL & migrations',
-                border: OutlineInputBorder(),
-              ),
+          ),
+          TextField(
+            key: const ValueKey('three-amigos-custom-role'),
+            controller: _roleCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Discipline / rôle court',
+              hintText: 'Ex. Performance SQL & migrations',
+              border: OutlineInputBorder(),
             ),
-            TextField(
-              key: const ValueKey('three-amigos-custom-focus'),
-              controller: _focusCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Angle d’analyse attendu',
-                hintText:
-                    'Précise ce que cet agent doit challenger ou compléter dans le brief…',
-                border: OutlineInputBorder(),
-              ),
+          ),
+          TextField(
+            key: const ValueKey('three-amigos-custom-focus'),
+            controller: _focusCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Angle d’analyse attendu',
+              hintText: 'Précise ce que cet agent doit challenger ou compléter dans le brief…',
+              border: OutlineInputBorder(),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -2749,13 +2749,13 @@ IconData _participantIcon(String iconId) => switch (iconId) {
 
 Color _participantColor(String iconId, ColorScheme colors) => switch (iconId) {
   'product' => colors.primary,
-  'dev' => Colors.teal.shade700,
-  'qa' => Colors.deepOrange.shade700,
-  'architect' => Colors.indigo.shade600,
-  'ux' => Colors.pink.shade600,
+  'dev' => SpecForgeGlass.tone(Colors.teal.shade700, colors),
+  'qa' => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
+  'architect' => SpecForgeGlass.tone(Colors.indigo.shade600, colors),
+  'ux' => SpecForgeGlass.tone(Colors.pink.shade600, colors),
   'security' => colors.error,
-  'sre' => Colors.amber.shade800,
-  'ai' => Colors.purple.shade700,
+  'sre' => SpecForgeGlass.tone(Colors.amber.shade800, colors),
+  'ai' => SpecForgeGlass.tone(Colors.purple.shade700, colors),
   'business' => Colors.blueGrey.shade600,
   'facilitator' => colors.primary,
   'human' => colors.secondary,

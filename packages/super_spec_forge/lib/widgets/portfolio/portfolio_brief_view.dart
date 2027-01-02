@@ -71,7 +71,7 @@ class PortfolioWizardStepper extends StatelessWidget {
     return Container(
       key: const ValueKey('portfolio-wizard-stepper'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -875,7 +875,7 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
                       key: const ValueKey('portfolio-brief-docs-empty'),
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: colors.surface,
+                        color: SpecForgeGlass.fill(colors),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: colors.outlineVariant),
                       ),
@@ -984,7 +984,7 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
                                   vertical: 10,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: colors.surface,
+                                  color: SpecForgeGlass.fill(colors),
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
                                     color: colors.outlineVariant,

@@ -14,6 +14,7 @@ import '../../../ai/spec_ai_service.dart';
 import '../../../models/architecture_plan_graph.dart';
 import '../../../services/architecture_plan_auto_layout.dart';
 import '../../spec_ask_user_explain_dialog.dart';
+import '../../spec_forge_glass.dart';
 import 'plan_nl_lens_dialog.dart' show PlanNlQueryResult;
 
 /// Callback d'exécution d'un tour conversationnel de [PlanAiChatPanel].
@@ -800,7 +801,7 @@ class _PlanAiChatPanelState extends State<PlanAiChatPanel> {
                                   : Icons.radio_button_unchecked_rounded),
                         size: 13,
                         color: i == 0
-                            ? Colors.amber.shade700
+                            ? SpecForgeGlass.tone(Colors.amber.shade700, colors)
                             : (isCurrent
                                   ? colors.primary
                                   : colors.onSurfaceVariant),

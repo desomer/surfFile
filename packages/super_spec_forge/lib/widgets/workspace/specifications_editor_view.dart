@@ -13,6 +13,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../implementation_state_widgets.dart';
 import '../project_wizard_moderation_widgets.dart';
@@ -516,136 +517,134 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) => FormDialog(
+          icon: Icons.fact_check_outlined,
           title: Text(
             existing == null
                 ? 'Nouvelle exigence fonctionnelle'
                 : 'Modifier ${existing.code}',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          width: 640,
+          required: {'Intitulé': titleCtrl},
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 130,
-                        child: TextField(
-                          controller: codeCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Code',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<RequirementPriority>(
-                          initialValue: priority,
-                          decoration: const InputDecoration(
-                            labelText: 'Priorité MoSCoW',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            for (final p in RequirementPriority.values)
-                              DropdownMenuItem(
-                                value: p,
-                                child: Text('${p.code} — ${p.label}'),
-                              ),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              setDialogState(() => priority = val);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  if (cdc.modules.isNotEmpty) ...[
-                    DropdownButtonFormField<String>(
-                      initialValue: cdc.modules.any((m) => m.id == moduleId)
-                          ? moduleId
-                          : '',
+                  SizedBox(
+                    width: 130,
+                    child: TextField(
+                      controller: codeCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Module',
+                        labelText: 'Code',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<RequirementPriority>(
+                      initialValue: priority,
+                      decoration: const InputDecoration(
+                        labelText: 'Priorité MoSCoW',
                         border: OutlineInputBorder(),
                       ),
                       items: [
-                        const DropdownMenuItem(value: '', child: Text('Aucun')),
-                        for (final m in cdc.modules)
-                          DropdownMenuItem(value: m.id, child: Text(m.name)),
-                      ],
-                      onChanged: (val) =>
-                          setDialogState(() => moduleId = val ?? ''),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  if (personas.isNotEmpty) ...[
-                    Text(
-                      'Acteurs concernés',
-                      style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final p in personas)
-                          FilterChip(
-                            avatar: const Icon(
-                              Icons.person_outline_rounded,
-                              size: 15,
-                            ),
-                            label: Text(p.name),
-                            selected: selectedActorIds.contains(p.id),
-                            visualDensity: VisualDensity.compact,
-                            onSelected: (selected) => setDialogState(() {
-                              if (selected) {
-                                selectedActorIds.add(p.id);
-                              } else {
-                                selectedActorIds.remove(p.id);
-                              }
-                            }),
+                        for (final p in RequirementPriority.values)
+                          DropdownMenuItem(
+                            value: p,
+                            child: Text('${p.code} — ${p.label}'),
                           ),
                       ],
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Intitulé *',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: descCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Description',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: criteriaCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Critères d’acceptation (un par ligne)',
-                      border: OutlineInputBorder(),
+                      onChanged: (val) {
+                        if (val != null) {
+                          setDialogState(() => priority = val);
+                        }
+                      },
                     ),
                   ),
                 ],
               ),
-            ),
+              const SizedBox(height: 10),
+              if (cdc.modules.isNotEmpty) ...[
+                DropdownButtonFormField<String>(
+                  initialValue: cdc.modules.any((m) => m.id == moduleId)
+                      ? moduleId
+                      : '',
+                  decoration: const InputDecoration(
+                    labelText: 'Module',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('Aucun')),
+                    for (final m in cdc.modules)
+                      DropdownMenuItem(value: m.id, child: Text(m.name)),
+                  ],
+                  onChanged: (val) =>
+                      setDialogState(() => moduleId = val ?? ''),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (personas.isNotEmpty) ...[
+                Text(
+                  'Acteurs concernés',
+                  style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                    color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final p in personas)
+                      FilterChip(
+                        avatar: const Icon(
+                          Icons.person_outline_rounded,
+                          size: 15,
+                        ),
+                        label: Text(p.name),
+                        selected: selectedActorIds.contains(p.id),
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (selected) => setDialogState(() {
+                          if (selected) {
+                            selectedActorIds.add(p.id);
+                          } else {
+                            selectedActorIds.remove(p.id);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Intitulé *',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: descCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Description',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: criteriaCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Critères d’acceptation (un par ligne)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -2410,58 +2409,53 @@ class _ActorFormDialogState extends State<_ActorFormDialog> {
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.person_outline_rounded,
       title: Text(existing == null ? 'Nouvel acteur' : 'Modifier l’acteur'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 500),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  key: const ValueKey('spec-actor-name-field'),
-                  controller: _nameCtrl,
-                  autofocus: existing == null,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom du rôle / acteur *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('spec-actor-role-field'),
-                  controller: _roleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Responsabilités',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('spec-actor-goals-field'),
-                  controller: _goalsCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Objectifs (un par ligne)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('spec-actor-pains-field'),
-                  controller: _painsCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Points de friction (un par ligne)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
+      width: 548,
+      required: {'Nom du rôle / acteur': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('spec-actor-name-field'),
+            controller: _nameCtrl,
+            autofocus: existing == null,
+            decoration: const InputDecoration(
+              labelText: 'Nom du rôle / acteur *',
+              border: OutlineInputBorder(),
             ),
           ),
-        ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('spec-actor-role-field'),
+            controller: _roleCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Responsabilités',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('spec-actor-goals-field'),
+            controller: _goalsCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Objectifs (un par ligne)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('spec-actor-pains-field'),
+            controller: _painsCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Points de friction (un par ligne)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -2518,41 +2512,36 @@ class _ModuleFormDialogState extends State<_ModuleFormDialog> {
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.category_outlined,
       title: Text(
         existing == null ? 'Nouveau module' : 'Modifier ${existing.name}',
       ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 500),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  key: const ValueKey('spec-module-name-field'),
-                  controller: _nameCtrl,
-                  autofocus: existing == null,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom du module *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('spec-module-desc-field'),
-                  controller: _descCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Description',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
+      width: 548,
+      required: {'Nom du module': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('spec-module-name-field'),
+            controller: _nameCtrl,
+            autofocus: existing == null,
+            decoration: const InputDecoration(
+              labelText: 'Nom du module *',
+              border: OutlineInputBorder(),
             ),
           ),
-        ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('spec-module-desc-field'),
+            controller: _descCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Description',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -2624,91 +2613,83 @@ class _NfrFormDialogState extends State<_NfrFormDialog> {
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.fact_check_outlined,
       title: Text(
         existing == null
             ? 'Nouvelle exigence non fonctionnelle'
             : 'Modifier ${existing.code}',
       ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 130,
-                      child: TextField(
-                        key: const ValueKey('spec-nfr-code-field'),
-                        controller: _codeCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Code',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: DropdownButtonFormField<NonFunctionalCategory>(
-                        key: const ValueKey('spec-nfr-category-field'),
-                        initialValue: _category,
-                        decoration: const InputDecoration(
-                          labelText: 'Catégorie',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final c in NonFunctionalCategory.values)
-                            DropdownMenuItem(
-                              value: c,
-                              child: Text(c.label),
-                            ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() => _category = val);
-                          }
-                        },
-                      ),
-                    ),
+      width: 568,
+      required: {'Intitulé': _titleCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 130,
+                child: TextField(
+                  key: const ValueKey('spec-nfr-code-field'),
+                  controller: _codeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Code',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<NonFunctionalCategory>(
+                  key: const ValueKey('spec-nfr-category-field'),
+                  initialValue: _category,
+                  decoration: const InputDecoration(
+                    labelText: 'Catégorie',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final c in NonFunctionalCategory.values)
+                      DropdownMenuItem(value: c, child: Text(c.label)),
                   ],
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _category = val);
+                    }
+                  },
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('spec-nfr-title-field'),
-                  controller: _titleCtrl,
-                  autofocus: existing == null,
-                  decoration: const InputDecoration(
-                    labelText: 'Intitulé *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('spec-nfr-desc-field'),
-                  controller: _descCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Description',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('spec-nfr-metric-field'),
-                  controller: _metricCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Indicateur cible (ex. < 200 ms p95)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('spec-nfr-title-field'),
+            controller: _titleCtrl,
+            autofocus: existing == null,
+            decoration: const InputDecoration(
+              labelText: 'Intitulé *',
+              border: OutlineInputBorder(),
             ),
           ),
-        ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('spec-nfr-desc-field'),
+            controller: _descCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Description',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('spec-nfr-metric-field'),
+            controller: _metricCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Indicateur cible (ex. < 200 ms p95)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

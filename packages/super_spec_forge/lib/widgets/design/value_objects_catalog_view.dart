@@ -628,7 +628,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
           Container(
             key: const ValueKey('vo-chat-collapsed'),
             width: 38,
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               spacing: 8,
@@ -766,7 +766,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
             ),
           ),
         Container(
-          color: colors.surfaceContainerLowest,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Wrap(
             spacing: 10,

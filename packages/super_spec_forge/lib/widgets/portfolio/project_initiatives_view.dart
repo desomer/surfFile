@@ -24,6 +24,7 @@ import '../../services/cost_project_aggregator.dart';
 import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/exporters/spec_markdown_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_chat_focus.dart';
@@ -632,7 +633,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                         Container(
                           key: const ValueKey('portfolio-chat-collapsed-bar'),
                           width: collapsedRailWidth,
-                          color: colors.surfaceContainerLow,
+                          color: SpecForgeGlass.fill(colors),
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Column(
                             children: [
@@ -925,7 +926,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
     final canEdit = prism.canEdit;
 
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Wrap(
         spacing: 16,
@@ -3151,7 +3152,7 @@ class _WizardLaunchCard extends StatelessWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
+                    color: SpecForgeGlass.fill(colors),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
@@ -3381,152 +3382,149 @@ class _PortfolioInitiativeDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       title: Text(
         widget.existing == null
             ? 'Nouvelle initiative'
             : 'Modifier l’initiative',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      width: 640,
+      required: {'Nom de l’initiative': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 130,
-                    child: TextField(
-                      key: const ValueKey('portfolio-initiative-code-field'),
-                      controller: _codeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Code',
-                        hintText: 'INIT-01',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('portfolio-initiative-name-field'),
-                      controller: _nameCtrl,
-                      autofocus: true,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Nom de l’initiative *',
-                        hintText: 'Ex. Socle Parc & Réservations',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('portfolio-initiative-desc-field'),
-                controller: _descCtrl,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Objectif stratégique & périmètre',
-                  hintText:
-                      'Résultat métier attendu, KPIs visés ou périmètre couvert…',
-                  border: OutlineInputBorder(),
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _ownerCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Sponsor / Owner',
-                        hintText: 'Ex. Direction Produit',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _timeframeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Horizon cible',
-                        hintText: 'Ex. MVP · T1 2027',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<RequirementPriority>(
-                      isExpanded: true,
-                      initialValue: _priority,
-                      decoration: const InputDecoration(
-                        labelText: 'Priorité MoSCoW',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final p in RequirementPriority.values)
-                          DropdownMenuItem(
-                            value: p,
-                            child: Text(
-                              '${p.code} — ${p.label}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setState(() => _priority = val);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: DropdownButtonFormField<SpecPortfolioStatus>(
-                      isExpanded: true,
-                      initialValue: _status,
-                      decoration: const InputDecoration(
-                        labelText: 'Statut',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final s in _statusChoices(_status))
-                          DropdownMenuItem(value: s, child: Text(s.label)),
-                      ],
-                      onChanged: _status.isClosed
-                          ? null
-                          : (val) {
-                              if (val != null) setState(() => _status = val);
-                            },
-                    ),
-                  ),
-                ],
-              ),
-              if (widget.existing == null) ...[
-                const SizedBox(height: 8),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _createFirstFeature,
-                  onChanged: (val) =>
-                      setState(() => _createFirstFeature = val ?? true),
-                  title: const Text(
-                    'Créer automatiquement une première feature dans cette initiative',
+              SizedBox(
+                width: 130,
+                child: TextField(
+                  key: const ValueKey('portfolio-initiative-code-field'),
+                  controller: _codeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Code',
+                    hintText: 'INIT-01',
+                    border: OutlineInputBorder(),
                   ),
                 ),
-              ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('portfolio-initiative-name-field'),
+                  controller: _nameCtrl,
+                  autofocus: true,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Nom de l’initiative *',
+                    hintText: 'Ex. Socle Parc & Réservations',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('portfolio-initiative-desc-field'),
+            controller: _descCtrl,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Objectif stratégique & périmètre',
+              hintText:
+                  'Résultat métier attendu, KPIs visés ou périmètre couvert…',
+              border: OutlineInputBorder(),
+              alignLabelWithHint: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _ownerCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Sponsor / Owner',
+                    hintText: 'Ex. Direction Produit',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _timeframeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Horizon cible',
+                    hintText: 'Ex. MVP · T1 2027',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<RequirementPriority>(
+                  isExpanded: true,
+                  initialValue: _priority,
+                  decoration: const InputDecoration(
+                    labelText: 'Priorité MoSCoW',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final p in RequirementPriority.values)
+                      DropdownMenuItem(
+                        value: p,
+                        child: Text(
+                          '${p.code} — ${p.label}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setState(() => _priority = val);
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButtonFormField<SpecPortfolioStatus>(
+                  isExpanded: true,
+                  initialValue: _status,
+                  decoration: const InputDecoration(
+                    labelText: 'Statut',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final s in _statusChoices(_status))
+                      DropdownMenuItem(value: s, child: Text(s.label)),
+                  ],
+                  onChanged: _status.isClosed
+                      ? null
+                      : (val) {
+                          if (val != null) setState(() => _status = val);
+                        },
+                ),
+              ),
+            ],
+          ),
+          if (widget.existing == null) ...[
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _createFirstFeature,
+              onChanged: (val) =>
+                  setState(() => _createFirstFeature = val ?? true),
+              title: const Text(
+                'Créer automatiquement une première feature dans cette initiative',
+              ),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
@@ -3634,202 +3632,198 @@ class _PortfolioFeatureDialogState extends State<_PortfolioFeatureDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
       title: Text(
         widget.existing == null
             ? 'Nouvelle feature'
             : 'Modifier le cadrage de la feature',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      width: 640,
+      required: {'Nom de la feature': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<String>(
+            key: const ValueKey('portfolio-feature-initiative-dropdown'),
+            isExpanded: true,
+            initialValue: _selectedInitId,
+            decoration: const InputDecoration(
+              labelText: 'Initiative parente',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final init in widget.initiatives)
+                DropdownMenuItem(
+                  value: init.id,
+                  child: Text(
+                    init.displayLabel,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (val) {
+              if (val != null) setState(() => _selectedInitId = val);
+            },
+          ),
+          const SizedBox(height: 12),
+          Row(
             children: [
-              DropdownButtonFormField<String>(
-                key: const ValueKey('portfolio-feature-initiative-dropdown'),
-                isExpanded: true,
-                initialValue: _selectedInitId,
-                decoration: const InputDecoration(
-                  labelText: 'Initiative parente',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final init in widget.initiatives)
-                    DropdownMenuItem(
-                      value: init.id,
-                      child: Text(
-                        init.displayLabel,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) setState(() => _selectedInitId = val);
-                },
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  SizedBox(
-                    width: 130,
-                    child: TextField(
-                      key: const ValueKey('portfolio-feature-code-field'),
-                      controller: _codeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Code',
-                        hintText: 'FEAT-01',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('portfolio-feature-name-field'),
-                      controller: _nameCtrl,
-                      autofocus: true,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Nom de la feature *',
-                        hintText: 'Ex. Réservation de véhicule',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('portfolio-feature-desc-field'),
-                controller: _descCtrl,
-                minLines: 3,
-                maxLines: 5,
-                decoration: const InputDecoration(
-                  labelText:
-                      'Description & hypothèse de valeur (transmise aux Wizards)',
-                  hintText:
-                      'Utilisateurs concernés, parcours principal, règles clés…',
-                  border: OutlineInputBorder(),
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('portfolio-feature-release-field'),
-                      controller: _releaseCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Lot / Jalon cible',
-                        hintText: 'Ex. MVP, Lot 1, V2',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: DropdownButtonFormField<RequirementPriority>(
-                      isExpanded: true,
-                      initialValue: _priority,
-                      decoration: const InputDecoration(
-                        labelText: 'Priorité MoSCoW',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final p in RequirementPriority.values)
-                          DropdownMenuItem(
-                            value: p,
-                            child: Text(
-                              '${p.code} — ${p.label}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setState(() => _priority = val);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<SpecPortfolioStatus>(
-                isExpanded: true,
-                initialValue: _status,
-                decoration: const InputDecoration(
-                  labelText: 'Statut',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final s in _statusChoices(_status))
-                    DropdownMenuItem(value: s, child: Text(s.label)),
-                ],
-                onChanged: _status.isClosed
-                    ? null
-                    : (val) {
-                        if (val != null) setState(() => _status = val);
-                      },
-              ),
-              const SizedBox(height: 14),
-              Material(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(
-                    color: Theme.of(context).colorScheme.outlineVariant,
+              SizedBox(
+                width: 130,
+                child: TextField(
+                  key: const ValueKey('portfolio-feature-code-field'),
+                  controller: _codeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Code',
+                    hintText: 'FEAT-01',
+                    border: OutlineInputBorder(),
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Étapes de spécification optionnelles',
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Choisissez les ateliers facultatifs à inclure dans le Wizard de spécification pour cette feature.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      for (final stage in SpecForgeStage.optionalStages)
-                        CheckboxListTile(
-                          key: ValueKey(
-                            'portfolio-feature-dialog-stage-${stage.name}',
-                          ),
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          value: !_disabledSpecStages.contains(stage),
-                          onChanged: (enabled) => setState(() {
-                            if (enabled ?? true) {
-                              _disabledSpecStages.remove(stage);
-                            } else {
-                              _disabledSpecStages.add(stage);
-                            }
-                          }),
-                          title: Text(stage.title),
-                          subtitle: Text(
-                            stage.agentSubtitle,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('portfolio-feature-name-field'),
+                  controller: _nameCtrl,
+                  autofocus: true,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Nom de la feature *',
+                    hintText: 'Ex. Réservation de véhicule',
+                    border: OutlineInputBorder(),
                   ),
                 ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('portfolio-feature-desc-field'),
+            controller: _descCtrl,
+            minLines: 3,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              labelText:
+                  'Description & hypothèse de valeur (transmise aux Wizards)',
+              hintText:
+                  'Utilisateurs concernés, parcours principal, règles clés…',
+              border: OutlineInputBorder(),
+              alignLabelWithHint: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('portfolio-feature-release-field'),
+                  controller: _releaseCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Lot / Jalon cible',
+                    hintText: 'Ex. MVP, Lot 1, V2',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButtonFormField<RequirementPriority>(
+                  isExpanded: true,
+                  initialValue: _priority,
+                  decoration: const InputDecoration(
+                    labelText: 'Priorité MoSCoW',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final p in RequirementPriority.values)
+                      DropdownMenuItem(
+                        value: p,
+                        child: Text(
+                          '${p.code} — ${p.label}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setState(() => _priority = val);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<SpecPortfolioStatus>(
+            isExpanded: true,
+            initialValue: _status,
+            decoration: const InputDecoration(
+              labelText: 'Statut',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final s in _statusChoices(_status))
+                DropdownMenuItem(value: s, child: Text(s.label)),
+            ],
+            onChanged: _status.isClosed
+                ? null
+                : (val) {
+                    if (val != null) setState(() => _status = val);
+                  },
+          ),
+          const SizedBox(height: 14),
+          Material(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Étapes de spécification optionnelles',
+                    style: Theme.of(context).textTheme.labelLarge
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Choisissez les ateliers facultatifs à inclure dans le Wizard de spécification pour cette feature.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  for (final stage in SpecForgeStage.optionalStages)
+                    CheckboxListTile(
+                      key: ValueKey(
+                        'portfolio-feature-dialog-stage-${stage.name}',
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: !_disabledSpecStages.contains(stage),
+                      onChanged: (enabled) => setState(() {
+                        if (enabled ?? true) {
+                          _disabledSpecStages.remove(stage);
+                        } else {
+                          _disabledSpecStages.add(stage);
+                        }
+                      }),
+                      title: Text(stage.title),
+                      subtitle: Text(
+                        stage.agentSubtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

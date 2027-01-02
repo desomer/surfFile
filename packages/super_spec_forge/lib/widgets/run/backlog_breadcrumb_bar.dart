@@ -12,6 +12,7 @@ import '../../models/run/requests_backlog.dart';
 import '../../models/run/run_request.dart';
 import '../../models/run/run_requests_ui_state.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 
 /// Barre de fil d'Ariane horizontale permettant de choisir le backlog actif
@@ -136,7 +137,7 @@ class _BacklogBreadcrumbBarState extends State<BacklogBreadcrumbBar> {
       key: const ValueKey('backlog-breadcrumb-bar'),
       height: _barHeight,
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(
           bottom: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.7)),
         ),
@@ -583,41 +584,41 @@ class _BacklogEditDialogState extends State<_BacklogEditDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.drive_file_rename_outline_rounded,
       title: Text(
         isEdit
             ? 'Renommer / modifier le backlog ${widget.scope.shortLabel}'
             : 'Nouveau backlog ${widget.scope.shortLabel}',
       ),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 12,
-          children: [
-            TextField(
-              key: const ValueKey('backlog-edit-name-field'),
-              controller: _nameCtrl,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Nom du backlog *',
-                hintText: 'Ex. Sprint 14, Refonte Paiement, Dette Q3…',
-                border: OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => _submit(),
+      width: 488,
+      required: {'Nom du backlog': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          TextField(
+            key: const ValueKey('backlog-edit-name-field'),
+            controller: _nameCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Nom du backlog *',
+              hintText: 'Ex. Sprint 14, Refonte Paiement, Dette Q3…',
+              border: OutlineInputBorder(),
             ),
-            TextField(
-              key: const ValueKey('backlog-edit-description-field'),
-              controller: _descCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Description / objectif (optionnel)',
-                hintText: 'Périmètre, équipe ou jalon couvert par ce backlog…',
-                border: OutlineInputBorder(),
-              ),
+            onSubmitted: (_) => _submit(),
+          ),
+          TextField(
+            key: const ValueKey('backlog-edit-description-field'),
+            controller: _descCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Description / objectif (optionnel)',
+              hintText: 'Périmètre, équipe ou jalon couvert par ce backlog…',
+              border: OutlineInputBorder(),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -866,7 +867,7 @@ class _BacklogManagementDialogState extends State<_BacklogManagementDialog> {
                                                 label: backlog.status.label,
                                                 color: backlog.isArchived
                                                     ? colors.outline
-                                                    : Colors.teal.shade700,
+                                                    : SpecForgeGlass.tone(Colors.teal.shade700, colors),
                                               ),
                                               if (isCurrent)
                                                 _StatusPill(

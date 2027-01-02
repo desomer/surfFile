@@ -1324,6 +1324,13 @@ Facture:
       await tester.pumpAndSettle();
       expect(breadcrumbOf(tester), endsWith('Domaines › Comptabilité'));
       expect(find.textContaining('billing-domain'), findsNWidgets(2));
+      final environmentsTab = find.byKey(
+        const ValueKey('domain-tab-environments'),
+      );
+      await tester.ensureVisible(environmentsTab);
+      await tester.pumpAndSettle();
+      await tester.tap(environmentsTab);
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('domain-add-environment-btn')),
       );
@@ -3524,7 +3531,7 @@ Facture:
         'term,status,domain,definition\nFacture,draft,Finance,Pièce comptable',
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('+1 ajout(s)'), findsOneWidget);
+      expect(find.text('ajout'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('company-glossary-apply-import')),
       );

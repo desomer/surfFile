@@ -364,7 +364,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
             child: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerLowest,
+                color: SpecForgeGlass.fill(colors),
                 borderRadius: BorderRadius.circular(9),
                 border: Border.all(
                   color: httpMethodColor(op.kind).withValues(alpha: 0.35),
@@ -687,7 +687,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
     return Container(
       key: ValueKey('openapi-op-${op.method}-${op.path}'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isExpanded
@@ -1306,7 +1306,7 @@ class _ApiContractNativeViewerState extends State<ApiContractNativeViewer> {
     return Container(
       key: ValueKey('asyncapi-op-${op.name}'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isExpanded
@@ -2294,7 +2294,7 @@ class _ServerChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(7),
         border: Border.all(
           color: colors.outlineVariant.withValues(alpha: 0.75),

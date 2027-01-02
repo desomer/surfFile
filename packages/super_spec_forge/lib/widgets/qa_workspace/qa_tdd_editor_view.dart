@@ -19,6 +19,7 @@ import '../../models/ux/ux_screen_spec.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/qa_test_report_importer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -762,7 +763,7 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
               modStyle.cardBg ??
               (isSelected
                   ? colors.primaryContainer.withValues(alpha: 0.45)
-                  : colors.surfaceContainerLow),
+                  : SpecForgeGlass.fill(colors)),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
@@ -1505,7 +1506,7 @@ class _AaaBlock extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border(left: BorderSide(color: accentColor, width: 3)),
       ),
@@ -1680,165 +1681,156 @@ class _TddSuiteFormDialogState extends State<_TddSuiteFormDialog> {
     final hasCustomModule =
         _moduleId.isNotEmpty && !modules.any((m) => m.id == _moduleId);
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.science_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouvelle suite TDD'
             : 'Modifier ${widget.existing!.code}',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final codeField = TextField(
-                    controller: _codeCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Code',
-                      border: OutlineInputBorder(),
-                    ),
-                  );
-                  final layerField = DropdownButtonFormField<TddTargetLayer>(
-                    key: ValueKey('suite_layer_${_layer.name}'),
-                    initialValue: _layer,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Couche cible',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final layer in TddTargetLayer.values)
-                        DropdownMenuItem(
-                          value: layer,
-                          child: Text(
-                            layer.label,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setState(() => _layer = val);
-                    },
-                  );
-                  if (constraints.maxWidth >= 400) {
-                    return Row(
-                      children: [
-                        SizedBox(width: 130, child: codeField),
-                        const SizedBox(width: 10),
-                        Expanded(child: layerField),
-                      ],
-                    );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      codeField,
-                      const SizedBox(height: 10),
-                      layerField,
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _nameCtrl,
-                autofocus: widget.existing == null,
-                decoration: InputDecoration(
-                  labelText: 'Intitulé de la suite TDD *',
-                  errorText: _nameError,
-                  border: const OutlineInputBorder(),
+      width: 840,
+      required: {'Intitulé de la suite TDD': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final codeField = TextField(
+                controller: _codeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Code',
+                  border: OutlineInputBorder(),
                 ),
-                onChanged: (_) {
-                  if (_nameError != null) setState(() => _nameError = null);
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('suite_obj_$_targetObjectId'),
-                initialValue: _targetObjectId,
+              );
+              final layerField = DropdownButtonFormField<TddTargetLayer>(
+                key: ValueKey('suite_layer_${_layer.name}'),
+                initialValue: _layer,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                  labelText: 'Objet métier cible (optionnel)',
+                  labelText: 'Couche cible',
                   border: OutlineInputBorder(),
                 ),
                 items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Aucun / Transverse',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (hasCustomObj)
+                  for (final layer in TddTargetLayer.values)
                     DropdownMenuItem(
-                      value: _targetObjectId,
-                      child: Text(
-                        '$_targetObjectId (non catalogué)',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  for (final obj in objects)
-                    DropdownMenuItem(
-                      value: obj.id,
-                      child: Text(
-                        obj.technicalName.isEmpty
-                            ? obj.name
-                            : '${obj.name} (${obj.technicalName})',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      value: layer,
+                      child: Text(layer.label, overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: (val) => setState(() => _targetObjectId = val ?? ''),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('suite_mod_$_moduleId'),
-                initialValue: _moduleId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Module fonctionnel (optionnel)',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Aucun module rattaché',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (hasCustomModule)
-                    DropdownMenuItem(
-                      value: _moduleId,
-                      child: Text(
-                        '$_moduleId (non catalogué)',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  for (final mod in modules)
-                    DropdownMenuItem(
-                      value: mod.id,
-                      child: Text(mod.name, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (val) => setState(() => _moduleId = val ?? ''),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _descCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Description & stratégie Red → Green → Refactor',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
+                onChanged: (val) {
+                  if (val != null) setState(() => _layer = val);
+                },
+              );
+              if (constraints.maxWidth >= 400) {
+                return Row(
+                  children: [
+                    SizedBox(width: 130, child: codeField),
+                    const SizedBox(width: 10),
+                    Expanded(child: layerField),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [codeField, const SizedBox(height: 10), layerField],
+              );
+            },
           ),
-        ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _nameCtrl,
+            autofocus: widget.existing == null,
+            decoration: InputDecoration(
+              labelText: 'Intitulé de la suite TDD *',
+              errorText: _nameError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_nameError != null) setState(() => _nameError = null);
+            },
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: ValueKey('suite_obj_$_targetObjectId'),
+            initialValue: _targetObjectId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Objet métier cible (optionnel)',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text(
+                  'Aucun / Transverse',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (hasCustomObj)
+                DropdownMenuItem(
+                  value: _targetObjectId,
+                  child: Text(
+                    '$_targetObjectId (non catalogué)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              for (final obj in objects)
+                DropdownMenuItem(
+                  value: obj.id,
+                  child: Text(
+                    obj.technicalName.isEmpty
+                        ? obj.name
+                        : '${obj.name} (${obj.technicalName})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (val) => setState(() => _targetObjectId = val ?? ''),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: ValueKey('suite_mod_$_moduleId'),
+            initialValue: _moduleId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Module fonctionnel (optionnel)',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text(
+                  'Aucun module rattaché',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (hasCustomModule)
+                DropdownMenuItem(
+                  value: _moduleId,
+                  child: Text(
+                    '$_moduleId (non catalogué)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              for (final mod in modules)
+                DropdownMenuItem(
+                  value: mod.id,
+                  child: Text(mod.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (val) => setState(() => _moduleId = val ?? ''),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _descCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Description & stratégie Red → Green → Refactor',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -1953,256 +1945,255 @@ class _TddCaseFormDialogState extends State<_TddCaseFormDialog> {
         _fixtureId.isNotEmpty &&
         !fixtures.any((f) => f.id == _fixtureId || f.code == _fixtureId);
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.science_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouveau cas TDD (#${widget.nextOrder})'
             : 'Modifier ${widget.existing!.code}',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final codeField = TextField(
-                    controller: _codeCtrl,
+      width: 840,
+      required: {'Intitulé du comportement vérifié': _titleCtrl},
+      content: Column(
+        spacing: 12,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final codeField = TextField(
+                controller: _codeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Code',
+                  border: OutlineInputBorder(),
+                ),
+              );
+              final outcomeDropdown =
+                  DropdownButtonFormField<TddExpectedOutcomeKind>(
+                    key: ValueKey('tc_outcome_${_outcomeKind.name}'),
+                    initialValue: _outcomeKind,
+                    isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Code',
+                      labelText: 'Nature du résultat attendu',
                       border: OutlineInputBorder(),
                     ),
-                  );
-                  final outcomeDropdown =
-                      DropdownButtonFormField<TddExpectedOutcomeKind>(
-                        key: ValueKey('tc_outcome_${_outcomeKind.name}'),
-                        initialValue: _outcomeKind,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Nature du résultat attendu',
-                          border: OutlineInputBorder(),
+                    items: [
+                      for (final kind in TddExpectedOutcomeKind.values)
+                        DropdownMenuItem(
+                          value: kind,
+                          child: Text(
+                            kind.label,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        items: [
-                          for (final kind in TddExpectedOutcomeKind.values)
-                            DropdownMenuItem(
-                              value: kind,
-                              child: Text(
-                                kind.label,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) setState(() => _outcomeKind = val);
-                        },
-                      );
-                  if (constraints.maxWidth >= 400) {
-                    return Row(
-                      children: [
-                        SizedBox(width: 130, child: codeField),
-                        const SizedBox(width: 10),
-                        Expanded(child: outcomeDropdown),
-                      ],
-                    );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      codeField,
-                      const SizedBox(height: 10),
-                      outcomeDropdown,
                     ],
+                    onChanged: (val) {
+                      if (val != null) setState(() => _outcomeKind = val);
+                    },
                   );
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _titleCtrl,
-                autofocus: widget.existing == null,
-                decoration: InputDecoration(
-                  labelText: 'Intitulé du comportement vérifié *',
-                  errorText: _titleError,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (_titleError != null) setState(() => _titleError = null);
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: ValueKey('tc_fixture_$_fixtureId'),
-                initialValue: _fixtureId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Fixture d’entrée (Arrange, optionnel)',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Aucune fixture liée',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (hasCustomFixture)
-                    DropdownMenuItem(
-                      value: _fixtureId,
-                      child: Text(
-                        '$_fixtureId (non cataloguée)',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  for (final f in fixtures)
-                    DropdownMenuItem(
-                      value: _fixtureId == f.code ? f.code : f.id,
-                      child: Text(
-                        '${f.code} · ${f.name}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+              if (constraints.maxWidth >= 400) {
+                return Row(
+                  children: [
+                    SizedBox(width: 130, child: codeField),
+                    const SizedBox(width: 10),
+                    Expanded(child: outcomeDropdown),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  codeField,
+                  const SizedBox(height: 10),
+                  outcomeDropdown,
                 ],
-                onChanged: (val) => setState(() => _fixtureId = val ?? ''),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _arrangeCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Arrange (préparation du contexte)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _actCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Act (opération ou commande invoquée)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _assertCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Assert (état ou valeur attendue)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (_outcomeKind == TddExpectedOutcomeKind.rejectsWithError ||
-                  _errorMsgCtrl.text.trim().isNotEmpty) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _errorMsgCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Message ou code d’erreur attendu',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-              if (rules.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Règles de gestion RG couvertes',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final rule in rules)
-                      FilterChip(
-                        label: Text('${rule.code} · ${rule.title}'),
-                        selected:
-                            _selectedRuleIds.contains(rule.id) ||
-                            _selectedRuleIds.contains(rule.code),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (selected) => setState(() {
-                          _selectedRuleIds.remove(rule.id);
-                          if (selected) {
-                            _selectedRuleIds.add(rule.code);
-                          } else {
-                            _selectedRuleIds.remove(rule.code);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-              if (requirements.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Exigences fonctionnelles liées',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final req in requirements)
-                      FilterChip(
-                        label: Text('${req.code} · ${req.title}'),
-                        selected:
-                            _selectedReqIds.contains(req.id) ||
-                            _selectedReqIds.contains(req.code),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (selected) => setState(() {
-                          _selectedReqIds.remove(req.id);
-                          if (selected) {
-                            _selectedReqIds.add(req.code);
-                          } else {
-                            _selectedReqIds.remove(req.code);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-              if (screens.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Écrans UX liés',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final scr in screens)
-                      FilterChip(
-                        label: Text('${scr.code} · ${scr.name}'),
-                        selected:
-                            _selectedScreenIds.contains(scr.id) ||
-                            _selectedScreenIds.contains(scr.code),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (selected) => setState(() {
-                          _selectedScreenIds.remove(scr.id);
-                          if (selected) {
-                            _selectedScreenIds.add(scr.code);
-                          } else {
-                            _selectedScreenIds.remove(scr.code);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-            ],
+              );
+            },
           ),
-        ),
+
+          TextField(
+            controller: _titleCtrl,
+            autofocus: widget.existing == null,
+            decoration: InputDecoration(
+              labelText: 'Intitulé du comportement vérifié *',
+              errorText: _titleError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_titleError != null) setState(() => _titleError = null);
+            },
+          ),
+
+          DropdownButtonFormField<String>(
+            key: ValueKey('tc_fixture_$_fixtureId'),
+            initialValue: _fixtureId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Fixture d’entrée (Arrange, optionnel)',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text(
+                  'Aucune fixture liée',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (hasCustomFixture)
+                DropdownMenuItem(
+                  value: _fixtureId,
+                  child: Text(
+                    '$_fixtureId (non cataloguée)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              for (final f in fixtures)
+                DropdownMenuItem(
+                  value: _fixtureId == f.code ? f.code : f.id,
+                  child: Text(
+                    '${f.code} · ${f.name}',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (val) => setState(() => _fixtureId = val ?? ''),
+          ),
+
+          TextField(
+            controller: _arrangeCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Arrange (préparation du contexte)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+
+          TextField(
+            controller: _actCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Act (opération ou commande invoquée)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+
+          TextField(
+            controller: _assertCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Assert (état ou valeur attendue)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (_outcomeKind == TddExpectedOutcomeKind.rejectsWithError ||
+              _errorMsgCtrl.text.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _errorMsgCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Message ou code d’erreur attendu',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+          if (rules.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Règles de gestion RG couvertes',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final rule in rules)
+                  FilterChip(
+                    label: Text('${rule.code} · ${rule.title}'),
+                    selected:
+                        _selectedRuleIds.contains(rule.id) ||
+                        _selectedRuleIds.contains(rule.code),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) => setState(() {
+                      _selectedRuleIds.remove(rule.id);
+                      if (selected) {
+                        _selectedRuleIds.add(rule.code);
+                      } else {
+                        _selectedRuleIds.remove(rule.code);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          if (requirements.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Exigences fonctionnelles liées',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final req in requirements)
+                  FilterChip(
+                    label: Text('${req.code} · ${req.title}'),
+                    selected:
+                        _selectedReqIds.contains(req.id) ||
+                        _selectedReqIds.contains(req.code),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) => setState(() {
+                      _selectedReqIds.remove(req.id);
+                      if (selected) {
+                        _selectedReqIds.add(req.code);
+                      } else {
+                        _selectedReqIds.remove(req.code);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          if (screens.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Écrans UX liés',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final scr in screens)
+                  FilterChip(
+                    label: Text('${scr.code} · ${scr.name}'),
+                    selected:
+                        _selectedScreenIds.contains(scr.id) ||
+                        _selectedScreenIds.contains(scr.code),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) => setState(() {
+                      _selectedScreenIds.remove(scr.id);
+                      if (selected) {
+                        _selectedScreenIds.add(scr.code);
+                      } else {
+                        _selectedScreenIds.remove(scr.code);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
@@ -2294,155 +2285,145 @@ class _QuickAddBusinessRuleDialogState
     final theme = Theme.of(context);
     final objects = widget.project.businessObjects;
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.rule_rounded,
       title: const Text('Nouvelle règle de gestion RG'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final codeField = TextField(
-                    controller: _codeCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Code',
-                      border: OutlineInputBorder(),
-                    ),
-                  );
-                  final catDropdown =
-                      DropdownButtonFormField<BusinessRuleCategory>(
-                        key: ValueKey('rg_cat_${_category.name}'),
-                        initialValue: _category,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Catégorie',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final cat in BusinessRuleCategory.values)
-                            DropdownMenuItem(
-                              value: cat,
-                              child: Text(
-                                cat.label,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) setState(() => _category = val);
-                        },
-                      );
-                  if (constraints.maxWidth >= 400) {
-                    return Row(
-                      children: [
-                        SizedBox(width: 120, child: codeField),
-                        const SizedBox(width: 10),
-                        Expanded(child: catDropdown),
-                      ],
-                    );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      codeField,
-                      const SizedBox(height: 10),
-                      catDropdown,
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<BusinessRulePriority>(
-                key: ValueKey('rg_prio_${_priority.name}'),
-                initialValue: _priority,
+      width: 640,
+      required: {'Intitulé de la règle': _titleCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final codeField = TextField(
+                controller: _codeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Code',
+                  border: OutlineInputBorder(),
+                ),
+              );
+              final catDropdown = DropdownButtonFormField<BusinessRuleCategory>(
+                key: ValueKey('rg_cat_${_category.name}'),
+                initialValue: _category,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                  labelText: 'Priorité',
+                  labelText: 'Catégorie',
                   border: OutlineInputBorder(),
                 ),
                 items: [
-                  for (final prio in BusinessRulePriority.values)
+                  for (final cat in BusinessRuleCategory.values)
                     DropdownMenuItem(
-                      value: prio,
-                      child: Text(prio.label, overflow: TextOverflow.ellipsis),
+                      value: cat,
+                      child: Text(cat.label, overflow: TextOverflow.ellipsis),
                     ),
                 ],
                 onChanged: (val) {
-                  if (val != null) setState(() => _priority = val);
+                  if (val != null) setState(() => _category = val);
                 },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _titleCtrl,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: 'Intitulé de la règle *',
-                  errorText: _titleError,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (_titleError != null) setState(() => _titleError = null);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _conditionCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Condition (Si ...)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _effectCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Effet ou calcul attendu (Alors ...)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _errorMsgCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Message d’erreur métier (optionnel)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (objects.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Objets métiers ciblés',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+              );
+              if (constraints.maxWidth >= 400) {
+                return Row(
                   children: [
-                    for (final obj in objects)
-                      FilterChip(
-                        label: Text(obj.name),
-                        selected: _targetObjectIds.contains(obj.id),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (selected) => setState(() {
-                          if (selected) {
-                            _targetObjectIds.add(obj.id);
-                          } else {
-                            _targetObjectIds.remove(obj.id);
-                          }
-                        }),
-                      ),
+                    SizedBox(width: 120, child: codeField),
+                    const SizedBox(width: 10),
+                    Expanded(child: catDropdown),
                   ],
-                ),
-              ],
-            ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [codeField, const SizedBox(height: 10), catDropdown],
+              );
+            },
           ),
-        ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<BusinessRulePriority>(
+            key: ValueKey('rg_prio_${_priority.name}'),
+            initialValue: _priority,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Priorité',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final prio in BusinessRulePriority.values)
+                DropdownMenuItem(
+                  value: prio,
+                  child: Text(prio.label, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (val) {
+              if (val != null) setState(() => _priority = val);
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _titleCtrl,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: 'Intitulé de la règle *',
+              errorText: _titleError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_titleError != null) setState(() => _titleError = null);
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _conditionCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Condition (Si ...)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _effectCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Effet ou calcul attendu (Alors ...)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _errorMsgCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Message d’erreur métier (optionnel)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (objects.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Objets métiers ciblés',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final obj in objects)
+                  FilterChip(
+                    label: Text(obj.name),
+                    selected: _targetObjectIds.contains(obj.id),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) => setState(() {
+                      if (selected) {
+                        _targetObjectIds.add(obj.id);
+                      } else {
+                        _targetObjectIds.remove(obj.id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(

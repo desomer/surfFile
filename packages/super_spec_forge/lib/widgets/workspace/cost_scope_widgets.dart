@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/cost/cost_wbs_item_spec.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/cost_project_aggregator.dart';
+import '../spec_forge_glass.dart';
 
 /// Sélecteur compact permettant de basculer entre **Tout le projet** et la **FEAT en cours**
 /// dans le Wizard Coûts IT.
@@ -50,7 +51,7 @@ class CostScopeModeSelector extends StatelessWidget {
     return Container(
       key: const ValueKey('cost-scope-mode-selector'),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: colors.outlineVariant),
       ),

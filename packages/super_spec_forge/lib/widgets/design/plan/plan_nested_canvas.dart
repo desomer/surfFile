@@ -20,6 +20,7 @@ import '../../../services/plan_card_metrics.dart';
 import '../../../services/plan_channel_router.dart';
 import '../../../services/plan_edge_geometry.dart';
 import '../../../services/plan_scene.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_forge_tooltip.dart';
 import '../context_map/capability_map_tab.dart' show strategicTypeColor;
 import '../context_map/context_map_canvas_tab.dart' show criticalityColor;
@@ -70,18 +71,18 @@ Color planNodeAccentColor(
     case PlanColorMode.maturity:
       if (node.maturity != null) {
         return switch (node.maturity!) {
-          CapabilityMaturity.target => Colors.blue.shade600,
-          CapabilityMaturity.existing => Colors.green.shade600,
-          CapabilityMaturity.evolving => Colors.amber.shade700,
-          CapabilityMaturity.decommissioning => Colors.red.shade600,
+          CapabilityMaturity.target => SpecForgeGlass.tone(Colors.blue.shade600, colors),
+          CapabilityMaturity.existing => SpecForgeGlass.tone(Colors.green.shade600, colors),
+          CapabilityMaturity.evolving => SpecForgeGlass.tone(Colors.amber.shade700, colors),
+          CapabilityMaturity.decommissioning => SpecForgeGlass.tone(Colors.red.shade600, colors),
         };
       }
       return colors.outline;
     case PlanColorMode.couplingHeatmap:
-      if (connectionCount >= 7) return Colors.red.shade600;
-      if (connectionCount >= 4) return Colors.amber.shade700;
-      if (connectionCount >= 2) return Colors.blue.shade600;
-      return Colors.green.shade600;
+      if (connectionCount >= 7) return SpecForgeGlass.tone(Colors.red.shade600, colors);
+      if (connectionCount >= 4) return SpecForgeGlass.tone(Colors.amber.shade700, colors);
+      if (connectionCount >= 2) return SpecForgeGlass.tone(Colors.blue.shade600, colors);
+      return SpecForgeGlass.tone(Colors.green.shade600, colors);
     case PlanColorMode.strategicDdd:
       break;
   }
@@ -94,17 +95,17 @@ Color planNodeAccentColor(
     PlanNodeKind.capability => colors.primary,
     PlanNodeKind.subCapability => colors.tertiary,
     PlanNodeKind.businessFunction => Colors.deepPurple.shade500,
-    PlanNodeKind.product => Colors.blue.shade700,
+    PlanNodeKind.product => SpecForgeGlass.tone(Colors.blue.shade700, colors),
     PlanNodeKind.boundedContext => colors.secondary,
-    PlanNodeKind.application => Colors.indigo.shade600,
-    PlanNodeKind.c4Component => Colors.teal.shade600,
-    PlanNodeKind.actor => Colors.teal.shade700,
-    PlanNodeKind.serviceApi => Colors.cyan.shade700,
-    PlanNodeKind.useCase => Colors.deepPurple.shade600,
-    PlanNodeKind.aggregate => Colors.deepOrange.shade700,
+    PlanNodeKind.application => SpecForgeGlass.tone(Colors.indigo.shade600, colors),
+    PlanNodeKind.c4Component => SpecForgeGlass.tone(Colors.teal.shade600, colors),
+    PlanNodeKind.actor => SpecForgeGlass.tone(Colors.teal.shade700, colors),
+    PlanNodeKind.serviceApi => SpecForgeGlass.tone(Colors.cyan.shade700, colors),
+    PlanNodeKind.useCase => SpecForgeGlass.tone(Colors.deepPurple.shade600, colors),
+    PlanNodeKind.aggregate => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
     PlanNodeKind.entity => Colors.brown.shade600,
-    PlanNodeKind.valueObject => Colors.amber.shade800,
-    PlanNodeKind.uiComponent => Colors.pink.shade600,
+    PlanNodeKind.valueObject => SpecForgeGlass.tone(Colors.amber.shade800, colors),
+    PlanNodeKind.uiComponent => SpecForgeGlass.tone(Colors.pink.shade600, colors),
   };
 }
 
@@ -1388,7 +1389,8 @@ class PlanNestedCanvasState extends State<PlanNestedCanvas> {
 
     return Container(
       key: const ValueKey('plan-nested-canvas'),
-      color: colors.surfaceContainerLowest,
+      // Transparent : le fond teinté de l'application reste visible.
+      color: Colors.transparent,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final nextViewport = constraints.biggest;
@@ -3467,7 +3469,7 @@ class _PlanDollCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 9.5,
                 fontWeight: FontWeight.w800,
-                color: Colors.amber.shade800,
+                color: SpecForgeGlass.tone(Colors.amber.shade800, colors),
               ),
             ),
           ),
@@ -4139,16 +4141,16 @@ class _PlanColorLegendChip extends StatelessWidget {
 
     final entries = switch (colorMode) {
       PlanColorMode.couplingHeatmap => <(Color, String)>[
-        (Colors.green.shade600, '0–1 flux'),
-        (Colors.blue.shade600, '2–3'),
-        (Colors.amber.shade700, '4–6'),
-        (Colors.red.shade600, '7+ (Hub)'),
+        (SpecForgeGlass.tone(Colors.green.shade600, colors), '0–1 flux'),
+        (SpecForgeGlass.tone(Colors.blue.shade600, colors), '2–3'),
+        (SpecForgeGlass.tone(Colors.amber.shade700, colors), '4–6'),
+        (SpecForgeGlass.tone(Colors.red.shade600, colors), '7+ (Hub)'),
       ],
       PlanColorMode.maturity => <(Color, String)>[
-        (Colors.blue.shade600, 'Cible'),
-        (Colors.green.shade600, 'Existante'),
-        (Colors.amber.shade700, 'En évolution'),
-        (Colors.red.shade600, 'Décom.'),
+        (SpecForgeGlass.tone(Colors.blue.shade600, colors), 'Cible'),
+        (SpecForgeGlass.tone(Colors.green.shade600, colors), 'Existante'),
+        (SpecForgeGlass.tone(Colors.amber.shade700, colors), 'En évolution'),
+        (SpecForgeGlass.tone(Colors.red.shade600, colors), 'Décom.'),
       ],
       PlanColorMode.domain => <(Color, String)>[
         (colors.primary, 'Couleur par Domaine'),

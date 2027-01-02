@@ -845,7 +845,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
         children: [
           // En-tête du Bounded Context sélectionné
           Container(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1657,7 +1657,7 @@ class _MaximizedEventStormTimelinePageState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Container(
-                    color: colors.surfaceContainerLow,
+                    color: SpecForgeGlass.fill(colors),
                     padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
                     child: Row(
                       children: [
@@ -1690,7 +1690,7 @@ class _MaximizedEventStormTimelinePageState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(
-                  color: colors.surfaceContainerLow,
+                  color: SpecForgeGlass.fill(colors),
                   padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
                   child: Row(
                     children: [

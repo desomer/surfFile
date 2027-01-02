@@ -15,6 +15,7 @@ import '../../ai/systems_services_ai.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'applicatif_card.dart';
 import 'capability_links_dialog.dart';
@@ -793,7 +794,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
       children: [
         // En-tête du domaine (ou de tous les domaines)
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           child: Wrap(
             spacing: 12,
@@ -970,7 +971,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                     Container(
                       key: const ValueKey('systems-services-chat-collapsed'),
                       width: collapsedRailWidth,
-                      color: colors.surfaceContainerLow,
+                      color: SpecForgeGlass.fill(colors),
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Column(
                         children: [
@@ -1143,7 +1144,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
         Container(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           decoration: BoxDecoration(
-            color: colors.surface,
+            color: SpecForgeGlass.fill(colors),
             border: Border(
               bottom: BorderSide(
                 color: colors.outlineVariant.withValues(alpha: 0.6),

@@ -19,6 +19,7 @@ import '../../services/cost_project_aggregator.dart';
 import '../../services/exporters/wbs_work_dossier_exporter.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
@@ -1140,237 +1141,236 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
     final saved = await showDialog<CostWbsItemSpec>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
+        builder: (ctx, setModal) => FormDialog(
+          icon: Icons.payments_outlined,
           title: Text(
-            existing == null ? 'Nouveau lot Build WBS' : 'Modifier ${existing.code}',
+            existing == null
+                ? 'Nouveau lot Build WBS'
+                : 'Modifier ${existing.code}',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          width: 840,
+          required: {'Intitulé du lot': titleCtrl},
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 130,
-                        child: TextField(
-                          controller: codeCtrl,
-                          decoration: const InputDecoration(labelText: 'Code'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('cost-wbs-dialog-title-input'),
-                          controller: titleCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Intitulé du lot *',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: descCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Hypothèses & livrables inclus',
+                  SizedBox(
+                    width: 130,
+                    child: TextField(
+                      controller: codeCtrl,
+                      decoration: const InputDecoration(labelText: 'Code'),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<RequirementPriority>(
-                          initialValue: priority,
-                          decoration: const InputDecoration(
-                            labelText: 'Lot MoSCoW',
-                          ),
-                          items: [
-                            for (final p in RequirementPriority.values)
-                              DropdownMenuItem(
-                                value: p,
-                                child: Text('${p.code} (${p.label})'),
-                              ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModal(() => priority = v);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: DropdownButtonFormField<CostDiscipline>(
-                          initialValue: discipline,
-                          decoration: const InputDecoration(
-                            labelText: 'Discipline',
-                          ),
-                          items: [
-                            for (final d in CostDiscipline.values)
-                              DropdownMenuItem(value: d, child: Text(d.label)),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) {
-                              setModal(() {
-                                discipline = v;
-                                profileId =
-                                    spec.resolveProfileForDiscipline(v).id;
-                              });
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: spec.profiles.any((p) => p.id == profileId)
-                        ? profileId
-                        : spec.profiles.first.id,
-                    decoration: const InputDecoration(labelText: 'Profil TJM'),
-                    items: [
-                      for (final p in spec.profiles)
-                        DropdownMenuItem(
-                          value: p.id,
-                          child: Text(
-                            '${p.code} — ${p.name} (${CostCalculator.formatAmount(p.effectiveDailyRate(spec.deliveryMode), spec.currency)}/j)',
-                          ),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setModal(() => profileId = v);
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  SegmentedButton<_WbsEffortInputMode>(
-                    segments: const [
-                      ButtonSegment(
-                        value: _WbsEffortInputMode.tshirt,
-                        label: Text('Taille T-shirt'),
-                      ),
-                      ButtonSegment(
-                        value: _WbsEffortInputMode.directDays,
-                        label: Text('Jours/homme (fixe)'),
-                      ),
-                      ButtonSegment(
-                        value: _WbsEffortInputMode.pert3Points,
-                        label: Text('PERT 3 points (j/h)'),
-                      ),
-                    ],
-                    selected: {mode},
-                    onSelectionChanged: (s) => setModal(() => mode = s.first),
-                  ),
-                  const SizedBox(height: 12),
-                  if (mode == _WbsEffortInputMode.tshirt)
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final s in CostTShirtSize.standardSizes)
-                          ChoiceChip(
-                            label: Text(
-                              '${s.code} (${CostCalculator.formatDays(spec.presetFor(s).expectedDays)})',
-                            ),
-                            selected: tshirt == s,
-                            onSelected: (_) => setModal(() => tshirt = s),
-                          ),
-                      ],
-                    )
-                  else if (mode == _WbsEffortInputMode.directDays)
-                    TextField(
-                      key: const ValueKey('cost-wbs-dialog-direct-days-input'),
-                      controller: directCtrl,
-                      keyboardType: TextInputType.number,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('cost-wbs-dialog-title-input'),
+                      controller: titleCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Charge fixe en jours/homme (j/h)',
-                        border: OutlineInputBorder(),
+                        labelText: 'Intitulé du lot *',
                       ),
-                    )
-                  else
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: optCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Optimiste O (j/h)',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: mostCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Probable M (j/h)',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: pessCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Pessimiste P (j/h)',
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Éligible à l’accélération IA'),
-                    value: aiEligible,
-                    onChanged: (v) => setModal(() => aiEligible = v),
                   ),
-                  if (showFeatureAttribution) ...[
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Lot de socle mutualisé'),
-                      subtitle: const Text(
-                        'Objets métiers partagés, Design System, SSO ou socle transverse',
-                      ),
-                      value: isSharedCore,
-                      onChanged: (v) => setModal(() => isSharedCore = v),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Features concernées',
-                      style: Theme.of(ctx).textTheme.labelMedium,
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final (_, feat) in scopedFeatures)
-                          FilterChip(
-                            label: Text(
-                              feat.code.trim().isNotEmpty
-                                  ? feat.code.trim()
-                                  : feat.name,
-                            ),
-                            selected: selectedFeatureIds.contains(feat.id),
-                            onSelected: (selected) => setModal(() {
-                              if (selected) {
-                                selectedFeatureIds.add(feat.id);
-                              } else {
-                                selectedFeatureIds.remove(feat.id);
-                              }
-                            }),
-                          ),
-                      ],
-                    ),
-                  ],
                 ],
               ),
-            ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: descCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Hypothèses & livrables inclus',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<RequirementPriority>(
+                      initialValue: priority,
+                      decoration: const InputDecoration(
+                        labelText: 'Lot MoSCoW',
+                      ),
+                      items: [
+                        for (final p in RequirementPriority.values)
+                          DropdownMenuItem(
+                            value: p,
+                            child: Text('${p.code} (${p.label})'),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setModal(() => priority = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<CostDiscipline>(
+                      initialValue: discipline,
+                      decoration: const InputDecoration(
+                        labelText: 'Discipline',
+                      ),
+                      items: [
+                        for (final d in CostDiscipline.values)
+                          DropdownMenuItem(value: d, child: Text(d.label)),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setModal(() {
+                            discipline = v;
+                            profileId = spec.resolveProfileForDiscipline(v).id;
+                          });
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: spec.profiles.any((p) => p.id == profileId)
+                    ? profileId
+                    : spec.profiles.first.id,
+                decoration: const InputDecoration(labelText: 'Profil TJM'),
+                items: [
+                  for (final p in spec.profiles)
+                    DropdownMenuItem(
+                      value: p.id,
+                      child: Text(
+                        '${p.code} — ${p.name} (${CostCalculator.formatAmount(p.effectiveDailyRate(spec.deliveryMode), spec.currency)}/j)',
+                      ),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setModal(() => profileId = v);
+                },
+              ),
+              const SizedBox(height: 14),
+              SegmentedButton<_WbsEffortInputMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: _WbsEffortInputMode.tshirt,
+                    label: Text('Taille T-shirt'),
+                  ),
+                  ButtonSegment(
+                    value: _WbsEffortInputMode.directDays,
+                    label: Text('Jours/homme (fixe)'),
+                  ),
+                  ButtonSegment(
+                    value: _WbsEffortInputMode.pert3Points,
+                    label: Text('PERT 3 points (j/h)'),
+                  ),
+                ],
+                selected: {mode},
+                onSelectionChanged: (s) => setModal(() => mode = s.first),
+              ),
+              const SizedBox(height: 12),
+              if (mode == _WbsEffortInputMode.tshirt)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final s in CostTShirtSize.standardSizes)
+                      ChoiceChip(
+                        label: Text(
+                          '${s.code} (${CostCalculator.formatDays(spec.presetFor(s).expectedDays)})',
+                        ),
+                        selected: tshirt == s,
+                        onSelected: (_) => setModal(() => tshirt = s),
+                      ),
+                  ],
+                )
+              else if (mode == _WbsEffortInputMode.directDays)
+                TextField(
+                  key: const ValueKey('cost-wbs-dialog-direct-days-input'),
+                  controller: directCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Charge fixe en jours/homme (j/h)',
+                    border: OutlineInputBorder(),
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: optCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Optimiste O (j/h)',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: mostCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Probable M (j/h)',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: pessCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Pessimiste P (j/h)',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Éligible à l’accélération IA'),
+                value: aiEligible,
+                onChanged: (v) => setModal(() => aiEligible = v),
+              ),
+              if (showFeatureAttribution) ...[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Lot de socle mutualisé'),
+                  subtitle: const Text(
+                    'Objets métiers partagés, Design System, SSO ou socle transverse',
+                  ),
+                  value: isSharedCore,
+                  onChanged: (v) => setModal(() => isSharedCore = v),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Features concernées',
+                  style: Theme.of(ctx).textTheme.labelMedium,
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final (_, feat) in scopedFeatures)
+                      FilterChip(
+                        label: Text(
+                          feat.code.trim().isNotEmpty
+                              ? feat.code.trim()
+                              : feat.name,
+                        ),
+                        selected: selectedFeatureIds.contains(feat.id),
+                        onSelected: (selected) => setModal(() {
+                          if (selected) {
+                            selectedFeatureIds.add(feat.id);
+                          } else {
+                            selectedFeatureIds.remove(feat.id);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ],
+            ],
           ),
           actions: [
             TextButton(
@@ -1407,9 +1407,8 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
                 if (mode == _WbsEffortInputMode.tshirt) {
                   base = base.withTShirtPreset(spec.presetFor(tshirt));
                 } else if (mode == _WbsEffortInputMode.directDays) {
-                  final d = double.tryParse(
-                        directCtrl.text.replaceAll(',', '.'),
-                      ) ??
+                  final d =
+                      double.tryParse(directCtrl.text.replaceAll(',', '.')) ??
                       1.0;
                   base = base.withDirectDays(d);
                 } else {
@@ -1476,7 +1475,7 @@ class _KpiChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: highlight
             ? colors.primaryContainer.withValues(alpha: 0.5)
-            : colors.surfaceContainerLow,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: highlight ? colors.primary : colors.outlineVariant,

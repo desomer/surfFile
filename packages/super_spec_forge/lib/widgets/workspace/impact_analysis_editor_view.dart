@@ -12,6 +12,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../services/impact_analysis_engine.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../implementation_state_widgets.dart';
 import '../project_wizard_moderation_widgets.dart';
@@ -302,7 +303,7 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
+              color: SpecForgeGlass.fill(colors),
               border: Border(bottom: BorderSide(color: colors.outlineVariant)),
             ),
             child: Wrap(
@@ -420,7 +421,7 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                 setState(() => _onlyPendingModeration = v),
           ),
           Material(
-            color: colors.surface,
+            color: SpecForgeGlass.fill(colors),
             child: TabBar(
               tabs: [
                 Tab(
@@ -933,13 +934,13 @@ IconData _iconForKind(ImpactTargetKind kind) => switch (kind) {
 
 Color _colorForLevel(ImpactLevel level, ColorScheme colors) => switch (level) {
   ImpactLevel.high => colors.error,
-  ImpactLevel.medium => Colors.orange.shade700,
+  ImpactLevel.medium => SpecForgeGlass.tone(Colors.orange.shade700, colors),
   ImpactLevel.low => colors.secondary,
 };
 
 Color _colorForDecision(ImpactDecisionStatus status, ColorScheme colors) =>
     switch (status) {
-      ImpactDecisionStatus.accepted => Colors.green.shade700,
+      ImpactDecisionStatus.accepted => SpecForgeGlass.tone(Colors.green.shade700, colors),
       ImpactDecisionStatus.rejected => colors.outline,
       ImpactDecisionStatus.proposed => colors.primary,
     };
@@ -1037,7 +1038,7 @@ class _ImpactFindingCard extends StatelessWidget {
                     (isLocalExpert
                         ? colors.primary
                         : (finding.status == ImpactDecisionStatus.accepted
-                              ? Colors.green.shade600
+                              ? SpecForgeGlass.tone(Colors.green.shade600, colors)
                               : SpecForgeGlass.border(colors))),
                 width: modStyle.cardBorder != null
                     ? modStyle.borderWidth
@@ -1174,7 +1175,7 @@ class _ImpactFindingCard extends StatelessWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
+                    color: SpecForgeGlass.fill(colors),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
@@ -1292,7 +1293,7 @@ class _ArchitectureSimilarityCard extends StatelessWidget {
                     (isLocalExpert
                         ? colors.primary
                         : (similarity.status == ImpactDecisionStatus.accepted
-                              ? Colors.green.shade600
+                              ? SpecForgeGlass.tone(Colors.green.shade600, colors)
                               : SpecForgeGlass.border(colors))),
                 width: modStyle.cardBorder != null
                     ? modStyle.borderWidth
@@ -1566,125 +1567,124 @@ class _ImpactFindingDialogState extends State<_ImpactFindingDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
-    return AlertDialog(
-      title: Text(isEdit ? 'Modifier le constat d’impact' : 'Ajouter un constat d’impact'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    return FormDialog(
+      title: Text(
+        isEdit ? 'Modifier le constat d’impact' : 'Ajouter un constat d’impact',
+      ),
+      width: 840,
+      required: {'Nom de l’actif existant': _nameController},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DropdownButtonFormField<ImpactTargetKind>(
+            initialValue: _kind,
+            decoration: const InputDecoration(labelText: 'Catégorie'),
+            items: [
+              for (final k in ImpactTargetKind.values)
+                DropdownMenuItem(value: k, child: Text(k.label)),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _kind = v);
+            },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _nameController,
+            decoration: const InputDecoration(
+              labelText: 'Nom de l’actif existant *',
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
             children: [
-              DropdownButtonFormField<ImpactTargetKind>(
-                initialValue: _kind,
-                decoration: const InputDecoration(labelText: 'Catégorie'),
-                items: [
-                  for (final k in ImpactTargetKind.values)
-                    DropdownMenuItem(value: k, child: Text(k.label)),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _kind = v);
-                },
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Nom de l’actif existant *',
+              Expanded(
+                child: TextField(
+                  controller: _codeController,
+                  decoration: const InputDecoration(
+                    labelText: 'Code technique',
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _codeController,
-                      decoration: const InputDecoration(
-                        labelText: 'Code technique',
-                      ),
-                    ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _domainController,
+                  decoration: const InputDecoration(
+                    labelText: 'Domaine applicatif / Source',
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _domainController,
-                      decoration: const InputDecoration(
-                        labelText: 'Domaine applicatif / Source',
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<ImpactLevel>(
-                      initialValue: _level,
-                      decoration: const InputDecoration(
-                        labelText: 'Niveau d’impact',
-                      ),
-                      items: [
-                        for (final l in ImpactLevel.values)
-                          DropdownMenuItem(value: l, child: Text(l.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _level = v);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<ImpactActionType>(
-                      initialValue: _action,
-                      decoration: const InputDecoration(
-                        labelText: 'Action recommandée',
-                      ),
-                      items: [
-                        for (final a in ImpactActionType.values)
-                          DropdownMenuItem(value: a, child: Text(a.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _action = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Text('Similitude : ${_score.round()} %'),
-                  Expanded(
-                    child: Slider(
-                      value: _score,
-                      min: 0,
-                      max: 100,
-                      divisions: 20,
-                      onChanged: (v) => setState(() => _score = v),
-                    ),
-                  ),
-                ],
-              ),
-              TextField(
-                controller: _rationaleController,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Justification de l’impact',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _changesController,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Adaptations / réutilisation proposée',
                 ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<ImpactLevel>(
+                  initialValue: _level,
+                  decoration: const InputDecoration(
+                    labelText: 'Niveau d’impact',
+                  ),
+                  items: [
+                    for (final l in ImpactLevel.values)
+                      DropdownMenuItem(value: l, child: Text(l.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _level = v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<ImpactActionType>(
+                  initialValue: _action,
+                  decoration: const InputDecoration(
+                    labelText: 'Action recommandée',
+                  ),
+                  items: [
+                    for (final a in ImpactActionType.values)
+                      DropdownMenuItem(value: a, child: Text(a.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _action = v);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text('Similitude : ${_score.round()} %'),
+              Expanded(
+                child: Slider(
+                  value: _score,
+                  min: 0,
+                  max: 100,
+                  divisions: 20,
+                  onChanged: (v) => setState(() => _score = v),
+                ),
+              ),
+            ],
+          ),
+          TextField(
+            controller: _rationaleController,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Justification de l’impact',
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _changesController,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Adaptations / réutilisation proposée',
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -1786,91 +1786,85 @@ class _ArchitectureSimilarityDialogState
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
-    return AlertDialog(
+    return FormDialog(
       title: Text(
         isEdit
             ? 'Modifier la similitude d’architecture'
             : 'Ajouter une similitude d’architecture',
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      width: 640,
+      required: {'Titre': _titleController},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DropdownButtonFormField<ArchitectureSimilarityCategory>(
+            initialValue: _category,
+            decoration: const InputDecoration(labelText: 'Axe d’architecture'),
+            items: [
+              for (final c in ArchitectureSimilarityCategory.values)
+                DropdownMenuItem(value: c, child: Text(c.label)),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _category = v);
+            },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(labelText: 'Titre *'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _sourceController,
+            decoration: const InputDecoration(
+              labelText: 'Référence existante (domaine applicatif, applicatif, feature…)',
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
             children: [
-              DropdownButtonFormField<ArchitectureSimilarityCategory>(
-                initialValue: _category,
-                decoration: const InputDecoration(labelText: 'Axe d’architecture'),
-                items: [
-                  for (final c in ArchitectureSimilarityCategory.values)
-                    DropdownMenuItem(value: c, child: Text(c.label)),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _category = v);
-                },
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _titleController,
-                decoration: const InputDecoration(labelText: 'Titre *'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _sourceController,
-                decoration: const InputDecoration(
-                  labelText:
-                      'Référence existante (domaine applicatif, applicatif, feature…)',
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Text('Similitude : ${_score.round()} %'),
-                  Expanded(
-                    child: Slider(
-                      value: _score,
-                      min: 0,
-                      max: 100,
-                      divisions: 20,
-                      onChanged: (v) => setState(() => _score = v),
-                    ),
-                  ),
-                ],
-              ),
-              TextField(
-                controller: _descController,
-                minLines: 2,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Similitude observée',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _recoController,
-                minLines: 2,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Proposition de design d’architecture',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _elementsController,
-                decoration: const InputDecoration(
-                  labelText: 'Éléments réutilisables (séparés par des virgules)',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _tradeoffsController,
-                decoration: const InputDecoration(
-                  labelText: 'Points de vigilance / compromis',
+              Text('Similitude : ${_score.round()} %'),
+              Expanded(
+                child: Slider(
+                  value: _score,
+                  min: 0,
+                  max: 100,
+                  divisions: 20,
+                  onChanged: (v) => setState(() => _score = v),
                 ),
               ),
             ],
           ),
-        ),
+          TextField(
+            controller: _descController,
+            minLines: 2,
+            maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Similitude observée'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _recoController,
+            minLines: 2,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Proposition de design d’architecture',
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _elementsController,
+            decoration: const InputDecoration(
+              labelText: 'Éléments réutilisables (séparés par des virgules)',
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _tradeoffsController,
+            decoration: const InputDecoration(
+              labelText: 'Points de vigilance / compromis',
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

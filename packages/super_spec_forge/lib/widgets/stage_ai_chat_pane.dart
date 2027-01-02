@@ -12,6 +12,7 @@ import 'feature_closure_view.dart' show ClosedFeatureChatNotice;
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
 import 'spec_chat_focus.dart';
+import 'spec_forge_glass.dart';
 import 'spec_stage_quick_actions.dart';
 
 /// Affiche le dialogue spécialisé de l'étape active, les cartes `VibeAskUserCard`,
@@ -424,7 +425,7 @@ class _AgentHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: Column(

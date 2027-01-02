@@ -12,6 +12,7 @@ import '../../models/qa/qa_forge_spec.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 
@@ -277,107 +278,104 @@ class _QaBddStepCatalogPaneState extends State<QaBddStepCatalogPane> {
                 : patternCtrl.text.trim(),
           ).parameterNames;
 
-          return AlertDialog(
+          return FormDialog(
+            icon: Icons.science_outlined,
             title: Text(
               existing == null
                   ? 'Nouvelle étape du catalogue BDD'
                   : 'Modifier l’étape du catalogue',
             ),
-            content: SizedBox(
-              width: 560,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    SegmentedButton<GherkinStepKeyword>(
-                      segments: const [
-                        ButtonSegment(
-                          value: GherkinStepKeyword.given,
-                          label: Text('GIVEN'),
-                        ),
-                        ButtonSegment(
-                          value: GherkinStepKeyword.when,
-                          label: Text('WHEN'),
-                        ),
-                        ButtonSegment(
-                          value: GherkinStepKeyword.then,
-                          label: Text('THEN'),
-                        ),
-                      ],
-                      selected: <GherkinStepKeyword>{keyword},
-                      onSelectionChanged: (sel) =>
-                          setDialogState(() => keyword = sel.first),
+            width: 608,
+            required: {'Phrase paramétrée réutilisable': patternCtrl},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                SegmentedButton<GherkinStepKeyword>(
+                  segments: const [
+                    ButtonSegment(
+                      value: GherkinStepKeyword.given,
+                      label: Text('GIVEN'),
                     ),
-                    TextField(
-                      key: const ValueKey('qa-step-catalog-pattern-input'),
-                      controller: patternCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Phrase paramétrée réutilisable *',
-                        hintText:
-                            'Ex. la commande "{orderId}" a le statut "{status}"',
-                        helperText:
-                            'Placez les chaînes variables entre guillemets "{nom}" et les nombres en {montant}.',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => setDialogState(() {}),
+                    ButtonSegment(
+                      value: GherkinStepKeyword.when,
+                      label: Text('WHEN'),
                     ),
-                    if (previewParams.isNotEmpty)
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          const Text('Paramètres détectés :'),
-                          for (final p in previewParams)
-                            Chip(
-                              label: Text('{$p}'),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                        ],
-                      ),
-                    TextField(
-                      controller: notesCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Notes (geste métier / observable)',
-                        border: OutlineInputBorder(),
-                      ),
+                    ButtonSegment(
+                      value: GherkinStepKeyword.then,
+                      label: Text('THEN'),
                     ),
-                    if (fresh.lexicon.terms.isNotEmpty) ...[
-                      Text(
-                        'Termes du lexique employés :',
-                        style: Theme.of(ctx).textTheme.labelMedium,
-                      ),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final term in fresh.lexicon.terms)
-                            FilterChip(
-                              label: Text(
-                                term.codeTerm.isNotEmpty
-                                    ? '${term.term} (${term.codeTerm})'
-                                    : term.term,
-                              ),
-                              selected: selectedTermIds.contains(term.id),
-                              onSelected: (sel) {
-                                setDialogState(() {
-                                  if (sel) {
-                                    selectedTermIds.add(term.id);
-                                  } else {
-                                    selectedTermIds.remove(term.id);
-                                  }
-                                });
-                              },
-                            ),
-                        ],
-                      ),
-                    ],
                   ],
+                  selected: <GherkinStepKeyword>{keyword},
+                  onSelectionChanged: (sel) =>
+                      setDialogState(() => keyword = sel.first),
                 ),
-              ),
+                TextField(
+                  key: const ValueKey('qa-step-catalog-pattern-input'),
+                  controller: patternCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Phrase paramétrée réutilisable *',
+                    hintText:
+                        'Ex. la commande "{orderId}" a le statut "{status}"',
+                    helperText: 'Placez les chaînes variables entre guillemets "{nom}" et les nombres en {montant}.',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setDialogState(() {}),
+                ),
+                if (previewParams.isNotEmpty)
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      const Text('Paramètres détectés :'),
+                      for (final p in previewParams)
+                        Chip(
+                          label: Text('{$p}'),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
+                  ),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes (geste métier / observable)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (fresh.lexicon.terms.isNotEmpty) ...[
+                  Text(
+                    'Termes du lexique employés :',
+                    style: Theme.of(ctx).textTheme.labelMedium,
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final term in fresh.lexicon.terms)
+                        FilterChip(
+                          label: Text(
+                            term.codeTerm.isNotEmpty
+                                ? '${term.term} (${term.codeTerm})'
+                                : term.term,
+                          ),
+                          selected: selectedTermIds.contains(term.id),
+                          onSelected: (sel) {
+                            setDialogState(() {
+                              if (sel) {
+                                selectedTermIds.add(term.id);
+                              } else {
+                                selectedTermIds.remove(term.id);
+                              }
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+              ],
             ),
             actions: [
               TextButton(

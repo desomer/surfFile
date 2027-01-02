@@ -18,6 +18,7 @@ import '../../../models/spec_forge_project.dart';
 import '../../../services/architecture_plan_builder.dart';
 import '../../../services/project_si_impact_aggregator.dart';
 import '../../../services/spec_forge_controller.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_split_handle.dart';
 import 'plan_ai_chat_panel.dart';
 import 'plan_export_service.dart';
@@ -1161,7 +1162,7 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                     key: const ValueKey('plan-main-toolbar'),
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
                     decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
+                      color: SpecForgeGlass.fill(colors),
                       border: Border(
                         bottom: BorderSide(color: colors.outlineVariant),
                       ),
@@ -1544,7 +1545,7 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: colors.surface,
+                  color: SpecForgeGlass.fill(colors),
                   border: Border(
                     bottom: BorderSide(color: colors.outlineVariant),
                   ),

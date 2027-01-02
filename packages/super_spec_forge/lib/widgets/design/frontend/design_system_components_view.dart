@@ -21,6 +21,7 @@ import '../../../models/frontend_design_spec.dart';
 import '../../../services/spec_forge_controller.dart';
 import '../../build/build_application_selector.dart'
     show iconForDomainSystemKind;
+import '../../form_dialog.dart';
 import '../../spec_chat_focus.dart';
 import '../../spec_forge_glass.dart';
 import '../../spec_split_handle.dart';
@@ -718,45 +719,44 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
       builder: (dialogCtx) => DialogControllersScope(
         controllers: <ChangeNotifier>[keyCtrl, valueCtrl],
         child: StatefulBuilder(
-          builder: (dialogCtx, setLocal) => AlertDialog(
+          builder: (dialogCtx, setLocal) => FormDialog(
             title: Text('Ajouter un token — ${category.label}'),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: [
-                  if (dialogError != null)
-                    Text(
-                      dialogError!,
-                      style: TextStyle(
-                        color: Theme.of(dialogCtx).colorScheme.error,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  TextField(
-                    key: const ValueKey('front-ds-token-dialog-key'),
-                    controller: keyCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Nom du token *',
-                      hintText: category.keyHint,
-                      isDense: true,
-                      border: const OutlineInputBorder(),
+            width: 640,
+            required: {'Nom du token': keyCtrl, 'Valeur': valueCtrl},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                if (dialogError != null)
+                  Text(
+                    dialogError!,
+                    style: TextStyle(
+                      color: Theme.of(dialogCtx).colorScheme.error,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  TextField(
-                    key: const ValueKey('front-ds-token-dialog-value'),
-                    controller: valueCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Valeur *',
-                      hintText: category.valueHint,
-                      isDense: true,
-                      border: const OutlineInputBorder(),
-                    ),
+                TextField(
+                  key: const ValueKey('front-ds-token-dialog-key'),
+                  controller: keyCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Nom du token *',
+                    hintText: category.keyHint,
+                    isDense: true,
+                    border: const OutlineInputBorder(),
                   ),
-                ],
-              ),
+                ),
+                TextField(
+                  key: const ValueKey('front-ds-token-dialog-value'),
+                  controller: valueCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Valeur *',
+                    hintText: category.valueHint,
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ],
             ),
             actions: [
               TextButton(
@@ -875,267 +875,267 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
         ],
         child: StatefulBuilder(
           builder: (dialogCtx, setLocal) {
-          return AlertDialog(
-            title: Text(
-              existing == null
-                  ? 'Nouveau composant UI'
-                  : 'Modifier ${existing.technicalName}',
-            ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    if (dialogError != null)
-                      Text(
-                        dialogError!,
-                        style: TextStyle(
-                          color: Theme.of(dialogCtx).colorScheme.error,
-                          fontWeight: FontWeight.w600,
+          return FormDialog(
+              icon: Icons.dashboard_customize_outlined,
+              title: Text(
+                existing == null
+                    ? 'Nouveau composant UI'
+                    : 'Modifier ${existing.technicalName}',
+              ),
+              width: 840,
+              required: {
+                'Nom fonctionnel': nameCtrl,
+                'Nom technique': techCtrl,
+              },
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  if (dialogError != null)
+                    Text(
+                      dialogError!,
+                      style: TextStyle(
+                        color: Theme.of(dialogCtx).colorScheme.error,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('front-comp-dialog-name'),
+                          controller: nameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Nom fonctionnel *',
+                            hintText: 'ex. Badge statut commande',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: (value) {
+                            if (!techManuallyEdited) {
+                              techCtrl.text = _suggestPascalIdentifier(value);
+                            }
+                          },
                         ),
                       ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('front-comp-dialog-name'),
-                            controller: nameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom fonctionnel *',
-                              hintText: 'ex. Badge statut commande',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
-                            onChanged: (value) {
-                              if (!techManuallyEdited) {
-                                techCtrl.text = _suggestPascalIdentifier(value);
-                              }
-                            },
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('front-comp-dialog-tech-name'),
+                          controller: techCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Nom technique (PascalCase) *',
+                            hintText: 'ex. OrderStatusBadge',
+                            isDense: true,
+                            border: OutlineInputBorder(),
                           ),
+                          onChanged: (_) => techManuallyEdited = true,
                         ),
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('front-comp-dialog-tech-name'),
-                            controller: techCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom technique (PascalCase) *',
-                              hintText: 'ex. OrderStatusBadge',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
-                            onChanged: (_) => techManuallyEdited = true,
+                      ),
+                    ],
+                  ),
+                  Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<FrontendAtomicLevel>(
+                          key: const ValueKey('front-comp-dialog-atomic-level'),
+                          isExpanded: true,
+                          initialValue: atomicLevel,
+                          decoration: const InputDecoration(
+                            labelText: 'Niveau Atomic Design',
+                            isDense: true,
+                            border: OutlineInputBorder(),
                           ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<FrontendAtomicLevel>(
-                            key: const ValueKey(
-                              'front-comp-dialog-atomic-level',
-                            ),
-                            isExpanded: true,
-                            initialValue: atomicLevel,
-                            decoration: const InputDecoration(
-                              labelText: 'Niveau Atomic Design',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
-                            items: [
-                              for (final level in FrontendAtomicLevel.values)
-                                DropdownMenuItem<FrontendAtomicLevel>(
-                                  value: level,
-                                  child: Text(level.label),
-                                ),
-                            ],
-                            onChanged: (value) {
-                              if (value != null) {
-                                setLocal(() => atomicLevel = value);
-                              }
-                            },
-                          ),
-                        ),
-                        SizedBox(
-                          width: 140,
-                          child: TextField(
-                            key: const ValueKey('front-comp-dialog-version'),
-                            controller: versionCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Version (x.y.z)',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (frontApps.isNotEmpty)
-                      DropdownButtonFormField<String?>(
-                        key: const ValueKey('front-comp-dialog-app-scope'),
-                        isExpanded: true,
-                        initialValue: appId,
-                        decoration: const InputDecoration(
-                          labelText: 'Portée applicative Front',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          const DropdownMenuItem<String?>(
-                            value: null,
-                            child: Text('Tous les fronts (Partagé)'),
-                          ),
-                          for (final app in frontApps)
-                            DropdownMenuItem<String?>(
-                              value: app.id,
-                              child: Text(
-                                '${app.name} (${app.kind.shortLabel})',
+                          items: [
+                            for (final level in FrontendAtomicLevel.values)
+                              DropdownMenuItem<FrontendAtomicLevel>(
+                                value: level,
+                                child: Text(level.label),
                               ),
-                            ),
-                        ],
-                        onChanged: (value) => setLocal(() => appId = value),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              setLocal(() => atomicLevel = value);
+                            }
+                          },
+                        ),
                       ),
-                    TextField(
-                      key: const ValueKey('front-comp-dialog-description'),
-                      controller: descCtrl,
-                      maxLines: 2,
+                      SizedBox(
+                        width: 140,
+                        child: TextField(
+                          key: const ValueKey('front-comp-dialog-version'),
+                          controller: versionCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Version (x.y.z)',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (frontApps.isNotEmpty)
+                    DropdownButtonFormField<String?>(
+                      key: const ValueKey('front-comp-dialog-app-scope'),
+                      isExpanded: true,
+                      initialValue: appId,
                       decoration: const InputDecoration(
-                        labelText: 'Description & responsabilités UI',
+                        labelText: 'Portée applicative Front',
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
-                    ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('front-comp-dialog-variants'),
-                            controller: variantsCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Variantes (séparées par virgules)',
-                              hintText: 'primary, compact, outlined',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Tous les fronts (Partagé)'),
                         ),
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('front-comp-dialog-events'),
-                            controller: eventsCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Événements émis',
-                              hintText: 'onPressed, onSelected',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
+                        for (final app in frontApps)
+                          DropdownMenuItem<String?>(
+                            value: app.id,
+                            child: Text('${app.name} (${app.kind.shortLabel})'),
                           ),
-                        ),
                       ],
+                      onChanged: (value) => setLocal(() => appId = value),
                     ),
-                    TextField(
-                      key: const ValueKey('front-comp-dialog-test-key'),
-                      controller: testKeyCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Motif de clé de test (ValueKey / data-testid)',
-                        hintText: 'ex. order-status-badge-{id}',
-                        isDense: true,
-                        border: OutlineInputBorder(),
+                  TextField(
+                    key: const ValueKey('front-comp-dialog-description'),
+                    controller: descCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Description & responsabilités UI',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('front-comp-dialog-variants'),
+                          controller: variantsCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Variantes (séparées par virgules)',
+                            hintText: 'primary, compact, outlined',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
                       ),
-                    ),
-                    TextField(
-                      key: const ValueKey('front-comp-dialog-a11y'),
-                      controller: a11yCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Exigences d’accessibilité WCAG / Clavier / ARIA',
-                        hintText: 'Focus visible, Semantics label, contraste >= 4.5:1…',
-                        isDense: true,
-                        border: OutlineInputBorder(),
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('front-comp-dialog-events'),
+                          controller: eventsCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Événements émis',
+                            hintText: 'onPressed, onSelected',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
                       ),
+                    ],
+                  ),
+                  TextField(
+                    key: const ValueKey('front-comp-dialog-test-key'),
+                    controller: testKeyCtrl,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Motif de clé de test (ValueKey / data-testid)',
+                      hintText: 'ex. order-status-badge-{id}',
+                      isDense: true,
+                      border: OutlineInputBorder(),
                     ),
-                  ],
+                  ),
+                  TextField(
+                    key: const ValueKey('front-comp-dialog-a11y'),
+                    controller: a11yCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Exigences d’accessibilité WCAG / Clavier / ARIA',
+                      hintText:
+                          'Focus visible, Semantics label, contraste >= 4.5:1…',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: const Text('Annuler'),
                 ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogCtx).pop(),
-                child: const Text('Annuler'),
-              ),
-              FilledButton(
-                key: const ValueKey('front-comp-dialog-save-btn'),
-                onPressed: () {
-                  final cleanName = nameCtrl.text.trim();
-                  final cleanTech = techCtrl.text.trim();
-                  final cleanVer = versionCtrl.text.trim().isEmpty
-                      ? '0.1.0'
-                      : versionCtrl.text.trim();
-                  if (cleanName.isEmpty) {
-                    setLocal(
-                      () => dialogError = 'Le nom fonctionnel est obligatoire.',
-                    );
-                    return;
-                  }
-                  if (!_asciiTechIdPattern.hasMatch(cleanTech)) {
-                    setLocal(
-                      () => dialogError =
-                          'Le nom technique doit être un identifiant ASCII valide (ex. OrderCard).',
-                    );
-                    return;
-                  }
-                  if (!_semVerStrictPattern.hasMatch(cleanVer)) {
-                    setLocal(
-                      () => dialogError =
-                          'La version doit suivre le format sémantique x.y.z (ex. 0.1.0).',
-                    );
-                    return;
-                  }
-                  final duplicate = spec.components.any(
-                    (c) =>
-                        c.id != existing?.id &&
-                        c.applicationId == appId &&
-                        c.technicalName.toLowerCase() ==
-                            cleanTech.toLowerCase(),
-                  );
-                  if (duplicate) {
-                    setLocal(
-                      () => dialogError =
-                          'Un composant « $cleanTech » existe déjà pour cette portée applicative.',
-                    );
-                    return;
-                  }
-                  final next = (existing ??
-                          FrontendUiComponentSpec(
-                            id: 'fcomp_${shortid.generate()}',
-                            technicalName: cleanTech,
-                            name: cleanName,
-                          ))
-                      .copyWith(
-                        technicalName: cleanTech,
-                        name: cleanName,
-                        atomicLevel: atomicLevel,
-                        applicationId: appId,
-                        clearApplicationId: appId == null,
-                        version: cleanVer,
-                        description: descCtrl.text.trim(),
-                        variants: _splitCsvOrLines(variantsCtrl.text),
-                        emittedEvents: _splitCsvOrLines(eventsCtrl.text),
-                        testKeyPattern: testKeyCtrl.text.trim(),
-                        accessibilityNotes: a11yCtrl.text.trim(),
+                FilledButton(
+                  key: const ValueKey('front-comp-dialog-save-btn'),
+                  onPressed: () {
+                    final cleanName = nameCtrl.text.trim();
+                    final cleanTech = techCtrl.text.trim();
+                    final cleanVer = versionCtrl.text.trim().isEmpty
+                        ? '0.1.0'
+                        : versionCtrl.text.trim();
+                    if (cleanName.isEmpty) {
+                      setLocal(
+                        () =>
+                            dialogError = 'Le nom fonctionnel est obligatoire.',
                       );
-                  Navigator.of(dialogCtx).pop(next);
-                },
-                child: Text(existing == null ? 'Créer' : 'Enregistrer'),
-              ),
-            ],
-          );
+                      return;
+                    }
+                    if (!_asciiTechIdPattern.hasMatch(cleanTech)) {
+                      setLocal(
+                        () => dialogError = 'Le nom technique doit être un identifiant ASCII valide (ex. OrderCard).',
+                      );
+                      return;
+                    }
+                    if (!_semVerStrictPattern.hasMatch(cleanVer)) {
+                      setLocal(
+                        () => dialogError = 'La version doit suivre le format sémantique x.y.z (ex. 0.1.0).',
+                      );
+                      return;
+                    }
+                    final duplicate = spec.components.any(
+                      (c) =>
+                          c.id != existing?.id &&
+                          c.applicationId == appId &&
+                          c.technicalName.toLowerCase() ==
+                              cleanTech.toLowerCase(),
+                    );
+                    if (duplicate) {
+                      setLocal(
+                        () => dialogError =
+                            'Un composant « $cleanTech » existe déjà pour cette portée applicative.',
+                      );
+                      return;
+                    }
+                    final next =
+                        (existing ??
+                                FrontendUiComponentSpec(
+                                  id: 'fcomp_${shortid.generate()}',
+                                  technicalName: cleanTech,
+                                  name: cleanName,
+                                ))
+                            .copyWith(
+                              technicalName: cleanTech,
+                              name: cleanName,
+                              atomicLevel: atomicLevel,
+                              applicationId: appId,
+                              clearApplicationId: appId == null,
+                              version: cleanVer,
+                              description: descCtrl.text.trim(),
+                              variants: _splitCsvOrLines(variantsCtrl.text),
+                              emittedEvents: _splitCsvOrLines(eventsCtrl.text),
+                              testKeyPattern: testKeyCtrl.text.trim(),
+                              accessibilityNotes: a11yCtrl.text.trim(),
+                            );
+                    Navigator.of(dialogCtx).pop(next);
+                  },
+                  child: Text(existing == null ? 'Créer' : 'Enregistrer'),
+                ),
+              ],
+            );
         },
         ),
       ),
@@ -1173,15 +1173,15 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
           descCtrl,
         ],
         child: StatefulBuilder(
-          builder: (dialogCtx, setLocal) => AlertDialog(
-          title: Text(
-            existing == null
-                ? 'Ajouter une propriété (prop)'
-                : 'Modifier la prop ${existing.name}',
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
+          builder: (dialogCtx, setLocal) => FormDialog(
+            title: Text(
+              existing == null
+                  ? 'Ajouter une propriété (prop)'
+                  : 'Modifier la prop ${existing.name}',
+            ),
+            width: 640,
+            required: {'Nom de la prop': nameCtrl, 'Type': typeCtrl},
+            content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 12,
@@ -1253,38 +1253,36 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              key: const ValueKey('front-comp-prop-save-btn'),
-              onPressed: () {
-                final cleanName = nameCtrl.text.trim();
-                final cleanType = typeCtrl.text.trim();
-                if (cleanName.isEmpty || cleanType.isEmpty) {
-                  setLocal(
-                    () => dialogError =
-                        'Le nom et le type de la propriété sont obligatoires.',
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                key: const ValueKey('front-comp-prop-save-btn'),
+                onPressed: () {
+                  final cleanName = nameCtrl.text.trim();
+                  final cleanType = typeCtrl.text.trim();
+                  if (cleanName.isEmpty || cleanType.isEmpty) {
+                    setLocal(
+                      () => dialogError = 'Le nom et le type de la propriété sont obligatoires.',
+                    );
+                    return;
+                  }
+                  Navigator.of(dialogCtx).pop(
+                    FrontendComponentProp(
+                      name: cleanName,
+                      type: cleanType,
+                      required: isRequired,
+                      defaultValue: defaultCtrl.text.trim(),
+                      description: descCtrl.text.trim(),
+                    ),
                   );
-                  return;
-                }
-                Navigator.of(dialogCtx).pop(
-                  FrontendComponentProp(
-                    name: cleanName,
-                    type: cleanType,
-                    required: isRequired,
-                    defaultValue: defaultCtrl.text.trim(),
-                    description: descCtrl.text.trim(),
-                  ),
-                );
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        ),
+                },
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1504,7 +1502,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
           Container(
             key: const ValueKey('front-ds-chat-collapsed'),
             width: 38,
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               spacing: 8,
@@ -1594,7 +1592,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: TabBar(
             controller: _tabController,
             isScrollable: true,
@@ -2886,7 +2884,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
     return Material(
       color: selected
           ? colors.primaryContainer.withValues(alpha: 0.55)
-          : colors.surfaceContainerLow,
+          : SpecForgeGlass.fill(colors),
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         key: ValueKey('front-comp-item-${component.id}'),
@@ -3168,7 +3166,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
+                        color: SpecForgeGlass.fill(colors),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Column(
@@ -3246,7 +3244,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: colors.surfaceContainerLow,
+                          color: SpecForgeGlass.fill(colors),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Row(

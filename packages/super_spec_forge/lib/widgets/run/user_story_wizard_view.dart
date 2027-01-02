@@ -1140,7 +1140,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
         children: [
           // En-tête du chat IA avec bouton « Context » identique aux autres wizards
           Container(
-            color: colors.surfaceContainerLowest,
+            color: SpecForgeGlass.fill(colors),
             padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1564,7 +1564,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     final selectedCount = _drafts.where((d) => d.selected).length;
 
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1651,7 +1651,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
               ? colors.primaryContainer.withValues(alpha: 0.7)
               : (completed
                     ? colors.secondaryContainer.withValues(alpha: 0.35)
-                    : colors.surface),
+                    : SpecForgeGlass.fill(colors)),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: active
@@ -1907,7 +1907,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: colors.surfaceContainerLow,
+                            color: SpecForgeGlass.fill(colors),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Row(
@@ -1949,7 +1949,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                                       : Icons.pending_outlined,
                                   size: 16,
                                   color: f.effectiveStatus.isSettled
-                                      ? Colors.green.shade700
+                                      ? SpecForgeGlass.tone(Colors.green.shade700, colors)
                                       : colors.onSurfaceVariant,
                                 ),
                                 label: Text(
@@ -2048,14 +2048,14 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                             Icon(
                               Icons.warning_amber_rounded,
                               size: 18,
-                              color: Colors.amber.shade900,
+                              color: SpecForgeGlass.tone(Colors.amber.shade900, colors),
                             ),
                             Expanded(
                               child: Text(
                                 'Feature partiellement validée (préparation ${readiness.readinessPercent}%) — vous pouvez continuer',
                                 style: theme.textTheme.labelLarge?.copyWith(
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.amber.shade900,
+                                  color: SpecForgeGlass.tone(Colors.amber.shade900, colors),
                                 ),
                               ),
                             ),
@@ -2146,7 +2146,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                           decoration: BoxDecoration(
                             color: _config.strategy == strategy
                                 ? colors.primaryContainer.withValues(alpha: 0.45)
-                                : colors.surface,
+                                : SpecForgeGlass.fill(colors),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: _config.strategy == strategy
@@ -2512,7 +2512,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
               Container(
                 key: const ValueKey('us-wizard-chat-collapsed-bar'),
                 width: collapsedRailWidth,
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
                   children: [
@@ -2600,8 +2600,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     final scoreColor = investScore == null
         ? colors.onSurfaceVariant
         : (investScore >= 85
-              ? Colors.green.shade700
-              : (investScore >= 65 ? Colors.amber.shade800 : colors.error));
+              ? SpecForgeGlass.tone(Colors.green.shade700, colors)
+              : (investScore >= 65 ? SpecForgeGlass.tone(Colors.amber.shade800, colors) : colors.error));
 
     return Card(
       key: ValueKey('us-wizard-draft-tile-${draft.id}'),
@@ -2609,7 +2609,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
       margin: EdgeInsets.zero,
       color: isSelected
           ? colors.primaryContainer.withValues(alpha: 0.45)
-          : colors.surface,
+          : SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
         borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
@@ -2684,17 +2684,17 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                         if (draft.businessRuleIds.isNotEmpty)
                           _MiniChip(
                             label: '${draft.businessRuleIds.length} RG',
-                            color: Colors.indigo.shade700,
+                            color: SpecForgeGlass.tone(Colors.indigo.shade700, colors),
                           ),
                         if (draft.screenIds.isNotEmpty)
                           _MiniChip(
                             label: '${draft.screenIds.length} SCR',
-                            color: Colors.teal.shade700,
+                            color: SpecForgeGlass.tone(Colors.teal.shade700, colors),
                           ),
                         if (draft.gherkinScenarioIds.isNotEmpty)
                           _MiniChip(
                             label: '${draft.gherkinScenarioIds.length} SCN',
-                            color: Colors.purple.shade700,
+                            color: SpecForgeGlass.tone(Colors.purple.shade700, colors),
                           ),
                         if (_linkedExistingRequest(draft) case final linkedReq?)
                           Tooltip(
@@ -2702,7 +2702,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                                 'La validation mettra à jour le ticket ${linkedReq.code} (« ${linkedReq.title} »).',
                             child: _MiniChip(
                               label: 'Déjà dans backlog · ${linkedReq.code}',
-                              color: Colors.amber.shade900,
+                              color: SpecForgeGlass.tone(Colors.amber.shade900, colors),
                             ),
                           ),
                       ],
@@ -2780,7 +2780,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: colors.surfaceContainerLowest,
+          color: SpecForgeGlass.fill(colors),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Wrap(
             spacing: 10,
@@ -2870,7 +2870,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                 Icon(
                   Icons.sync_rounded,
                   size: 16,
-                  color: Colors.amber.shade900,
+                  color: SpecForgeGlass.tone(Colors.amber.shade900, colors),
                 ),
                 Expanded(
                   child: Text(
@@ -3429,8 +3429,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                       value: '${coverage.overallCoveragePercent}%',
                       detail: '${coverage.totalUncoveredCount} orphelin(s)',
                       highlightColor: coverage.totalUncoveredCount == 0
-                          ? Colors.green.shade700
-                          : Colors.amber.shade800,
+                          ? SpecForgeGlass.tone(Colors.green.shade700, colors)
+                          : SpecForgeGlass.tone(Colors.amber.shade800, colors),
                     ),
                   ),
                   Expanded(
@@ -3441,8 +3441,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                       detail:
                           '${coverage.uncoveredRequirementIds.length} non couverte(s)',
                       highlightColor: coverage.uncoveredRequirementIds.isEmpty
-                          ? Colors.green.shade700
-                          : Colors.amber.shade800,
+                          ? SpecForgeGlass.tone(Colors.green.shade700, colors)
+                          : SpecForgeGlass.tone(Colors.amber.shade800, colors),
                     ),
                   ),
                   Expanded(
@@ -3453,8 +3453,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                       detail:
                           '${coverage.uncoveredRuleIds.length} non couverte(s)',
                       highlightColor: coverage.uncoveredRuleIds.isEmpty
-                          ? Colors.green.shade700
-                          : Colors.amber.shade800,
+                          ? SpecForgeGlass.tone(Colors.green.shade700, colors)
+                          : SpecForgeGlass.tone(Colors.amber.shade800, colors),
                     ),
                   ),
                   Expanded(
@@ -3465,8 +3465,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                       detail:
                           '${coverage.uncoveredScreenIds.length} non couvert(s)',
                       highlightColor: coverage.uncoveredScreenIds.isEmpty
-                          ? Colors.green.shade700
-                          : Colors.amber.shade800,
+                          ? SpecForgeGlass.tone(Colors.green.shade700, colors)
+                          : SpecForgeGlass.tone(Colors.amber.shade800, colors),
                     ),
                   ),
                   Expanded(
@@ -3477,8 +3477,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                       detail:
                           '${coverage.uncoveredScenarioIds.length} non couvert(s)',
                       highlightColor: coverage.uncoveredScenarioIds.isEmpty
-                          ? Colors.green.shade700
-                          : Colors.amber.shade800,
+                          ? SpecForgeGlass.tone(Colors.green.shade700, colors)
+                          : SpecForgeGlass.tone(Colors.amber.shade800, colors),
                     ),
                   ),
                 ],
@@ -3506,7 +3506,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                           children: [
                             Icon(
                               Icons.link_off_rounded,
-                              color: Colors.amber.shade900,
+                              color: SpecForgeGlass.tone(Colors.amber.shade900, colors),
                             ),
                             Expanded(
                               child: Text(
@@ -3627,7 +3627,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                     children: [
                       Icon(
                         Icons.verified_rounded,
-                        color: Colors.green.shade700,
+                        color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                       ),
                       const Expanded(
                         child: Text(
@@ -3657,7 +3657,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                         Text(
                           'Aucun défaut INVEST détecté sur les ${selectedDrafts.length} User Stories sélectionnées.',
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: Colors.green.shade700,
+                            color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                           ),
                         )
                       else
@@ -3670,7 +3670,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                                 color: switch (issue.severity) {
                                   UserStoryIssueSeverity.error => colors.error,
                                   UserStoryIssueSeverity.warning =>
-                                    Colors.amber.shade900,
+                                    SpecForgeGlass.tone(Colors.amber.shade900, colors),
                                   UserStoryIssueSeverity.info => colors.primary,
                                 },
                               ),
@@ -3871,8 +3871,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                               label:
                                   'Couverture ${coverage.overallCoveragePercent}%',
                               color: coverage.totalUncoveredCount == 0
-                                  ? Colors.green.shade700
-                                  : Colors.amber.shade900,
+                                  ? SpecForgeGlass.tone(Colors.green.shade700, colors)
+                                  : SpecForgeGlass.tone(Colors.amber.shade900, colors),
                             ),
                         ],
                       ),
@@ -3883,7 +3883,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                             return Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: colors.surfaceContainerLow,
+                                color: SpecForgeGlass.fill(colors),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Row(
@@ -3929,7 +3929,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                                           'Mettra à jour le ticket existant ${existingTarget.code} (« ${existingTarget.title} »)',
                                       child: _MiniChip(
                                         label: 'MàJ ${existingTarget.code}',
-                                        color: Colors.amber.shade900,
+                                        color: SpecForgeGlass.tone(Colors.amber.shade900, colors),
                                       ),
                                     ),
                                     IconButton(
@@ -3949,7 +3949,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                                   ] else
                                     _MiniChip(
                                       label: 'Nouveau',
-                                      color: Colors.green.shade700,
+                                      color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                                     ),
                                   if (d.estimatedEffortDays != null)
                                     _MiniChip(
@@ -4008,7 +4008,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     };
 
     return Container(
-      color: colors.surfaceContainerLowest,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         spacing: 12,
@@ -4067,8 +4067,8 @@ class _ReadinessPillarCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final statusColor = switch (status) {
-      FeaturePillarStatus.validated => Colors.green.shade700,
-      FeaturePillarStatus.partial => Colors.amber.shade800,
+      FeaturePillarStatus.validated => SpecForgeGlass.tone(Colors.green.shade700, colors),
+      FeaturePillarStatus.partial => SpecForgeGlass.tone(Colors.amber.shade800, colors),
       FeaturePillarStatus.missing => colors.outline,
     };
 

@@ -570,7 +570,7 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
       key: const ValueKey('build-prompts-toolbar'),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLowest,
+        color: SpecForgeGlass.fill(colors),
         border: Border(
           bottom: BorderSide(
             color: colors.outlineVariant.withValues(alpha: 0.65),
@@ -976,7 +976,7 @@ class _ExportPromptsFolderDialogState
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.surface,
+                        color: SpecForgeGlass.fill(colors),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
                           color: colors.outlineVariant.withValues(alpha: 0.7),
@@ -1143,7 +1143,7 @@ class _PromptGenerationModeSelector extends StatelessWidget {
       decoration: BoxDecoration(
         color: enabled
             ? colors.surfaceContainerLow
-            : colors.surfaceContainerLowest,
+            : SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: enabled
@@ -1601,7 +1601,7 @@ class _BuildPromptTile extends StatelessWidget {
     return Container(
       key: ValueKey('build-prompt-card-${prompt.id}'),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: selected

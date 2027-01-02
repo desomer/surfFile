@@ -24,6 +24,7 @@ import '../../services/exporters/qa_tdd_prompt_exporter.dart';
 import '../../services/qa_coherence_analyzer.dart';
 import '../../services/qa_test_report_importer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
@@ -458,34 +459,32 @@ class _QaReportPathDialogState extends State<_QaReportPathDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
+    icon: Icons.file_download_outlined,
     title: const Text('Importer les résultats des tests'),
-    content: SizedBox(
-      width: 540,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          TextField(
-            key: const ValueKey('qa-report-path-field'),
-            controller: _pathCtrl,
-            autofocus: true,
-            onSubmitted: (value) => Navigator.pop(context, value),
-            decoration: const InputDecoration(
-              labelText: 'Chemin du rapport JUnit (.xml)',
-              hintText: r'C:\depot\junit.xml',
-              border: OutlineInputBorder(),
-            ),
+    width: 588,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        TextField(
+          key: const ValueKey('qa-report-path-field'),
+          controller: _pathCtrl,
+          autofocus: true,
+          onSubmitted: (value) => Navigator.pop(context, value),
+          decoration: const InputDecoration(
+            labelText: 'Chemin du rapport JUnit (.xml)',
+            hintText: r'C:\depot\junit.xml',
+            border: OutlineInputBorder(),
           ),
-          Text(
-            'Le rapport couvre toutes les features. Un test est reconnu par l’étiquette de son nom, par exemple [FEAT-01/TDD-001/TC-001] ou [FEAT-01/SCN-001].',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
+        ),
+        Text(
+          'Le rapport couvre toutes les features. Un test est reconnu par l’étiquette de son nom, par exemple [FEAT-01/TDD-001/TC-001] ou [FEAT-01/SCN-001].',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+      ],
     ),
     actions: [
       TextButton(
@@ -526,33 +525,30 @@ class _QaExportDialogState extends State<_QaExportDialog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.file_upload_outlined,
       title: const Text('Exporter les livrables BDD / Gherkin & TDD'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const ValueKey('qa-export-dir-field'),
-                controller: _pathCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Dossier de destination',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Fichiers générés : features/*.feature, fixtures/*.json, fixtures_bundle.json, specification_bdd_tdd.md, specification_qa.json et prompt_tdd_agent.md.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ],
+      width: 588,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const ValueKey('qa-export-dir-field'),
+            controller: _pathCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Dossier de destination',
+              border: OutlineInputBorder(),
+            ),
           ),
-        ),
+          const SizedBox(height: 10),
+          Text(
+            'Fichiers générés : features/*.feature, fixtures/*.json, fixtures_bundle.json, specification_bdd_tdd.md, specification_qa.json et prompt_tdd_agent.md.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -1135,7 +1131,7 @@ class _QaExportCodeTab extends StatelessWidget {
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: colors.surfaceContainerLow,
+          color: SpecForgeGlass.fill(colors),
           child: Wrap(
             spacing: 8,
             runSpacing: 6,

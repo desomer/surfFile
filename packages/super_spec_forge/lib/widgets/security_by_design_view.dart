@@ -17,6 +17,7 @@ import '../models/spec_initiative.dart';
 import '../services/identity_memo.dart';
 import '../services/security_by_design_analyzer.dart';
 import '../services/spec_forge_controller.dart';
+import 'form_dialog.dart';
 import 'security_design_chat_pane.dart';
 import 'spec_chat_focus.dart';
 import 'spec_forge_glass.dart';
@@ -220,7 +221,7 @@ class _SecurityByDesignViewState extends State<SecurityByDesignView> {
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             child: Row(
               children: [
                 Icon(Icons.security_rounded, color: colors.primary, size: 22),
@@ -1649,31 +1650,30 @@ class _ReasonDialogState extends State<_ReasonDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => FormDialog(
     title: Text(widget.title),
-    content: SizedBox(
-      width: 460,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(widget.message),
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('security-waiver-reason'),
-            controller: _reason,
-            autofocus: true,
-            minLines: 2,
-            maxLines: 5,
-            decoration: InputDecoration(
-              labelText: 'Justification (obligatoire)',
-              hintText: widget.hint,
-              border: const OutlineInputBorder(),
-            ),
-            onChanged: (_) => setState(() {}),
+    width: 508,
+    required: {'Justification': _reason},
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(widget.message),
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('security-waiver-reason'),
+          controller: _reason,
+          autofocus: true,
+          minLines: 2,
+          maxLines: 5,
+          decoration: InputDecoration(
+            labelText: 'Justification (obligatoire)',
+            hintText: widget.hint,
+            border: const OutlineInputBorder(),
           ),
-        ],
-      ),
+          onChanged: (_) => setState(() {}),
+        ),
+      ],
     ),
     actions: [
       TextButton(

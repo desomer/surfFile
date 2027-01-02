@@ -20,7 +20,9 @@ import '../../../models/frontend_design_spec.dart';
 import '../../../models/ux/ux_navigation_spec.dart';
 import '../../../services/frontend_navigation_diagnostics.dart';
 import '../../../services/spec_forge_controller.dart';
+import '../../form_dialog.dart';
 import '../../spec_chat_focus.dart';
+import '../../spec_forge_glass.dart';
 import '../../spec_split_handle.dart';
 import '../contract_entry_view.dart' show ContractPhaseStatusStrip;
 import '../design_domain_breadcrumb.dart';
@@ -315,299 +317,296 @@ class _FrontendNavigationGuardsViewState
       builder: (dialogCtx) => DialogControllersScope(
         controllers: <ChangeNotifier>[nameCtrl, techCtrl, notesCtrl],
         child: StatefulBuilder(
-          builder: (dialogCtx, setLocal) => AlertDialog(
+          builder: (dialogCtx, setLocal) => FormDialog(
+            icon: Icons.dashboard_customize_outlined,
             title: Text(
               existing == null
                   ? 'Nouveau shell applicatif'
                   : 'Modifier ${existing.technicalName}',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+            width: 840,
+            required: {'Nom fonctionnel': nameCtrl, 'Nom technique': techCtrl},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                if (dialogError != null)
+                  Text(
+                    dialogError!,
+                    style: TextStyle(
+                      color: Theme.of(dialogCtx).colorScheme.error,
+                      fontSize: 12,
+                    ),
+                  ),
+                Row(
                   spacing: 12,
                   children: [
-                    if (dialogError != null)
-                      Text(
-                        dialogError!,
-                        style: TextStyle(
-                          color: Theme.of(dialogCtx).colorScheme.error,
-                          fontSize: 12,
-                        ),
-                      ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('shell-dialog-name'),
-                            controller: nameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom fonctionnel *',
-                              hintText: 'ex. Shell applicatif principal',
-                              isDense: true,
-                            ),
-                            onChanged: (v) {
-                              if (!techManuallyEdited) {
-                                techCtrl.text = _suggestPascalName(
-                                  v,
-                                  suffix: 'Shell',
-                                );
-                              }
-                            },
-                          ),
-                        ),
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('shell-dialog-tech'),
-                            controller: techCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom technique (PascalCase) *',
-                              hintText: 'ex. MainAppShell',
-                              isDense: true,
-                            ),
-                            onChanged: (_) => techManuallyEdited = true,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (frontApps.isNotEmpty)
-                      DropdownButtonFormField<String?>(
-                        isExpanded: true,
-                        initialValue: appId,
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('shell-dialog-name'),
+                        controller: nameCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Portée applicative',
+                          labelText: 'Nom fonctionnel *',
+                          hintText: 'ex. Shell applicatif principal',
                           isDense: true,
                         ),
-                        items: [
-                          const DropdownMenuItem<String?>(
-                            value: null,
-                            child: Text('Partagé (tous les fronts)'),
-                          ),
-                          for (final app in frontApps)
-                            DropdownMenuItem<String?>(
-                              value: app.id,
-                              child: Text('${app.name} (${app.kind.shortLabel})'),
-                            ),
-                        ],
-                        onChanged: (v) => setLocal(() => appId = v),
+                        onChanged: (v) {
+                          if (!techManuallyEdited) {
+                            techCtrl.text = _suggestPascalName(
+                              v,
+                              suffix: 'Shell',
+                            );
+                          }
+                        },
                       ),
-                    Row(
-                      spacing: 8,
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<UxShellPattern>(
-                            isExpanded: true,
-                            initialValue: desktopPattern,
-                            decoration: const InputDecoration(
-                              labelText: 'Desktop',
-                              isDense: true,
-                            ),
-                            items: [
-                              for (final p in UxShellPattern.values)
-                                DropdownMenuItem(
-                                  value: p,
-                                  child: Text(
-                                    p.label,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setLocal(() => desktopPattern = v);
-                            },
-                          ),
-                        ),
-                        Expanded(
-                          child: DropdownButtonFormField<UxShellPattern>(
-                            isExpanded: true,
-                            initialValue: tabletPattern,
-                            decoration: const InputDecoration(
-                              labelText: 'Tablette',
-                              isDense: true,
-                            ),
-                            items: [
-                              for (final p in UxShellPattern.values)
-                                DropdownMenuItem(
-                                  value: p,
-                                  child: Text(
-                                    p.label,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setLocal(() => tabletPattern = v);
-                            },
-                          ),
-                        ),
-                        Expanded(
-                          child: DropdownButtonFormField<UxShellPattern>(
-                            isExpanded: true,
-                            initialValue: mobilePattern,
-                            decoration: const InputDecoration(
-                              labelText: 'Mobile',
-                              isDense: true,
-                            ),
-                            items: [
-                              for (final p in UxShellPattern.values)
-                                DropdownMenuItem(
-                                  value: p,
-                                  child: Text(
-                                    p.label,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setLocal(() => mobilePattern = v);
-                            },
-                          ),
-                        ),
-                      ],
                     ),
-                    DropdownButtonFormField<FrontendShellPersistenceMode>(
-                      isExpanded: true,
-                      initialValue: persistenceMode,
-                      decoration: const InputDecoration(
-                        labelText: 'Persistance d’état des branches',
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final mode in FrontendShellPersistenceMode.values)
-                          DropdownMenuItem(value: mode, child: Text(mode.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setLocal(() => persistenceMode = v);
-                      },
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        FilterChip(
-                          label: const Text('AppBar / Header'),
-                          selected: hasAppBar,
-                          onSelected: (v) => setLocal(() => hasAppBar = v),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('shell-dialog-tech'),
+                        controller: techCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nom technique (PascalCase) *',
+                          hintText: 'ex. MainAppShell',
+                          isDense: true,
                         ),
-                        FilterChip(
-                          label: const Text('Breadcrumbs'),
-                          selected: hasBreadcrumbs,
-                          onSelected: (v) => setLocal(() => hasBreadcrumbs = v),
-                        ),
-                        FilterChip(
-                          label: const Text('Recherche globale'),
-                          selected: hasGlobalSearch,
-                          onSelected: (v) => setLocal(() => hasGlobalSearch = v),
-                        ),
-                        FilterChip(
-                          label: const Text('Bandeau hors-ligne'),
-                          selected: hasOfflineBanner,
-                          onSelected: (v) =>
-                              setLocal(() => hasOfflineBanner = v),
-                        ),
-                      ],
-                    ),
-                    if (routes.isNotEmpty)
-                      Row(
-                        spacing: 12,
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              isExpanded: true,
-                              initialValue: routes.any((r) => r.id == homeRouteId)
-                                  ? homeRouteId
-                                  : '',
-                              decoration: const InputDecoration(
-                                labelText: 'Route d’accueil',
-                                isDense: true,
-                              ),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: '',
-                                  child: Text('— Aucune —'),
-                                ),
-                                for (final r in routes)
-                                  DropdownMenuItem(
-                                    value: r.id,
-                                    child: Text(
-                                      '${r.technicalName} (${r.path})',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (v) =>
-                                  setLocal(() => homeRouteId = v ?? ''),
-                            ),
-                          ),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              isExpanded: true,
-                              initialValue:
-                                  routes.any((r) => r.id == postLoginRouteId)
-                                  ? postLoginRouteId
-                                  : '',
-                              decoration: const InputDecoration(
-                                labelText: 'Route post-login',
-                                isDense: true,
-                              ),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: '',
-                                  child: Text('— Aucune —'),
-                                ),
-                                for (final r in routes)
-                                  DropdownMenuItem(
-                                    value: r.id,
-                                    child: Text(
-                                      '${r.technicalName} (${r.path})',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (v) =>
-                                  setLocal(() => postLoginRouteId = v ?? ''),
-                            ),
-                          ),
-                        ],
-                      ),
-                    if (components.isNotEmpty) ...[
-                      Text(
-                        'Composants UI du shell',
-                        style: Theme.of(dialogCtx).textTheme.labelMedium,
-                      ),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          for (final comp in components)
-                            FilterChip(
-                              label: Text(comp.technicalName),
-                              selected: selectedCompIds.contains(comp.id),
-                              onSelected: (v) => setLocal(() {
-                                if (v) {
-                                  selectedCompIds.add(comp.id);
-                                } else {
-                                  selectedCompIds.remove(comp.id);
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
-                    ],
-                    TextField(
-                      controller: notesCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Notes d’architecture',
-                        isDense: true,
+                        onChanged: (_) => techManuallyEdited = true,
                       ),
                     ),
                   ],
                 ),
-              ),
+                if (frontApps.isNotEmpty)
+                  DropdownButtonFormField<String?>(
+                    isExpanded: true,
+                    initialValue: appId,
+                    decoration: const InputDecoration(
+                      labelText: 'Portée applicative',
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Partagé (tous les fronts)'),
+                      ),
+                      for (final app in frontApps)
+                        DropdownMenuItem<String?>(
+                          value: app.id,
+                          child: Text('${app.name} (${app.kind.shortLabel})'),
+                        ),
+                    ],
+                    onChanged: (v) => setLocal(() => appId = v),
+                  ),
+                Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<UxShellPattern>(
+                        isExpanded: true,
+                        initialValue: desktopPattern,
+                        decoration: const InputDecoration(
+                          labelText: 'Desktop',
+                          isDense: true,
+                        ),
+                        items: [
+                          for (final p in UxShellPattern.values)
+                            DropdownMenuItem(
+                              value: p,
+                              child: Text(
+                                p.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setLocal(() => desktopPattern = v);
+                        },
+                      ),
+                    ),
+                    Expanded(
+                      child: DropdownButtonFormField<UxShellPattern>(
+                        isExpanded: true,
+                        initialValue: tabletPattern,
+                        decoration: const InputDecoration(
+                          labelText: 'Tablette',
+                          isDense: true,
+                        ),
+                        items: [
+                          for (final p in UxShellPattern.values)
+                            DropdownMenuItem(
+                              value: p,
+                              child: Text(
+                                p.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setLocal(() => tabletPattern = v);
+                        },
+                      ),
+                    ),
+                    Expanded(
+                      child: DropdownButtonFormField<UxShellPattern>(
+                        isExpanded: true,
+                        initialValue: mobilePattern,
+                        decoration: const InputDecoration(
+                          labelText: 'Mobile',
+                          isDense: true,
+                        ),
+                        items: [
+                          for (final p in UxShellPattern.values)
+                            DropdownMenuItem(
+                              value: p,
+                              child: Text(
+                                p.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setLocal(() => mobilePattern = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                DropdownButtonFormField<FrontendShellPersistenceMode>(
+                  isExpanded: true,
+                  initialValue: persistenceMode,
+                  decoration: const InputDecoration(
+                    labelText: 'Persistance d’état des branches',
+                    isDense: true,
+                  ),
+                  items: [
+                    for (final mode in FrontendShellPersistenceMode.values)
+                      DropdownMenuItem(value: mode, child: Text(mode.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setLocal(() => persistenceMode = v);
+                  },
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    FilterChip(
+                      label: const Text('AppBar / Header'),
+                      selected: hasAppBar,
+                      onSelected: (v) => setLocal(() => hasAppBar = v),
+                    ),
+                    FilterChip(
+                      label: const Text('Breadcrumbs'),
+                      selected: hasBreadcrumbs,
+                      onSelected: (v) => setLocal(() => hasBreadcrumbs = v),
+                    ),
+                    FilterChip(
+                      label: const Text('Recherche globale'),
+                      selected: hasGlobalSearch,
+                      onSelected: (v) => setLocal(() => hasGlobalSearch = v),
+                    ),
+                    FilterChip(
+                      label: const Text('Bandeau hors-ligne'),
+                      selected: hasOfflineBanner,
+                      onSelected: (v) => setLocal(() => hasOfflineBanner = v),
+                    ),
+                  ],
+                ),
+                if (routes.isNotEmpty)
+                  Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: routes.any((r) => r.id == homeRouteId)
+                              ? homeRouteId
+                              : '',
+                          decoration: const InputDecoration(
+                            labelText: 'Route d’accueil',
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: '',
+                              child: Text('— Aucune —'),
+                            ),
+                            for (final r in routes)
+                              DropdownMenuItem(
+                                value: r.id,
+                                child: Text(
+                                  '${r.technicalName} (${r.path})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) =>
+                              setLocal(() => homeRouteId = v ?? ''),
+                        ),
+                      ),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue:
+                              routes.any((r) => r.id == postLoginRouteId)
+                              ? postLoginRouteId
+                              : '',
+                          decoration: const InputDecoration(
+                            labelText: 'Route post-login',
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: '',
+                              child: Text('— Aucune —'),
+                            ),
+                            for (final r in routes)
+                              DropdownMenuItem(
+                                value: r.id,
+                                child: Text(
+                                  '${r.technicalName} (${r.path})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) =>
+                              setLocal(() => postLoginRouteId = v ?? ''),
+                        ),
+                      ),
+                    ],
+                  ),
+                if (components.isNotEmpty) ...[
+                  Text(
+                    'Composants UI du shell',
+                    style: Theme.of(dialogCtx).textTheme.labelMedium,
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final comp in components)
+                        FilterChip(
+                          label: Text(comp.technicalName),
+                          selected: selectedCompIds.contains(comp.id),
+                          onSelected: (v) => setLocal(() {
+                            if (v) {
+                              selectedCompIds.add(comp.id);
+                            } else {
+                              selectedCompIds.remove(comp.id);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes d’architecture',
+                    isDense: true,
+                  ),
+                ),
+              ],
             ),
             actions: [
               TextButton(
@@ -625,8 +624,7 @@ class _FrontendNavigationGuardsViewState
                   }
                   if (!_asciiNavIdPattern.hasMatch(tech)) {
                     setLocal(
-                      () => dialogError =
-                          'Le nom technique doit être un identifiant ASCII valide.',
+                      () => dialogError = 'Le nom technique doit être un identifiant ASCII valide.',
                     );
                     return;
                   }
@@ -721,273 +719,274 @@ class _FrontendNavigationGuardsViewState
           notesCtrl,
         ],
         child: StatefulBuilder(
-          builder: (dialogCtx, setLocal) => AlertDialog(
+          builder: (dialogCtx, setLocal) => FormDialog(
+            icon: Icons.route_outlined,
             title: Text(
               existing == null
                   ? 'Nouvelle route typée'
                   : 'Modifier ${existing.technicalName}',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+            width: 840,
+            required: {
+              'Libellé de la route': nameCtrl,
+              'Nom technique': techCtrl,
+              'Chemin URL': pathCtrl,
+            },
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                if (dialogError != null)
+                  Text(
+                    dialogError!,
+                    style: TextStyle(
+                      color: Theme.of(dialogCtx).colorScheme.error,
+                      fontSize: 12,
+                    ),
+                  ),
+                Row(
                   spacing: 12,
                   children: [
-                    if (dialogError != null)
-                      Text(
-                        dialogError!,
-                        style: TextStyle(
-                          color: Theme.of(dialogCtx).colorScheme.error,
-                          fontSize: 12,
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('route-dialog-name'),
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Libellé de la route *',
+                          hintText: 'ex. Détail commande',
+                          isDense: true,
                         ),
+                        onChanged: (v) {
+                          if (!techManuallyEdited) {
+                            techCtrl.text = _suggestPascalName(
+                              v,
+                              suffix: 'Route',
+                            );
+                          }
+                        },
                       ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('route-dialog-name'),
-                            controller: nameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Libellé de la route *',
-                              hintText: 'ex. Détail commande',
-                              isDense: true,
-                            ),
-                            onChanged: (v) {
-                              if (!techManuallyEdited) {
-                                techCtrl.text = _suggestPascalName(
-                                  v,
-                                  suffix: 'Route',
-                                );
-                              }
-                            },
-                          ),
-                        ),
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('route-dialog-tech'),
-                            controller: techCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom technique (PascalCase) *',
-                              hintText: 'ex. OrderDetailRoute',
-                              isDense: true,
-                            ),
-                            onChanged: (_) => techManuallyEdited = true,
-                          ),
-                        ),
-                      ],
                     ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: TextField(
-                            key: const ValueKey('route-dialog-path'),
-                            controller: pathCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Chemin URL *',
-                              hintText: '/orders/:orderId',
-                              isDense: true,
-                            ),
-                          ),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('route-dialog-tech'),
+                        controller: techCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nom technique (PascalCase) *',
+                          hintText: 'ex. OrderDetailRoute',
+                          isDense: true,
                         ),
-                        Expanded(
-                          child: TextField(
-                            controller: routeNameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Clé nommée',
-                              hintText: 'orders.detail',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: 96,
-                          child: TextField(
-                            controller: versionCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Version',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<FrontendRoutePresentation>(
-                            isExpanded: true,
-                            initialValue: presentation,
-                            decoration: const InputDecoration(
-                              labelText: 'Présentation',
-                              isDense: true,
-                            ),
-                            items: [
-                              for (final p in FrontendRoutePresentation.values)
-                                DropdownMenuItem(
-                                  value: p,
-                                  child: Text(
-                                    p.label,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setLocal(() => presentation = v);
-                            },
-                          ),
-                        ),
-                        Expanded(
-                          child: DropdownButtonFormField<String?>(
-                            isExpanded: true,
-                            initialValue:
-                                shells.any((s) => s.id == shellId) ? shellId : null,
-                            decoration: const InputDecoration(
-                              labelText: 'Shell englobant',
-                              isDense: true,
-                            ),
-                            items: [
-                              const DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text('— Hors shell —'),
-                              ),
-                              for (final s in shells)
-                                DropdownMenuItem<String?>(
-                                  value: s.id,
-                                  child: Text(
-                                    s.technicalName,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (v) => setLocal(() => shellId = v),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<String?>(
-                            isExpanded: true,
-                            initialValue:
-                                screens.any((s) => s.id == linkedScreenId)
-                                ? linkedScreenId
-                                : null,
-                            decoration: const InputDecoration(
-                              labelText: 'Écran lié',
-                              isDense: true,
-                            ),
-                            items: [
-                              const DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text('— Aucun —'),
-                              ),
-                              for (final sc in screens)
-                                DropdownMenuItem<String?>(
-                                  value: sc.id,
-                                  child: Text(
-                                    '${sc.technicalName} (${sc.name})',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (v) => setLocal(() => linkedScreenId = v),
-                          ),
-                        ),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            isExpanded: true,
-                            initialValue:
-                                otherRoutes.any((r) => r.id == parentRouteId)
-                                ? parentRouteId
-                                : '',
-                            decoration: const InputDecoration(
-                              labelText: 'Route parente',
-                              isDense: true,
-                            ),
-                            items: [
-                              const DropdownMenuItem(
-                                value: '',
-                                child: Text('— Racine —'),
-                              ),
-                              for (final r in otherRoutes)
-                                DropdownMenuItem(
-                                  value: r.id,
-                                  child: Text(
-                                    '${r.technicalName} (${r.path})',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (v) =>
-                                setLocal(() => parentRouteId = v ?? ''),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        FilterChip(
-                          key: const ValueKey('route-dialog-public'),
-                          label: const Text('Route publique (sans auth)'),
-                          selected: isPublic,
-                          onSelected: (v) => setLocal(() => isPublic = v),
-                        ),
-                        FilterChip(
-                          label: const Text('Afficher dans nav primaire'),
-                          selected: showInPrimaryNav,
-                          onSelected: (v) =>
-                              setLocal(() => showInPrimaryNav = v),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        SizedBox(
-                          width: 110,
-                          child: TextField(
-                            controller: navOrderCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Ordre nav',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: TextField(
-                            controller: badgeCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Badge dynamique (optionnel)',
-                              hintText: 'ex. unreadAlertsCount',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    TextField(
-                      controller: notesCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Notes',
-                        isDense: true,
+                        onChanged: (_) => techManuallyEdited = true,
                       ),
                     ),
                   ],
                 ),
-              ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        key: const ValueKey('route-dialog-path'),
+                        controller: pathCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Chemin URL *',
+                          hintText: '/orders/:orderId',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: routeNameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Clé nommée',
+                          hintText: 'orders.detail',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 96,
+                      child: TextField(
+                        controller: versionCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Version',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<FrontendRoutePresentation>(
+                        isExpanded: true,
+                        initialValue: presentation,
+                        decoration: const InputDecoration(
+                          labelText: 'Présentation',
+                          isDense: true,
+                        ),
+                        items: [
+                          for (final p in FrontendRoutePresentation.values)
+                            DropdownMenuItem(
+                              value: p,
+                              child: Text(
+                                p.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setLocal(() => presentation = v);
+                        },
+                      ),
+                    ),
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        isExpanded: true,
+                        initialValue: shells.any((s) => s.id == shellId)
+                            ? shellId
+                            : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Shell englobant',
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('— Hors shell —'),
+                          ),
+                          for (final s in shells)
+                            DropdownMenuItem<String?>(
+                              value: s.id,
+                              child: Text(
+                                s.technicalName,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setLocal(() => shellId = v),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        isExpanded: true,
+                        initialValue: screens.any((s) => s.id == linkedScreenId)
+                            ? linkedScreenId
+                            : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Écran lié',
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('— Aucun —'),
+                          ),
+                          for (final sc in screens)
+                            DropdownMenuItem<String?>(
+                              value: sc.id,
+                              child: Text(
+                                '${sc.technicalName} (${sc.name})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setLocal(() => linkedScreenId = v),
+                      ),
+                    ),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue:
+                            otherRoutes.any((r) => r.id == parentRouteId)
+                            ? parentRouteId
+                            : '',
+                        decoration: const InputDecoration(
+                          labelText: 'Route parente',
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('— Racine —'),
+                          ),
+                          for (final r in otherRoutes)
+                            DropdownMenuItem(
+                              value: r.id,
+                              child: Text(
+                                '${r.technicalName} (${r.path})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) =>
+                            setLocal(() => parentRouteId = v ?? ''),
+                      ),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilterChip(
+                      key: const ValueKey('route-dialog-public'),
+                      label: const Text('Route publique (sans auth)'),
+                      selected: isPublic,
+                      onSelected: (v) => setLocal(() => isPublic = v),
+                    ),
+                    FilterChip(
+                      label: const Text('Afficher dans nav primaire'),
+                      selected: showInPrimaryNav,
+                      onSelected: (v) => setLocal(() => showInPrimaryNav = v),
+                    ),
+                  ],
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    SizedBox(
+                      width: 110,
+                      child: TextField(
+                        controller: navOrderCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Ordre nav',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: badgeCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Badge dynamique (optionnel)',
+                          hintText: 'ex. unreadAlertsCount',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes',
+                    isDense: true,
+                  ),
+                ),
+              ],
             ),
             actions: [
               TextButton(
@@ -1007,8 +1006,7 @@ class _FrontendNavigationGuardsViewState
                   }
                   if (!_asciiNavIdPattern.hasMatch(tech)) {
                     setLocal(
-                      () => dialogError =
-                          'Le nom technique doit être un identifiant ASCII valide.',
+                      () => dialogError = 'Le nom technique doit être un identifiant ASCII valide.',
                     );
                     return;
                   }
@@ -1025,7 +1023,8 @@ class _FrontendNavigationGuardsViewState
                     return;
                   }
                   // Auto-déclare les nouveaux segments :param absents des params existants.
-                  final baseParams = existing?.params ?? const <FrontendRouteParamSpec>[];
+                  final baseParams =
+                      existing?.params ?? const <FrontendRouteParamSpec>[];
                   final existingPathNames = <String>{
                     for (final p in baseParams)
                       if (p.location == FrontendRouteParamLocation.path)
@@ -1033,7 +1032,9 @@ class _FrontendNavigationGuardsViewState
                   };
                   final mergedParams = <FrontendRouteParamSpec>[
                     ...baseParams,
-                    for (final seg in FrontendRouteSpec.extractPathParamNames(path))
+                    for (final seg in FrontendRouteSpec.extractPathParamNames(
+                      path,
+                    ))
                       if (!existingPathNames.contains(seg.toLowerCase()))
                         FrontendRouteParamSpec(
                           name: seg,
@@ -1126,44 +1127,45 @@ class _FrontendNavigationGuardsViewState
           ruleCtrl,
         ],
         child: StatefulBuilder(
-          builder: (dialogCtx, setLocal) => AlertDialog(
+          builder: (dialogCtx, setLocal) => FormDialog(
+            icon: Icons.route_outlined,
             title: Text(
               existing == null
                   ? 'Nouveau paramètre de route'
                   : 'Modifier paramètre ${existing.name}',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+            width: 640,
+            required: {'Nom': nameCtrl, 'Type': typeCtrl},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                if (dialogError != null)
+                  Text(
+                    dialogError!,
+                    style: TextStyle(
+                      color: Theme.of(dialogCtx).colorScheme.error,
+                      fontSize: 12,
+                    ),
+                  ),
+                Row(
                   spacing: 12,
                   children: [
-                    if (dialogError != null)
-                      Text(
-                        dialogError!,
-                        style: TextStyle(
-                          color: Theme.of(dialogCtx).colorScheme.error,
-                          fontSize: 12,
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('param-dialog-name'),
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nom *',
+                          hintText: 'ex. orderId, page, sort',
+                          isDense: true,
                         ),
                       ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('param-dialog-name'),
-                            controller: nameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom *',
-                              hintText: 'ex. orderId, page, sort',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: DropdownButtonFormField<FrontendRouteParamLocation>(
+                    ),
+                    Expanded(
+                      child:
+                          DropdownButtonFormField<FrontendRouteParamLocation>(
                             isExpanded: true,
                             initialValue: location,
                             decoration: const InputDecoration(
@@ -1172,7 +1174,10 @@ class _FrontendNavigationGuardsViewState
                             ),
                             items: [
                               for (final l in FrontendRouteParamLocation.values)
-                                DropdownMenuItem(value: l, child: Text(l.label)),
+                                DropdownMenuItem(
+                                  value: l,
+                                  child: Text(l.label),
+                                ),
                             ],
                             onChanged: (v) {
                               if (v != null) {
@@ -1185,25 +1190,26 @@ class _FrontendNavigationGuardsViewState
                               }
                             },
                           ),
-                        ),
-                      ],
                     ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('param-dialog-type'),
-                            controller: typeCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Type *',
-                              hintText: 'UUID, int, String, enum',
-                              isDense: true,
-                            ),
-                          ),
+                  ],
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('param-dialog-type'),
+                        controller: typeCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Type *',
+                          hintText: 'UUID, int, String, enum',
+                          isDense: true,
                         ),
-                        Expanded(
-                          child: DropdownButtonFormField<FrontendInvalidParamPolicy>(
+                      ),
+                    ),
+                    Expanded(
+                      child:
+                          DropdownButtonFormField<FrontendInvalidParamPolicy>(
                             isExpanded: true,
                             initialValue: invalidPolicy,
                             decoration: const InputDecoration(
@@ -1212,57 +1218,58 @@ class _FrontendNavigationGuardsViewState
                             ),
                             items: [
                               for (final p in FrontendInvalidParamPolicy.values)
-                                DropdownMenuItem(value: p, child: Text(p.label)),
+                                DropdownMenuItem(
+                                  value: p,
+                                  child: Text(p.label),
+                                ),
                             ],
                             onChanged: (v) {
                               if (v != null) setLocal(() => invalidPolicy = v);
                             },
                           ),
-                        ),
-                      ],
                     ),
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Paramètre obligatoire'),
-                      value: required,
-                      onChanged: (v) => setLocal(() => required = v ?? false),
-                    ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: defaultCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Valeur par défaut',
-                              isDense: true,
-                            ),
-                          ),
+                  ],
+                ),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Paramètre obligatoire'),
+                  value: required,
+                  onChanged: (v) => setLocal(() => required = v ?? false),
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: defaultCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Valeur par défaut',
+                          isDense: true,
                         ),
-                        Expanded(
-                          child: TextField(
-                            controller: voCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Value Object lié',
-                              hintText: 'ex. OrderId',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                    TextField(
-                      controller: ruleCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Règle de validation',
-                        hintText: 'ex. UUID v4, entier >= 1',
-                        isDense: true,
+                    Expanded(
+                      child: TextField(
+                        controller: voCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Value Object lié',
+                          hintText: 'ex. OrderId',
+                          isDense: true,
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
+                TextField(
+                  controller: ruleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Règle de validation',
+                    hintText: 'ex. UUID v4, entier >= 1',
+                    isDense: true,
+                  ),
+                ),
+              ],
             ),
             actions: [
               TextButton(
@@ -1379,113 +1386,113 @@ class _FrontendNavigationGuardsViewState
           descCtrl,
         ],
         child: StatefulBuilder(
-          builder: (dialogCtx, setLocal) => AlertDialog(
+          builder: (dialogCtx, setLocal) => FormDialog(
             title: Text(
               existing == null
                   ? 'Nouveau guard de navigation'
                   : 'Modifier ${existing.technicalName}',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+            width: 840,
+            required: {'Nom fonctionnel': nameCtrl, 'Nom technique': techCtrl},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                if (dialogError != null)
+                  Text(
+                    dialogError!,
+                    style: TextStyle(
+                      color: Theme.of(dialogCtx).colorScheme.error,
+                      fontSize: 12,
+                    ),
+                  ),
+                Row(
                   spacing: 12,
                   children: [
-                    if (dialogError != null)
-                      Text(
-                        dialogError!,
-                        style: TextStyle(
-                          color: Theme.of(dialogCtx).colorScheme.error,
-                          fontSize: 12,
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('guard-dialog-name'),
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nom fonctionnel *',
+                          hintText: 'ex. Authentification requise',
+                          isDense: true,
+                        ),
+                        onChanged: (v) {
+                          if (!techManuallyEdited) {
+                            techCtrl.text = _suggestPascalName(
+                              v,
+                              suffix: 'Guard',
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('guard-dialog-tech'),
+                        controller: techCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nom technique *',
+                          hintText: 'ex. AuthGuard',
+                          isDense: true,
+                        ),
+                        onChanged: (_) => techManuallyEdited = true,
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: DropdownButtonFormField<FrontendGuardKind>(
+                        isExpanded: true,
+                        initialValue: kind,
+                        decoration: const InputDecoration(
+                          labelText: 'Type de guard',
+                          isDense: true,
+                        ),
+                        items: [
+                          for (final k in FrontendGuardKind.values)
+                            DropdownMenuItem(value: k, child: Text(k.label)),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setLocal(() => kind = v);
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: 96,
+                      child: TextField(
+                        controller: priorityCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Priorité',
+                          isDense: true,
                         ),
                       ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('guard-dialog-name'),
-                            controller: nameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom fonctionnel *',
-                              hintText: 'ex. Authentification requise',
-                              isDense: true,
-                            ),
-                            onChanged: (v) {
-                              if (!techManuallyEdited) {
-                                techCtrl.text = _suggestPascalName(
-                                  v,
-                                  suffix: 'Guard',
-                                );
-                              }
-                            },
-                          ),
-                        ),
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('guard-dialog-tech'),
-                            controller: techCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Nom technique *',
-                              hintText: 'ex. AuthGuard',
-                              isDense: true,
-                            ),
-                            onChanged: (_) => techManuallyEdited = true,
-                          ),
-                        ),
-                      ],
                     ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: DropdownButtonFormField<FrontendGuardKind>(
-                            isExpanded: true,
-                            initialValue: kind,
-                            decoration: const InputDecoration(
-                              labelText: 'Type de guard',
-                              isDense: true,
-                            ),
-                            items: [
-                              for (final k in FrontendGuardKind.values)
-                                DropdownMenuItem(value: k, child: Text(k.label)),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setLocal(() => kind = v);
-                            },
-                          ),
+                    SizedBox(
+                      width: 96,
+                      child: TextField(
+                        controller: versionCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Version',
+                          isDense: true,
                         ),
-                        SizedBox(
-                          width: 96,
-                          child: TextField(
-                            controller: priorityCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Priorité',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: 96,
-                          child: TextField(
-                            controller: versionCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Version',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<FrontendGuardFailureAction>(
+                  ],
+                ),
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child:
+                          DropdownButtonFormField<FrontendGuardFailureAction>(
                             isExpanded: true,
                             initialValue: failureAction,
                             decoration: const InputDecoration(
@@ -1494,124 +1501,123 @@ class _FrontendNavigationGuardsViewState
                             ),
                             items: [
                               for (final a in FrontendGuardFailureAction.values)
-                                DropdownMenuItem(value: a, child: Text(a.label)),
+                                DropdownMenuItem(
+                                  value: a,
+                                  child: Text(a.label),
+                                ),
                             ],
                             onChanged: (v) {
                               if (v != null) setLocal(() => failureAction = v);
                             },
                           ),
-                        ),
-                        Expanded(
-                          child: TextField(
-                            controller: reactiveCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Source d’état réactive',
-                              hintText: 'ex. authSessionState',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
-                    if (failureAction == FrontendGuardFailureAction.redirect) ...[
-                      Row(
-                        spacing: 12,
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: DropdownButtonFormField<String>(
-                              isExpanded: true,
-                              initialValue:
-                                  routes.any((r) => r.id == redirectRouteId)
-                                  ? redirectRouteId
-                                  : '',
-                              decoration: const InputDecoration(
-                                labelText: 'Route de redirection cible',
-                                isDense: true,
-                              ),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: '',
-                                  child: Text('— Non définie —'),
-                                ),
-                                for (final r in routes)
-                                  DropdownMenuItem(
-                                    value: r.id,
-                                    child: Text('${r.technicalName} (${r.path})'),
-                                  ),
-                              ],
-                              onChanged: (v) =>
-                                  setLocal(() => redirectRouteId = v ?? ''),
-                            ),
-                          ),
-                          Expanded(
-                            child: TextField(
-                              controller: redirectParamCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Param. destination',
-                                hintText: 'redirect / from',
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          FilterChip(
-                            label: const Text('Préserver la destination'),
-                            selected: preserveRedirect,
-                            onSelected: (v) =>
-                                setLocal(() => preserveRedirect = v),
-                          ),
-                          FilterChip(
-                            label: const Text(
-                              'Anti-open-redirect (chemin interne uniquement)',
-                            ),
-                            selected: enforceInternal,
-                            onSelected: (v) =>
-                                setLocal(() => enforceInternal = v),
-                          ),
-                        ],
-                      ),
-                    ],
-                    Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: rolesCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Rôles / Permissions (virgules)',
-                              hintText: 'ex. admin, orders:write',
-                              isDense: true,
-                            ),
-                          ),
+                    Expanded(
+                      child: TextField(
+                        controller: reactiveCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Source d’état réactive',
+                          hintText: 'ex. authSessionState',
+                          isDense: true,
                         ),
-                        Expanded(
-                          child: TextField(
-                            controller: rulesCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Règles métier RG-xxx',
-                              hintText: 'ex. RG-001, RG-012',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    TextField(
-                      controller: descCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Description & cas limites',
-                        isDense: true,
                       ),
                     ),
                   ],
                 ),
-              ),
+                if (failureAction == FrontendGuardFailureAction.redirect) ...[
+                  Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue:
+                              routes.any((r) => r.id == redirectRouteId)
+                              ? redirectRouteId
+                              : '',
+                          decoration: const InputDecoration(
+                            labelText: 'Route de redirection cible',
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: '',
+                              child: Text('— Non définie —'),
+                            ),
+                            for (final r in routes)
+                              DropdownMenuItem(
+                                value: r.id,
+                                child: Text('${r.technicalName} (${r.path})'),
+                              ),
+                          ],
+                          onChanged: (v) =>
+                              setLocal(() => redirectRouteId = v ?? ''),
+                        ),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: redirectParamCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Param. destination',
+                            hintText: 'redirect / from',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      FilterChip(
+                        label: const Text('Préserver la destination'),
+                        selected: preserveRedirect,
+                        onSelected: (v) => setLocal(() => preserveRedirect = v),
+                      ),
+                      FilterChip(
+                        label: const Text(
+                          'Anti-open-redirect (chemin interne uniquement)',
+                        ),
+                        selected: enforceInternal,
+                        onSelected: (v) => setLocal(() => enforceInternal = v),
+                      ),
+                    ],
+                  ),
+                ],
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: rolesCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Rôles / Permissions (virgules)',
+                          hintText: 'ex. admin, orders:write',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: rulesCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Règles métier RG-xxx',
+                          hintText: 'ex. RG-001, RG-012',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                TextField(
+                  controller: descCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Description & cas limites',
+                    isDense: true,
+                  ),
+                ),
+              ],
             ),
             actions: [
               TextButton(
@@ -1730,111 +1736,111 @@ class _FrontendNavigationGuardsViewState
           notesCtrl,
         ],
         child: StatefulBuilder(
-          builder: (dialogCtx, setLocal) => AlertDialog(
+          builder: (dialogCtx, setLocal) => FormDialog(
+            icon: Icons.route_outlined,
             title: Text(
-              existing == null ? 'Nouveau deep link' : 'Modifier ${existing.name}',
+              existing == null
+                  ? 'Nouveau deep link'
+                  : 'Modifier ${existing.name}',
             ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    if (dialogError != null)
-                      Text(
-                        dialogError!,
-                        style: TextStyle(
-                          color: Theme.of(dialogCtx).colorScheme.error,
-                          fontSize: 12,
-                        ),
-                      ),
-                    TextField(
-                      key: const ValueKey('deeplink-dialog-name'),
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Libellé *',
-                        hintText: 'ex. Ouverture commande depuis e-mail',
-                        isDense: true,
-                      ),
+            width: 840,
+            required: {'Libellé': nameCtrl, 'Motif d’URI': uriCtrl},
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                if (dialogError != null)
+                  Text(
+                    dialogError!,
+                    style: TextStyle(
+                      color: Theme.of(dialogCtx).colorScheme.error,
+                      fontSize: 12,
                     ),
-                    TextField(
-                      key: const ValueKey('deeplink-dialog-uri'),
-                      controller: uriCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Motif d’URI *',
-                        hintText: 'https://app.example.com/orders/:orderId',
-                        isDense: true,
-                      ),
-                    ),
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      initialValue: routes.any((r) => r.id == targetRouteId)
-                          ? targetRouteId
-                          : '',
-                      decoration: const InputDecoration(
-                        labelText: 'Route interne cible',
-                        isDense: true,
-                      ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: '',
-                          child: Text('— Sélectionner une route —'),
-                        ),
-                        for (final r in routes)
-                          DropdownMenuItem(
-                            value: r.id,
-                            child: Text(
-                              '${r.technicalName} (${r.path})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (v) => setLocal(() => targetRouteId = v ?? ''),
-                    ),
-                    DropdownButtonFormField<FrontendDeepLinkUnauthPolicy>(
-                      isExpanded: true,
-                      initialValue: unauthPolicy,
-                      decoration: const InputDecoration(
-                        labelText: 'Si utilisateur non authentifié',
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final p in FrontendDeepLinkUnauthPolicy.values)
-                          DropdownMenuItem(value: p, child: Text(p.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setLocal(() => unauthPolicy = v);
-                      },
-                    ),
-                    TextField(
-                      controller: mappingCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Mapping paramètres (ext=interne, virgules)',
-                        hintText: 'ex. id=orderId, ref=trackingCode',
-                        isDense: true,
-                      ),
-                    ),
-                    TextField(
-                      controller: fallbackCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'URL / route de repli',
-                        hintText: '/orders',
-                        isDense: true,
-                      ),
-                    ),
-                    TextField(
-                      controller: notesCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Notes',
-                        isDense: true,
-                      ),
-                    ),
-                  ],
+                  ),
+                TextField(
+                  key: const ValueKey('deeplink-dialog-name'),
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Libellé *',
+                    hintText: 'ex. Ouverture commande depuis e-mail',
+                    isDense: true,
+                  ),
                 ),
-              ),
+                TextField(
+                  key: const ValueKey('deeplink-dialog-uri'),
+                  controller: uriCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Motif d’URI *',
+                    hintText: 'https://app.example.com/orders/:orderId',
+                    isDense: true,
+                  ),
+                ),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: routes.any((r) => r.id == targetRouteId)
+                      ? targetRouteId
+                      : '',
+                  decoration: const InputDecoration(
+                    labelText: 'Route interne cible',
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('— Sélectionner une route —'),
+                    ),
+                    for (final r in routes)
+                      DropdownMenuItem(
+                        value: r.id,
+                        child: Text(
+                          '${r.technicalName} (${r.path})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setLocal(() => targetRouteId = v ?? ''),
+                ),
+                DropdownButtonFormField<FrontendDeepLinkUnauthPolicy>(
+                  isExpanded: true,
+                  initialValue: unauthPolicy,
+                  decoration: const InputDecoration(
+                    labelText: 'Si utilisateur non authentifié',
+                    isDense: true,
+                  ),
+                  items: [
+                    for (final p in FrontendDeepLinkUnauthPolicy.values)
+                      DropdownMenuItem(value: p, child: Text(p.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setLocal(() => unauthPolicy = v);
+                  },
+                ),
+                TextField(
+                  controller: mappingCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Mapping paramètres (ext=interne, virgules)',
+                    hintText: 'ex. id=orderId, ref=trackingCode',
+                    isDense: true,
+                  ),
+                ),
+                TextField(
+                  controller: fallbackCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'URL / route de repli',
+                    hintText: '/orders',
+                    isDense: true,
+                  ),
+                ),
+                TextField(
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes',
+                    isDense: true,
+                  ),
+                ),
+              ],
             ),
             actions: [
               TextButton(
@@ -2065,7 +2071,7 @@ class _FrontendNavigationGuardsViewState
           Container(
             key: const ValueKey('front-nav-chat-collapsed'),
             width: 38,
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               spacing: 8,
@@ -2255,7 +2261,7 @@ class _FrontendNavigationGuardsViewState
               : colors.surfaceContainerHighest);
     final accent = errors > 0
         ? colors.error
-        : (warnings > 0 ? Colors.amber.shade800 : colors.primary);
+        : (warnings > 0 ? SpecForgeGlass.tone(Colors.amber.shade800, colors) : colors.primary);
 
     return Container(
       key: const ValueKey('front-nav-diagnostics-banner'),
@@ -2338,7 +2344,7 @@ class _FrontendNavigationGuardsViewState
                                   : (diag.severity ==
                                             FrontendNavigationDiagnosticSeverity
                                                 .warning
-                                        ? Colors.amber.shade800
+                                        ? SpecForgeGlass.tone(Colors.amber.shade800, colors)
                                         : colors.primary),
                             ),
                             Expanded(
@@ -2692,7 +2698,7 @@ class _FrontendNavigationGuardsViewState
                                             : Icons.alt_route_rounded,
                                         size: 15,
                                         color: route.isPublic
-                                            ? Colors.green.shade700
+                                            ? SpecForgeGlass.tone(Colors.green.shade700, colors)
                                             : colors.primary,
                                       ),
                                       Expanded(

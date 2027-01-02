@@ -17,8 +17,10 @@ import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_outbound_mappings.dart';
 import '../../models/reverse_spec_moderation.dart';
+import '../form_dialog.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
@@ -782,7 +784,7 @@ class _DomainOutboundMappingsEditorState
       key: const ValueKey('outbound-tree-toolbar'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: Wrap(
@@ -1246,7 +1248,7 @@ class _DomainOutboundMappingsEditorState
             if (matchedSvc != null)
               _PillBadge(
                 label: matchedSvc.name,
-                color: Colors.teal.shade700,
+                color: SpecForgeGlass.tone(Colors.teal.shade700, colors),
               ),
           ],
         );
@@ -1432,7 +1434,7 @@ class _DomainOutboundMappingsEditorState
               if (svc != null)
                 _PillBadge(
                   label: svc.name,
-                  color: Colors.teal.shade700,
+                  color: SpecForgeGlass.tone(Colors.teal.shade700, colors),
                 ),
               if (detail.portSignature.isNotEmpty)
                 _PillBadge(
@@ -1447,7 +1449,7 @@ class _DomainOutboundMappingsEditorState
               _PillBadge(
                 label: '$totalMappings ACL',
                 color: totalMappings > 0
-                    ? Colors.green.shade700
+                    ? SpecForgeGlass.tone(Colors.green.shade700, colors)
                     : colors.outline,
               ),
               for (final stage in ContractStage.values)
@@ -1501,8 +1503,8 @@ class _DomainOutboundMappingsEditorState
             _PillBadge(
               label: err.retryable ? 'Retryable' : 'Non-retryable',
               color: err.retryable
-                  ? Colors.orange.shade800
-                  : Colors.red.shade700,
+                  ? SpecForgeGlass.tone(Colors.orange.shade800, colors)
+                  : SpecForgeGlass.tone(Colors.red.shade700, colors),
             ),
             Expanded(
               child: Text(
@@ -1601,155 +1603,145 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
         : (_isGraphQl
               ? DomainOutboundMappings.graphqlMethods
               : DomainOutboundMappings.httpMethods);
-    return AlertDialog(
+    return FormDialog(
       title: Text(widget.node.name),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 10,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: choices.contains(_method)
-                      ? _method
-                      : choices.first,
-                  decoration: InputDecoration(
-                    labelText: _isAsync
-                        ? 'Opération AsyncAPI sortante'
-                        : (_isGraphQl
-                              ? 'Opération GraphQL sortante'
-                              : 'Méthode HTTP'),
-                  ),
-                  items: [
-                    for (final m in choices)
-                      DropdownMenuItem(
-                        value: m,
-                        child: HttpMethodBadge(method: m),
-                      ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) _method = v;
-                  },
-                ),
-                if (_isGraphQl)
-                  TextFormField(
-                    initialValue: _graphqlEndpoint,
-                    decoration: const InputDecoration(
-                      labelText: 'Chemin endpoint GraphQL (ex. /graphql)',
-                    ),
-                    onChanged: (v) => _graphqlEndpoint = v.trim(),
-                  ),
-                if (widget.backendServices.isNotEmpty)
-                  DropdownButtonFormField<String?>(
-                    key: const ValueKey('outbound-meta-owner-service-dropdown'),
-                    initialValue: _ownerServiceId,
-                    decoration: const InputDecoration(
-                      labelText: 'Service associé (émetteur)',
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Domaine applicatif global (partagé)'),
-                      ),
-                      for (final svc in widget.backendServices)
-                        DropdownMenuItem<String?>(
-                          value: svc.id,
-                          child: Text('${svc.name} (${svc.kind.shortLabel})'),
-                        ),
-                    ],
-                    onChanged: (v) => setState(() => _ownerServiceId = v),
-                  ),
-                DropdownButtonFormField<String>(
-                  initialValue:
-                      widget.services.any((s) => s.id == _serviceId)
-                      ? _serviceId!
-                      : '',
-                  decoration: const InputDecoration(
-                    labelText: 'Système externe (« Applicatifs »)',
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text('Non rattaché'),
-                    ),
-                    for (final svc in widget.services)
-                      DropdownMenuItem(
-                        value: svc.id,
-                        child: Text('${svc.name} (${svc.kind.shortLabel})'),
-                      ),
-                  ],
-                  onChanged: (v) =>
-                      _serviceId = (v == null || v.isEmpty) ? null : v,
-                ),
-                TextFormField(
-                  initialValue: _title,
-                  decoration: const InputDecoration(labelText: 'Résumé / Titre'),
-                  onChanged: (v) => _title = v,
-                ),
-                Row(
-                  spacing: 8,
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        initialValue: _portName,
-                        decoration: const InputDecoration(
-                          labelText: 'Port sortant',
-                          hintText: 'PaymentGatewayPort',
-                        ),
-                        onChanged: (v) => _portName = v.trim(),
-                      ),
-                    ),
-                    Expanded(
-                      child: TextFormField(
-                        initialValue: _portMethod,
-                        decoration: const InputDecoration(
-                          labelText: 'Méthode du port',
-                          hintText: 'createIntent',
-                        ),
-                        onChanged: (v) => _portMethod = v.trim(),
-                      ),
-                    ),
-                  ],
-                ),
-                TextFormField(
-                  initialValue: _version,
-                  decoration: const InputDecoration(labelText: 'Version'),
-                  validator: (s) =>
-                      ContractDetails.versionPattern.hasMatch(s?.trim() ?? '')
-                      ? null
-                      : 'Version attendue : x.y.z',
-                  onChanged: (v) => _version = v.trim(),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Appel déprécié'),
-                  value: _deprecated,
-                  onChanged: (v) => setState(() => _deprecated = v),
-                ),
-                for (final stage in ContractStage.values)
-                  DropdownButtonFormField<ContractStatus>(
-                    initialValue: _states[stage] ?? ContractStatus.pending,
-                    decoration: InputDecoration(
-                      labelText: contractStageLabels[stage],
-                      icon: Icon(contractStageIcons[stage]),
-                    ),
-                    items: [
-                      for (final status in ContractStatus.values)
-                        DropdownMenuItem(
-                          value: status,
-                          child: Text(contractStatusLabels[status]!),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) _states[stage] = v;
-                    },
+      width: 840,
+      content: Form(
+        key: _form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 10,
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: choices.contains(_method) ? _method : choices.first,
+              decoration: InputDecoration(
+                labelText: _isAsync
+                    ? 'Opération AsyncAPI sortante'
+                    : (_isGraphQl
+                          ? 'Opération GraphQL sortante'
+                          : 'Méthode HTTP'),
+              ),
+              items: [
+                for (final m in choices)
+                  DropdownMenuItem(
+                    value: m,
+                    child: HttpMethodBadge(method: m),
                   ),
               ],
+              onChanged: (v) {
+                if (v != null) _method = v;
+              },
             ),
-          ),
+            if (_isGraphQl)
+              TextFormField(
+                initialValue: _graphqlEndpoint,
+                decoration: const InputDecoration(
+                  labelText: 'Chemin endpoint GraphQL (ex. /graphql)',
+                ),
+                onChanged: (v) => _graphqlEndpoint = v.trim(),
+              ),
+            if (widget.backendServices.isNotEmpty)
+              DropdownButtonFormField<String?>(
+                key: const ValueKey('outbound-meta-owner-service-dropdown'),
+                initialValue: _ownerServiceId,
+                decoration: const InputDecoration(
+                  labelText: 'Service associé (émetteur)',
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Domaine applicatif global (partagé)'),
+                  ),
+                  for (final svc in widget.backendServices)
+                    DropdownMenuItem<String?>(
+                      value: svc.id,
+                      child: Text('${svc.name} (${svc.kind.shortLabel})'),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _ownerServiceId = v),
+              ),
+            DropdownButtonFormField<String>(
+              initialValue: widget.services.any((s) => s.id == _serviceId)
+                  ? _serviceId!
+                  : '',
+              decoration: const InputDecoration(
+                labelText: 'Système externe (« Applicatifs »)',
+              ),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Non rattaché')),
+                for (final svc in widget.services)
+                  DropdownMenuItem(
+                    value: svc.id,
+                    child: Text('${svc.name} (${svc.kind.shortLabel})'),
+                  ),
+              ],
+              onChanged: (v) =>
+                  _serviceId = (v == null || v.isEmpty) ? null : v,
+            ),
+            TextFormField(
+              initialValue: _title,
+              decoration: const InputDecoration(labelText: 'Résumé / Titre'),
+              onChanged: (v) => _title = v,
+            ),
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    initialValue: _portName,
+                    decoration: const InputDecoration(
+                      labelText: 'Port sortant',
+                      hintText: 'PaymentGatewayPort',
+                    ),
+                    onChanged: (v) => _portName = v.trim(),
+                  ),
+                ),
+                Expanded(
+                  child: TextFormField(
+                    initialValue: _portMethod,
+                    decoration: const InputDecoration(
+                      labelText: 'Méthode du port',
+                      hintText: 'createIntent',
+                    ),
+                    onChanged: (v) => _portMethod = v.trim(),
+                  ),
+                ),
+              ],
+            ),
+            TextFormField(
+              initialValue: _version,
+              decoration: const InputDecoration(labelText: 'Version'),
+              validator: (s) =>
+                  ContractDetails.versionPattern.hasMatch(s?.trim() ?? '')
+                  ? null
+                  : 'Version attendue : x.y.z',
+              onChanged: (v) => _version = v.trim(),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Appel déprécié'),
+              value: _deprecated,
+              onChanged: (v) => setState(() => _deprecated = v),
+            ),
+            for (final stage in ContractStage.values)
+              DropdownButtonFormField<ContractStatus>(
+                initialValue: _states[stage] ?? ContractStatus.pending,
+                decoration: InputDecoration(
+                  labelText: contractStageLabels[stage],
+                  icon: Icon(contractStageIcons[stage]),
+                ),
+                items: [
+                  for (final status in ContractStatus.values)
+                    DropdownMenuItem(
+                      value: status,
+                      child: Text(contractStatusLabels[status]!),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) _states[stage] = v;
+                },
+              ),
+          ],
         ),
       ),
       actions: [

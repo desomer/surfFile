@@ -16,6 +16,7 @@ import '../../models/spec_initiative.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -1127,8 +1128,9 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
     final textCtrl = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => FormDialog(
         title: Text(title),
+        width: 480,
         content: TextField(
           controller: textCtrl,
           autofocus: true,
@@ -1172,119 +1174,117 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) => FormDialog(
+          icon: Icons.menu_book_outlined,
           title: Text(
             existing == null
                 ? 'Nouveau terme métier'
                 : 'Modifier ${existing.term}',
           ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: termCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Terme canonique *',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: termCtrl,
-                    builder: (ctx, value, _) {
-                      final raw = value.text.trim();
-                      if (raw.isEmpty) return const SizedBox.shrink();
-                      final probe = LexiconTerm(
-                        id: existing?.id ?? 'probe',
-                        term: raw,
-                      );
-                      final match = widget.controller.companyGlossary
-                          .matchLexiconTerm(probe);
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: _CompanyGlossaryStatusBadge(
-                            badgeKey: const ValueKey(
-                              'spec-lexicon-dialog-company-status',
-                            ),
-                            term: probe,
-                            match: match,
-                          ),
+          width: 640,
+          required: {'Terme canonique': termCtrl},
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: termCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Terme canonique *',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: termCtrl,
+                builder: (ctx, value, _) {
+                  final raw = value.text.trim();
+                  if (raw.isEmpty) return const SizedBox.shrink();
+                  final probe = LexiconTerm(
+                    id: existing?.id ?? 'probe',
+                    term: raw,
+                  );
+                  final match = widget.controller.companyGlossary
+                      .matchLexiconTerm(probe);
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: _CompanyGlossaryStatusBadge(
+                        badgeKey: const ValueKey(
+                          'spec-lexicon-dialog-company-status',
                         ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  SegmentedButton<LexiconTermKind>(
-                    key: const ValueKey('spec-lexicon-kind-selector'),
-                    segments: const [
-                      ButtonSegment<LexiconTermKind>(
-                        value: LexiconTermKind.concept,
-                        icon: Icon(Icons.category_outlined, size: 16),
-                        label: Text('Concept (nom)'),
+                        term: probe,
+                        match: match,
                       ),
-                      ButtonSegment<LexiconTermKind>(
-                        value: LexiconTermKind.action,
-                        icon: Icon(Icons.bolt_rounded, size: 16),
-                        label: Text('Action (verbe BDD)'),
-                      ),
-                    ],
-                    selected: <LexiconTermKind>{selectedKind},
-                    onSelectionChanged: (selection) {
-                      setDialogState(() => selectedKind = selection.first);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    key: const ValueKey('spec-lexicon-code-term-field'),
-                    controller: codeTermCtrl,
-                    decoration: const InputDecoration(
-                      labelText:
-                          'Terme anglais du code (optionnel, ex. Invoice, Issue)',
-                      border: OutlineInputBorder(),
                     ),
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<LexiconTermKind>(
+                key: const ValueKey('spec-lexicon-kind-selector'),
+                segments: const [
+                  ButtonSegment<LexiconTermKind>(
+                    value: LexiconTermKind.concept,
+                    icon: Icon(Icons.category_outlined, size: 16),
+                    label: Text('Concept (nom)'),
                   ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: domainCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Domaine (optionnel)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: defCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Définition métier',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: synCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Synonymes à unifier (séparés par virgule)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: exCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Exemples (un par ligne)',
-                      border: OutlineInputBorder(),
-                    ),
+                  ButtonSegment<LexiconTermKind>(
+                    value: LexiconTermKind.action,
+                    icon: Icon(Icons.bolt_rounded, size: 16),
+                    label: Text('Action (verbe BDD)'),
                   ),
                 ],
+                selected: <LexiconTermKind>{selectedKind},
+                onSelectionChanged: (selection) {
+                  setDialogState(() => selectedKind = selection.first);
+                },
               ),
-            ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('spec-lexicon-code-term-field'),
+                controller: codeTermCtrl,
+                decoration: const InputDecoration(
+                  labelText:
+                      'Terme anglais du code (optionnel, ex. Invoice, Issue)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: domainCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Domaine (optionnel)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: defCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Définition métier',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: synCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Synonymes à unifier (séparés par virgule)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: exCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Exemples (un par ligne)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(

@@ -22,6 +22,7 @@ import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/system_capability.dart';
 import '../../../services/architecture_plan_builder.dart';
+import '../../spec_forge_glass.dart';
 import 'plan_toolbar_menus.dart';
 
 /// Barre globale de filtres et de sélection du contenu du visualiseur
@@ -737,7 +738,7 @@ class _PlanFilterBarState extends State<PlanFilterBar> {
     final bar = Container(
       key: const ValueKey('plan-filter-bar'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),

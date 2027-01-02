@@ -17,6 +17,7 @@ import '../../models/reverse_spec_moderation.dart';
 import '../../services/spec_forge_controller.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_chat_focus.dart';
+import '../spec_forge_glass.dart';
 import '../spec_split_handle.dart';
 import 'capability_links_dialog.dart';
 import 'design_domain_breadcrumb.dart';
@@ -475,7 +476,7 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
               Container(
                 key: const ValueKey('outbound-mappings-chat-collapsed'),
                 width: 38,
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
                   spacing: 8,

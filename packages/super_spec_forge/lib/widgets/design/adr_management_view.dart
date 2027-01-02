@@ -19,6 +19,7 @@ import '../../models/spec_coherence_issue.dart';
 import '../../services/exporters/adr_markdown_exporter.dart';
 import '../../services/search/workspace_similarity_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../form_dialog.dart';
 import '../workspace/hybrid_similarity_widgets.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_chat_focus.dart';
@@ -31,10 +32,10 @@ import 'adr_chat_pane.dart';
 /// Couleur sémantique associée à un [AdrStatus].
 Color adrStatusColor(AdrStatus status, ColorScheme colors) => switch (status) {
   AdrStatus.proposed => colors.tertiary,
-  AdrStatus.accepted => Colors.green.shade700,
+  AdrStatus.accepted => SpecForgeGlass.tone(Colors.green.shade700, colors),
   AdrStatus.rejected => colors.error,
   AdrStatus.deprecated => colors.outline,
-  AdrStatus.superseded => Colors.deepOrange.shade700,
+  AdrStatus.superseded => SpecForgeGlass.tone(Colors.deepOrange.shade700, colors),
 };
 
 /// Ouvre le formulaire d'édition ou de création d'un [ArchitectureDecisionRecord].
@@ -554,7 +555,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
   Widget _buildCollapsedChatRail(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       child: Column(
         children: [
           const SizedBox(height: 8),
@@ -587,7 +588,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
         .length;
 
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Wrap(
         spacing: 12,
@@ -1107,7 +1108,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
     return Container(
       key: const ValueKey('adr-pagination-bar'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         border: Border(top: BorderSide(color: colors.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1225,7 +1226,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
       margin: const EdgeInsets.only(bottom: 6),
       color: isSelected
           ? colors.secondaryContainer.withValues(alpha: 0.65)
-          : colors.surface,
+          : SpecForgeGlass.fill(colors),
       shape: RoundedRectangleBorder(
         borderRadius: SpecForgeGlass.borderRadius,
         side: BorderSide(
@@ -1631,7 +1632,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: opt.isChosen
-                                ? Colors.green.shade600
+                                ? SpecForgeGlass.tone(Colors.green.shade600, colors)
                                 : colors.outlineVariant,
                             width: opt.isChosen ? 1.5 : 1,
                           ),
@@ -1651,7 +1652,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                                     child: Icon(
                                       Icons.check_circle_rounded,
                                       size: 17,
-                                      color: Colors.green.shade700,
+                                      color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                                     ),
                                   ),
                                 Expanded(
@@ -1666,7 +1667,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                                   Text(
                                     'Retenue',
                                     style: theme.textTheme.labelSmall?.copyWith(
-                                      color: Colors.green.shade700,
+                                      color: SpecForgeGlass.tone(Colors.green.shade700, colors),
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -2083,7 +2084,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
     final severityColor = switch (impact.severity) {
       AdrImpactSeverity.low => colors.outline,
       AdrImpactSeverity.medium => colors.primary,
-      AdrImpactSeverity.high => Colors.orange.shade800,
+      AdrImpactSeverity.high => SpecForgeGlass.tone(Colors.orange.shade800, colors),
       AdrImpactSeverity.critical => colors.error,
     };
 
@@ -2091,7 +2092,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
       key: ValueKey('adr-system-impact-${impact.systemId}'),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: impact.breakingChange
@@ -2680,7 +2681,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
               .toList()
         : widget.domainCatalog.microservices;
 
-    return AlertDialog(
+    return FormDialog(
       key: const ValueKey('adr-edit-dialog'),
       title: Text(
         widget.existing != null
@@ -2689,640 +2690,619 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                   ? 'Remplacer ${widget.superseding!.code}'
                   : 'Nouvel ADR'),
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
+      width: 840,
+      required: {'Titre de la décision': _titleCtrl},
+      content: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            TextFormField(
+              key: const ValueKey('adr-title-field'),
+              controller: _titleCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Titre de la décision',
+                hintText:
+                    'Utiliser Kafka et le pattern Outbox pour les événements',
+              ),
+              validator: (v) => (v?.trim().length ?? 0) < 2
+                  ? 'Titre requis (2 caractères minimum).'
+                  : null,
+            ),
+            Row(
+              spacing: 10,
               children: [
-                TextFormField(
-                  key: const ValueKey('adr-title-field'),
-                  controller: _titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Titre de la décision',
-                    hintText: 'Utiliser Kafka et le pattern Outbox pour les événements',
-                  ),
-                  validator: (v) => (v?.trim().length ?? 0) < 2
-                      ? 'Titre requis (2 caractères minimum).'
-                      : null,
-                ),
-                Row(
-                  spacing: 10,
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<AdrStatus>(
-                        key: const ValueKey('adr-status-field'),
-                        isExpanded: true,
-                        initialValue: _status,
-                        decoration: const InputDecoration(labelText: 'Statut'),
-                        items: [
-                          for (final s in AdrStatus.values)
-                            DropdownMenuItem(
-                              value: s,
-                              child: Text(
-                                s.label,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _status = v);
-                        },
-                      ),
-                    ),
-                    Expanded(
-                      child: DropdownButtonFormField<AdrCategory>(
-                        key: const ValueKey('adr-category-field'),
-                        isExpanded: true,
-                        initialValue: _category,
-                        decoration: const InputDecoration(
-                          labelText: 'Catégorie',
-                        ),
-                        items: [
-                          for (final c in AdrCategory.values)
-                            DropdownMenuItem(
-                              value: c,
-                              child: Text(
-                                c.label,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _category = v);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  spacing: 10,
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<AdrScope>(
-                        key: const ValueKey('adr-scope-field'),
-                        isExpanded: true,
-                        initialValue: _scope,
-                        decoration: const InputDecoration(labelText: 'Portée'),
-                        items: [
-                          const DropdownMenuItem(
-                            value: AdrScope.workspace,
-                            child: Text(
-                              'Transverse (Workspace)',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (domains.isNotEmpty)
-                            const DropdownMenuItem(
-                              value: AdrScope.domain,
-                              child: Text(
-                                'Domaine applicatif spécifique',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v == null) return;
-                          setState(() {
-                            _scope = v;
-                            if (_scope == AdrScope.domain &&
-                                _domainId == null) {
-                              _domainId = domains.firstOrNull?.id;
-                            }
-                          });
-                        },
-                      ),
-                    ),
-                    if (_scope == AdrScope.domain)
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          key: const ValueKey('adr-domain-field'),
-                          isExpanded: true,
-                          initialValue: _domainId,
-                          decoration: const InputDecoration(
-                            labelText: 'Domaine applicatif',
-                          ),
-                          items: [
-                            for (final d in domains)
-                              DropdownMenuItem(
-                                value: d.id,
-                                child: Text(
-                                  d.name,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (v) => setState(() => _domainId = v),
-                        ),
-                      ),
-                  ],
-                ),
-                _buildKindAndBuildTargetingSection(context),
-                TextFormField(
-                  key: const ValueKey('adr-context-field'),
-                  controller: _contextCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Contexte & problème',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-                TextFormField(
-                  key: const ValueKey('adr-drivers-field'),
-                  controller: _driversCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Critères de décision / Drivers (1 par ligne)',
-                    hintText:
-                        'Latence P99 < 100 ms\nIsolation des données par domaine applicatif',
-                  ),
-                ),
-                TextFormField(
-                  key: const ValueKey('adr-decision-field'),
-                  controller: _decisionCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Décision retenue',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Options envisagées (${_options.length})',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    TextButton.icon(
-                      key: const ValueKey('adr-add-option-btn'),
-                      onPressed: () =>
-                          setState(() => _options.add(_OptionEditorState())),
-                      icon: const Icon(Icons.add_rounded, size: 17),
-                      label: const Text('Ajouter une option'),
-                    ),
-                  ],
-                ),
-                for (var i = 0; i < _options.length; i++)
-                  Card(
-                    elevation: 0,
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        spacing: 8,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _options[i].titleCtrl,
-                                  decoration: InputDecoration(
-                                    labelText: 'Option ${i + 1}',
-                                  ),
-                                ),
-                              ),
-                              Checkbox(
-                                value: _options[i].isChosen,
-                                onChanged: (v) => setState(
-                                  () => _options[i].isChosen = v ?? false,
-                                ),
-                              ),
-                              const Text('Retenue'),
-                              IconButton(
-                                onPressed: () => setState(() {
-                                  _options.removeAt(i).dispose();
-                                }),
-                                icon: const Icon(Icons.delete_outline_rounded),
-                              ),
-                            ],
-                          ),
-                          TextFormField(
-                            controller: _options[i].descriptionCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Description',
-                            ),
-                          ),
-                          Row(
-                            spacing: 8,
-                            children: [
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _options[i].prosCtrl,
-                                  maxLines: 2,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Avantages (1 par ligne)',
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _options[i].consCtrl,
-                                  maxLines: 2,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Inconvénients (1 par ligne)',
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                Row(
-                  spacing: 10,
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _posCtrl,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Conséquences positives (1/ligne)',
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _negCtrl,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Compromis négatifs (1/ligne)',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                TextFormField(
-                  controller: _risksCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Risques & mitigations (1/ligne)',
-                  ),
-                ),
-                const Divider(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Impacts envisagés sur les applicatifs (${_systemImpacts.length})',
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                    ),
-                    TextButton.icon(
-                      key: const ValueKey('adr-add-system-impact-btn'),
-                      onPressed: () {
-                        final allServices = widget.domainCatalog.microservices;
-                        final firstSvc =
-                            allServices
-                                .where(
-                                  (s) =>
-                                      _domainId == null ||
-                                      s.domainId == _domainId,
-                                )
-                                .firstOrNull ??
-                            allServices.firstOrNull;
-                        setState(() {
-                          _systemImpacts.add(
-                            _SystemImpactEditorState(
-                              systemId: firstSvc?.id ?? '',
-                              domainId: firstSvc?.domainId,
-                              systemLabel: firstSvc?.name ?? '',
-                            ),
-                          );
-                        });
-                      },
-                      icon: const Icon(Icons.add_rounded, size: 17),
-                      label: const Text('Ajouter un impact applicatif'),
-                    ),
-                  ],
-                ),
-                for (var i = 0; i < _systemImpacts.length; i++)
-                  _buildSystemImpactEditorCard(context, i),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text(
-                    'Diagramme Mermaid & Révision',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  childrenPadding: const EdgeInsets.only(top: 6, bottom: 8),
-                  children: [
-                    TextFormField(
-                      key: const ValueKey('adr-mermaid-field'),
-                      controller: _mermaidCtrl,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'Diagramme Mermaid (optionnel)',
-                        hintText: 'flowchart LR\n  A[API] --> B[(DB)]',
-                        alignLabelWithHint: true,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      spacing: 10,
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            key: const ValueKey('adr-review-date-field'),
-                            controller: _reviewDateCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Date de révision (YYYY-MM-DD)',
-                              hintText: '2027-06-01',
-                            ),
-                            validator: (v) {
-                              final t = v?.trim() ?? '';
-                              if (t.isEmpty) return null;
-                              return DateTime.tryParse(t) == null
-                                  ? 'Format attendu : YYYY-MM-DD'
-                                  : null;
-                            },
-                          ),
-                        ),
-                        Expanded(
-                          flex: 2,
-                          child: TextFormField(
-                            key: const ValueKey('adr-review-trigger-field'),
-                            controller: _reviewTriggerCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Condition / critère de révision',
-                              hintText: 'Si > 5 000 req/sec ou lot 2',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text(
-                    'Exécutabilité Build & Plan d’action (${_steps.length} étape(s))',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  childrenPadding: const EdgeInsets.only(top: 6, bottom: 8),
-                  children: [
-                    TextFormField(
-                      key: const ValueKey('adr-enforcement-field'),
-                      controller: _enforcementCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Règles impératives Build / Code (1/ligne)',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      key: const ValueKey('adr-verification-field'),
-                      controller: _verificationCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Critères de vérification / Fitness Functions (1/ligne)',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Étapes de mise en œuvre / migration',
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        TextButton.icon(
-                          key: const ValueKey('adr-add-step-btn'),
-                          onPressed: () =>
-                              setState(() => _steps.add(_StepEditorState())),
-                          icon: const Icon(Icons.add_rounded, size: 17),
-                          label: const Text('Ajouter une étape'),
-                        ),
-                      ],
-                    ),
-                    for (var i = 0; i < _steps.length; i++)
-                      Row(
-                        spacing: 8,
-                        children: [
-                          Checkbox(
-                            value: _steps[i].done,
-                            onChanged: (v) =>
-                                setState(() => _steps[i].done = v ?? false),
-                          ),
-                          Expanded(
-                            flex: 2,
-                            child: TextFormField(
-                              controller: _steps[i].titleCtrl,
-                              decoration: InputDecoration(
-                                labelText: 'Étape ${i + 1}',
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _steps[i].ownerCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Responsable',
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => setState(() {
-                              _steps.removeAt(i).dispose();
-                            }),
-                            icon: const Icon(Icons.delete_outline_rounded),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text(
-                    'Impact FinOps & Attributs Qualité (${_qualityImpacts.length})',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  childrenPadding: const EdgeInsets.only(top: 6, bottom: 8),
-                  children: [
-                    Row(
-                      spacing: 10,
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            key: const ValueKey('adr-cost-build-field'),
-                            controller: _costBuildCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Delta Build (CAPEX)',
-                              hintText: '+5 j/h',
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: TextFormField(
-                            key: const ValueKey('adr-cost-run-field'),
-                            controller: _costRunCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Delta Run mensuel (OPEX)',
-                              hintText: '+80 EUR/mois',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      key: const ValueKey('adr-cost-summary-field'),
-                      controller: _costSummaryCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Synthèse FinOps',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Axes qualité impactés',
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        TextButton.icon(
-                          key: const ValueKey('adr-add-quality-btn'),
-                          onPressed: () => setState(
-                            () => _qualityImpacts.add(
-                              _QualityImpactEditorState(),
-                            ),
-                          ),
-                          icon: const Icon(Icons.add_rounded, size: 17),
-                          label: const Text('Ajouter un axe'),
-                        ),
-                      ],
-                    ),
-                    for (var i = 0; i < _qualityImpacts.length; i++)
-                      Row(
-                        spacing: 8,
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: DropdownButtonFormField<AdrQualityAttribute>(
-                              isExpanded: true,
-                              initialValue: _qualityImpacts[i].attribute,
-                              decoration: const InputDecoration(
-                                labelText: 'Attribut',
-                              ),
-                              items: [
-                                for (final a in AdrQualityAttribute.values)
-                                  DropdownMenuItem(
-                                    value: a,
-                                    child: Text(
-                                      a.label,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setState(
-                                    () => _qualityImpacts[i].attribute = v,
-                                  );
-                                }
-                              },
-                            ),
-                          ),
-                          Expanded(
-                            child: DropdownButtonFormField<AdrQualityDirection>(
-                              isExpanded: true,
-                              initialValue: _qualityImpacts[i].direction,
-                              decoration: const InputDecoration(
-                                labelText: 'Sens',
-                              ),
-                              items: [
-                                for (final d in AdrQualityDirection.values)
-                                  DropdownMenuItem(
-                                    value: d,
-                                    child: Text(
-                                      d.label,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setState(
-                                    () => _qualityImpacts[i].direction = v,
-                                  );
-                                }
-                              },
-                            ),
-                          ),
-                          Expanded(
-                            flex: 2,
-                            child: TextFormField(
-                              controller: _qualityImpacts[i].notesCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Justification',
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => setState(() {
-                              _qualityImpacts.removeAt(i).dispose();
-                            }),
-                            icon: const Icon(Icons.delete_outline_rounded),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-                if (services.isNotEmpty)
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final svc in services)
-                        FilterChip(
-                          label: Text(svc.serviceCode),
-                          selected: _selectedServiceIds.contains(svc.id),
-                          onSelected: (sel) => setState(() {
-                            if (sel) {
-                              _selectedServiceIds.add(svc.id);
-                            } else {
-                              _selectedServiceIds.remove(svc.id);
-                            }
-                          }),
+                Expanded(
+                  child: DropdownButtonFormField<AdrStatus>(
+                    key: const ValueKey('adr-status-field'),
+                    isExpanded: true,
+                    initialValue: _status,
+                    decoration: const InputDecoration(labelText: 'Statut'),
+                    items: [
+                      for (final s in AdrStatus.values)
+                        DropdownMenuItem(
+                          value: s,
+                          child: Text(s.label, overflow: TextOverflow.ellipsis),
                         ),
                     ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _status = v);
+                    },
                   ),
-                _buildDesignLinksSection(context),
-                Row(
-                  spacing: 10,
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _specRefsCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Références Spec (virgules)',
-                          hintText: 'NFR-001, EXF-002',
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _tagsCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Tags (virgules)',
-                          hintText: 'messaging, security',
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
-                TextFormField(
-                  controller: _decidersCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Décideurs (virgules)',
-                    hintText: 'Architecte SI, Tech Lead',
+                Expanded(
+                  child: DropdownButtonFormField<AdrCategory>(
+                    key: const ValueKey('adr-category-field'),
+                    isExpanded: true,
+                    initialValue: _category,
+                    decoration: const InputDecoration(labelText: 'Catégorie'),
+                    items: [
+                      for (final c in AdrCategory.values)
+                        DropdownMenuItem(
+                          value: c,
+                          child: Text(c.label, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _category = v);
+                    },
                   ),
                 ),
               ],
             ),
-          ),
+            Row(
+              spacing: 10,
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<AdrScope>(
+                    key: const ValueKey('adr-scope-field'),
+                    isExpanded: true,
+                    initialValue: _scope,
+                    decoration: const InputDecoration(labelText: 'Portée'),
+                    items: [
+                      const DropdownMenuItem(
+                        value: AdrScope.workspace,
+                        child: Text(
+                          'Transverse (Workspace)',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (domains.isNotEmpty)
+                        const DropdownMenuItem(
+                          value: AdrScope.domain,
+                          child: Text(
+                            'Domaine applicatif spécifique',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() {
+                        _scope = v;
+                        if (_scope == AdrScope.domain && _domainId == null) {
+                          _domainId = domains.firstOrNull?.id;
+                        }
+                      });
+                    },
+                  ),
+                ),
+                if (_scope == AdrScope.domain)
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      key: const ValueKey('adr-domain-field'),
+                      isExpanded: true,
+                      initialValue: _domainId,
+                      decoration: const InputDecoration(
+                        labelText: 'Domaine applicatif',
+                      ),
+                      items: [
+                        for (final d in domains)
+                          DropdownMenuItem(
+                            value: d.id,
+                            child: Text(
+                              d.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _domainId = v),
+                    ),
+                  ),
+              ],
+            ),
+            _buildKindAndBuildTargetingSection(context),
+            TextFormField(
+              key: const ValueKey('adr-context-field'),
+              controller: _contextCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Contexte & problème',
+                alignLabelWithHint: true,
+              ),
+            ),
+            TextFormField(
+              key: const ValueKey('adr-drivers-field'),
+              controller: _driversCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Critères de décision / Drivers (1 par ligne)',
+                hintText: 'Latence P99 < 100 ms\nIsolation des données par domaine applicatif',
+              ),
+            ),
+            TextFormField(
+              key: const ValueKey('adr-decision-field'),
+              controller: _decisionCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Décision retenue',
+                alignLabelWithHint: true,
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Options envisagées (${_options.length})',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                TextButton.icon(
+                  key: const ValueKey('adr-add-option-btn'),
+                  onPressed: () =>
+                      setState(() => _options.add(_OptionEditorState())),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Ajouter une option'),
+                ),
+              ],
+            ),
+            for (var i = 0; i < _options.length; i++)
+              Card(
+                elevation: 0,
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    spacing: 8,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _options[i].titleCtrl,
+                              decoration: InputDecoration(
+                                labelText: 'Option ${i + 1}',
+                              ),
+                            ),
+                          ),
+                          Checkbox(
+                            value: _options[i].isChosen,
+                            onChanged: (v) => setState(
+                              () => _options[i].isChosen = v ?? false,
+                            ),
+                          ),
+                          const Text('Retenue'),
+                          IconButton(
+                            onPressed: () => setState(() {
+                              _options.removeAt(i).dispose();
+                            }),
+                            icon: const Icon(Icons.delete_outline_rounded),
+                          ),
+                        ],
+                      ),
+                      TextFormField(
+                        controller: _options[i].descriptionCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Description',
+                        ),
+                      ),
+                      Row(
+                        spacing: 8,
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _options[i].prosCtrl,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Avantages (1 par ligne)',
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _options[i].consCtrl,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Inconvénients (1 par ligne)',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            Row(
+              spacing: 10,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _posCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Conséquences positives (1/ligne)',
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: TextFormField(
+                    controller: _negCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Compromis négatifs (1/ligne)',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            TextFormField(
+              controller: _risksCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Risques & mitigations (1/ligne)',
+              ),
+            ),
+            const Divider(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    'Impacts envisagés sur les applicatifs (${_systemImpacts.length})',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('adr-add-system-impact-btn'),
+                  onPressed: () {
+                    final allServices = widget.domainCatalog.microservices;
+                    final firstSvc =
+                        allServices
+                            .where(
+                              (s) =>
+                                  _domainId == null || s.domainId == _domainId,
+                            )
+                            .firstOrNull ??
+                        allServices.firstOrNull;
+                    setState(() {
+                      _systemImpacts.add(
+                        _SystemImpactEditorState(
+                          systemId: firstSvc?.id ?? '',
+                          domainId: firstSvc?.domainId,
+                          systemLabel: firstSvc?.name ?? '',
+                        ),
+                      );
+                    });
+                  },
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Ajouter un impact applicatif'),
+                ),
+              ],
+            ),
+            for (var i = 0; i < _systemImpacts.length; i++)
+              _buildSystemImpactEditorCard(context, i),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                'Diagramme Mermaid & Révision',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              childrenPadding: const EdgeInsets.only(top: 6, bottom: 8),
+              children: [
+                TextFormField(
+                  key: const ValueKey('adr-mermaid-field'),
+                  controller: _mermaidCtrl,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Diagramme Mermaid (optionnel)',
+                    hintText: 'flowchart LR\n  A[API] --> B[(DB)]',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  spacing: 10,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        key: const ValueKey('adr-review-date-field'),
+                        controller: _reviewDateCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Date de révision (YYYY-MM-DD)',
+                          hintText: '2027-06-01',
+                        ),
+                        validator: (v) {
+                          final t = v?.trim() ?? '';
+                          if (t.isEmpty) return null;
+                          return DateTime.tryParse(t) == null
+                              ? 'Format attendu : YYYY-MM-DD'
+                              : null;
+                        },
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        key: const ValueKey('adr-review-trigger-field'),
+                        controller: _reviewTriggerCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Condition / critère de révision',
+                          hintText: 'Si > 5 000 req/sec ou lot 2',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                'Exécutabilité Build & Plan d’action (${_steps.length} étape(s))',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              childrenPadding: const EdgeInsets.only(top: 6, bottom: 8),
+              children: [
+                TextFormField(
+                  key: const ValueKey('adr-enforcement-field'),
+                  controller: _enforcementCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Règles impératives Build / Code (1/ligne)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  key: const ValueKey('adr-verification-field'),
+                  controller: _verificationCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Critères de vérification / Fitness Functions (1/ligne)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Étapes de mise en œuvre / migration',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    TextButton.icon(
+                      key: const ValueKey('adr-add-step-btn'),
+                      onPressed: () =>
+                          setState(() => _steps.add(_StepEditorState())),
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text('Ajouter une étape'),
+                    ),
+                  ],
+                ),
+                for (var i = 0; i < _steps.length; i++)
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Checkbox(
+                        value: _steps[i].done,
+                        onChanged: (v) =>
+                            setState(() => _steps[i].done = v ?? false),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: TextFormField(
+                          controller: _steps[i].titleCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'Étape ${i + 1}',
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _steps[i].ownerCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Responsable',
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => setState(() {
+                          _steps.removeAt(i).dispose();
+                        }),
+                        icon: const Icon(Icons.delete_outline_rounded),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                'Impact FinOps & Attributs Qualité (${_qualityImpacts.length})',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              childrenPadding: const EdgeInsets.only(top: 6, bottom: 8),
+              children: [
+                Row(
+                  spacing: 10,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        key: const ValueKey('adr-cost-build-field'),
+                        controller: _costBuildCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Delta Build (CAPEX)',
+                          hintText: '+5 j/h',
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: TextFormField(
+                        key: const ValueKey('adr-cost-run-field'),
+                        controller: _costRunCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Delta Run mensuel (OPEX)',
+                          hintText: '+80 EUR/mois',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  key: const ValueKey('adr-cost-summary-field'),
+                  controller: _costSummaryCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Synthèse FinOps',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Axes qualité impactés',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    TextButton.icon(
+                      key: const ValueKey('adr-add-quality-btn'),
+                      onPressed: () => setState(
+                        () => _qualityImpacts.add(_QualityImpactEditorState()),
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text('Ajouter un axe'),
+                    ),
+                  ],
+                ),
+                for (var i = 0; i < _qualityImpacts.length; i++)
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<AdrQualityAttribute>(
+                          isExpanded: true,
+                          initialValue: _qualityImpacts[i].attribute,
+                          decoration: const InputDecoration(
+                            labelText: 'Attribut',
+                          ),
+                          items: [
+                            for (final a in AdrQualityAttribute.values)
+                              DropdownMenuItem(
+                                value: a,
+                                child: Text(
+                                  a.label,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _qualityImpacts[i].attribute = v);
+                            }
+                          },
+                        ),
+                      ),
+                      Expanded(
+                        child: DropdownButtonFormField<AdrQualityDirection>(
+                          isExpanded: true,
+                          initialValue: _qualityImpacts[i].direction,
+                          decoration: const InputDecoration(labelText: 'Sens'),
+                          items: [
+                            for (final d in AdrQualityDirection.values)
+                              DropdownMenuItem(
+                                value: d,
+                                child: Text(
+                                  d.label,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _qualityImpacts[i].direction = v);
+                            }
+                          },
+                        ),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: TextFormField(
+                          controller: _qualityImpacts[i].notesCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Justification',
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => setState(() {
+                          _qualityImpacts.removeAt(i).dispose();
+                        }),
+                        icon: const Icon(Icons.delete_outline_rounded),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+            if (services.isNotEmpty)
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final svc in services)
+                    FilterChip(
+                      label: Text(svc.serviceCode),
+                      selected: _selectedServiceIds.contains(svc.id),
+                      onSelected: (sel) => setState(() {
+                        if (sel) {
+                          _selectedServiceIds.add(svc.id);
+                        } else {
+                          _selectedServiceIds.remove(svc.id);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            _buildDesignLinksSection(context),
+            Row(
+              spacing: 10,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _specRefsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Références Spec (virgules)',
+                      hintText: 'NFR-001, EXF-002',
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: TextFormField(
+                    controller: _tagsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tags (virgules)',
+                      hintText: 'messaging, security',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            TextFormField(
+              controller: _decidersCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Décideurs (virgules)',
+                hintText: 'Architecte SI, Tech Lead',
+              ),
+            ),
+          ],
         ),
       ),
       actions: [

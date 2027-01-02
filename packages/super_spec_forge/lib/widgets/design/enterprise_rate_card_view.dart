@@ -12,8 +12,10 @@ import '../../models/enterprise_rate_card.dart';
 import '../../services/enterprise_rate_card_store.dart';
 import '../../services/spec_forge_controller.dart';
 import '../commit_on_release_slider.dart';
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
+import 'import_export_dialog.dart';
 
 /// Vue dédiée au paramétrage global de la **Grille TJM & Abaques IT d'entreprise**
 /// ([SpecForgeController.enterpriseRateCard]) partagée entre tous les projets du workspace.
@@ -150,7 +152,7 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
             children: [
               _buildToolbar(context, theme, colors, card, project?.name),
               Container(
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 child: const TabBar(
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
@@ -220,7 +222,7 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
         '${card.profiles.length} profil(s) · TJM moyen $avgRate ${card.currency.symbol}/j (${card.defaultDeliveryMode.label}) · ${_formatEditableNumber(card.hoursPerDay)} h/j';
 
     return Container(
-      color: colors.surfaceContainerLow,
+      color: SpecForgeGlass.fill(colors),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Wrap(
         spacing: 12,
@@ -1686,146 +1688,139 @@ class _EditCostProfileDialogState extends State<_EditCostProfileDialog> {
     final isEditing = widget.existing != null;
     final sym = widget.currency.symbol;
 
-    return AlertDialog(
-      title: Text(isEditing ? 'Modifier le profil TJM' : 'Ajouter un profil TJM'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return FormDialog(
+      icon: Icons.person_outline_rounded,
+      title: Text(
+        isEditing ? 'Modifier le profil TJM' : 'Ajouter un profil TJM',
+      ),
+      width: 840,
+      required: {'Intitulé du profil': _nameCtrl},
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('enterprise-profile-code-field'),
-                      controller: _codeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Code profil (ex. PRF-BACK)',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      key: const ValueKey('enterprise-profile-name-field'),
-                      controller: _nameCtrl,
-                      autofocus: !isEditing,
-                      decoration: const InputDecoration(
-                        labelText: 'Intitulé du profil *',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Discipline principale',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<CostDiscipline>(
-                    key: const ValueKey(
-                      'enterprise-profile-discipline-dropdown',
-                    ),
-                    value: _discipline,
-                    isExpanded: true,
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('enterprise-profile-code-field'),
+                  controller: _codeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Code profil (ex. PRF-BACK)',
+                    border: OutlineInputBorder(),
                     isDense: true,
-                    items: [
-                      for (final d in CostDiscipline.values)
-                        DropdownMenuItem(value: d, child: Text(d.label)),
-                    ],
-                    onChanged: (next) {
-                      if (next != null) setState(() => _discipline = next);
-                    },
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('enterprise-profile-seniority-field'),
-                controller: _seniorityCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Séniorité',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  for (final preset in _seniorityPresets)
-                    ActionChip(
-                      label: Text(preset),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () =>
-                          setState(() => _seniorityCtrl.text = preset),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey(
-                        'enterprise-profile-internal-rate-field',
-                      ),
-                      controller: _internalRateCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: 'TJM interne ($sym/j) *',
-                        suffixText: '$sym/j',
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey(
-                        'enterprise-profile-external-rate-field',
-                      ),
-                      controller: _externalRateCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: 'TJM externe ESN ($sym/j) *',
-                        suffixText: '$sym/j',
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (_errorText != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  _errorText!,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.error,
-                    fontSize: 12,
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  key: const ValueKey('enterprise-profile-name-field'),
+                  controller: _nameCtrl,
+                  autofocus: !isEditing,
+                  decoration: const InputDecoration(
+                    labelText: 'Intitulé du profil *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
                   ),
                 ),
-              ],
+              ),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          InputDecorator(
+            decoration: const InputDecoration(
+              labelText: 'Discipline principale',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<CostDiscipline>(
+                key: const ValueKey('enterprise-profile-discipline-dropdown'),
+                value: _discipline,
+                isExpanded: true,
+                isDense: true,
+                items: [
+                  for (final d in CostDiscipline.values)
+                    DropdownMenuItem(value: d, child: Text(d.label)),
+                ],
+                onChanged: (next) {
+                  if (next != null) setState(() => _discipline = next);
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('enterprise-profile-seniority-field'),
+            controller: _seniorityCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Séniorité',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final preset in _seniorityPresets)
+                ActionChip(
+                  label: Text(preset),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _seniorityCtrl.text = preset),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('enterprise-profile-internal-rate-field'),
+                  controller: _internalRateCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'TJM interne ($sym/j) *',
+                    suffixText: '$sym/j',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('enterprise-profile-external-rate-field'),
+                  controller: _externalRateCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'TJM externe ESN ($sym/j) *',
+                    suffixText: '$sym/j',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_errorText != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _errorText!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
@@ -1842,7 +1837,7 @@ class _EditCostProfileDialogState extends State<_EditCostProfileDialog> {
   }
 }
 
-class _EnterpriseRateCardImportExportDialog extends StatefulWidget {
+class _EnterpriseRateCardImportExportDialog extends StatelessWidget {
   const _EnterpriseRateCardImportExportDialog({
     required this.controller,
     required this.rateCard,
@@ -1855,279 +1850,56 @@ class _EnterpriseRateCardImportExportDialog extends StatefulWidget {
   final bool canEdit;
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
 
-  @override
-  State<_EnterpriseRateCardImportExportDialog> createState() =>
-      _EnterpriseRateCardImportExportDialogState();
-}
-
-class _EnterpriseRateCardImportExportDialogState
-    extends State<_EnterpriseRateCardImportExportDialog> {
-  late final TextEditingController _pathCtrl;
-  final _importCtrl = TextEditingController();
-  EnterpriseRateCard? _parsed;
-  String? _importError;
-  String? _statusMsg;
-
-  @override
-  void initState() {
-    super.initState();
-    final sep = Platform.pathSeparator;
-    final root = widget.controller.enterpriseRateCardStore.rootDirectory.path;
-    _pathCtrl = TextEditingController(
-      text: '$root${sep}exports${sep}enterprise_rate_card.json',
+  ImportReview _readImport(String raw, bool _) {
+    final parsed = EnterpriseRateCardStore.decodeJsonString(raw);
+    final count = parsed.profiles.length;
+    if (count == 0) {
+      throw const FormatException(
+        'la grille doit contenir au moins un profil.',
+      );
+    }
+    return ImportReview(
+      metrics: [
+        (value: count, label: count > 1 ? 'profils' : 'profil'),
+        (
+          value: parsed.averageDailyRate().round(),
+          label: '${parsed.currency.symbol} par jour en moyenne',
+        ),
+      ],
+      apply: () => controller.updateEnterpriseRateCard(parsed),
     );
-  }
-
-  @override
-  void dispose() {
-    _pathCtrl.dispose();
-    _importCtrl.dispose();
-    super.dispose();
-  }
-
-  void _validateImport() {
-    final raw = _importCtrl.text.trim();
-    if (raw.isEmpty) {
-      setState(() {
-        _parsed = null;
-        _importError = null;
-      });
-      return;
-    }
-    try {
-      final decoded = EnterpriseRateCardStore.decodeJsonString(raw);
-      if (decoded.profiles.isEmpty) {
-        setState(() {
-          _parsed = null;
-          _importError = 'La grille importée doit contenir au moins un profil.';
-        });
-        return;
-      }
-      setState(() {
-        _parsed = decoded;
-        _importError = null;
-      });
-    } catch (e) {
-      setState(() {
-        _parsed = null;
-        _importError = e.toString();
-      });
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final exportedJson = EnterpriseRateCardStore.encodePrettyJson(
-      widget.rateCard,
-    );
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return AlertDialog(
-      title: const Text('Importer / Exporter la grille TJM d’entreprise'),
-      content: SizedBox(
-        width: double.maxFinite,
-        height: 440,
-        child: DefaultTabController(
-          length: 2,
-          child: Column(
-            children: [
-              const TabBar(
-                tabs: [
-                  Tab(text: 'Exporter (JSON)'),
-                  Tab(text: 'Importer (JSON)'),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: TabBarView(
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: colors.outlineVariant),
-                            ),
-                            child: SingleChildScrollView(
-                              child: SelectableText(
-                                exportedJson,
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                key: const ValueKey(
-                                  'enterprise-export-path-field',
-                                ),
-                                controller: _pathCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Chemin de sauvegarde JSON',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton.icon(
-                              key: const ValueKey('enterprise-export-copy-btn'),
-                              onPressed: () async {
-                                await Clipboard.setData(
-                                  ClipboardData(text: exportedJson),
-                                );
-                                if (mounted) {
-                                  setState(
-                                    () => _statusMsg =
-                                        'JSON copié dans le presse-papiers.',
-                                  );
-                                }
-                              },
-                              icon: const Icon(Icons.copy_rounded, size: 16),
-                              label: const Text('Copier'),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton.icon(
-                              key: const ValueKey('enterprise-export-save-btn'),
-                              onPressed: () async {
-                                try {
-                                  final file = File(_pathCtrl.text.trim());
-                                  await file.parent.create(recursive: true);
-                                  await file.writeAsString(exportedJson);
-                                  if (mounted) {
-                                    setState(
-                                      () => _statusMsg =
-                                          'Enregistré : ${file.path}',
-                                    );
-                                  }
-                                } catch (e) {
-                                  if (mounted) {
-                                    setState(
-                                      () => _statusMsg = 'Erreur : $e',
-                                    );
-                                  }
-                                }
-                              },
-                              icon: const Icon(
-                                Icons.save_alt_rounded,
-                                size: 16,
-                              ),
-                              label: const Text('Enregistrer'),
-                            ),
-                          ],
-                        ),
-                        if (_statusMsg != null) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            _statusMsg!,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.primary,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: OutlinedButton.icon(
-                            key: const ValueKey('enterprise-import-pick-btn'),
-                            onPressed: () async {
-                              final picker =
-                                  widget.pickAttachments ??
-                                  VibeChatAttachment.pickFiles;
-                              final picked = await picker();
-                              if (!mounted || picked.isEmpty) return;
-                              final txt = picked.first.textContent;
-                              if (txt != null) {
-                                _importCtrl.text = txt;
-                                _validateImport();
-                              }
-                            },
-                            icon: const Icon(
-                              Icons.upload_file_rounded,
-                              size: 16,
-                            ),
-                            label: const Text('Charger un fichier JSON…'),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('enterprise-import-text'),
-                            controller: _importCtrl,
-                            maxLines: null,
-                            expands: true,
-                            textAlignVertical: TextAlignVertical.top,
-                            decoration: const InputDecoration(
-                              hintText:
-                                  'Collez ici le JSON de la grille tarifaire…',
-                              border: OutlineInputBorder(),
-                            ),
-                            onChanged: (_) => _validateImport(),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        if (_importError != null)
-                          Text(
-                            _importError!,
-                            style: TextStyle(
-                              color: colors.error,
-                              fontSize: 12,
-                            ),
-                          )
-                        else if (_parsed != null)
-                          Text(
-                            'JSON valide : ${_parsed!.profiles.length} profil(s), '
-                            'TJM moyen ${_formatAmount(_parsed!.averageDailyRate())} ${_parsed!.currency.symbol}/j.',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: FilledButton.icon(
-                            key: const ValueKey('enterprise-apply-import-btn'),
-                            onPressed: !widget.canEdit || _parsed == null
-                                ? null
-                                : () async {
-                                    await widget.controller
-                                        .updateEnterpriseRateCard(_parsed!);
-                                    if (context.mounted) {
-                                      Navigator.of(context).pop();
-                                    }
-                                  },
-                            icon: const Icon(Icons.check_rounded, size: 16),
-                            label: const Text('Appliquer'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Fermer'),
+    final sep = Platform.pathSeparator;
+    return ImportExportDialog(
+      subject: 'la grille TJM d’entreprise',
+      icon: Icons.payments_outlined,
+      formats: [
+        CatalogExportFormat(
+          label: 'JSON',
+          hint: 'Complet, à réimporter.',
+          icon: Icons.data_object_rounded,
+          extension: 'json',
+          content: () => EnterpriseRateCardStore.encodePrettyJson(rateCard),
         ),
       ],
+      exportBasePath:
+          '${controller.enterpriseRateCardStore.rootDirectory.path}$sep'
+          'exports${sep}enterprise_rate_card',
+      importLabel: 'Importer (JSON)',
+      importHint: 'Collez ici le JSON de la grille tarifaire…',
+      importEffect: (_) => 'Ce contenu remplacera la grille actuelle.',
+      readImport: _readImport,
+      canImport: canEdit,
+      pickAttachments: pickAttachments,
+      exportPathKey: const ValueKey('enterprise-export-path-field'),
+      exportCopyKey: const ValueKey('enterprise-export-copy-btn'),
+      exportSaveKey: const ValueKey('enterprise-export-save-btn'),
+      importPickKey: const ValueKey('enterprise-import-pick-btn'),
+      importTextKey: const ValueKey('enterprise-import-text'),
+      importApplyKey: const ValueKey('enterprise-apply-import-btn'),
     );
   }
 }

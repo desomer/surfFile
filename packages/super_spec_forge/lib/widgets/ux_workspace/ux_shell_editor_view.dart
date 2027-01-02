@@ -13,6 +13,7 @@ import '../../models/ux/ux_shell_spec.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
 import '../commit_on_release_slider.dart';
+import '../form_dialog.dart';
 import '../spec_forge_prism_scope.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -570,7 +571,7 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
             modStyle.cardBg ??
             (isSelected
                 ? colors.primaryContainer.withValues(alpha: 0.42)
-                : colors.surfaceContainerLow),
+                : SpecForgeGlass.fill(colors)),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(
@@ -631,7 +632,7 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                               ? Icons.star_rounded
                               : Icons.star_border_rounded,
                           color: isRoot
-                              ? Colors.amber.shade700
+                              ? SpecForgeGlass.tone(Colors.amber.shade700, colors)
                               : colors.onSurfaceVariant,
                         ),
                       ),
@@ -1194,7 +1195,7 @@ class _ShellWireframePreview extends StatelessWidget {
         children: [
           Container(
             decoration: BoxDecoration(
-              color: colors.surface,
+              color: SpecForgeGlass.fill(colors),
               border: Border.all(color: colors.primary.withValues(alpha: 0.45)),
               borderRadius: BorderRadius.circular(6),
             ),
@@ -1488,73 +1489,76 @@ class _ShellIdentityDialogState extends State<_ShellIdentityDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return FormDialog(
+      icon: Icons.dashboard_customize_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouveau cadre applicatif (Shell)'
             : 'Modifier le cadre applicatif',
       ),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              key: const ValueKey('ux-shell-dialog-name-field'),
-              controller: _nameController,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Nom du cadre',
-                hintText: 'Ex. Cadre principal, Espace Administration…',
-                border: OutlineInputBorder(),
-              ),
+      width: 488,
+      required: {
+        'Nom du cadre': _nameController,
+        'Identifiant technique': _idController,
+      },
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('ux-shell-dialog-name-field'),
+            controller: _nameController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Nom du cadre',
+              hintText: 'Ex. Cadre principal, Espace Administration…',
+              border: OutlineInputBorder(),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('ux-shell-dialog-id-field'),
-              controller: _idController,
-              decoration: const InputDecoration(
-                labelText: 'Identifiant technique (EditorShellConfig.id)',
-                hintText: 'Ex. shell_principal',
-                border: OutlineInputBorder(),
-              ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('ux-shell-dialog-id-field'),
+            controller: _idController,
+            decoration: const InputDecoration(
+              labelText: 'Identifiant technique (EditorShellConfig.id)',
+              hintText: 'Ex. shell_principal',
+              border: OutlineInputBorder(),
             ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<UxShellPattern>(
-              initialValue: _pattern,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Pattern de navigation initial',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                for (final p in UxShellPattern.values)
-                  DropdownMenuItem(value: p, child: Text(p.label)),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _pattern = v);
-              },
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<UxShellPattern>(
+            initialValue: _pattern,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Pattern de navigation initial',
+              border: OutlineInputBorder(),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('ux-shell-dialog-desc-field'),
-              controller: _descController,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Description / rôle UX (optionnel)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
+            items: [
+              for (final p in UxShellPattern.values)
+                DropdownMenuItem(value: p, child: Text(p.label)),
             ],
+            onChanged: (v) {
+              if (v != null) setState(() => _pattern = v);
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('ux-shell-dialog-desc-field'),
+            controller: _descController,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Description / rôle UX (optionnel)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           ],
-        ),
+        ],
       ),
       actions: [
         TextButton(

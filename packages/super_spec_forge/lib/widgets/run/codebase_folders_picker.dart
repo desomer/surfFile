@@ -15,6 +15,7 @@ import '../../models/domain_catalog.dart';
 import '../../models/run/codebase_source_root.dart';
 import '../../models/run/run_request.dart';
 import '../../services/local_codebase_links_store.dart';
+import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 
 /// Panneau de gestion des dossiers de code source locaux consultables en
@@ -84,22 +85,21 @@ class CodebaseFoldersPicker extends StatelessWidget {
     final ctrl = TextEditingController();
     final submitted = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
+      builder: (dialogCtx) => FormDialog(
+        icon: Icons.create_new_folder_outlined,
         title: const Text('Ajouter un dossier de code source'),
-        content: SizedBox(
-          width: 460,
-          child: TextField(
-            key: const ValueKey('codebase-picker-manual-path-input'),
-            controller: ctrl,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Chemin absolu du dossier local',
-              hintText: r'Ex. C:\dev\src\mon-service',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-            onSubmitted: (v) => Navigator.of(dialogCtx).pop(v.trim()),
+        width: 508,
+        content: TextField(
+          key: const ValueKey('codebase-picker-manual-path-input'),
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Chemin absolu du dossier local',
+            hintText: r'Ex. C:\dev\src\mon-service',
+            border: OutlineInputBorder(),
+            isDense: true,
           ),
+          onSubmitted: (v) => Navigator.of(dialogCtx).pop(v.trim()),
         ),
         actions: [
           TextButton(
@@ -328,7 +328,7 @@ class _ServiceMappingRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: hasPath && !exists
@@ -430,7 +430,7 @@ class _FolderEntryTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: SpecForgeGlass.fill(colors),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: !exists

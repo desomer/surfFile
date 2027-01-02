@@ -536,7 +536,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
           ),
         Container(
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(
               bottom: BorderSide(
                 color: colors.outlineVariant.withValues(alpha: 0.7),
@@ -714,7 +714,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
               Container(
                 key: const ValueKey('openspec-dossier-collapsed'),
                 width: 38,
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
                   spacing: 8,
@@ -984,7 +984,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(
               bottom: BorderSide(
                 color: colors.outlineVariant.withValues(alpha: 0.7),
@@ -1403,7 +1403,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
               Container(
                 key: const ValueKey('openspec-tree-collapsed'),
                 width: 38,
-                color: colors.surfaceContainerLow,
+                color: SpecForgeGlass.fill(colors),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
                   spacing: 8,
@@ -1781,7 +1781,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
+            color: SpecForgeGlass.fill(colors),
             border: Border(
               bottom: BorderSide(
                 color: colors.outlineVariant.withValues(alpha: 0.7),

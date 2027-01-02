@@ -191,6 +191,16 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        // Panneau étroit : le titre garde sa propre ligne sous les pastilles.
+        tester.view.physicalSize = const Size(760, 1100);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(find.text('Montant positif')).height,
+          lessThan(30),
+        );
+        tester.view.physicalSize = const Size(1600, 1100);
+        await tester.pumpAndSettle();
+
         await tester.tap(find.byKey(const ValueKey('rule-detail-open-rule_1')));
         await tester.pumpAndSettle();
         expect(
