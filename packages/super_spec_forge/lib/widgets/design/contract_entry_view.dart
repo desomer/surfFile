@@ -28,6 +28,7 @@ import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../../services/value_object_primitive_detector.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_glass.dart';
@@ -787,8 +788,9 @@ class _ContractEntryViewState extends State<ContractEntryView> {
 
   Future<void> _editDescription() async {
     final input = TextEditingController(text: _model.object.description);
-    final description = await showDialog<String>(
+    final description = await showDialogWithControllers<String>(
       context: context,
+      controllers: [input],
       builder: (dialogContext) => FormDialog(
         title: Text('Description de ${widget.entry.name}'),
         width: 640,
@@ -815,7 +817,6 @@ class _ContractEntryViewState extends State<ContractEntryView> {
         ],
       ),
     );
-    input.dispose();
     if (description == null || !mounted) return;
     await _save(_model.object.copyWith(description: description));
   }

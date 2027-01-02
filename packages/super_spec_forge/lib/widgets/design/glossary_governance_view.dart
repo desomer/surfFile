@@ -2623,7 +2623,7 @@ class _ToxicSynonymRuleDialogState extends State<_ToxicSynonymRuleDialog> {
                 child: TextField(
                   controller: _typeHintCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Type / VO recommandé',
+                    labelText: 'Type conseillé',
                     hintText: 'ex. Money VO',
                     border: OutlineInputBorder(),
                   ),
@@ -2957,7 +2957,6 @@ class _ContextExceptionDialogState extends State<_ContextExceptionDialog> {
             ),
             onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 10),
           TextField(
             controller: _justificationCtrl,
             maxLines: 2,
@@ -2966,7 +2965,6 @@ class _ContextExceptionDialogState extends State<_ContextExceptionDialog> {
               border: OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 10),
           TextField(
             controller: _approvedByCtrl,
             decoration: const InputDecoration(

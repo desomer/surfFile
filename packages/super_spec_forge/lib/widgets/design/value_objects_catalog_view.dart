@@ -85,10 +85,15 @@ class ValueObjectsCatalogView extends StatefulWidget {
 
 class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
   static const double _defaultChatFraction = 0.34;
+  static const double _defaultMasterWidth = 320;
+  static const double _minMasterWidth = 200;
+  static const double _minDetailWidth = 480;
 
   final GlobalKey _splitKey = GlobalKey();
+  final GlobalKey _masterSplitKey = GlobalKey();
   double _chatFraction = _defaultChatFraction;
   double _dragOffset = SpecSplitHandle.width / 2;
+  double _masterDragOffset = SpecSplitHandle.width / 2;
 
   String? _selectedDomainId;
   late ValueObjectScope _scope;
@@ -859,80 +864,151 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
         ),
         const Divider(height: 1, thickness: 1),
         Expanded(
-          child: Row(
-            children: [
-              SizedBox(
-                width: 320,
-                child: _buildMasterList(
-                  context,
-                  catalog: catalog,
-                  filteredVos: filteredVos,
-                  selectedVo: selectedVo,
-                  effectiveScope: effectiveScope,
-                  selectedDomain: selectedDomain,
-                ),
-              ),
-              const VerticalDivider(width: 1, thickness: 1),
-              Expanded(
-                child: selectedVo == null
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 10,
-                            children: [
-                              Icon(
-                                Icons.diamond_outlined,
-                                size: 40,
-                                color: colors.outline,
-                              ),
-                              Text(
-                                'Aucun Value Object dans ${effectiveScope == ValueObjectScope.shared ? 'le Shared Kernel' : '« ${selectedDomain?.name ?? ''} »'}.',
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                              Wrap(
-                                spacing: 8,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final availableWidth = math.max(
+                0.0,
+                constraints.maxWidth - SpecSplitHandle.width,
+              );
+              final narrow =
+                  availableWidth <= _minMasterWidth + _minDetailWidth;
+              final minMasterWidth = narrow
+                  ? availableWidth * 0.25
+                  : _minMasterWidth;
+              final maxMasterWidth = narrow
+                  ? availableWidth * 0.65
+                  : availableWidth - _minDetailWidth;
+              final masterWidth =
+                  (widget.controller.panelWidth(
+                            SpecForgeController.valueObjectsMasterPanelKey,
+                          ) ??
+                          _defaultMasterWidth)
+                      .clamp(minMasterWidth, maxMasterWidth)
+                      .toDouble();
+              return Row(
+                key: _masterSplitKey,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    key: const ValueKey('vo-master-pane'),
+                    width: masterWidth,
+                    child: _buildMasterList(
+                      context,
+                      catalog: catalog,
+                      filteredVos: filteredVos,
+                      selectedVo: selectedVo,
+                      effectiveScope: effectiveScope,
+                      selectedDomain: selectedDomain,
+                    ),
+                  ),
+                  SpecSplitHandle(
+                    key: const ValueKey('vo-master-split-handle'),
+                    onDoubleTap: () => setState(() {
+                      unawaited(
+                        widget.controller.clearPanelWidth(
+                          SpecForgeController.valueObjectsMasterPanelKey,
+                        ),
+                      );
+                    }),
+                    onHorizontalDragDown: (details) {
+                      final box =
+                          _masterSplitKey.currentContext?.findRenderObject()
+                              as RenderBox?;
+                      if (box == null) return;
+                      final localX = box
+                          .globalToLocal(details.globalPosition)
+                          .dx;
+                      _masterDragOffset = (localX - masterWidth).clamp(
+                        0.0,
+                        SpecSplitHandle.width,
+                      );
+                    },
+                    onHorizontalDragUpdate: (details) {
+                      final box =
+                          _masterSplitKey.currentContext?.findRenderObject()
+                              as RenderBox?;
+                      if (box == null || availableWidth <= 0) return;
+                      final localX = box
+                          .globalToLocal(details.globalPosition)
+                          .dx;
+                      final nextWidth = (localX - _masterDragOffset)
+                          .clamp(minMasterWidth, maxMasterWidth)
+                          .toDouble();
+                      setState(() {
+                        widget.controller.setPanelWidth(
+                          SpecForgeController.valueObjectsMasterPanelKey,
+                          nextWidth,
+                        );
+                      });
+                    },
+                    onHorizontalDragEnd: (_) =>
+                        unawaited(widget.controller.persistPanelWidths()),
+                  ),
+                  Expanded(
+                    child: selectedVo == null
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 10,
                                 children: [
-                                  FilledButton.tonalIcon(
-                                    onPressed: () => _openPresetsDialog(
-                                      scope: effectiveScope,
-                                      domain: selectedDomain,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.auto_awesome_mosaic_outlined,
-                                      size: 16,
-                                    ),
-                                    label: const Text(
-                                      'Importer des presets DDD',
+                                  Icon(
+                                    Icons.diamond_outlined,
+                                    size: 40,
+                                    color: colors.outline,
+                                  ),
+                                  Text(
+                                    'Aucun Value Object dans ${effectiveScope == ValueObjectScope.shared ? 'le Shared Kernel' : '« ${selectedDomain?.name ?? ''} »'}.',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: colors.onSurfaceVariant,
                                     ),
                                   ),
-                                  OutlinedButton.icon(
-                                    onPressed: () => _openEditor(
-                                      scope: effectiveScope,
-                                      domain: selectedDomain,
-                                    ),
-                                    icon: const Icon(Icons.add_rounded, size: 16),
-                                    label: const Text('Créer manuellement'),
+                                  Wrap(
+                                    spacing: 8,
+                                    children: [
+                                      FilledButton.tonalIcon(
+                                        onPressed: () => _openPresetsDialog(
+                                          scope: effectiveScope,
+                                          domain: selectedDomain,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.auto_awesome_mosaic_outlined,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'Importer des presets DDD',
+                                        ),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: () => _openEditor(
+                                          scope: effectiveScope,
+                                          domain: selectedDomain,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.add_rounded,
+                                          size: 16,
+                                        ),
+                                        label: const Text('Créer manuellement'),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
-                            ],
+                            ),
+                          )
+                        : _buildDetailPane(
+                            context,
+                            catalog: catalog,
+                            vo: selectedVo,
+                            effectiveScope: effectiveScope,
+                            selectedDomain: selectedDomain,
                           ),
-                        ),
-                      )
-                    : _buildDetailPane(
-                        context,
-                        catalog: catalog,
-                        vo: selectedVo,
-                        effectiveScope: effectiveScope,
-                        selectedDomain: selectedDomain,
-                      ),
-              ),
-            ],
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ],

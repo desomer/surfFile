@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:super_container_extensions/super_container_extensions.dart'
+    show SuperCode;
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 import 'package:super_spec_forge/widgets/spec_chat_focus.dart';
@@ -603,6 +605,57 @@ void main() {
         );
       },
     );
+
+    testWidgets('affiche la page avant de monter le catalogue et le DSL', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1480, 940));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        domainCatalogStore: _MemoryDomainCatalogStore(_sampleCatalog()),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        adrCatalogStore: _MemoryAdrCatalogStore(),
+        runCatalogStore: _MemoryRunCatalogStore(),
+        aiService: _FakeDomainContractsAiService(const []),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ModelsContractsView(
+              controller: controller,
+              onBack: () {},
+              onManageDomains: () {},
+            ),
+          ),
+        ),
+      );
+      final loading = find.byKey(
+        const ValueKey('domain-contracts-tree-loading'),
+      );
+      expect(
+        find.byKey(const ValueKey('domain-contracts-chat-pane')),
+        findsOneWidget,
+      );
+      expect(loading, findsOneWidget);
+      expect(find.byType(SuperTreeView), findsNothing);
+      expect(find.byType(SuperCode), findsNothing);
+
+      await tester.pump();
+      expect(loading, findsNothing);
+      expect(find.byType(SuperTreeView), findsOneWidget);
+      expect(find.byType(SuperCode), findsNothing);
+
+      await tester.pump();
+      expect(find.byType(SuperCode), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
 
     testWidgets(
       'masque le chat IA lorsque SpecForgePrism.showAiChat vaut false',

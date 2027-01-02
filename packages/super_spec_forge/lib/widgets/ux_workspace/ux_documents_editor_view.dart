@@ -1600,7 +1600,6 @@ class _DocumentMetaDialogState extends State<_DocumentMetaDialog> {
             onChanged: (v) => setState(() => _primaryObjectId = v ?? ''),
           ),
           if (routes.isNotEmpty) ...[
-            const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: routes.any((r) => r.id == _routeId) ? _routeId : '',

@@ -11,6 +11,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../project_wizard_moderation_widgets.dart';
 import '../reverse_spec_moderation_badge.dart';
@@ -485,8 +486,9 @@ class _VisionEditorViewState extends State<VisionEditorView> {
     final valueCtrl = TextEditingController(
       text: project.vision.valueProposition,
     );
-    final saved = await showDialog<bool>(
+    final saved = await showDialogWithControllers<bool>(
       context: context,
+      controllers: [summaryCtrl, problemCtrl, valueCtrl],
       builder: (ctx) => FormDialog(
         title: const Text('Éditer la synthèse de cadrage'),
         width: 640,
@@ -544,9 +546,6 @@ class _VisionEditorViewState extends State<VisionEditorView> {
         ),
       );
     }
-    summaryCtrl.dispose();
-    problemCtrl.dispose();
-    valueCtrl.dispose();
   }
 
   Future<void> _addStringItem(
@@ -555,8 +554,9 @@ class _VisionEditorViewState extends State<VisionEditorView> {
     required ValueChanged<String> onSave,
   }) async {
     final textCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showDialogWithControllers<bool>(
       context: context,
+      controllers: [textCtrl],
       builder: (ctx) => FormDialog(
         title: Text(title),
         width: 480,
@@ -580,7 +580,6 @@ class _VisionEditorViewState extends State<VisionEditorView> {
     if (ok == true && textCtrl.text.trim().isNotEmpty) {
       onSave(textCtrl.text.trim());
     }
-    textCtrl.dispose();
   }
 
   Future<void> _editPersonaDialog(
@@ -597,8 +596,9 @@ class _VisionEditorViewState extends State<VisionEditorView> {
       text: existing?.painPoints.join('\n') ?? '',
     );
 
-    final ok = await showDialog<bool>(
+    final ok = await showDialogWithControllers<bool>(
       context: context,
+      controllers: [nameCtrl, roleCtrl, goalsCtrl, painsCtrl],
       builder: (ctx) => FormDialog(
         icon: Icons.person_outline_rounded,
         title: Text(existing == null ? 'Nouvel acteur' : 'Modifier l’acteur'),
@@ -675,10 +675,6 @@ class _VisionEditorViewState extends State<VisionEditorView> {
       );
     }
 
-    nameCtrl.dispose();
-    roleCtrl.dispose();
-    goalsCtrl.dispose();
-    painsCtrl.dispose();
   }
 
   List<String> _lines(String text) => text

@@ -27,6 +27,18 @@ class _MemorySpecProjectStore extends SpecProjectStore {
   Future<void> setLastActiveProjectId(String? projectId) async {}
 }
 
+class _MemoryWorkspaceStore extends SpecWorkspaceStore {
+  Map<String, double> widths = {};
+
+  @override
+  Future<Map<String, double>> loadPanelWidths() async => Map.of(widths);
+
+  @override
+  Future<void> savePanelWidths(Map<String, double> widths) async {
+    this.widths = Map.of(widths);
+  }
+}
+
 class _MemoryDomainCatalogStore extends DomainCatalogStore {
   _MemoryDomainCatalogStore(this._catalog)
     : super(Directory('memory_vo_widget_store'));
@@ -102,9 +114,13 @@ class _FakeAiService implements SpecAiService {
   }) => const Stream<GeminiStreamEvent>.empty();
 }
 
-Future<SpecForgeController> _createController(DomainCatalog initial) async {
+Future<SpecForgeController> _createController(
+  DomainCatalog initial, {
+  SpecWorkspaceStore? workspaceStore,
+}) async {
   final controller = SpecForgeController(
     store: _MemorySpecProjectStore(),
+    workspaceStore: workspaceStore,
     glossaryStore: _MemoryCompanyGlossaryStore(),
     modelDictionaryStore: _MemoryModelDictionaryStore(),
     domainCatalogStore: _MemoryDomainCatalogStore(initial),
@@ -116,6 +132,95 @@ Future<SpecForgeController> _createController(DomainCatalog initial) async {
 }
 
 void main() {
+  testWidgets('La liste des Value Objects est redimensionnable et mémorisée', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 950);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final catalog = DomainCatalog(
+      domains: [
+        FunctionalDomain(
+          id: 'dom_sales',
+          domainCode: 'sales',
+          name: 'Ventes',
+          valueObjects: [
+            ValueObjectSpec(
+              id: 'vo_order',
+              technicalName: 'OrderCode',
+              name: 'Code commande',
+            ),
+          ],
+        ),
+      ],
+    );
+    final workspaceStore = _MemoryWorkspaceStore();
+    final controller = await _createController(
+      catalog,
+      workspaceStore: workspaceStore,
+    );
+    addTearDown(controller.dispose);
+
+    Widget view(SpecForgeController controller) => MaterialApp(
+      home: Scaffold(
+        body: ValueObjectsCatalogView(
+          controller: controller,
+          initialDomainId: 'dom_sales',
+          onBack: () {},
+          onManageDomains: () {},
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(view(controller));
+    await tester.pumpAndSettle();
+    final pane = find.byKey(const ValueKey('vo-master-pane'));
+    final handle = find.byKey(const ValueKey('vo-master-split-handle'));
+    expect(tester.getSize(pane).width, 320);
+    expect(find.byKey(const ValueKey('vo-detail-vo_order')), findsOneWidget);
+
+    await tester.drag(handle, const Offset(80, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(pane).width, closeTo(400, 0.5));
+    expect(
+      workspaceStore.widths[SpecForgeController.valueObjectsMasterPanelKey],
+      closeTo(400, 0.5),
+    );
+
+    final restored = await _createController(
+      catalog,
+      workspaceStore: workspaceStore,
+    );
+    addTearDown(restored.dispose);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(view(restored));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(pane).width, closeTo(400, 0.5));
+
+    await tester.drag(handle, const Offset(1000, 0));
+    await tester.pumpAndSettle();
+    expect(1600 - tester.getTopRight(handle).dx, closeTo(480, 0.5));
+    expect(tester.takeException(), isNull);
+
+    await tester.drag(handle, const Offset(-1000, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(pane).width, 200);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(handle);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(handle);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(pane).width, 320);
+    expect(
+      workspaceStore.widths[SpecForgeController.valueObjectsMasterPanelKey],
+      isNull,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('DesignLinksView expose la carte Catalogue des Value Objects', (
     tester,
   ) async {

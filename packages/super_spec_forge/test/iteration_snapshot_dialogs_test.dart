@@ -512,7 +512,7 @@ void main() {
 
         expect(
           find.text(
-            '1 modèles/contrats, 2 Value Objects, 1 Use Cases, 1 Sagas',
+            '1 modèle, 2 Value Objects, 1 Use Case, 1 Saga',
           ),
           findsOneWidget,
         );

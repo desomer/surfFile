@@ -2069,7 +2069,7 @@ class _JourneyStepFormDialogState extends State<_JourneyStepFormDialog> {
         !widget.routes.any((r) => r.id == _targetRouteId);
 
     return FormDialog(
-      icon: Icons.science_outlined,
+      icon: Icons.route_outlined,
       title: Text(
         widget.existing == null
             ? 'Nouvelle étape (#${widget.nextOrder})'

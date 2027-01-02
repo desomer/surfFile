@@ -260,6 +260,13 @@ enum LogicalEnvironmentStatus {
   /// Environnement figé et archivé.
   archived;
 
+  /// Libellé affiché.
+  String get label => switch (this) {
+    active => 'Actif',
+    deprecated => 'Obsolète',
+    archived => 'Archivé',
+  };
+
   /// Désérialise un statut d'environnement.
   static LogicalEnvironmentStatus fromJson(Object? raw) {
     for (final status in values) {

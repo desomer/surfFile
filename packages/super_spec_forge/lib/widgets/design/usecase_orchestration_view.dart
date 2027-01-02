@@ -2448,7 +2448,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
         ],
         child: StatefulBuilder(
           builder: (context, setDialogState) => FormDialog(
-            icon: Icons.science_outlined,
+            icon: Icons.undo_rounded,
             title: Text(
               existing == null
                   ? 'Ajouter une étape de compensation'

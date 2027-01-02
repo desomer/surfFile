@@ -957,7 +957,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         Text(
-                          '${environment.environmentCode} · ${environment.status.name}'
+                          '${environment.environmentCode} · ${environment.status.label}'
                           '${environment.isCloned ? ' · cloné' : ''}',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
@@ -2092,7 +2092,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     decoration: const InputDecoration(labelText: 'Statut'),
                     items: [
                       for (final item in LogicalEnvironmentStatus.values)
-                        DropdownMenuItem(value: item, child: Text(item.name)),
+                        DropdownMenuItem(value: item, child: Text(item.label)),
                     ],
                     onChanged: (value) {
                       if (value != null) setDialogState(() => status = value);

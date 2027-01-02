@@ -24,6 +24,7 @@ import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_focus_highlight.dart';
 import '../spec_forge_glass.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'event_storming/event_storming_dialogs.dart';
 import 'event_storming/event_storming_step_column.dart';
@@ -60,6 +61,9 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     super.dispose();
   }
 
+  /// Faux en lecture seule : mode Lecteur ou feature close.
+  bool get _canEdit => SpecForgePrismScope.of(context).canEdit;
+
   Future<void> _importYaml(BuildContext context) async {
     final yaml = await showEventStormYamlImportDialog(context);
     if (yaml == null || !context.mounted) return;
@@ -69,14 +73,12 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
       final msg = res.createdNew
           ? 'Bounded Context « ${res.boundedContext} » importé.'
           : 'Bounded Context « ${res.boundedContext} » mis à jour depuis YAML.';
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text(msg)),
-      );
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(msg)));
     } on FormatException catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('Erreur YAML : ${e.message}')),
-      );
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text('Erreur YAML : ${e.message}')));
     }
   }
 
@@ -93,9 +95,8 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     final msg = res.createdNew
         ? 'Règle ${res.rule.code} créée dans les Règles de gestion.'
         : 'Politique synchronisée avec la règle ${res.rule.code}.';
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(msg)),
-    );
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _saveEventStorming(
@@ -485,12 +486,13 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                     icon: const Icon(Icons.help_outline_rounded, size: 16),
                     label: const Text('Aide cartes'),
                   ),
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('spec-es-add-doc-btn'),
-                    onPressed: () => _createOrEditDocument(context, project),
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text('Nouveau contexte'),
-                  ),
+                  if (_canEdit)
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('spec-es-add-doc-btn'),
+                      onPressed: () => _createOrEditDocument(context, project),
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Nouveau contexte'),
+                    ),
                 ],
               ),
             ],
@@ -758,8 +760,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                                           description:
                                               '${hs.question}'
                                               '${hs.owner.trim().isNotEmpty ? '\nResponsable : ${hs.owner.trim()}' : ''}',
-                                          suggestion:
-                                              'Tranchez cette question métier, consignez la réponse (`resolution`) puis marquez le hotspot comme résolu.',
+                                          suggestion: 'Tranchez cette question métier, consignez la réponse (`resolution`) puis marquez le hotspot comme résolu.',
                                           severity:
                                               hs.severity ==
                                                       EventStormHotspotSeverity
@@ -896,20 +897,25 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   alignment: WrapAlignment.end,
                   children: [
-                    IconButton(
-                      tooltip: 'Modifier les métadonnées (meta)',
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: () => _createOrEditDocument(
-                        context,
-                        project,
-                        document: doc,
+                    if (_canEdit)
+                      IconButton(
+                        tooltip: 'Modifier les métadonnées (meta)',
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        onPressed: () => _createOrEditDocument(
+                          context,
+                          project,
+                          document: doc,
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'Supprimer ce Bounded Context',
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      onPressed: () => _deleteDocument(project, doc),
-                    ),
+                    if (_canEdit)
+                      IconButton(
+                        tooltip: 'Supprimer ce Bounded Context',
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                        ),
+                        onPressed: () => _deleteDocument(project, doc),
+                      ),
                     Tooltip(
                       message: 'Ouvrir en grand la frise des étapes',
                       child: OutlinedButton.icon(
@@ -920,12 +926,13 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                         label: const Text('Maximiser'),
                       ),
                     ),
-                    FilledButton.icon(
-                      key: const ValueKey('spec-es-add-step-btn'),
-                      onPressed: () => _addOrEditStep(context, project, doc),
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('Nouvelle étape'),
-                    ),
+                    if (_canEdit)
+                      FilledButton.icon(
+                        key: const ValueKey('spec-es-add-step-btn'),
+                        onPressed: () => _addOrEditStep(context, project, doc),
+                        icon: const Icon(Icons.add_rounded, size: 16),
+                        label: const Text('Nouvelle étape'),
+                      ),
                   ],
                 ),
               ],
@@ -964,7 +971,14 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                   isDark,
                 ),
                 _buildCatalogTab(context, project, doc, theme, colors, isDark),
-                _buildYamlTab(context, project, doc, diagnostics, theme, colors),
+                _buildYamlTab(
+                  context,
+                  project,
+                  doc,
+                  diagnostics,
+                  theme,
+                  colors,
+                ),
               ],
             ),
           ),
@@ -989,6 +1003,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
         onResolveHotspot: _resolveOrEditHotspot,
         onReopenHotspot: _reopenHotspot,
         onArbitrateHotspotWithAi: _arbitrateHotspotWithAi,
+        canEdit: _canEdit,
       ),
     );
     return Navigator.of(context)
@@ -1012,15 +1027,12 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
       horizontalController: _timelineScrollController,
       verticalController: _timelineVerticalScrollController,
       keyPrefix: 'spec-es',
+      canEdit: _canEdit,
       onEditStep: (step) => _addOrEditStep(context, project, doc, step: step),
       onDeleteStep: (stepNumber) => _deleteStep(project, doc, stepNumber),
-      onSwapSteps: (indexA, indexB) =>
-          _swapSteps(project, doc, indexA, indexB),
-      onPromotePolicy: (stepNumber) => _promotePolicy(
-        context,
-        documentId: doc.id,
-        stepNumber: stepNumber,
-      ),
+      onSwapSteps: (indexA, indexB) => _swapSteps(project, doc, indexA, indexB),
+      onPromotePolicy: (stepNumber) =>
+          _promotePolicy(context, documentId: doc.id, stepNumber: stepNumber),
       onResolveHotspot: (step, hs) =>
           _resolveOrEditHotspot(context, project, doc, step, hs),
       onReopenHotspot: (step, hs) => _reopenHotspot(project, doc, step, hs),
@@ -1087,7 +1099,9 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (category == EventStormCatalogCategory.externalSystem &&
+                      if (_canEdit &&
+                          category ==
+                              EventStormCatalogCategory.externalSystem &&
                           widget.controller.domainCatalog.microservices.any(
                             (s) => s.isActive,
                           ))
@@ -1105,20 +1119,21 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                           icon: const Icon(Icons.download_rounded, size: 16),
                           label: const Text('Importer Applicatifs'),
                         ),
-                      TextButton.icon(
-                        key: ValueKey('spec-es-cat-add-${category.name}'),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
+                      if (_canEdit)
+                        TextButton.icon(
+                          key: ValueKey('spec-es-cat-add-${category.name}'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => _addOrEditCatalogItem(
+                            context,
+                            project,
+                            doc,
+                            category: category,
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text('Ajouter'),
                         ),
-                        onPressed: () => _addOrEditCatalogItem(
-                          context,
-                          project,
-                          doc,
-                          category: category,
-                        ),
-                        icon: const Icon(Icons.add_rounded, size: 16),
-                        label: const Text('Ajouter'),
-                      ),
                     ],
                   ),
                 ],
@@ -1159,34 +1174,38 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                     ),
                     title: Text(item.name),
                     subtitle: item.type != null
-                        ? Text('Type : ${item.type!.label} (${item.type!.yamlValue})')
+                        ? Text(
+                            'Type : ${item.type!.label} (${item.type!.yamlValue})',
+                          )
                         : null,
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
-                          tooltip: 'Modifier',
-                          iconSize: 16,
-                          onPressed: () => _addOrEditCatalogItem(
-                            context,
-                            project,
-                            doc,
-                            category: category,
-                            item: item,
+                        if (_canEdit)
+                          IconButton(
+                            tooltip: 'Modifier',
+                            iconSize: 16,
+                            onPressed: () => _addOrEditCatalogItem(
+                              context,
+                              project,
+                              doc,
+                              category: category,
+                              item: item,
+                            ),
+                            icon: const Icon(Icons.edit_outlined),
                           ),
-                          icon: const Icon(Icons.edit_outlined),
-                        ),
-                        IconButton(
-                          tooltip: 'Supprimer',
-                          iconSize: 16,
-                          onPressed: () => _deleteCatalogItem(
-                            project,
-                            doc,
-                            category: category,
-                            id: item.id,
+                        if (_canEdit)
+                          IconButton(
+                            tooltip: 'Supprimer',
+                            iconSize: 16,
+                            onPressed: () => _deleteCatalogItem(
+                              project,
+                              doc,
+                              category: category,
+                              id: item.id,
+                            ),
+                            icon: const Icon(Icons.delete_outline_rounded),
                           ),
-                          icon: const Icon(Icons.delete_outline_rounded),
-                        ),
                       ],
                     ),
                   ),
@@ -1282,29 +1301,31 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                     icon: const Icon(Icons.copy_rounded, size: 16),
                     label: const Text('Copier YAML'),
                   ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('spec-es-import-yaml-btn'),
-                    onPressed: () => _importYaml(context),
-                    icon: const Icon(Icons.upload_file_outlined, size: 16),
-                    label: const Text('Importer .es.yaml'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('spec-es-edit-yaml-btn'),
-                    onPressed: () async {
-                      final edited = await showEventStormYamlImportDialog(
-                        context,
-                        initialYaml: yaml,
-                        title: 'Éditer ${doc.fileName}',
-                      );
-                      if (edited == null || !context.mounted) return;
-                      await widget.controller.importEventStormingYaml(
-                        edited,
-                        idHint: doc.id,
-                      );
-                    },
-                    icon: const Icon(Icons.edit_note_rounded, size: 16),
-                    label: const Text('Éditer YAML'),
-                  ),
+                  if (_canEdit)
+                    OutlinedButton.icon(
+                      key: const ValueKey('spec-es-import-yaml-btn'),
+                      onPressed: () => _importYaml(context),
+                      icon: const Icon(Icons.upload_file_outlined, size: 16),
+                      label: const Text('Importer .es.yaml'),
+                    ),
+                  if (_canEdit)
+                    OutlinedButton.icon(
+                      key: const ValueKey('spec-es-edit-yaml-btn'),
+                      onPressed: () async {
+                        final edited = await showEventStormYamlImportDialog(
+                          context,
+                          initialYaml: yaml,
+                          title: 'Éditer ${doc.fileName}',
+                        );
+                        if (edited == null || !context.mounted) return;
+                        await widget.controller.importEventStormingYaml(
+                          edited,
+                          idHint: doc.id,
+                        );
+                      },
+                      icon: const Icon(Icons.edit_note_rounded, size: 16),
+                      label: const Text('Éditer YAML'),
+                    ),
                   OutlinedButton.icon(
                     key: const ValueKey('spec-es-view-schema-btn'),
                     onPressed: () => showEventStormSchemaDialog(context),
@@ -1319,7 +1340,10 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
             Container(
               constraints: const BoxConstraints(maxHeight: 130),
               padding: const EdgeInsets.all(8),
-              decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
+              decoration: SpecForgeGlass.panel(
+                colors,
+                radius: SpecForgeGlass.innerRadius,
+              ),
               child: ListView.builder(
                 shrinkWrap: true,
                 itemCount: diagnostics.length,
@@ -1342,7 +1366,10 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
           Expanded(
             child: Container(
               padding: const EdgeInsets.all(12),
-              decoration: SpecForgeGlass.panel(colors, radius: SpecForgeGlass.innerRadius),
+              decoration: SpecForgeGlass.panel(
+                colors,
+                radius: SpecForgeGlass.innerRadius,
+              ),
               child: SingleChildScrollView(
                 child: SelectableText(
                   key: const ValueKey('spec-es-yaml-preview'),
@@ -1375,9 +1402,11 @@ class _EventStormTimelineContent extends StatelessWidget {
     required this.onResolveHotspot,
     required this.onReopenHotspot,
     required this.onArbitrateHotspotWithAi,
+    required this.canEdit,
   });
 
   final SpecForgeController controller;
+  final bool canEdit;
   final SpecForgeProject project;
   final EventStormDocument doc;
   final List<EventStormDslDiagnostic> diagnostics;
@@ -1460,9 +1489,8 @@ class _EventStormTimelineContent extends StatelessWidget {
                       key: ValueKey('$keyPrefix-timeline-v-scroll'),
                       controller: verticalController,
                       child: ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(
-                          context,
-                        ).copyWith(scrollbars: false),
+                        behavior: ScrollConfiguration.of(context)
+                            .copyWith(scrollbars: false),
                         child: SingleChildScrollView(
                           key: ValueKey('$keyPrefix-timeline-h-scroll'),
                           controller: horizontalController,
@@ -1507,24 +1535,36 @@ class _EventStormTimelineContent extends StatelessWidget {
                                           flowId: doc.id,
                                           nodeId: steps[i].step.toString(),
                                         ),
-                                  onMoveLeft: i == 0
-                                      ? null
-                                      : () => onSwapSteps(i, i - 1),
-                                  onMoveRight: i == steps.length - 1
-                                      ? null
-                                      : () => onSwapSteps(i, i + 1),
-                                  onEdit: () => onEditStep(steps[i]),
-                                  onDelete: () => onDeleteStep(steps[i].step),
-                                  onPromotePolicy: steps[i].policy != null
-                                      ? () => onPromotePolicy(steps[i].step)
-                                      : null,
-                                  onResolveHotspot: (hs) =>
-                                      onResolveHotspot(steps[i], hs),
-                                  onReopenHotspot: (hs) =>
-                                      onReopenHotspot(steps[i], hs),
-                                  onArbitrateHotspotWithAi: (hs) =>
-                                      onArbitrateHotspotWithAi(steps[i], hs),
-                                  isAiBusy: controller.isSending,
+                                    onMoveLeft: !canEdit || i == 0
+                                        ? null
+                                        : () => onSwapSteps(i, i - 1),
+                                    onMoveRight:
+                                        !canEdit || i == steps.length - 1
+                                        ? null
+                                        : () => onSwapSteps(i, i + 1),
+                                    onEdit: canEdit
+                                        ? () => onEditStep(steps[i])
+                                        : null,
+                                    onDelete: canEdit
+                                        ? () => onDeleteStep(steps[i].step)
+                                        : null,
+                                    onPromotePolicy:
+                                        canEdit && steps[i].policy != null
+                                        ? () => onPromotePolicy(steps[i].step)
+                                        : null,
+                                    onResolveHotspot: canEdit
+                                        ? (hs) => onResolveHotspot(steps[i], hs)
+                                        : null,
+                                    onReopenHotspot: canEdit
+                                        ? (hs) => onReopenHotspot(steps[i], hs)
+                                        : null,
+                                    onArbitrateHotspotWithAi: canEdit
+                                        ? (hs) => onArbitrateHotspotWithAi(
+                                            steps[i],
+                                            hs,
+                                          )
+                                        : null,
+                                    isAiBusy: controller.isSending,
                                   ),
                                 ),
                               ],
@@ -1553,9 +1593,14 @@ class _MaximizedEventStormTimelinePage extends StatefulWidget {
     required this.onResolveHotspot,
     required this.onReopenHotspot,
     required this.onArbitrateHotspotWithAi,
+    required this.canEdit,
   });
 
   final SpecForgeController controller;
+
+  /// Transmis par la page d'origine : cette route est hors de sa portée de
+  /// lecture seule.
+  final bool canEdit;
   final String initialDocumentId;
   final Future<void> Function(
     BuildContext context,
@@ -1778,13 +1823,14 @@ class _MaximizedEventStormTimelinePageState
                         label: const Text('Aide cartes'),
                       ),
                       const SizedBox(width: 8),
-                      FilledButton.icon(
-                        key: const ValueKey('spec-es-max-add-step-btn'),
-                        onPressed: () =>
-                            widget.onAddOrEditStep(context, project, doc),
-                        icon: const Icon(Icons.add_rounded, size: 16),
-                        label: const Text('Nouvelle étape'),
-                      ),
+                      if (widget.canEdit)
+                        FilledButton.icon(
+                          key: const ValueKey('spec-es-max-add-step-btn'),
+                          onPressed: () =>
+                              widget.onAddOrEditStep(context, project, doc),
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text('Nouvelle étape'),
+                        ),
                     ],
                   ),
                 ),
@@ -1798,6 +1844,7 @@ class _MaximizedEventStormTimelinePageState
                     horizontalController: _hScrollController,
                     verticalController: _vScrollController,
                     keyPrefix: 'spec-es-max',
+                    canEdit: widget.canEdit,
                     onEditStep: (step) => widget.onAddOrEditStep(
                       context,
                       project,

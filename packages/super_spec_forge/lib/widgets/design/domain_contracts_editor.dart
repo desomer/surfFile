@@ -109,6 +109,10 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
   bool _suppressSourceSync = false;
   bool _saving = false;
   bool _forceShowDslInLight = false;
+
+  /// Volets déjà montés : 0 = cadre seul, 1 = arbre, 2 = arbre et DSL.
+  /// Sur un gros catalogue, tout monter d'un coup fige l'ouverture de la page.
+  int _mountedPanes = 0;
   final _splitRowKey = GlobalKey();
   double _dragOffset = SpecSplitHandle.width / 2;
   final ValueNotifier<({String? header, String? data})> _hoveredRow =
@@ -205,6 +209,16 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
         },
       ),
     );
+    _mountNextPane();
+  }
+
+  /// Monte un volet de plus après chaque image, une fois la page affichée.
+  void _mountNextPane() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _mountedPanes++);
+      if (_mountedPanes < 2) _mountNextPane();
+    });
   }
 
   @override
@@ -380,19 +394,21 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: SuperCode(
-            id: 'domain-contracts-source',
-            config: SuperCodeConfig(
-              binding: _source,
-              errorBinding: _error,
-              readOnly: _saving || !canEdit,
-              style: SuperCodeStyle(
-                theme: theme.brightness == Brightness.dark
-                    ? SuperCodeTheme.monokaiSublime
-                    : SuperCodeTheme.atomOneLight,
-              ),
-            ),
-          ),
+          child: _mountedPanes < 2
+              ? const SizedBox.shrink()
+              : SuperCode(
+                    id: 'domain-contracts-source',
+                    config: SuperCodeConfig(
+                      binding: _source,
+                      errorBinding: _error,
+                      readOnly: _saving || !canEdit,
+                      style: SuperCodeStyle(
+                        theme: theme.brightness == Brightness.dark
+                            ? SuperCodeTheme.monokaiSublime
+                            : SuperCodeTheme.atomOneLight,
+                      ),
+                    ),
+                  ),
         ),
       ],
     );
@@ -445,7 +461,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                           }
                         },
                         child: Row(
-                          spacing: 6,
+                          spacing: 4,
                           children: [
                             if (node.parent != null)
                               SpecChatFocusToggle(itemId: node.id),
@@ -461,27 +477,26 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                       node.name,
                                       overflow: TextOverflow.ellipsis,
                                     )
-                                  : Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: InkWell(
-                                        key: ValueKey('open-${node.path}'),
-                                        onTap: () => widget.onOpen(node.id),
-                                        child: Text(
-                                          node.name,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            decoration:
-                                                TextDecoration.underline,
-                                          ),
+                                  : InkWell(
+                                      key: ValueKey('open-${node.path}'),
+                                      onTap: () => widget.onOpen(node.id),
+                                      child: Text(
+                                        node.name,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          decoration:
+                                              TextDecoration.underline,
                                         ),
                                       ),
                                     ),
                             ),
                             if (node.parent != null)
-                              Flexible(
-                                child: Align(
-                                  alignment: AlignmentDirectional.centerEnd,
-                                  child: _typeBadge(node, canEdit: rowCanEdit),
+                              Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                widthFactor: 1,
+                                child: _typeBadge(
+                                  node,
+                                  canEdit: rowCanEdit,
                                 ),
                               ),
                           ],
@@ -824,6 +839,12 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                   ),
                 )
               // Empêche les lignes défilées de passer sur la barre de filtres.
+              : _mountedPanes < 1
+              ? const Center(
+                  child: CircularProgressIndicator(
+                    key: ValueKey('domain-contracts-tree-loading'),
+                  ),
+                )
               : ClipRect(child: tree),
         ),
       ],

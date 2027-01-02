@@ -2098,14 +2098,12 @@ class _TddCaseFormDialogState extends State<_TddCaseFormDialog> {
             ),
           ],
           if (rules.isNotEmpty) ...[
-            const SizedBox(height: 14),
             Text(
               'Règles de gestion RG couvertes',
               style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -2130,14 +2128,12 @@ class _TddCaseFormDialogState extends State<_TddCaseFormDialog> {
             ),
           ],
           if (requirements.isNotEmpty) ...[
-            const SizedBox(height: 14),
             Text(
               'Exigences fonctionnelles liées',
               style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -2162,14 +2158,12 @@ class _TddCaseFormDialogState extends State<_TddCaseFormDialog> {
             ),
           ],
           if (screens.isNotEmpty) ...[
-            const SizedBox(height: 14),
             Text(
               'Écrans UX liés',
               style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,

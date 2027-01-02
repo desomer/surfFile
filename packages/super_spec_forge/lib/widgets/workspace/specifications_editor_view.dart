@@ -13,6 +13,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
 import '../../services/project_wizard_moderation_tracker.dart';
 import '../../services/spec_forge_controller.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../implementation_state_widgets.dart';
@@ -514,8 +515,9 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
         _resolvePersona(personas, ref)?.id ?? ref,
     };
 
-    final saved = await showDialog<bool>(
+    final saved = await showDialogWithControllers<bool>(
       context: context,
+      controllers: [codeCtrl, titleCtrl, descCtrl, criteriaCtrl],
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => FormDialog(
           icon: Icons.fact_check_outlined,
@@ -691,10 +693,6 @@ class _SpecificationsEditorViewState extends State<SpecificationsEditorView>
       );
     }
 
-    codeCtrl.dispose();
-    titleCtrl.dispose();
-    descCtrl.dispose();
-    criteriaCtrl.dispose();
   }
 }
 

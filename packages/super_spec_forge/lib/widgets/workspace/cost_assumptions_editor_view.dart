@@ -978,7 +978,7 @@ class _TShirtPresetEditDialogState extends State<_TShirtPresetEditDialog> {
       key: ValueKey('cost-tshirt-preset-dialog-${widget.preset.size.name}'),
       icon: Icons.payments_outlined,
       title: Text(
-        'Modifier l’abaque ${widget.preset.size.code} (${widget.preset.size.label})',
+        'Modifier l’abaque ${widget.preset.size.label}',
       ),
       width: 488,
       content: Column(

@@ -59,6 +59,9 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
     return '${prefix}_${token.isEmpty ? DateTime.now().microsecondsSinceEpoch : token}';
   }
 
+  /// Faux en lecture seule : mode Lecteur ou feature close.
+  bool get _canEdit => SpecForgePrismScope.of(context).canEdit;
+
   Future<void> _seedStories(BuildContext context) async {
     final count = await widget.controller.seedExampleMappingStories();
     if (!context.mounted) return;
@@ -315,20 +318,22 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                       ],
                       onChanged: (val) => setState(() => _objectFilterId = val),
                     ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('spec-em-seed-btn'),
-                    onPressed: project.businessObjects.isEmpty
-                        ? null
-                        : () => _seedStories(context),
-                    icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
-                    label: const Text('Initialiser depuis Objets & UC'),
-                  ),
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('spec-em-add-story-btn'),
-                    onPressed: () => _editStoryDialog(context, project),
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text('Nouvelle Story (Jaune)'),
-                  ),
+                  if (_canEdit)
+                    OutlinedButton.icon(
+                      key: const ValueKey('spec-em-seed-btn'),
+                      onPressed: project.businessObjects.isEmpty
+                          ? null
+                          : () => _seedStories(context),
+                      icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
+                      label: const Text('Initialiser depuis Objets & UC'),
+                    ),
+                  if (_canEdit)
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('spec-em-add-story-btn'),
+                      onPressed: () => _editStoryDialog(context, project),
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Nouvelle Story (Jaune)'),
+                    ),
                 ],
               ),
             ],
@@ -520,9 +525,9 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
           toggleKey: ValueKey('prism-card-expert-story-${story.id}'),
           iconSize: 15,
           builder: (cardCtx, expertToggle, isLocalExpert) {
-            final cardIsExpert = SpecForgePrismScope.of(
-              cardCtx,
-            ).infoLevel.isExpert;
+            final cardIsExpert = SpecForgePrismScope.of(cardCtx)
+                .infoLevel
+                .isExpert;
             return Card(
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 8),
@@ -604,38 +609,38 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                         ),
                       ],
                       const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      _ExampleMapBadge(
-                        label:
-                            '${story.rules.length} règle${story.rules.length > 1 ? 's' : ''}',
-                        backgroundColor: palette.blueBg,
-                        foregroundColor: isDark
-                            ? Colors.blue.shade200
-                            : Colors.blue.shade900,
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          _ExampleMapBadge(
+                            label:
+                                '${story.rules.length} règle${story.rules.length > 1 ? 's' : ''}',
+                            backgroundColor: palette.blueBg,
+                            foregroundColor: isDark
+                                ? Colors.blue.shade200
+                                : Colors.blue.shade900,
+                          ),
+                          _ExampleMapBadge(
+                            label: '${story.totalExampleCount} ex.',
+                            backgroundColor: palette.greenBg,
+                            foregroundColor: isDark
+                                ? Colors.green.shade200
+                                : Colors.green.shade900,
+                          ),
+                          if (story.openQuestionCount > 0)
+                            _ExampleMapBadge(
+                              label: '${story.openQuestionCount} ? ',
+                              backgroundColor: palette.redBg,
+                              foregroundColor: palette.redBadgeFg,
+                            ),
+                        ],
                       ),
-                      _ExampleMapBadge(
-                        label: '${story.totalExampleCount} ex.',
-                        backgroundColor: palette.greenBg,
-                        foregroundColor: isDark
-                            ? Colors.green.shade200
-                            : Colors.green.shade900,
-                      ),
-                      if (story.openQuestionCount > 0)
-                        _ExampleMapBadge(
-                          label: '${story.openQuestionCount} ? ',
-                          backgroundColor: palette.redBg,
-                          foregroundColor: palette.redBadgeFg,
-                        ),
                     ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-        );
+            );
           },
         );
       },
@@ -787,26 +792,28 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                         ],
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Modifier cette story jaune',
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: () =>
-                          _editStoryDialog(context, project, existing: story),
-                    ),
-                    IconButton(
-                      tooltip: 'Supprimer cette story jaune',
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      onPressed: () async {
-                        final next = project.exampleMappings
-                            .where((s) => s.id != story.id)
-                            .toList();
-                        await _saveStories(
-                          project,
-                          next,
-                          focusStoryId: next.firstOrNull?.id,
-                        );
-                      },
-                    ),
+                    if (_canEdit)
+                      IconButton(
+                        tooltip: 'Modifier cette story jaune',
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        onPressed: () =>
+                            _editStoryDialog(context, project, existing: story),
+                      ),
+                    if (_canEdit)
+                      IconButton(
+                        tooltip: 'Supprimer cette story jaune',
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        onPressed: () async {
+                          final next = project.exampleMappings
+                              .where((s) => s.id != story.id)
+                              .toList();
+                          await _saveStories(
+                            project,
+                            next,
+                            focusStoryId: next.firstOrNull?.id,
+                          );
+                        },
+                      ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -841,7 +848,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                   spacing: 8,
                   runSpacing: 6,
                   children: [
-                    if (targetObj != null)
+                    if (_canEdit && targetObj != null)
                       FilledButton.tonalIcon(
                         key: const ValueKey('spec-em-enrich-object-btn'),
                         onPressed: () => _enrichObject(context, story),
@@ -853,18 +860,19 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                           'Injecter exemples → ${targetObj.technicalName}',
                         ),
                       ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('spec-em-ask-ai-refine-btn'),
-                      onPressed: widget.controller.isSending
-                          ? null
-                          : () => widget.controller.sendUserMessage(
-                              'En te basant sur le tableau ${story.code} (« ${story.title} »), '
-                              'analyse les exemples verts et questions rouges pour affiner l’objet métier cible '
-                              '(attributs manquants, bornes, énumérations, cycle de vie) et complète les cas limites manquants.',
-                            ),
-                      icon: const Icon(Icons.auto_awesome_outlined, size: 16),
-                      label: const Text('Affiner l’objet avec l’IA'),
-                    ),
+                    if (_canEdit)
+                      OutlinedButton.icon(
+                        key: const ValueKey('spec-em-ask-ai-refine-btn'),
+                        onPressed: widget.controller.isSending
+                            ? null
+                            : () => widget.controller.sendUserMessage(
+                                'En te basant sur le tableau ${story.code} (« ${story.title} »), '
+                                'analyse les exemples verts et questions rouges pour affiner l’objet métier cible '
+                                '(attributs manquants, bornes, énumérations, cycle de vie) et complète les cas limites manquants.',
+                              ),
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                        label: const Text('Affiner l’objet avec l’IA'),
+                      ),
                   ],
                 ),
                 if (story.refinementNotes.isNotEmpty) ...[
@@ -953,12 +961,13 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                   ),
                 ),
               ),
-              FilledButton.tonalIcon(
-                key: const ValueKey('spec-em-add-rule-btn'),
-                onPressed: () => _editRuleDialog(context, project, story),
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('Ajouter règle (Bleue)'),
-              ),
+              if (_canEdit)
+                FilledButton.tonalIcon(
+                  key: const ValueKey('spec-em-add-rule-btn'),
+                  onPressed: () => _editRuleDialog(context, project, story),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Ajouter règle (Bleue)'),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -1012,12 +1021,13 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                   ),
                 ),
               ),
-              FilledButton.tonalIcon(
-                key: const ValueKey('spec-em-add-question-btn'),
-                onPressed: () => _editQuestionDialog(context, project, story),
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('Ajouter question (Rouge)'),
-              ),
+              if (_canEdit)
+                FilledButton.tonalIcon(
+                  key: const ValueKey('spec-em-add-question-btn'),
+                  onPressed: () => _editQuestionDialog(context, project, story),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Ajouter question (Rouge)'),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -1128,25 +1138,33 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Modifier cette règle bleue',
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                onPressed: () =>
-                    _editRuleDialog(context, project, story, existing: emRule),
-              ),
-              IconButton(
-                tooltip: 'Supprimer cette règle bleue',
-                icon: const Icon(Icons.delete_outline, size: 18),
-                onPressed: () async {
-                  final updatedStory = story.copyWith(
-                    rules: story.rules.where((r) => r.id != emRule.id).toList(),
-                  );
-                  await _saveStories(project, [
-                    for (final s in project.exampleMappings)
-                      if (s.id == story.id) updatedStory else s,
-                  ]);
-                },
-              ),
+              if (_canEdit)
+                IconButton(
+                  tooltip: 'Modifier cette règle bleue',
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: () => _editRuleDialog(
+                    context,
+                    project,
+                    story,
+                    existing: emRule,
+                  ),
+                ),
+              if (_canEdit)
+                IconButton(
+                  tooltip: 'Supprimer cette règle bleue',
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  onPressed: () async {
+                    final updatedStory = story.copyWith(
+                      rules: story.rules
+                          .where((r) => r.id != emRule.id)
+                          .toList(),
+                    );
+                    await _saveStories(project, [
+                      for (final s in project.exampleMappings)
+                        if (s.id == story.id) updatedStory else s,
+                    ]);
+                  },
+                ),
             ],
           ),
           if (emRule.targetAttributes.isNotEmpty) ...[
@@ -1181,24 +1199,29 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
             spacing: 8,
             runSpacing: 6,
             children: [
-              OutlinedButton.icon(
-                key: ValueKey('spec-em-add-example-${emRule.id}'),
-                onPressed: () =>
-                    _editExampleDialog(context, project, story, emRule),
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('Ajouter exemple (Vert)'),
-              ),
-              FilledButton.tonalIcon(
-                key: ValueKey('spec-em-promote-rule-${emRule.id}'),
-                onPressed: () =>
-                    _promoteRule(context, storyId: story.id, ruleId: emRule.id),
-                icon: const Icon(Icons.gavel_rounded, size: 16),
-                label: Text(
-                  linkedRule != null
-                      ? 'Synchroniser → ${linkedRule.code}'
-                      : 'Promouvoir → RG',
+              if (_canEdit)
+                OutlinedButton.icon(
+                  key: ValueKey('spec-em-add-example-${emRule.id}'),
+                  onPressed: () =>
+                      _editExampleDialog(context, project, story, emRule),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Ajouter exemple (Vert)'),
                 ),
-              ),
+              if (_canEdit)
+                FilledButton.tonalIcon(
+                  key: ValueKey('spec-em-promote-rule-${emRule.id}'),
+                  onPressed: () => _promoteRule(
+                    context,
+                    storyId: story.id,
+                    ruleId: emRule.id,
+                  ),
+                  icon: const Icon(Icons.gavel_rounded, size: 16),
+                  label: Text(
+                    linkedRule != null
+                        ? 'Synchroniser → ${linkedRule.code}'
+                        : 'Promouvoir → RG',
+                  ),
+                ),
             ],
           ),
           if (emRule.examples.isNotEmpty) ...[
@@ -1285,42 +1308,44 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: 'Modifier cet exemple',
-                visualDensity: VisualDensity.compact,
-                iconSize: 16,
-                onPressed: () => _editExampleDialog(
-                  context,
-                  project,
-                  story,
-                  emRule,
-                  existing: ex,
+              if (_canEdit)
+                IconButton(
+                  tooltip: 'Modifier cet exemple',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 16,
+                  onPressed: () => _editExampleDialog(
+                    context,
+                    project,
+                    story,
+                    emRule,
+                    existing: ex,
+                  ),
+                  icon: const Icon(Icons.edit_outlined),
                 ),
-                icon: const Icon(Icons.edit_outlined),
-              ),
-              IconButton(
-                tooltip: 'Supprimer cet exemple',
-                visualDensity: VisualDensity.compact,
-                iconSize: 16,
-                onPressed: () async {
-                  final updatedRule = emRule.copyWith(
-                    examples: emRule.examples
-                        .where((item) => item.id != ex.id)
-                        .toList(),
-                  );
-                  final updatedStory = story.copyWith(
-                    rules: [
-                      for (final r in story.rules)
-                        if (r.id == emRule.id) updatedRule else r,
-                    ],
-                  );
-                  await _saveStories(project, [
-                    for (final s in project.exampleMappings)
-                      if (s.id == story.id) updatedStory else s,
-                  ]);
-                },
-                icon: const Icon(Icons.delete_outline),
-              ),
+              if (_canEdit)
+                IconButton(
+                  tooltip: 'Supprimer cet exemple',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 16,
+                  onPressed: () async {
+                    final updatedRule = emRule.copyWith(
+                      examples: emRule.examples
+                          .where((item) => item.id != ex.id)
+                          .toList(),
+                    );
+                    final updatedStory = story.copyWith(
+                      rules: [
+                        for (final r in story.rules)
+                          if (r.id == emRule.id) updatedRule else r,
+                      ],
+                    );
+                    await _saveStories(project, [
+                      for (final s in project.exampleMappings)
+                        if (s.id == story.id) updatedStory else s,
+                    ]);
+                  },
+                  icon: const Icon(Icons.delete_outline),
+                ),
             ],
           ),
           if (clauses.isNotEmpty) ...[
@@ -1496,19 +1521,22 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                   spacing: 8,
                   runSpacing: 6,
                   children: [
-                    TextButton.icon(
-                      key: ValueKey('spec-em-toggle-question-${q.id}'),
-                      onPressed: () =>
-                          _resolveQuestionDialog(context, project, story, q),
-                      icon: Icon(
-                        q.resolved ? Icons.replay_rounded : Icons.done_rounded,
-                        size: 15,
+                    if (_canEdit)
+                      TextButton.icon(
+                        key: ValueKey('spec-em-toggle-question-${q.id}'),
+                        onPressed: () =>
+                            _resolveQuestionDialog(context, project, story, q),
+                        icon: Icon(
+                          q.resolved
+                              ? Icons.replay_rounded
+                              : Icons.done_rounded,
+                          size: 15,
+                        ),
+                        label: Text(
+                          q.resolved ? 'Rouvrir' : 'Répondre & résoudre',
+                        ),
                       ),
-                      label: Text(
-                        q.resolved ? 'Rouvrir' : 'Répondre & résoudre',
-                      ),
-                    ),
-                    if (!q.resolved)
+                    if (_canEdit && !q.resolved)
                       TextButton.icon(
                         onPressed: widget.controller.isSending
                             ? null
@@ -1525,27 +1553,29 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
               ],
             ),
           ),
-          IconButton(
-            tooltip: 'Modifier la question',
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            onPressed: () =>
-                _editQuestionDialog(context, project, story, existing: q),
-          ),
-          IconButton(
-            tooltip: 'Supprimer la question',
-            icon: const Icon(Icons.delete_outline, size: 18),
-            onPressed: () async {
-              final updatedStory = story.copyWith(
-                questions: story.questions
-                    .where((item) => item.id != q.id)
-                    .toList(),
-              );
-              await _saveStories(project, [
-                for (final s in project.exampleMappings)
-                  if (s.id == story.id) updatedStory else s,
-              ]);
-            },
-          ),
+          if (_canEdit)
+            IconButton(
+              tooltip: 'Modifier la question',
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              onPressed: () =>
+                  _editQuestionDialog(context, project, story, existing: q),
+            ),
+          if (_canEdit)
+            IconButton(
+              tooltip: 'Supprimer la question',
+              icon: const Icon(Icons.delete_outline, size: 18),
+              onPressed: () async {
+                final updatedStory = story.copyWith(
+                  questions: story.questions
+                      .where((item) => item.id != q.id)
+                      .toList(),
+                );
+                await _saveStories(project, [
+                  for (final s in project.exampleMappings)
+                    if (s.id == story.id) updatedStory else s,
+                ]);
+              },
+            ),
         ],
       ),
     );
@@ -2359,10 +2389,7 @@ class _ExampleClauseTile extends StatelessWidget {
 
     final valueText = Text(
       value,
-      style: theme.textTheme.bodyMedium?.copyWith(
-        fontSize: 13,
-        height: 1.35,
-      ),
+      style: theme.textTheme.bodyMedium?.copyWith(fontSize: 13, height: 1.35),
     );
 
     return Container(
@@ -2392,11 +2419,7 @@ class _ExampleClauseTile extends StatelessWidget {
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              badge,
-              const SizedBox(height: 4),
-              valueText,
-            ],
+            children: [badge, const SizedBox(height: 4), valueText],
           );
         },
       ),

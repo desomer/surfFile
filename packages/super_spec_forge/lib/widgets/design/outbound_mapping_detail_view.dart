@@ -2144,8 +2144,10 @@ class _QuickCreateExternalSystemDialogState
   @override
   Widget build(BuildContext context) {
     return FormDialog(
-      title: const Text('Nouvel applicatif externe (« Applicatifs »)'),
-      width: 840,
+      icon: Icons.extension_outlined,
+      title: const Text('Nouvel applicatif externe'),
+      width: 640,
+      required: {'Code technique': _codeCtrl, 'Nom affiché': _nameCtrl},
       content: Form(
         key: _formKey,
         child: Column(

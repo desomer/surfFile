@@ -1850,6 +1850,10 @@ class SpecForgeController extends _SpecForgeControllerBase
   /// Clé de persistance de la largeur du panneau liste des ADR.
   static const String adrMasterPanelKey = 'design.adr_master_width';
 
+  /// Clé de persistance de la largeur de la liste des Value Objects.
+  static const String valueObjectsMasterPanelKey =
+      'design.value_objects_master_width';
+
   /// Clé de persistance de la largeur du panneau liste des domaines applicatifs.
   static const String domainManagementMasterPanelKey =
       'design.domain_management_master_width';

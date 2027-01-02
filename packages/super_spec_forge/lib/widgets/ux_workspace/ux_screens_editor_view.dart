@@ -4296,7 +4296,7 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
             initialValue: _routeId,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: 'Route associée (routeId)',
+              labelText: 'Route associée',
               border: OutlineInputBorder(),
             ),
             items: routeItems,
@@ -4403,7 +4403,6 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
             },
           ),
           if (isEditing) ...[
-            const SizedBox(height: 6),
             CheckboxListTile(
               key: const ValueKey('ux-screen-reset-zones-checkbox'),
               contentPadding: EdgeInsets.zero,
@@ -4422,7 +4421,7 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
             initialValue: _primaryObjectId,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: 'Objet métier principal (primaryObjectId)',
+              labelText: 'Objet métier principal',
               border: OutlineInputBorder(),
             ),
             items: objectItems,
@@ -4436,17 +4435,15 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
             controller: _purposeCtrl,
             maxLines: 2,
             decoration: const InputDecoration(
-              labelText: 'Intention fonctionnelle (purpose)',
+              labelText: 'Intention fonctionnelle',
               border: OutlineInputBorder(),
             ),
           ),
           if (personas.isNotEmpty) ...[
-            const SizedBox(height: 14),
             Text(
               'Personas cibles',
               style: Theme.of(context).textTheme.labelLarge,
             ),
-            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -4466,12 +4463,10 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
             ),
           ],
           if (useCases.isNotEmpty) ...[
-            const SizedBox(height: 14),
             Text(
               'Capacités fonctionnelles couvertes',
               style: Theme.of(context).textTheme.labelLarge,
             ),
-            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -4491,12 +4486,10 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
             ),
           ],
           if (requirements.isNotEmpty) ...[
-            const SizedBox(height: 14),
             Text(
               'Exigences fonctionnelles (EXF-xxx)',
               style: Theme.of(context).textTheme.labelLarge,
             ),
-            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -4681,7 +4674,7 @@ class _ZoneSlotDialogState extends State<_ZoneSlotDialog> {
             initialValue: _kind,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: 'Famille de composant (UxWidgetKind)',
+              labelText: 'Famille de composant',
               border: OutlineInputBorder(),
             ),
             items: [
@@ -4709,7 +4702,7 @@ class _ZoneSlotDialogState extends State<_ZoneSlotDialog> {
             initialValue: _businessObjectId,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: 'Objet métier lié (businessObjectId)',
+              labelText: 'Objet métier lié',
               border: OutlineInputBorder(),
             ),
             items: objectItems,
@@ -4732,7 +4725,7 @@ class _ZoneSlotDialogState extends State<_ZoneSlotDialog> {
           ),
           const SizedBox(height: 14),
           Text(
-            'Attributs métiers projetés (attributeNames)',
+            'Attributs métiers projetés',
             style: Theme.of(context).textTheme.labelLarge,
           ),
           const SizedBox(height: 6),
@@ -5038,7 +5031,7 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
               initialValue: _eventStormStepRef,
               isExpanded: true,
               decoration: const InputDecoration(
-                labelText: 'Commande Event Storming liée (eventStormStepRef)',
+                labelText: 'Commande Event Storming liée',
                 border: OutlineInputBorder(),
               ),
               items: eventStormItems,
@@ -5070,7 +5063,7 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
             initialValue: _targetRouteId,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: 'Route ou modale cible (targetRouteId)',
+              labelText: 'Route ou modale cible',
               border: OutlineInputBorder(),
             ),
             items: routeItems,
@@ -5078,7 +5071,6 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
               if (val != null) setState(() => _targetRouteId = val);
             },
           ),
-          const SizedBox(height: 12),
           TextField(
             key: const ValueKey('ux-action-confirm-field'),
             controller: _confirmCtrl,

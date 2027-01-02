@@ -10,6 +10,7 @@ import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/spec_forge_controller.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../implementation_state_widgets.dart';
 import '../spec_chat_focus.dart';
@@ -557,8 +558,17 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
       existing?.targetObjectIds ?? const <String>[],
     );
 
-    final saved = await showDialog<bool>(
+    final saved = await showDialogWithControllers<bool>(
       context: context,
+      controllers: [
+        codeCtrl,
+        titleCtrl,
+        descCtrl,
+        triggerCtrl,
+        condCtrl,
+        effectCtrl,
+        errCtrl,
+      ],
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => FormDialog(
           icon: Icons.rule_rounded,
@@ -742,13 +752,6 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
       );
     }
 
-    codeCtrl.dispose();
-    titleCtrl.dispose();
-    descCtrl.dispose();
-    triggerCtrl.dispose();
-    condCtrl.dispose();
-    effectCtrl.dispose();
-    errCtrl.dispose();
   }
 }
 

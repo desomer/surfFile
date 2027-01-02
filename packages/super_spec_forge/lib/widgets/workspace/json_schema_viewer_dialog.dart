@@ -21,6 +21,7 @@ import '../../services/exporters/spec_json_schema_html_builder.dart';
 import '../../services/exporters/spec_markdown_html_builder.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/json_schema_seed_fixer.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_glass.dart';
@@ -553,8 +554,9 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
     final pathCtrl = TextEditingController(
       text: '$baseDir$sep${widget.filenameStem}.html',
     );
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDialogWithControllers<bool>(
       context: context,
+      controllers: [pathCtrl],
       builder: (ctx) => FormDialog(
         icon: Icons.file_upload_outlined,
         title: const Text('Exporter la documentation HTML'),
@@ -581,7 +583,6 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
       ),
     );
     final outPath = pathCtrl.text.trim();
-    pathCtrl.dispose();
     if (confirmed != true || outPath.isEmpty) return;
 
     final assets = await SpecMarkdownHtmlBuilder.loadAssets();

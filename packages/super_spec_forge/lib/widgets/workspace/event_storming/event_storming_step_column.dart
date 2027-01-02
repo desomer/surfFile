@@ -192,8 +192,8 @@ class EventStormStepColumn extends StatelessWidget {
     required this.isFocused,
     required this.isDark,
     required this.onTap,
-    required this.onEdit,
-    required this.onDelete,
+    this.onEdit,
+    this.onDelete,
     this.onMoveLeft,
     this.onMoveRight,
     this.onPromotePolicy,
@@ -219,11 +219,11 @@ class EventStormStepColumn extends StatelessWidget {
   /// Sélectionne cette étape dans le contrôleur.
   final VoidCallback onTap;
 
-  /// Ouvre le dialogue d'édition de l'étape.
-  final VoidCallback onEdit;
+  /// Ouvre le dialogue d'édition de l'étape ; `null` en lecture seule.
+  final VoidCallback? onEdit;
 
-  /// Supprime cette étape.
-  final VoidCallback onDelete;
+  /// Supprime cette étape ; `null` en lecture seule.
+  final VoidCallback? onDelete;
 
   /// Déplace cette étape vers la gauche (si non première).
   final VoidCallback? onMoveLeft;
@@ -311,8 +311,7 @@ class EventStormStepColumn extends StatelessWidget {
                     Expanded(
                       child: Text(
                         [
-                          if (step.backlog!.epic.isNotEmpty)
-                            step.backlog!.epic,
+                          if (step.backlog!.epic.isNotEmpty) step.backlog!.epic,
                           if (step.backlog!.story.isNotEmpty)
                             step.backlog!.story,
                         ].join(' · '),
@@ -351,30 +350,32 @@ class EventStormStepColumn extends StatelessWidget {
                       onPressed: onMoveRight,
                       icon: const Icon(Icons.chevron_right_rounded),
                     ),
-                  IconButton(
-                    tooltip: 'Modifier l’étape',
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 16,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 26,
-                      minHeight: 26,
+                  if (onEdit != null)
+                    IconButton(
+                      tooltip: 'Modifier l’étape',
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 16,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 26,
+                        minHeight: 26,
+                      ),
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined),
                     ),
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_outlined),
-                  ),
-                  IconButton(
-                    tooltip: 'Supprimer l’étape',
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 16,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 26,
-                      minHeight: 26,
+                  if (onDelete != null)
+                    IconButton(
+                      tooltip: 'Supprimer l’étape',
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 16,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 26,
+                        minHeight: 26,
+                      ),
+                      onPressed: onDelete,
+                      icon: const Icon(Icons.delete_outline_rounded),
                     ),
-                    onPressed: onDelete,
-                    icon: const Icon(Icons.delete_outline_rounded),
-                  ),
                 ],
               ),
             ),
@@ -585,10 +586,7 @@ class _HotspotPostItCard extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 5,
-                  vertical: 2,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                 decoration: BoxDecoration(
                   color: palette.badgeBackground,
                   borderRadius: BorderRadius.circular(4),
@@ -773,7 +771,9 @@ class _HotspotPostItCard extends StatelessWidget {
                     onPressed: onResolve,
                     icon: const Icon(Icons.edit_outlined, size: 14),
                     label: Text(
-                      hotspot.hasResolution ? 'Modifier réponse' : 'Ajouter réponse',
+                      hotspot.hasResolution
+                          ? 'Modifier réponse'
+                          : 'Ajouter réponse',
                     ),
                   ),
                 if (hotspot.isResolved && onReopen != null)
@@ -897,10 +897,7 @@ class _PostItBox extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 5,
-                  vertical: 2,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                 decoration: BoxDecoration(
                   color: palette.badgeBackground,
                   borderRadius: BorderRadius.circular(4),

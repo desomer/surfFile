@@ -2108,7 +2108,7 @@ class _CustomElicitationLensDialogState
       width: 508,
       required: {
         'Nom': _nameCtrl,
-        'Consigne méthodologique pour l’agent Challenger': _promptCtrl,
+        'Consigne': _promptCtrl,
       },
       content: Column(
         mainAxisSize: MainAxisSize.min,

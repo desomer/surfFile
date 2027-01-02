@@ -3552,7 +3552,6 @@ class _GherkinStepFormDialogState extends State<_GherkinStepFormDialog> {
               border: OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 12),
           TextField(
             key: const ValueKey('qa-step-docstring-input'),
             controller: _docStringCtrl,

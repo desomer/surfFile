@@ -2003,6 +2003,10 @@ class _FieldFormDialogState extends State<_FieldFormDialog> {
       key: const ValueKey('domain-layer-item-form-dialog'),
       title: Text(widget.title),
       width: 640,
+      required: {
+        for (final field in widget.fields)
+          if (field.required) field.label: _controllers[field.key]!,
+      },
       content: Form(
         key: _formKey,
         child: Column(
@@ -2122,10 +2126,6 @@ class _PersistenceBehaviorDialogState
                 labelText: 'Catégorie',
                 border: OutlineInputBorder(),
                 isDense: true,
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
               ),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<PersistenceBehaviorCategory>(
@@ -2316,7 +2316,6 @@ class _PersistencePolicyDialogState extends State<_PersistencePolicyDialog> {
               labelText: 'Stratégie de concurrence',
               border: OutlineInputBorder(),
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<DomainConcurrencyStrategy>(
@@ -2339,7 +2338,6 @@ class _PersistencePolicyDialogState extends State<_PersistencePolicyDialog> {
               labelText: 'Stratégie de suppression / rétention',
               border: OutlineInputBorder(),
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<DomainDeletionStrategy>(

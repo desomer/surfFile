@@ -16,6 +16,7 @@ import '../../models/spec_initiative.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../spec_chat_focus.dart';
 import '../project_wizard_moderation_widgets.dart';
@@ -1126,8 +1127,9 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
     required ValueChanged<String> onSave,
   }) async {
     final textCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showDialogWithControllers<bool>(
       context: context,
+      controllers: [textCtrl],
       builder: (ctx) => FormDialog(
         title: Text(title),
         width: 480,
@@ -1151,7 +1153,6 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
     if (ok == true && textCtrl.text.trim().isNotEmpty) {
       onSave(textCtrl.text.trim());
     }
-    textCtrl.dispose();
   }
 
   Future<void> _editTermDialog(
@@ -1171,8 +1172,16 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
       text: existing?.examples.join('\n') ?? '',
     );
 
-    final saved = await showDialog<bool>(
+    final saved = await showDialogWithControllers<bool>(
       context: context,
+      controllers: [
+        termCtrl,
+        codeTermCtrl,
+        domainCtrl,
+        defCtrl,
+        synCtrl,
+        exCtrl,
+      ],
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => FormDialog(
           icon: Icons.menu_book_outlined,
@@ -1362,12 +1371,6 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
       }
     }
 
-    termCtrl.dispose();
-    codeTermCtrl.dispose();
-    domainCtrl.dispose();
-    defCtrl.dispose();
-    synCtrl.dispose();
-    exCtrl.dispose();
   }
 }
 

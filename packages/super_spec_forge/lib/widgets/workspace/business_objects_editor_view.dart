@@ -42,6 +42,7 @@ import '../reverse_spec_moderation_badge.dart';
 import '../spec_focus_highlight.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../design/glossary_governance_guard_banner.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_glass.dart';
@@ -2853,8 +2854,9 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       domainId: linkedDomainId,
     );
 
-    final saved = await showDialog<bool>(
+    final saved = await showDialogWithControllers<bool>(
       context: context,
+      controllers: [nameCtrl, techCtrl, aliasCtrl, descCtrl],
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final nameCheck = guardActive
@@ -3063,10 +3065,6 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       );
     }
 
-    nameCtrl.dispose();
-    techCtrl.dispose();
-    aliasCtrl.dispose();
-    descCtrl.dispose();
   }
 
   Future<void> _editAttributeDialog(

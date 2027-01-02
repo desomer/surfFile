@@ -1520,7 +1520,7 @@ class _ShellIdentityDialogState extends State<_ShellIdentityDialog> {
             key: const ValueKey('ux-shell-dialog-id-field'),
             controller: _idController,
             decoration: const InputDecoration(
-              labelText: 'Identifiant technique (EditorShellConfig.id)',
+              labelText: 'Identifiant technique',
               hintText: 'Ex. shell_principal',
               border: OutlineInputBorder(),
             ),

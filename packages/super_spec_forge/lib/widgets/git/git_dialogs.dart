@@ -337,6 +337,7 @@ class _GitCreateBranchDialogState extends State<_GitCreateBranchDialog> {
       icon: Icons.account_tree_outlined,
       title: const Text('Nouvelle branche Git'),
       width: 640,
+      required: {'Nom de la branche': _nameController},
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -16,6 +16,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/value_object_primitive_detector.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../workspace/attribute_constraints_editor.dart';
@@ -265,8 +266,9 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
     final reasonCtrl = TextEditingController(text: existing?.reason ?? '');
     var isValid = existing?.isValid ?? defaultValid;
 
-    final result = await showDialog<ValueObjectExample>(
+    final result = await showDialogWithControllers<ValueObjectExample>(
       context: context,
+      controllers: [valueCtrl, reasonCtrl],
       builder: (dialogCtx) => StatefulBuilder(
         builder: (dialogCtx, setLocal) => FormDialog(
           icon: Icons.science_outlined,
@@ -353,8 +355,6 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
         ),
       ),
     );
-    valueCtrl.dispose();
-    reasonCtrl.dispose();
     if (result == null || !mounted) return;
     setState(() {
       if (index != null) {

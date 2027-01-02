@@ -15,6 +15,7 @@ import '../../models/domain_catalog.dart';
 import '../../models/run/codebase_source_root.dart';
 import '../../models/run/run_request.dart';
 import '../../services/local_codebase_links_store.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 
@@ -83,8 +84,9 @@ class CodebaseFoldersPicker extends StatelessWidget {
 
   Future<void> _addManualPath(BuildContext context) async {
     final ctrl = TextEditingController();
-    final submitted = await showDialog<String>(
+    final submitted = await showDialogWithControllers<String>(
       context: context,
+      controllers: [ctrl],
       builder: (dialogCtx) => FormDialog(
         icon: Icons.create_new_folder_outlined,
         title: const Text('Ajouter un dossier de code source'),
@@ -114,7 +116,6 @@ class CodebaseFoldersPicker extends StatelessWidget {
         ],
       ),
     );
-    ctrl.dispose();
     if (submitted == null || submitted.isEmpty) return;
     final existing = localLinks.directoriesForRequest(request.id);
     await onUpdateRequestDirectories(<String>[...existing, submitted]);

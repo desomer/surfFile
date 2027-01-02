@@ -19,6 +19,7 @@ import '../../ai/spec_ai_service.dart';
 import '../../models/spec_forge_prism.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/exporters/spec_markdown_html_builder.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
@@ -377,8 +378,9 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
     final pathCtrl = TextEditingController(
       text: '$baseDir$sep$_activeFilenameStem.html',
     );
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDialogWithControllers<bool>(
       context: context,
+      controllers: [pathCtrl],
       builder: (ctx) => FormDialog(
         icon: Icons.file_upload_outlined,
         title: const Text('Exporter le document HTML autonome'),
@@ -405,7 +407,6 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
       ),
     );
     final outPath = pathCtrl.text.trim();
-    pathCtrl.dispose();
     if (confirmed != true || outPath.isEmpty) return;
 
     final assets = await SpecMarkdownHtmlBuilder.loadAssets();

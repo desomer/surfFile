@@ -952,10 +952,10 @@ class _CreateIterationSnapshotDialogState
     final colors = theme.colorScheme;
     final counts = _computePreviewCounts();
     final previewSummary =
-        '${counts.models} modèles/contrats, '
-        '${counts.valueObjects} Value Objects, '
-        '${counts.useCases} Use Cases, '
-        '${counts.sagas} Sagas';
+        '${counts.models} modèle${counts.models > 1 ? 's' : ''}, '
+        '${counts.valueObjects} Value Object${counts.valueObjects > 1 ? 's' : ''}, '
+        '${counts.useCases} Use Case${counts.useCases > 1 ? 's' : ''}, '
+        '${counts.sagas} Saga${counts.sagas > 1 ? 's' : ''}';
 
     return FormDialog(
       icon: Icons.bookmark_add_rounded,

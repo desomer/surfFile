@@ -250,12 +250,12 @@ class WizardFooter extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
         child: LayoutBuilder(
           builder: (context, constraints) =>
-              constraints.maxWidth < (actions.length > 2 ? 860 : 520)
+              constraints.maxWidth < (actions.length > 2 ? 860 : 400)
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 8,
                   children: [
-                    status,
+                    if (error != null || message.isNotEmpty) status,
                     Wrap(
                       alignment: WrapAlignment.end,
                       spacing: 8,

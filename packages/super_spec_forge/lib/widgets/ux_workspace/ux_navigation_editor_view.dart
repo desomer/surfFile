@@ -1267,14 +1267,12 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
             onChanged: (val) => setState(() => _showInPrimaryNav = val),
           ),
           if (personas.isNotEmpty) ...[
-            const SizedBox(height: 10),
             Text(
               'Personas autorisés (vide = accès ouvert à tous)',
               style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -1296,14 +1294,12 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
             ),
           ],
           if (sortedRules.isNotEmpty) ...[
-            const SizedBox(height: 12),
             Text(
               'Règles d’habilitation & de permission liées',
               style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
               runSpacing: 6,

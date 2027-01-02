@@ -12,6 +12,7 @@ import '../../models/qa/qa_forge_spec.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/spec_forge_controller.dart';
+import '../dialog_controllers.dart';
 import '../form_dialog.dart';
 import '../spec_forge_glass.dart';
 import '../spec_forge_prism_scope.dart';
@@ -266,8 +267,9 @@ class _QaBddStepCatalogPaneState extends State<QaBddStepCatalogPane> {
       existing?.glossaryTermIds ?? const <String>[],
     );
 
-    final saved = await showDialog<BddStepCatalogEntry>(
+    final saved = await showDialogWithControllers<BddStepCatalogEntry>(
       context: context,
+      controllers: [patternCtrl, notesCtrl],
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final previewParams = BddStepCatalogEntry(
@@ -410,8 +412,6 @@ class _QaBddStepCatalogPaneState extends State<QaBddStepCatalogPane> {
       ),
     );
 
-    patternCtrl.dispose();
-    notesCtrl.dispose();
 
     if (saved == null) return;
     final nextCatalog = List<BddStepCatalogEntry>.from(fresh.qaSpec.stepCatalog);
